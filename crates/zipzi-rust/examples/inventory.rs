@@ -16,7 +16,7 @@ use zipzi_rust::{Model, Status};
 fn check_event_steps(
     timeline: &mut zipzi_rust::Timeline,
     activation: u64,
-    motion: &zipzi_core::document::MotionClip,
+    motion: &zipzi_core::document::MotionClipView,
     events: &[zipzi_rust::MotionEvent],
 ) -> Result<usize, Status> {
     use zipzi_eval::time::{canonical_tick, key_time};

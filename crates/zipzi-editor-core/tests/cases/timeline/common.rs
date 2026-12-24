@@ -4,7 +4,7 @@ use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     Canvas, Parameter, Part, Vec2,
     document::{
-        CdiParameterEntry, CdiParameterGroup, MotionClip, MotionEvent, MotionKey, MotionPoint,
+        CdiParameterEntry, CdiParameterGroup, MotionClipView, MotionEvent, MotionKey, MotionPoint,
         MotionSegment, MotionTrack, MotionTrackTarget,
     },
 };
@@ -140,7 +140,8 @@ pub(super) fn fixture(
             fade_out: None,
             extensions: Default::default(),
         });
-        edit.create_motion(MotionClip {
+        edit.create_motion(MotionClipView {
+            execution_order: Vec::new(),
             track_order: Vec::new(),
             id: id(4),
             name: "Fixture".into(),

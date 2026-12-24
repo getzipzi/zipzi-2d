@@ -1,5 +1,5 @@
 //! Native features without a Cubism model or motion representation.
-use crate::document::{MotionClip, MotionTrackView};
+use crate::document::{MotionClipView, MotionTrackView};
 use crate::skeleton::Channel;
 use crate::state::DocumentState;
 
@@ -75,7 +75,7 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
     issues
 }
 
-pub fn motion_blockers(clip: &MotionClip) -> Vec<Blocker<'_>> {
+pub fn motion_blockers(clip: &MotionClipView) -> Vec<Blocker<'_>> {
     let mut issues = Vec::new();
     for track in clip.all_tracks() {
         if track.keys().len() == 0 {

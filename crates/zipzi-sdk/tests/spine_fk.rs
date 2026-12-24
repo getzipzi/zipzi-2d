@@ -10,11 +10,11 @@ use zipzi_project::ResourceStore;
 fn sampled_slot_keys_preserve_clamped_bezier_playback_and_can_be_retimed() {
     use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionKeyMove, MotionKeyRef};
     use zipzi_core::{
-        document::{MotionClip, MotionPoint},
+        document::{MotionClipView, MotionPoint},
         skeleton::{ScalarTrack, SlotColorChannel},
     };
 
-    fn track(clip: &MotionClip, channel: SlotColorChannel) -> &ScalarTrack {
+    fn track(clip: &MotionClipView, channel: SlotColorChannel) -> &ScalarTrack {
         clip.skeletal
             .as_ref()
             .unwrap()

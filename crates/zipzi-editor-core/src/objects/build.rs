@@ -391,7 +391,7 @@ impl ObjectIndex {
         }
     }
 
-    pub(super) fn motion_rows(m: &Model, x: &zipzi_core::document::MotionClip) -> Self {
+    pub(super) fn motion_rows(m: &Model, x: &zipzi_core::document::MotionClipView) -> Self {
         let mut rows = Self::default();
         let id = &x.id;
         let clip_id: Arc<str> = Arc::from(id.as_str());

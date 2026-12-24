@@ -175,6 +175,79 @@ def listen(session):
 
 
 class AnimationCases:
+    def test_mixed_clip_execution_and_display_order(self):
+        from dataclasses import replace
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            actor = scene(session)
+            head = actor.bones["Head"]
+            eyes = actor.slots["Eyes"]
+            ids = tuple(str(uuid4()) for _ in range(4))
+            clip, bone, switch, opacity = ids
+            def numeric(track, key, contribution, sampling, value):
+                return v.TrackData(
+                    id=track, extensions={},
+                    binding=v.TrackBindingProperty(key=key, contribution=contribution),
+                    content=v.TrackContentNumeric(
+                        sampling=sampling, segments=(),
+                        initial=v.MotionKey(id=str(uuid4()), time=0, value=value),
+                    ),
+                )
+            rotation = numeric(
+                bone, v.PropertyKeyBone(bone=head.id, channel=v.BoneChannel.ROTATION),
+                v.Contribution.OFFSET, v.CurveSampling.SPINE, 12,
+            )
+            hide = v.TrackData(
+                id=switch, extensions={},
+                binding=v.TrackBindingProperty(
+                    key=v.PropertyKeySelection(member=v.StepTargetAttachment(slot=eyes.id)),
+                    contribution=v.Contribution.SELECTION,
+                ),
+                content=v.TrackContentAttachment(keys=(
+                    v.AttachmentKey(id=str(uuid4()), time=0, placeholder_id=None),
+                )),
+            )
+            alpha = numeric(
+                opacity, v.PropertyKeyModelOpacity(), v.Contribution.ABSOLUTE,
+                v.CurveSampling.STANDARD, 0.75,
+            )
+            mixed = v.MotionClip(
+                id=clip, name="Mixed", skeletal_binding="Rig", duration=1, fps=30,
+                looping=False, restricted_beziers=False, events=(),
+                tracks=(rotation, hide, alpha), track_order=(opacity, bone, switch),
+                extensions={}, meta_extensions={},
+            )
+            def read():
+                obj = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip)
+                return session.query(v.QueryObjects(addresses=(obj,))).records(v.MotionClip)[0]
+
+            with session.draft("Create mixed tracks") as draft:
+                draft.apply(v.CommandCreateMotion(value=mixed))
+            self.assertEqual(read(), mixed)
+            motion = session.model.motions.by_id(clip)
+            self.assertEqual(motion.track_data(motion.tracks), mixed.tracks)
+            address = v.ObjectAddress(kind=v.ObjectKind.MOTION_TRACK, id=switch)
+            self.assertEqual(session.query(v.QueryObjects(addresses=(address,))).records(v.TrackData), (hide,))
+            order = (switch, opacity, bone)
+            with session.draft("Display only") as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditReorderTracks(clip=clip, ids=order)))
+            self.assertEqual(read(), replace(mixed, track_order=order))
+            session.undo()
+            self.assertEqual(read(), mixed)
+            for invalid in (
+                replace(mixed, track_order=(opacity,)),
+                replace(mixed, skeletal_binding=None),
+                replace(mixed, tracks=(replace(rotation, fade_in=1), hide, alpha)),
+                replace(mixed, tracks=(replace(rotation, binding=alpha.binding), hide, alpha)),
+            ):
+                with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                    draft.apply(v.CommandPutMotion(value=invalid))
+                self.assertEqual(read(), mixed)
+            with session.draft("Empty binding") as draft:
+                draft.apply(v.CommandPutMotion(value=replace(mixed, tracks=(), track_order=())))
+            self.assertEqual(read().skeletal_binding, "Rig")
+
     def test_animation_track_data(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()

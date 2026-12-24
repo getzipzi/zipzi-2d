@@ -2,7 +2,7 @@
 use std::{fs, path::Path, sync::Arc};
 use zipzi_contract::kernel_commands::MeshBindTarget;
 use zipzi_core::{
-    document::{MotionClip, MotionCurve, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget},
+    document::{MotionClipView, MotionCurve, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget},
     skeleton::{
         Bone, BoneChannel, BoneLocal, ConstraintKind, PhysicsConfig, RigConstraint, ScaleYMode,
     },
@@ -606,7 +606,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             fade_out: None,
             extensions: Default::default(),
         });
-        c.create_motion(MotionClip {
+        c.create_motion(MotionClipView {
             id: id(90),
             name: format!("{case}_{mode}"),
             duration: if case == "X1" { 2.5 } else { 2. },
@@ -616,6 +616,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             fade_in: Some(0.),
             fade_out: Some(0.),
             tracks: tracks.into(),
+            execution_order: Vec::new(),
             track_order: vec![],
             events: Default::default(),
             extensions: Default::default(),

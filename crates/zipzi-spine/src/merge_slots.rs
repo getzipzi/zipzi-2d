@@ -2,7 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use zipzi_core::{
-    document::MotionClip,
+    document::MotionClipView,
     skeleton::{Skeleton, SlotMember},
     state::DocumentBuilder,
     Status,
@@ -11,7 +11,7 @@ use zipzi_core::{
 pub(super) fn merge(
     draft: &mut DocumentBuilder,
     rig: &mut Skeleton,
-    motions: &mut [MotionClip],
+    motions: &mut [MotionClipView],
 ) -> Result<(), Status> {
     if rig.members().any(|member| {
         member.control().is_some_and(|shape| {

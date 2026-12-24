@@ -61,7 +61,6 @@ record!(
     BlendShapeBinding,
     Glue,
     Offscreen,
-    MotionClip,
     BindingAxis,
     BindingSample,
     ConstraintSample,
@@ -73,7 +72,6 @@ record!(
     ExpressionEntry,
     MotionGroup,
     MotionRegistration,
-    MotionTrack,
     MotionKey,
     MotionEvent,
     PackageAttachment,
@@ -89,6 +87,22 @@ record!(
     Slot,
     RigConstraint
 );
+impl Record for zipzi_core::state::TrackUse {
+    fn id(&self) -> &str {
+        &self.application.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(&self.data().expect("direct motion track"), remaining)
+    }
+}
+impl Record for zipzi_core::state::MotionSource {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(&self.authoring_clip(), remaining)
+    }
+}
 impl Record for ExpressionAsset {
     fn id(&self) -> &str {
         &self.id
@@ -235,7 +249,7 @@ fn records(
         ObjectKind::Glue => ordered!(glue_order, glue),
         ObjectKind::Offscreen => ordered!(offscreen_order, offscreen),
         ObjectKind::Expression => ordered!(expression_order, expression),
-        ObjectKind::Motion => ordered!(motion_order, motion),
+        ObjectKind::Motion => ordered!(motion_order, motion_source),
         ObjectKind::BindingAxis => iter!(s
             .binding_order()
             .iter()
@@ -339,16 +353,11 @@ fn records(
             .iter()
             .flat_map(|v| v.entries.iter())
             .chain(s.motion_roots().iter())),
-        ObjectKind::MotionTrack => Box::new(
-            motion::clips(s)
-                .flat_map(|clip| {
-                    clip.all_tracks().map(|track| match track {
-                        MotionTrackView::Curve(curve) => QueryRecord::Stored(curve),
-                        _ => QueryRecord::Track(&clip.id, track),
-                    })
-                })
-                .skip(offset),
-        ),
+        ObjectKind::MotionTrack => iter!(s
+            .motion_order()
+            .iter()
+            .filter_map(|id| s.motion_source(id))
+            .flat_map(|source| source.tracks.iter())),
         ObjectKind::MotionKey => Box::new(
             motion::clips(s)
                 .flat_map(|clip| clip.all_tracks())
@@ -418,7 +427,13 @@ fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<Qu
         ObjectKind::Glue => s.glue(id).map(|r| r as &dyn Record),
         ObjectKind::Offscreen => s.offscreen(id).map(|r| r as &dyn Record),
         ObjectKind::Expression => s.expression(id).map(|r| r as &dyn Record),
-        ObjectKind::Motion => s.motion(id).map(|r| r as &dyn Record),
+        ObjectKind::MotionTrack => s
+            .motion_order()
+            .iter()
+            .filter_map(|clip| s.motion_source(clip))
+            .find_map(|s| s.tracks.get(id))
+            .map(|t| t as &dyn Record),
+        ObjectKind::Motion => s.motion_source(id).map(|r| r as &dyn Record),
         ObjectKind::ControlShape => s
             .slot_member(id)
             .map(|(_, member)| member)
@@ -546,9 +561,10 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
-        Query::FunctionTableReaders { binding, output } => {
-            bounded(&s.mesh_table_readers(&binding, output.as_deref())?, &mut remaining)?
-        }
+        Query::FunctionTableReaders { binding, output } => bounded(
+            &s.mesh_table_readers(&binding, output.as_deref())?,
+            &mut remaining,
+        )?,
         Query::FunctionProperties {
             parameter,
             motion,
@@ -597,7 +613,7 @@ pub(crate) fn read(
             offset,
             limit,
         } => {
-            let clips: Box<dyn Iterator<Item = &MotionClip>> = match clip {
+            let clips: Box<dyn Iterator<Item = &MotionClipView>> = match clip {
                 Some(id) => Box::new(std::iter::once(motion::clip(s, &id)?)),
                 None => Box::new(motion::clips(s)),
             };

@@ -7,7 +7,7 @@ fn id(n: u32) -> String {
     format!("30000000-0000-4000-8000-{n:012x}")
 }
 
-fn clip() -> MotionClip {
+fn clip() -> MotionClipView {
     serde_json::from_value(json!({
         "id": id(100), "name": "Motion", "duration": 1., "fps": 30.,
         "looping": false, "restricted_beziers": false,
@@ -508,7 +508,7 @@ fn scoped_curve_checks_match_full_validation_for_shared_and_detached_segments() 
     let base = d.freeze().unwrap().state;
     let edit = base.builder();
     let original = base.motion(&id(100)).unwrap();
-    let check = |change: fn(&mut MotionClip), valid: bool| {
+    let check = |change: fn(&mut MotionClipView), valid: bool| {
         let mut candidate = original.clone();
         candidate.tracks[0].initial.value = 0.7;
         change(&mut candidate);

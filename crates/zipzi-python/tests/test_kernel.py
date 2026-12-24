@@ -283,12 +283,16 @@ class Values(unittest.TestCase):
         self.assertEqual(replace(request, function_target="strand").to_wire()["function_target"], "strand")
         self.assertIn("diagnostics", replace(view, diagnostics=v.ObservationDiagnostics()).to_wire())
 
-    def test_skeletal_timed_track_id_defaults_roundtrip(self):
-        track = v.SkeletalKeyTrackPhysicsResetKey(keys=(v.PhysicsResetKey(time=0.25),))
-        channels = v.SkeletalChannels(scalars=(), attachments=(), physics_resets={'spring': track})
-        self.assertEqual((track.id, track.keys[0].id), ('', ''))
-        self.assertEqual(channels.draw_order.keys, ())
-        self.assertEqual(v.SkeletalChannels.from_wire(channels.to_wire()), channels)
+    def test_timed_track_roundtrip(self):
+        track = v.TrackData(
+            id=str(uuid4()), binding=v.TrackBindingPhysicsReset(constraint="spring"),
+            content=v.TrackContentPhysicsReset(keys=(v.PhysicsResetKey(time=0.25),)),
+            extensions={},
+        )
+        self.assertEqual(track.content.keys[0].id, "")
+        self.assertEqual(v.TrackData.from_wire(track.to_wire()), track)
+        empty = replace(track, binding=v.TrackBindingDrawOrder(), content=v.TrackContentDrawOrder(keys=()))
+        self.assertEqual(v.TrackData.from_wire(empty.to_wire()), empty)
 
     def test_snapshot_records_decode_values_and_reject_non_object_queries(self):
         source = v.QuerySourcePublished(value=v.Version(session=str(uuid4()), generation=0, revision=0))
@@ -356,13 +360,13 @@ class Lifecycle(AnimationCases, ObservationCases):
                 return session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)[0]
             self.assertEqual(len(scope["results"]), 5)
             before = read()
-            track, = before.skeletal.channels.scalars
+            track, = before.tracks
             self.assertEqual(track.id, scope["track_id"])
-            self.assertEqual(track.target, bone)
-            self.assertEqual(track.curve.initial, v.MotionPoint(time=0, value=0))
-            segment, = track.curve.segments
-            self.assertEqual(segment.end, v.MotionPoint(time=1, value=20))
-            self.assertEqual(segment.spine_bezier, (
+            self.assertEqual(track.binding.key.bone, bone)
+            self.assertEqual((track.content.initial.time, track.content.initial.value), (0, 0))
+            segment, = track.content.segments
+            self.assertEqual((segment.end.time, segment.end.value), (1, 20))
+            self.assertEqual((segment.curve.control1, segment.curve.control2), (
                 v.MotionPoint(time=.25, value=2), v.MotionPoint(time=.75, value=18)))
             end = scope["end"]
 
@@ -376,8 +380,9 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(read(), before)
             with session.draft() as draft:
                 self.assertEqual(len(draft.apply(*handles(.75))), 2)
-            current = read().skeletal.channels.scalars[0]
-            self.assertEqual([p.value for p in current.curve.segments[0].spine_bezier], [6, 16])
+            current = read().tracks[0]
+            curve = current.content.segments[0].curve
+            self.assertEqual([curve.control1.value, curve.control2.value], [6, 16])
             session.undo()
             self.assertEqual(read(), before)
 
@@ -1578,7 +1583,7 @@ class Lifecycle(AnimationCases, ObservationCases):
 
             def channels():
                 motion, = records(v.ObjectKind.MOTION, v.MotionClip)
-                return motion.skeletal.channels
+                return motion.tracks
 
             source, = records(v.ObjectKind.SKELETAL_CONSTRAINT, v.RigConstraint)
             motion, = records(v.ObjectKind.MOTION, v.MotionClip)
@@ -1599,14 +1604,14 @@ class Lifecycle(AnimationCases, ObservationCases):
                     v.CommandMotionCurve(clip=motion.id, edit=replace(reset,
                         track_id=str(uuid4()), key_id=str(uuid4()))))
             keyed = channels()
-            track, = (t for t in keyed.scalars if t.target == clone.id)
-            self.assertEqual((track.id, track.initial_key_id, track.curve.initial.value),
+            track, = (t for t in keyed if isinstance(t.binding, v.TrackBindingProperty) and t.binding.key == v.PropertyKeyConstraint(constraint=clone.id, channel=write.channel))
+            self.assertEqual((track.id, track.content.initial.id, track.content.initial.value),
                              (write.track_id, write.key_id, 0.75))
-            resets = keyed.physics_resets[clone.id]
-            self.assertEqual((resets.id, [key.id for key in resets.keys]), (reset.track_id, [reset.key_id]))
+            resets, = (t for t in keyed if t.binding == v.TrackBindingPhysicsReset(constraint=clone.id))
+            self.assertEqual((resets.id, [key.id for key in resets.content.keys]), (reset.track_id, [reset.key_id]))
             with session.draft('Remove the constraint and its keys') as draft:
                 draft.apply(v.CommandRig(edit=v.RigEditRemoveConstraint(id=clone.id, remove_references=True)))
-            self.assertEqual(channels(), motion.skeletal.channels)
+            self.assertEqual(channels(), motion.tracks)
             session.undo()
             self.assertEqual(channels(), keyed)
 
@@ -2715,9 +2720,9 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(session.query(root_query).value, detail)
 
             keyed, = records(v.ObjectKind.MOTION, v.MotionClip)
-            stretch = next(track for track in keyed.skeletal.channels.scalars if track.id == first.track_id)
-            self.assertEqual([s.end.value for s in stretch.curve.segments], [0, 0, 1])
-            self.assertTrue(all(s.stepped for s in stretch.curve.segments))
+            stretch = next(track for track in keyed.tracks if track.id == first.track_id)
+            self.assertEqual([s.end.value for s in stretch.content.segments], [0, 0, 1])
+            self.assertTrue(all(isinstance(s.curve, v.MotionCurveStepped) for s in stretch.content.segments))
             sample = v.SampleRequest(function_target=ik.id, input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
                 motions=((clip.id, 0),), physics=True), queries=(v.SpatialQueryBoneConstraints(),))
             with session.samples(sample) as job:
@@ -2807,8 +2812,8 @@ class Lifecycle(AnimationCases, ObservationCases):
                 v.ObjectAddress(kind=v.ObjectKind.MOTION, id=sample_clip),))).records(v.MotionClip)
             clip_id = str(uuid4())
             tracks = tuple(replace(motion.tracks[0], id=str(uuid4()),
-                target=v.MotionTrackTargetUnresolved(category="Parameter", runtime_id="missing"),
-                initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=()) for _ in range(2))
+                binding=v.TrackBindingUnresolved(category="Parameter", runtime_id="missing"),
+                content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=())) for _ in range(2))
             with session.draft() as draft:
                 draft.apply(v.CommandCreateMotion(value=replace(motion, id=clip_id, name="Imported motion",
                                                                 track_order=(), tracks=tracks)))
@@ -2832,9 +2837,9 @@ class Lifecycle(AnimationCases, ObservationCases):
             scene = v.MotionClip(
                 id=expression, name='Source pose', duration=0.25, fps=32,
                 looping=False, restricted_beziers=True, track_order=(track,),
-                tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter)),
-                    initial=v.MotionKey(id=key, time=0, value=0.5), segments=(), extensions={},
+                tracks=(v.TrackData(
+                    id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
+                    content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=key, time=0, value=0.5), segments=()), extensions={},
                 ),), events=(), extensions={'VendorLayout': {'row': 2}}, meta_extensions={},
             )
             value = v.ExpressionAsset(
@@ -2858,7 +2863,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             assert_payload(session, value, scene)
 
             updated_scene = replace(scene, tracks=(replace(scene.tracks[0],
-                initial=replace(scene.tracks[0].initial, value=0.75)),))
+                content=replace(scene.tracks[0].content, initial=replace(scene.tracks[0].content.initial, value=0.75))),))
             updated = replace(value, extensions={**value.extensions, source_key: updated_scene.to_wire()})
             with session.draft() as draft:
                 draft.apply(v.CommandPutExpression(value=updated))
@@ -2881,13 +2886,13 @@ class Lifecycle(AnimationCases, ObservationCases):
             original = v.MotionClip(
                 id=clip, name='Cropped motion', duration=1, fps=30, looping=False,
                 restricted_beziers=True, track_order=(track,), events=(), extensions={},
-                tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter)),
-                    initial=v.MotionKey(id=start, time=-0.25, value=0),
+                tracks=(v.TrackData(
+                    id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
+                    content=v.TrackContentNumeric(sampling=v.CurveSampling.STANDARD, initial=v.MotionKey(id=start, time=-0.25, value=0),
                     segments=(v.MotionSegment(
                         end=v.MotionKey(id=end, time=1.5, value=1), curve=v.MotionCurveLinear(),
                         frame_step=v.MotionFrameStepOff(),
-                    ),), extensions={},
+                    ),)), extensions={},
                 ),),
                 meta_extensions={key: {'start': -0.25, 'end': 1.5}},
             )
@@ -2903,7 +2908,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                 draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditScaleTime(duration=2)))
             scaled = read()
             self.assertEqual(scaled.meta_extensions[key], {'start': -0.5, 'end': 3})
-            self.assertEqual((scaled.tracks[0].initial.time, scaled.tracks[0].segments[0].end.time), (-0.5, 3))
+            self.assertEqual((scaled.tracks[0].content.initial.time, scaled.tracks[0].content.segments[0].end.time), (-0.5, 3))
             session.undo()
             self.assertEqual(read(), original)
 
@@ -2923,27 +2928,27 @@ class Lifecycle(AnimationCases, ObservationCases):
                 return session.query(v.QueryObjects(addresses=(v.ObjectAddress(
                     kind=v.ObjectKind.MOTION, id=clip),))).records(v.MotionClip)[0]
             original = read(source).tracks[0]
-            key = v.MotionKeyRef(track_id=original.id, key_id=original.initial.id)
+            key = v.MotionKeyRef(track_id=original.id, key_id=original.content.initial.id)
             with session.draft() as draft:
                 draft.apply(v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditEasingPreset(
                     keys=(key,), preset=v.MotionEasingPreset.CUBIC_OUT)),
                     v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditFrameStep(
                     keys=(key,), frame_step=v.MotionFrameStepEveryFrames(frames=3))))
             captured = read(source).tracks[0]
-            interval, = captured.segments
+            interval, = captured.content.segments
             clip, track = str(uuid4()), str(uuid4())
             keys = tuple(v.MotionPasteKey(id=str(uuid4()), point=v.MotionPoint(time=k.time, value=k.value),
-                        incoming=incoming) for k, incoming in ((captured.initial, None), (interval.end, interval)))
+                        incoming=incoming) for k, incoming in ((captured.content.initial, None), (interval.end, interval)))
             paste = v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditPasteKeys(
-                track=track, target=captured.target, time_offset=0.5, keys=keys))
+                track=track, target=v.MotionTrackTargetProperty(key=captured.binding.key), time_offset=0.5, keys=keys))
             with session.draft() as draft:
                 draft.apply(v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditMoveKeys(value=(
                     v.MotionKeyMove(key=key, point=v.MotionPoint(time=0, value=0)),))),
                     v.CommandMotion(edit=v.MotionEditCreate(id=clip, name='Copy', registration_id=str(uuid4()),
                         destination=v.MotionContainerRoot())), paste)
             result, = read(clip).tracks
-            self.assertEqual((result.initial.id, result.initial.value, result.initial.time), (keys[0].id, -20, 0.5))
-            end, = result.segments
+            self.assertEqual((result.content.initial.id, result.content.initial.value, result.content.initial.time), (keys[0].id, -20, 0.5))
+            end, = result.content.segments
             self.assertEqual((end.end.id, end.end.time, end.frame_step), (keys[1].id, 1.5, interval.frame_step))
             self.assertEqual(end.curve.preset, interval.curve.preset)
             self.assertAlmostEqual(end.curve.control1.time, interval.curve.control1.time + 0.5)
@@ -3160,7 +3165,7 @@ class Lifecycle(AnimationCases, ObservationCases):
             with session.draft("Shared key") as draft:
                 draft.apply(v.CommandMotionCurve(clip=idle, edit=v.MotionCurveEditInsertKey(
                     track=source, id=str(uuid4()), time=0.5, value=10)))
-            self.assertEqual(track(happy).segments[0].end.value, 10)
+            self.assertEqual(track(happy).content.segments[0].end.value, 10)
             with session.export(Path(directory) / 'runtime', v.ExportFormat.RUNTIME) as job:
                 receipt = job.wait(timeout=30)['receipt']
             self.assertTrue(any('shared curves' in note for note in receipt['notices']))
@@ -3168,13 +3173,13 @@ class Lifecycle(AnimationCases, ObservationCases):
                 draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditMakeIndependent(track=target)),
                             v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
                                 track=target, id=str(uuid4()), time=0.25, value=5)))
-            self.assertEqual((len(track(idle).segments), len(track(happy).segments)), (2, 3))
+            self.assertEqual((len(track(idle).content.segments), len(track(happy).content.segments)), (2, 3))
             session.undo()
-            self.assertEqual((len(track(idle).segments), len(track(happy).segments)), (2, 2))
+            self.assertEqual((len(track(idle).content.segments), len(track(happy).content.segments)), (2, 2))
             with session.draft("Shared again") as draft:
                 draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
                     track=target, id=str(uuid4()), time=0.25, value=4)))
-            self.assertEqual(track(idle).segments[0].end.value, 4)
+            self.assertEqual(track(idle).content.segments[0].end.value, 4)
 
     def test_motion_curve_modes_presets_steps_and_history_roundtrip(self):
         import math
@@ -3191,13 +3196,13 @@ class Lifecycle(AnimationCases, ObservationCases):
 
             original = read_clip()
             key = v.MotionKeyRef(track_id=original.tracks[0].id,
-                                 key_id=original.tracks[0].initial.id)
+                                 key_id=original.tracks[0].content.initial.id)
             with session.draft("Cubic Out on threes") as draft:
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditEasingPreset(
                     keys=(key,), preset=v.MotionEasingPreset.CUBIC_OUT)))
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditFrameStep(
                     keys=(key,), frame_step=v.MotionFrameStepEveryFrames(frames=3))))
-            curve = read_clip().tracks[0].segments[0]
+            curve = read_clip().tracks[0].content.segments[0]
             self.assertIsInstance(curve.curve, v.MotionCurveBezier)
             self.assertEqual(curve.curve.preset, v.MotionEasingPreset.CUBIC_OUT)
             self.assertEqual(curve.frame_step.frames, 3)
@@ -3212,11 +3217,11 @@ class Lifecycle(AnimationCases, ObservationCases):
             session.undo()
             self.assertEqual(read_clip(), original)
             session.redo()
-            self.assertEqual(read_clip().tracks[0].segments[0], curve)
+            self.assertEqual(read_clip().tracks[0].content.segments[0], curve)
             with session.draft("Auto Smooth") as draft:
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditInterpolation(
                     keys=(key,), kind=v.MotionInterpolation.AUTO_SMOOTH)))
-            automatic = read_clip().tracks[0].segments[0]
+            automatic = read_clip().tracks[0].content.segments[0]
             self.assertIsInstance(automatic.curve, v.MotionCurveAutoSmooth)
             self.assertEqual(automatic.frame_step.frames, 3)
             with tempfile.TemporaryDirectory(prefix='zipzi-curves-') as directory:
@@ -3947,8 +3952,8 @@ class Lifecycle(AnimationCases, ObservationCases):
                 )
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            deform = motion.skeletal.channels.deforms[mesh]
-            sample, = deform.keys
+            deform, = (t for t in motion.tracks if t.binding.key == v.PropertyKeyMeshGeometry(mesh=mesh))
+            sample, = deform.content.keys
             self.assertEqual((deform.id, sample.id), (track, key))
             self.assertEqual(sample.vertex_offsets, (v.MeshVertexOffset(vertex_id=42, offset=offset),))
 
@@ -4002,7 +4007,8 @@ class Lifecycle(AnimationCases, ObservationCases):
             self.assertEqual(geometry.skinning, binding)
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            sample, = motion.skeletal.channels.deforms[mesh].keys
+            deform, = (t for t in motion.tracks if t.binding.key == v.PropertyKeyMeshGeometry(mesh=mesh))
+            sample, = deform.content.keys
             self.assertEqual(sample.id, key)
             self.assertEqual(sample.influence_offsets, (v.MeshInfluenceOffset(
                 vertex_id=42, influence_id=82, offset=offset),))
@@ -4076,11 +4082,10 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         time=time, value=offset)))
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            self.assertEqual(motion.tracks, ())
-            channel, = motion.skeletal.channels.scalars
-            self.assertEqual((channel.id, channel.initial_key_id, channel.curve.initial.value), (track, first, 10))
-            segment, = channel.curve.segments
-            self.assertEqual((segment.key_id, segment.end.value), (second, 35))
+            channel, = motion.tracks
+            self.assertEqual((channel.id, channel.content.initial.id, channel.content.initial.value), (track, first, 10))
+            segment, = channel.content.segments
+            self.assertEqual((segment.end.id, segment.end.value), (second, 35))
 
     def test_author_and_reopen_bone_parameter_binding(self):
         with zipzi.local() as runtime, tempfile.TemporaryDirectory() as directory:

@@ -183,12 +183,10 @@ Use `sample_animation` for layered preview playback with activation times in sec
 Use `QueryMotionTracks` and `QueryMotionKeys` to discover authored key times.
 A final key has no outgoing interval. Imported sample-only intervals and locked
 tracks can reject conversion. Imported curves that fold back in time allow
-value edits at the existing control time. To read that time, query the clip by
-its `ObjectKind.MOTION` address with `QueryObjects` at the same source. Decode
-it with `.records(v.MotionClip)`. In `clip.skeletal.channels.scalars`, find the
-track by ID. In `track.curve.segments`, match `key_id` to the interval report's
-`end`. A Bézier segment's `spine_bezier[0]` and `spine_bezier[1]` hold the two
-`MotionPoint` controls with their authored times and values.
+value edits at the existing control time. To read that time, use
+`track.data().content.segments` on the same source. Match `segment.end.id`
+to the interval report's `end`. A Bézier segment's `segment.curve.control1`
+and `segment.curve.control2` hold the authored times and values.
 Easing presets and Frame Step apply
 to ordinary curves. The host reports its reason for a rejected bone edit.
 
@@ -363,8 +361,10 @@ one clip each share validation. Interpolation changes separate these runs.
 Each batch accepts up to 4,096 commands. Use multiple batches in one Draft
 for larger edits and publish once for a single undo step.
 
-When you own the entire animation, build `MotionClip.skeletal.channels.scalars`
-from complete `ScalarTrack` records and use
+When you own the entire animation, build `MotionClip.tracks` from
+complete `TrackData` records in execution order. Set `skeletal_binding` to the
+lookup name when a clip contains skeletal channels. Keep that name even when
+removing the last channel. Use
 `CommandCreateMotion(value=clip_record)` or
 `CommandPutMotion(value=clip_record)`. A full replacement must include all
 tracks, events and metadata you want to keep. To delete a clip and its

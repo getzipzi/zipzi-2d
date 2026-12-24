@@ -28,7 +28,7 @@ pub(super) trait EncodeModel {
     fn offscreen_order(&self) -> &[String];
     fn get_expression(&self, id: &str) -> Option<&ExpressionAsset>;
     fn expression_order(&self) -> &[String];
-    fn get_motion(&self, id: &str) -> Option<&MotionClip>;
+    fn get_motion(&self, id: &str) -> Option<&MotionClipView>;
     fn motion_order(&self) -> &[String];
     fn id(&self) -> &str;
     fn export_settings(&self) -> ExportSettings;
@@ -134,7 +134,7 @@ impl EncodeModel for StateProjection<'_> {
     fn expression_order(&self) -> &[String] {
         self.state.expression_order()
     }
-    fn get_motion(&self, id: &str) -> Option<&MotionClip> {
+    fn get_motion(&self, id: &str) -> Option<&MotionClipView> {
         self.state.motion(id)
     }
     fn motion_order(&self) -> &[String] {

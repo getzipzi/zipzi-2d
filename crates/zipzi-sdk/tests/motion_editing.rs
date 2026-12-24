@@ -10,7 +10,7 @@ use crate::{
 use zipzi_animation::MotionPreview;
 use zipzi_animation::{sample_motion_curve, CompiledCurve};
 use zipzi_core::document::{
-    MotionClip, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
 };
 use zipzi_core::{Canvas, Parameter, Vec2};
 
@@ -39,7 +39,8 @@ fn session() -> AuthoringSession {
             maximum: 2.,
             ..Default::default()
         })?;
-        e.create_motion(MotionClip {
+        e.create_motion(MotionClipView {
+            execution_order: Vec::new(),
             track_order: Vec::new(),
             id: id(3),
             name: "Motion".into(),
@@ -135,7 +136,7 @@ fn bezier_session(restricted: bool) -> AuthoringSession {
     s
 }
 
-fn samples(clip: &MotionClip) -> Vec<f32> {
+fn samples(clip: &MotionClipView) -> Vec<f32> {
     let curve = CompiledCurve::from_track(&clip.tracks[0], clip.fps);
     (0..=1000)
         .map(|i| sample_motion_curve(&curve, i as f32 / 1000., clip.restricted_beziers))

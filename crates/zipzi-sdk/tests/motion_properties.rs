@@ -1,5 +1,5 @@
 use zipzi_core::{
-    document::{MotionClip, MotionCurve, MotionKey, MotionSegment},
+    document::{MotionClipView, MotionCurve, MotionKey, MotionSegment},
     preview::PreviewState,
     state::PropertyPatch,
     ModelSetup,
@@ -18,7 +18,7 @@ fn fixture(source_range: bool) -> AuthoringSession {
         )
         .unwrap(),
     );
-    let mut clip: MotionClip = serde_json::from_value(serde_json::json!({
+    let mut clip: MotionClipView = serde_json::from_value(serde_json::json!({
         "id": id(2), "name": "Motion", "duration": 1., "fps": 30.,
         "looping": false, "restricted_beziers": true, "fade_in": null, "fade_out": null,
         "track_order": [], "tracks": [{"id": id(3), "target": {"kind": "property", "key": {"kind":"model_opacity"}},

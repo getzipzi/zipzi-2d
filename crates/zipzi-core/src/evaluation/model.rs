@@ -103,7 +103,7 @@ pub trait EvaluationModel {
     fn character_calls(&self) -> Option<&crate::state::DocumentState> {
         None
     }
-    fn slider_motion(&self, _id: &str) -> Option<&crate::document::MotionClip> {
+    fn slider_motion(&self, _id: &str) -> Option<&crate::document::MotionClipView> {
         None
     }
     fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
@@ -362,7 +362,7 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     fn rig_is_projection(&self) -> bool {
         true
     }
-    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
         self.get_motion(id)
     }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
@@ -469,7 +469,7 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
-    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
         self.motion(id)
     }
     fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
@@ -637,7 +637,7 @@ impl EvaluationModel for crate::state::DocumentState {
 // Preserve specialized lookups on the wrapped model as well as required methods.
 macro_rules! forward_evaluation_model {
     () => {
-        fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+        fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
             self.as_ref().slider_motion(id)
         }
         fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {

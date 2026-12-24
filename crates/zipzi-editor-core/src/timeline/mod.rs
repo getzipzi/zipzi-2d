@@ -341,7 +341,7 @@ pub(crate) struct TimelineClipState {
     pub projection: Arc<TimelineProjection>,
     pub visible: Arc<[TimelineRow]>,
     timeline_input_id: Option<zipzi_core::state::ContentId>,
-    clip: Arc<zipzi_core::document::MotionClip>,
+    clip: Arc<zipzi_core::document::MotionClipView>,
     unkeyed_object: Option<(crate::ObjectRef, String)>,
 }
 impl TimelineClipState {

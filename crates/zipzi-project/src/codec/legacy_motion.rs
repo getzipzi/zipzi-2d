@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zipzi_core::{
     document::{
-        MeshAppearanceChannel, MotionClip, MotionSegment, MotionTrack, MotionTrackTarget as M,
+        MeshAppearanceChannel, MotionClipView, MotionSegment, MotionTrack, MotionTrackTarget as M,
     },
     function::PropertyKey as K,
 };
@@ -164,8 +164,14 @@ pub(super) struct Clip<S = MotionSegment> {
     skeletal: Option<zipzi_core::skeleton::SkeletalMotion>,
 }
 
-impl<S: Into<MotionSegment>> From<Clip<S>> for MotionClip {
+impl<S: Into<MotionSegment>> From<Clip<S>> for MotionClipView {
     fn from(c: Clip<S>) -> Self {
+        let mut order = c.track_order;
+        if !order.is_empty() {
+            if let Some(s) = &c.skeletal {
+                order.extend(s.channels.tracks().map(|t| t.id().to_owned()));
+            }
+        }
         Self {
             id: c.id,
             name: c.name,
@@ -175,7 +181,8 @@ impl<S: Into<MotionSegment>> From<Clip<S>> for MotionClip {
             restricted_beziers: c.restricted_beziers,
             fade_in: c.fade_in,
             fade_out: c.fade_out,
-            track_order: c.track_order,
+            execution_order: Vec::new(),
+            track_order: order,
             tracks: c
                 .tracks
                 .into_iter()

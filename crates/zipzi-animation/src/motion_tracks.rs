@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use zipzi_contract::document::MeshAppearanceChannel;
 use zipzi_core::{
-    document::{MotionClip, MotionTrack, MOTION_EFFECT_GROUPS},
+    document::{MotionClipView, MotionTrack, MOTION_EFFECT_GROUPS},
     function::{PropertyKey as K, Target},
     state::DocumentState,
 };
@@ -43,7 +43,7 @@ pub(crate) fn motion_calls<'a>(
 
 pub(crate) fn apply_motion_tracks(
     document: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     time: f32,
     overrides: Option<&zipzi_core::function::Samples>,
     filter: Option<&crate::ClipFilter>,

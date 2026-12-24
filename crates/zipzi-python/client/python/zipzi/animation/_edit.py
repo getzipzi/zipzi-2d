@@ -366,7 +366,7 @@ class MotionBuilder:
         if self.fps <= 0 or f32(end) <= 0 or seconds(end, fps) <= 0:
             raise ValueError("Expected positive fps and end_frame")
         self._calls: dict[str, MotionCall] = {}
-        self._tracks: list[v.MotionTrack] = []
+        self._tracks: list[v.TrackData] = []
         self._extra: list[v.Command] = []
         self._targets: set[tuple[str, ...]] = set()
 
@@ -397,7 +397,7 @@ class MotionBuilder:
         ]
         id = _id()
         self._reserve(("parameter", parameter.id))
-        return self._curve_track(id, v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter.id)), first, rest)
+        return self._curve_track(id, v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter.id), contribution=v.Contribution.ABSOLUTE), first, rest)
 
     def mesh_appearance(
         self, mesh: Mesh, channel: v.MeshAppearanceChannel, keys: Mapping[float, float]
@@ -412,24 +412,27 @@ class MotionBuilder:
         self._reserve(("mesh_appearance", mesh.id, channel.value))
         self._edit._uses_mesh_properties = True
         return self._curve_track(
-            _id(), v.MotionTrackTargetProperty(key=v.PropertyKeyMeshAppearance(mesh=mesh.id, channel=channel)), first, rest
+            _id(), v.TrackBindingProperty(key=v.PropertyKeyMeshAppearance(mesh=mesh.id, channel=channel), contribution=v.Contribution.OFFSET), first, rest
         )
 
     def _curve_track(
-        self, id: str, target: v.MotionTrackTarget, first: v.MotionKey, rest: list[v.MotionKey]
+        self, id: str, binding: v.TrackBinding, first: v.MotionKey, rest: list[v.MotionKey]
     ) -> TrackRef:
         self._tracks.append(
-            v.MotionTrack(
+            v.TrackData(
                 id=id,
-                target=target,
-                initial=first,
-                segments=tuple(
-                    v.MotionSegment(
-                        end=k,
-                        curve=v.MotionCurveAutoSmooth(),
-                        frame_step=v.MotionFrameStepOff(),
-                    )
-                    for k in rest
+                binding=binding,
+                content=v.TrackContentNumeric(
+                    sampling=v.CurveSampling.STANDARD,
+                    initial=first,
+                    segments=tuple(
+                        v.MotionSegment(
+                            end=k,
+                            curve=v.MotionCurveAutoSmooth(),
+                            frame_step=v.MotionFrameStepOff(),
+                        )
+                        for k in rest
+                    ),
                 ),
                 fade_in=0,
                 fade_out=0,

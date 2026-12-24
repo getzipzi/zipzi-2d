@@ -480,7 +480,7 @@ fn viewport_playback_slider_plays_with_controls_hidden() {
 #[test]
 fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
     use zipzi_core::{
-        document::{MeshAppearanceChannel, MotionClip, MotionKey, MotionTrack, MotionTrackTarget},
+        document::{MeshAppearanceChannel, MotionClipView, MotionKey, MotionTrack, MotionTrackTarget},
         function::{FunctionArgument, FunctionEdit, FunctionValue, PropertyKey, Unit},
     };
     use zipzi_project::{ProjectIo, ResourceStore};
@@ -495,13 +495,14 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
         mesh: mesh.clone(),
         channel: MeshAppearanceChannel::Opacity,
     };
-    let parent = MotionClip {
+    let parent = MotionClipView {
         id: uuid(10),
         name: "parent".into(),
         fps: 30.,
         duration: 1.,
         looping: false,
         restricted_beziers: false,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: Default::default(),
         events: Default::default(),

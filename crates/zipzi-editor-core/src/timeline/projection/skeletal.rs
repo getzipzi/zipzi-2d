@@ -108,8 +108,8 @@ impl TimelineProjection {
 
     pub(super) fn update_skeletal_values(
         &mut self,
-        previous: &MotionClip,
-        next: &MotionClip,
+        previous: &MotionClipView,
+        next: &MotionClipView,
     ) -> Option<()> {
         let (old_c, new_c) = match (&previous.skeletal, &next.skeletal) {
             (None, None) => return Some(()),
@@ -184,7 +184,7 @@ impl TimelineProjection {
     pub(super) fn append_mesh_deforms(
         &mut self,
         model: &zipzi_core::state::DocumentState,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         properties: &[zipzi_core::state::PropertyDescriptor],
         deforms: &HashMap<&str, &SkeletalKeyTrack<DeformKey>>,
     ) {

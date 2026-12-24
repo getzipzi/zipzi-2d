@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
-    document::{ExpressionAsset, MotionClip, MotionEvent, MotionMetadata},
+    document::{ExpressionAsset, MotionClipView, MotionEvent, MotionMetadata},
     skeleton::{
         AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve,
         ScalarTrack, SequenceKey, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
@@ -121,8 +121,8 @@ impl<K> TargetTrack<K> {
 }
 
 #[cfg(test)]
-impl From<&MotionClip> for MotionWire {
-    fn from(clip: &MotionClip) -> Self {
+impl From<&MotionClipView> for MotionWire {
+    fn from(clip: &MotionClipView) -> Self {
         use zipzi_core::document::MotionTrackView;
         let tracks = clip
             .all_tracks()
@@ -153,7 +153,14 @@ impl From<&MotionClip> for MotionWire {
             restricted_beziers: clip.restricted_beziers,
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
-            track_order: clip.track_order.clone(),
+            track_order: if clip.track_order.is_empty() {
+                vec![]
+            } else {
+                clip.display_tracks()
+                    .into_iter()
+                    .map(|t| t.id.clone())
+                    .collect()
+            },
             tracks,
             events: clip.events.clone(),
             extensions: clip.extensions.clone(),
@@ -165,7 +172,7 @@ impl From<&MotionClip> for MotionWire {
     }
 }
 
-impl TryFrom<MotionWire> for MotionClip {
+impl TryFrom<MotionWire> for MotionClipView {
     type Error = String;
 
     fn try_from(wire: MotionWire) -> Result<Self, Self::Error> {
@@ -191,7 +198,13 @@ impl TryFrom<MotionWire> for MotionClip {
                 TrackWire::SourceDeform(t) => t.insert(&mut channels.source_deforms)?,
             }
         }
-        Ok(MotionClip {
+        let mut display = wire.track_order;
+        // Released files ordered ordinary curves only. The remaining rows
+        // followed the grouped playback channels regardless of wire position.
+        if !display.is_empty() {
+            display.extend(channels.tracks().map(|t| t.id().to_owned()));
+        }
+        Ok(MotionClipView {
             id: wire.id,
             name: wire.name,
             duration: wire.duration,
@@ -200,7 +213,8 @@ impl TryFrom<MotionWire> for MotionClip {
             restricted_beziers: wire.restricted_beziers,
             fade_in: wire.fade_in,
             fade_out: wire.fade_out,
-            track_order: wire.track_order,
+            execution_order: Vec::new(),
+            track_order: display,
             tracks: curves.into(),
             events: wire.events,
             extensions: wire.extensions,
@@ -233,7 +247,7 @@ pub(super) fn decode_expression(
     }
     ExpressionAsset::decode_payload(payload, |_, scene| {
         let wire: MotionWire = serde_json::from_value(scene).map_err(invalid)?;
-        MotionClip::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))
+        MotionClipView::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))
     })
 }
 

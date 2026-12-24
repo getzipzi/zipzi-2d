@@ -240,7 +240,50 @@ pub struct MotionClip {
     /// Display order only; tracks retain their execution order. Empty uses execution order.
     pub track_order: Vec<String>,
     /// Ordered persistent motion tracks; playback state is owned separately.
+    pub tracks: crate::SharedVec<TrackData>,
+    /// Ordered owned events in the motion clip; reading them does not advance playback.
+    pub events: crate::SharedVec<MotionEvent>,
+    /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
+    pub extensions: BTreeMap<String, Value>,
+    /// Owned opaque motion metadata fields preserved for format roundtrips.
+    pub meta_extensions: MotionMetadata,
+    /// Original runtime-ID namespace used to validate preservation of opaque imported fields.
+    pub opaque_source_ids: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Original imported-content hash used to detect unsupported changes to opaque fields.
+    pub opaque_source_content_hash: Option<String>,
+    /// Name used to resolve skeletal animation, retained even when the last track is removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeletal_binding: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Typed sampling and validation projection. Never serialized as a command or project.
+pub struct MotionClipView {
+    /// Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
+    pub id: String,
+    /// Human-readable display or registration name; distinct from persistent object identity.
+    pub name: String,
+    /// Motion playback duration in seconds; authoring keys may retain source-range provenance.
+    pub duration: f32,
+    /// Nominal motion frames per second, including the native loop-tail convention.
+    pub fps: f32,
+    /// Whether motion playback repeats after its duration.
+    pub looping: bool,
+    /// Whether motion Bezier export follows the restricted control-time convention.
+    pub restricted_beziers: bool,
+    /// Optional fade-in duration in seconds; None retains the format/runtime default.
+    pub fade_in: Option<f32>,
+    /// Optional fade-out duration in seconds; None retains the format/runtime default.
+    pub fade_out: Option<f32>,
+    /// Display order only; tracks retain their execution order. Empty uses execution order.
+    pub track_order: Vec<String>,
+    /// Ordered persistent motion tracks; playback state is owned separately.
     pub tracks: crate::SharedVec<MotionTrack>,
+    /// Direct call order when the sampling tables have grouped different track kinds.
+    #[serde(skip)]
+    pub execution_order: Vec<String>,
     /// Ordered owned events in the motion clip; reading them does not advance playback.
     pub events: crate::SharedVec<MotionEvent>,
     /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
@@ -257,7 +300,7 @@ pub struct MotionClip {
     pub skeletal: Option<crate::skeleton::SkeletalMotion>,
 }
 
-impl MotionClip {
+impl MotionClipView {
     /// One playback cycle in seconds, including a looping clip's final held frame.
     pub fn playback_period(&self) -> f32 {
         if self.looping {
@@ -321,7 +364,7 @@ pub struct MotionSourceRange {
 
 const SPINE_ZERO_DURATION: &str = "ZipziSpineZeroDuration";
 
-impl MotionClip {
+impl MotionClipView {
     pub fn runtime_meta_extensions(&self) -> BTreeMap<String, Value> {
         self.meta_extensions
             .opaque_fields()

@@ -2,7 +2,7 @@ use super::*;
 use crate::{AnimationSource, DocumentId, DocumentSession, Editor, MotionSelection};
 use anyhow::{Result, ensure};
 use std::borrow::Cow;
-use zipzi_core::document::{MotionClip, MotionEdit, MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::document::{MotionClipView, MotionEdit, MotionKey, MotionPoint, MotionTrack};
 use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_sdk::{MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, Version};
 
@@ -263,8 +263,8 @@ impl PreviewChange {
         self,
         projection: &TimelineProjection,
         model: &zipzi_core::state::DocumentState,
-        previous: &MotionClip,
-        next: &MotionClip,
+        previous: &MotionClipView,
+        next: &MotionClipView,
     ) -> Option<TimelineProjection> {
         match self {
             Self::AbsoluteWrite => projection
@@ -390,8 +390,8 @@ pub struct TimelineEdit {
     pub identity: TimelineCandidateIdentity,
     pub base_version: Version,
     pub local_time: f64,
-    pub candidate: zipzi_core::document::MotionClip,
-    original_candidate: zipzi_core::document::MotionClip,
+    pub candidate: zipzi_core::document::MotionClipView,
+    original_candidate: zipzi_core::document::MotionClipView,
     original_projection: Arc<TimelineProjection>,
     source: Arc<AnimationSource>,
     last_command: Option<TimelineCommand>,
@@ -403,7 +403,7 @@ pub struct TimelineEdit {
 
 #[derive(Default)]
 struct TimelineChanges {
-    replacement: Option<MotionClip>,
+    replacement: Option<MotionClipView>,
     curves: Vec<MotionCurveEdit>,
     motion: Option<MotionEdit>,
 }
@@ -529,7 +529,7 @@ impl TimelineEdit {
         &self,
         command: &TimelineCommand,
         snap: bool,
-        clip: &mut Cow<'_, MotionClip>,
+        clip: &mut Cow<'_, MotionClipView>,
         changes: &mut TimelineChanges,
     ) -> Result<()> {
         let TimelineChanges { curves, motion, .. } = changes;
@@ -1059,7 +1059,7 @@ impl TimelineEdit {
     fn write(
         &self,
         projection: &TimelineProjection,
-        clip: &mut Cow<'_, zipzi_core::document::MotionClip>,
+        clip: &mut Cow<'_, zipzi_core::document::MotionClipView>,
         curves: &mut Vec<MotionCurveEdit>,
         channel_id: &TimelineChannelId,
         track_id: Option<&str>,

@@ -716,7 +716,7 @@ fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication()
 
 #[test]
 fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
-    use zipzi_core::document::{DeletionRequest, DeletionTarget, MotionClip};
+    use zipzi_core::document::{DeletionRequest, DeletionTarget, MotionClipView};
     use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack, SkeletalChannels, SkeletalMotion};
     let mut input = setup();
     let rig = &mut input.skeletal;
@@ -727,7 +727,7 @@ fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
         unreachable!()
     };
     *timeline_source = Some(id(20));
-    input.motions.push(MotionClip {
+    input.motions.push(MotionClipView {
         id: id(52),
         name: "Equip".into(),
         duration: 1. / 30.,
@@ -736,6 +736,7 @@ fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
         restricted_beziers: false,
         fade_in: Some(0.),
         fade_out: Some(0.),
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: Default::default(),
         events: Default::default(),

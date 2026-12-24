@@ -1,7 +1,7 @@
 use super::*;
-use zipzi_core::document::MotionClip;
+use zipzi_core::document::MotionClipView;
 impl Commands<'_> {
-    pub fn create_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    pub fn create_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.run(|this| {
             if clip
                 .skeletal
@@ -13,7 +13,7 @@ impl Commands<'_> {
             this.builder.create_authored_motion(clip)
         })
     }
-    pub fn replace_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    pub fn replace_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.run(|this| {
             let previous = this
                 .builder

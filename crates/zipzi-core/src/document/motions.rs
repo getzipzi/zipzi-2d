@@ -99,11 +99,11 @@ impl MotionTrackEditing for MotionTrack {
     }
 }
 
-pub use zipzi_contract::document::{MotionClip, MotionSourceRange};
+pub use zipzi_contract::document::{MotionClipView, MotionSourceRange};
 pub trait MotionClipEditing {
     fn preserve_source_key_range(&mut self);
 }
-impl MotionClipEditing for MotionClip {
+impl MotionClipEditing for MotionClipView {
     fn preserve_source_key_range(&mut self) {
         let range = self.source_key_range();
         let start = self

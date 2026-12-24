@@ -61,7 +61,7 @@ fn with_metadata(value: Value) -> Vec<u8> {
 
 fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     let bytes = geometry(0, 0, 0);
     let mut input = decode_state(std::str::from_utf8(&bytes).unwrap())
@@ -73,7 +73,7 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
         id(next)
     };
     for clip in 0..clips {
-        input.motions.push(MotionClip {
+        input.motions.push(MotionClipView {
             id: identity(),
             name: format!("motion{clip}"),
             duration: keys as f32,
@@ -82,6 +82,7 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
             restricted_beziers: false,
             fade_in: None,
             fade_out: None,
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: (0..tracks)
                 .map(|_| MotionTrack {

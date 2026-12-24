@@ -428,7 +428,7 @@ pub fn animation_document_with_sound_bytes(
 ) -> anyhow::Result<(Document, TempDir)> {
     use zipzi_core::document::{
         AttachmentEdit, ExpressionAsset, ExpressionBlend, ExpressionEntry, ExpressionTarget,
-        MotionClip, MotionContainer, MotionEdit, MotionKey, MotionRegistration, MotionSegment,
+        MotionClipView, MotionContainer, MotionEdit, MotionKey, MotionRegistration, MotionSegment,
         MotionTrack, MotionTrackTarget, PackageAttachment,
     };
     let (mut doc, assets) = rectangle_document(true)?;
@@ -436,7 +436,8 @@ pub fn animation_document_with_sound_bytes(
     let mut session = open_fixture(&path)?;
     let parameter_id = session.snapshot().document().parameter_order()[0].clone();
     let clip = Uuid::new_v4().to_string();
-    let make_clip = |id: String, name: &str, looping: bool, duration: f32| MotionClip {
+    let make_clip = |id: String, name: &str, looping: bool, duration: f32| MotionClipView {
+        execution_order: Vec::new(),
         track_order: vec![],
         id,
         name: name.into(),
@@ -904,7 +905,7 @@ pub fn transfer_fixture(
 pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
     use std::sync::Arc;
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
+        MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
         MotionTrackTarget,
     };
     let (mut document, assets) = combined_animation_document()?;
@@ -978,7 +979,7 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
                 }
             })
             .collect();
-        edit.create_motion(MotionClip {
+        edit.create_motion(MotionClipView {
             id: id(),
             name: "Range".into(),
             duration: 2.,
@@ -987,6 +988,7 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
             restricted_beziers: false,
             fade_in: Some(0.5),
             fade_out: Some(0.5),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks,
             events: vec![MotionEvent {

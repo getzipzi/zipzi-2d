@@ -78,7 +78,7 @@ impl Model<'_> {
         self.content.glue_order
     }
 
-    pub fn get_motion(&self, id: &str) -> Option<&MotionClip> {
+    pub fn get_motion(&self, id: &str) -> Option<&MotionClipView> {
         self.content.motions.get(id)
     }
 

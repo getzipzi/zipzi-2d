@@ -57,8 +57,8 @@ fn positions(s: &AuthoringSession) -> Vec<Vec2> {
         .unwrap()
         .positions
 }
-fn clip() -> MotionClip {
-    MotionClip {
+fn clip() -> MotionClipView {
+    MotionClipView {
         id: id(100),
         name: "Motion".into(),
         duration: 1.,
@@ -67,6 +67,7 @@ fn clip() -> MotionClip {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![id(101), id(103)],
         tracks: vec![
             MotionTrack {

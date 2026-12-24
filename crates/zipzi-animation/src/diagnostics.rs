@@ -3,7 +3,7 @@ pub use zipzi_contract::animation::{
     AnimationIssue, AnimationIssueCode as Code, AnimationIssueScope as Scope,
 };
 use zipzi_core::{
-    document::{ExpressionTarget, MotionClip, MotionTrack},
+    document::{ExpressionTarget, MotionClipView, MotionTrack},
     state::{DocumentState, PhysicsDisabledReason, PhysicsTargetProjection, PoseDisabledReason},
     Status,
 };
@@ -11,7 +11,7 @@ use zipzi_core::{
 use zipzi_eval::motion::diagnostics::issue;
 pub(crate) fn motion_issue(
     d: &DocumentState,
-    c: &MotionClip,
+    c: &MotionClipView,
     t: &MotionTrack,
 ) -> Option<AnimationIssue> {
     zipzi_eval::motion::diagnostics::motion_issue(

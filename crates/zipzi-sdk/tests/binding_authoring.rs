@@ -49,7 +49,7 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
     let mut peer_binding = binding.clone();
     peer_binding.id = "00000000-0000-4000-8000-000000000422".into();
     peer_binding.mesh_id = peer.id.clone();
-    let clip: zipzi_core::document::MotionClip = serde_json::from_value(serde_json::json!({
+    let clip: zipzi_core::document::MotionClipView = serde_json::from_value(serde_json::json!({
         "id":"00000000-0000-4000-8000-000000000420", "name":"Motion", "duration":1., "fps":30.,
         "looping":false, "restricted_beziers":true, "fade_in":null, "fade_out":null,
         "track_order":[], "tracks":[], "events":[], "extensions":{}, "meta_extensions":{},

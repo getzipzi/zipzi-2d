@@ -29,8 +29,8 @@ fn mesh(n: u32) -> Mesh {
         ..Default::default()
     }
 }
-fn clip() -> MotionClip {
-    MotionClip {
+fn clip() -> MotionClipView {
+    MotionClipView {
         id: id(30),
         name: "motion".into(),
         duration: 1.,
@@ -39,6 +39,7 @@ fn clip() -> MotionClip {
         restricted_beziers: false,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
             id: id(31),

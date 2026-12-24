@@ -5,7 +5,7 @@ use zipzi_observe::{ModelRoi, Observer, PreparedObservationTextures, RenderReque
 
 enum Player<'a> {
     Clip {
-        clip: &'a zipzi_core::document::MotionClip,
+        clip: &'a zipzi_core::document::MotionClipView,
         preview: Box<MotionEditingPreview>,
     },
     Playback(Box<MotionPreview>),

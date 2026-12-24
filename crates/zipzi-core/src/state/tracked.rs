@@ -24,7 +24,7 @@ tracked_edits! {
     glues_mut, glues, Glue => Glue, FunctionRecord::edit;
     offscreens_mut, offscreens, Offscreen => Offscreen, FunctionRecord::edit;
     expressions_mut, expressions, Expression => ExpressionAsset, FunctionRecord::edit;
-    motions_mut, motions, Motion => MotionClip, FunctionRecord::edit;
+    motions_mut, motions, Motion => MotionClipView, FunctionRecord::edit;
 }
 
 impl DocumentBuilder {
@@ -79,7 +79,7 @@ impl DocumentBuilder {
         let removed = self.content.expressions.retain(|id, value| keep(id, value));
         self.track_removals(RecordDomain::Expression, removed);
     }
-    pub(super) fn retain_motions(&mut self, mut keep: impl FnMut(&str, &MotionClip) -> bool) {
+    pub(super) fn retain_motions(&mut self, mut keep: impl FnMut(&str, &MotionClipView) -> bool) {
         let removed = self.content.motions.retain(|id, value| keep(id, value));
         for id in &removed {
             self.write_function_mix(PropertyHost::Motion(id), None);

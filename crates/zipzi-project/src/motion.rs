@@ -6,7 +6,7 @@ use zipzi_core::document::MotionCurve;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zipzi_core::document::{
-    MotionClip, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+    MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
 };
 use zipzi_core::state::DocumentState;
 use zipzi_live2d::motion3::{
@@ -179,7 +179,7 @@ fn wire_segment(segment: &zipzi_animation::CompiledSegment) -> WireSegment {
     }
 }
 
-fn namespace(document: &DocumentState, clip: Option<&MotionClip>) -> BTreeMap<String, String> {
+fn namespace(document: &DocumentState, clip: Option<&MotionClipView>) -> BTreeMap<String, String> {
     let mut ids = BTreeMap::new();
     for id in document.parameter_order() {
         ids.insert(
@@ -214,7 +214,7 @@ fn namespace(document: &DocumentState, clip: Option<&MotionClip>) -> BTreeMap<St
     ids
 }
 
-fn content_hash(clip: &MotionClip) -> String {
+fn content_hash(clip: &MotionClipView) -> String {
     content_hash_with(clip, |track| {
         track
             .segments
@@ -226,7 +226,7 @@ fn content_hash(clip: &MotionClip) -> String {
 
 const V22_HASH_PREFIX: &str = "v22:";
 
-pub(crate) fn upgrade_v22_content_hash(clip: &mut MotionClip) {
+pub(crate) fn upgrade_v22_content_hash(clip: &mut MotionClipView) {
     let Some(stored) = clip.opaque_source_content_hash.take() else {
         return;
     };
@@ -239,7 +239,7 @@ pub(crate) fn upgrade_v22_content_hash(clip: &mut MotionClip) {
     });
 }
 
-fn v22_content_hash(clip: &MotionClip) -> String {
+fn v22_content_hash(clip: &MotionClipView) -> String {
     content_hash_with(clip, |track| {
         zipzi_animation::CompiledCurve::from_track(track, clip.fps)
             .segments
@@ -249,7 +249,7 @@ fn v22_content_hash(clip: &MotionClip) -> String {
     })
 }
 
-fn matches_content_hash(clip: &MotionClip) -> bool {
+fn matches_content_hash(clip: &MotionClipView) -> bool {
     let Some(stored) = clip.opaque_source_content_hash.as_deref() else {
         return false;
     };
@@ -281,7 +281,7 @@ fn matches_content_hash(clip: &MotionClip) -> bool {
 
 /// Native event fields used for motion3 provenance and workspace estimation.
 /// Keep the event fingerprint stable across all supported releases.
-struct Motion3SourceEvents<'a>(&'a MotionClip);
+struct Motion3SourceEvents<'a>(&'a MotionClipView);
 
 impl serde::Serialize for Motion3SourceEvents<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -302,7 +302,7 @@ impl serde::Serialize for Motion3SourceEvents<'_> {
 }
 
 fn content_hash_with<'a, S: serde::Serialize>(
-    clip: &'a MotionClip,
+    clip: &'a MotionClipView,
     segments: impl Fn(&'a MotionTrack) -> Vec<S>,
 ) -> String {
     // Key UUIDs are project identity, not unknown motion3 content. Replacing
@@ -367,7 +367,7 @@ pub(crate) fn decode_motion_clip(
     id: &str,
     name: &str,
     text: &str,
-) -> Result<(MotionClip, Vec<MotionDiagnostic>), MotionProjectError> {
+) -> Result<(MotionClipView, Vec<MotionDiagnostic>), MotionProjectError> {
     let wire = decode_motion3(text).map_err(|e| error(e.code, e.path, e.message))?;
     let mut diagnostics = Vec::new();
     if !wire.counts_match() {
@@ -472,7 +472,8 @@ pub(crate) fn decode_motion_clip(
             skeletal: None,
         })
         .collect();
-    let mut clip = MotionClip {
+    let mut clip = MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id.into(),
         name: name.into(),
@@ -640,7 +641,7 @@ fn group(target: MotionTarget) -> u8 {
 
 fn export_estimate(
     document: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
     document
@@ -716,7 +717,7 @@ pub fn export_motion3_with_summary(
 
 pub(crate) fn opaque_export_problems(
     document: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
 ) -> Vec<crate::OpaqueExportProblem> {
     use crate::OpaqueExportProblem as P;
     if !(clip.has_extensions()) {
@@ -734,7 +735,7 @@ pub(crate) fn opaque_export_problems(
 
 fn export_clip_motion3(
     document: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     limits: &MotionExportLimits,
 ) -> Result<MotionExport, MotionProjectError> {
     let mut estimate = export_estimate(document, clip, limits)?;
@@ -803,7 +804,7 @@ mod source_range_tests {
         duration: f32,
         restricted: bool,
     ) -> (WirePoint, Vec<WireSegment>) {
-        let clip: MotionClip = serde_json::from_value(serde_json::json!({
+        let clip: MotionClipView = serde_json::from_value(serde_json::json!({
             "id":"clip", "name":"test", "duration":duration, "fps":30., "looping":false,
             "restricted_beziers":restricted, "fade_in":null, "fade_out":null, "tracks":[track],
             "events":[], "track_order":[], "extensions":{},

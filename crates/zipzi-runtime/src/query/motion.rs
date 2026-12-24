@@ -4,7 +4,7 @@ use zipzi_contract::authoring::reports::{MotionSummary, MotionTrackKind, MotionT
 
 pub(super) enum QueryRecord<'a> {
     Stored(&'a dyn Record),
-    Summary(&'a MotionClip),
+    Summary(&'a MotionClipView),
     Track(&'a str, MotionTrackView<'a>),
     Key(MotionTrackView<'a>, usize, MotionKeyView<'a>),
 }
@@ -105,16 +105,16 @@ fn track_kind(track: MotionTrackView<'_>) -> MotionTrackKind {
     }
 }
 
-pub(super) fn clips(s: &DocumentState) -> impl Iterator<Item = &MotionClip> {
+pub(super) fn clips(s: &DocumentState) -> impl Iterator<Item = &MotionClipView> {
     s.motion_order().iter().filter_map(|id| s.motion(id))
 }
 
-pub(super) fn clip<'a>(s: &'a DocumentState, id: &str) -> Result<&'a MotionClip, Status> {
+pub(super) fn clip<'a>(s: &'a DocumentState, id: &str) -> Result<&'a MotionClipView, Status> {
     s.motion(id).ok_or_else(|| error("MISSING_MOTION", id))
 }
 
 pub(super) fn tracks(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     kind: Option<MotionTrackKind>,
 ) -> impl Iterator<Item = QueryRecord<'_>> {
     clip.all_tracks()
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn pages_exclude_oversized_deform_payloads_outside_the_selection() {
-        let clip: MotionClip = serde_json::from_value(json!({
+        let clip: MotionClipView = serde_json::from_value(json!({
             "id":"clip", "name":"clip", "duration":2, "fps":30, "looping":true,
             "restricted_beziers":false, "track_order":[], "tracks":[], "events":[],
             "extensions":{}, "meta_extensions":{},

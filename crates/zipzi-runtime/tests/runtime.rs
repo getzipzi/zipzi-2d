@@ -292,7 +292,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
     let draft = rt.begin_draft(editor, base).unwrap();
     let (draft, ()) = rt
         .batch(editor, draft, |commands| {
-            commands.create_motion(zipzi_core::document::MotionClip {
+            commands.create_motion(zipzi_core::document::MotionClipView {
                 id: id(3),
                 name: "After picker".into(),
                 duration: 1.,
@@ -301,6 +301,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
                 restricted_beziers: false,
                 fade_in: None,
                 fade_out: None,
+                execution_order: Vec::new(),
                 track_order: vec![],
                 tracks: Default::default(),
                 events: Default::default(),

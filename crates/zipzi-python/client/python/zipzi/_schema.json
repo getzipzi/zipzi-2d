@@ -831,46 +831,6 @@
       "transparent": false,
       "tuple": false
     },
-    "AttachmentTrack": {
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "slot",
-          "rust_name": "slot",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "AttachmentKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::AttachmentTrack",
-      "transparent": false,
-      "tuple": false
-    },
     "AutoEyeBlinkDef": {
       "doc": "Cubism automatic eye blink timing, in seconds. Playback owns the seed,\nnext deadline and current phase.",
       "fields": [
@@ -15434,7 +15394,7 @@
           "shape": {
             "item": {
               "kind": "ref",
-              "name": "MotionTrack"
+              "name": "TrackData"
             },
             "kind": "sequence"
           },
@@ -15508,13 +15468,12 @@
         },
         {
           "default": null,
-          "doc": "Skeletal animation channels owned by this clip.",
-          "name": "skeletal",
-          "rust_name": "skeletal",
+          "doc": "Name used to resolve skeletal animation, retained even when the last track is removed.",
+          "name": "skeletal_binding",
+          "rust_name": "skeletal_binding",
           "shape": {
             "item": {
-              "kind": "ref",
-              "name": "SkeletalMotion"
+              "kind": "string"
             },
             "kind": "optional"
           },
@@ -18385,98 +18344,6 @@
           "rust_name": "Frames"
         }
       ]
-    },
-    "MotionTrack": {
-      "doc": "Ordered motion curve targeting one channel, with persistent key identities.",
-      "fields": [
-        {
-          "doc": "Stable identity in the owning authoring domain; exported metadata IDs retain their source text.",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Typed target reference; unresolved imported runtime labels remain explicit.",
-          "name": "target",
-          "rust_name": "target",
-          "shape": {
-            "kind": "ref",
-            "name": "MotionTrackTarget"
-          },
-          "skip": false
-        },
-        {
-          "doc": "First persistent key of the track; following segment endpoints carry their own key IDs.",
-          "name": "initial",
-          "rust_name": "initial",
-          "shape": {
-            "kind": "ref",
-            "name": "MotionKey"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Ordered interpolation segments after the initial key, with stable endpoint identities.",
-          "name": "segments",
-          "rust_name": "segments",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "ref",
-                "name": "MotionSegment"
-              },
-              "kind": "sequence"
-            },
-            "kind": "shared"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional fade-in duration in seconds; None retains the format/runtime default.",
-          "name": "fade_in",
-          "rust_name": "fade_in",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Optional fade-out duration in seconds; None retains the format/runtime default.",
-          "name": "fade_out",
-          "rust_name": "fade_out",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.",
-          "name": "extensions",
-          "rust_name": "extensions",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "json"
-            }
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::document::MotionTrack",
-      "transparent": false,
-      "tuple": false
     },
     "MotionTrackKind": {
       "content": null,
@@ -31145,63 +31012,6 @@
       "transparent": false,
       "tuple": false
     },
-    "ScalarTrack": {
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "default": "",
-          "doc": "",
-          "name": "initial_key_id",
-          "rust_name": "initial_key_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "target",
-          "rust_name": "target",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "channel",
-          "rust_name": "channel",
-          "shape": {
-            "kind": "ref",
-            "name": "Channel"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "curve",
-          "rust_name": "curve",
-          "shape": {
-            "kind": "ref",
-            "name": "ScalarCurve"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::ScalarTrack",
-      "transparent": false,
-      "tuple": false
-    },
     "ScaleYMode": {
       "content": null,
       "doc": "Response of the Y scale to constrained stretching along X.",
@@ -34210,124 +34020,6 @@
         }
       ]
     },
-    "SkeletalChannels": {
-      "fields": [
-        {
-          "default": {},
-          "doc": "",
-          "name": "physics_resets",
-          "rust_name": "physics_resets",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "ref",
-              "name": "SkeletalKeyTrackPhysicsResetKey"
-            }
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "scalars",
-          "rust_name": "scalars",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "ScalarTrack"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "attachments",
-          "rust_name": "attachments",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "AttachmentTrack"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "default": {
-            "id": "",
-            "keys": []
-          },
-          "doc": "",
-          "name": "draw_order",
-          "rust_name": "draw_order",
-          "shape": {
-            "kind": "ref",
-            "name": "SkeletalKeyTrackDrawOrderKey"
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "",
-          "name": "sequences",
-          "rust_name": "sequences",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "ref",
-              "name": "SkeletalKeyTrackSequenceKey"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "",
-          "name": "warps",
-          "rust_name": "warps",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "ref",
-              "name": "SkeletalKeyTrackWarpKey"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "",
-          "name": "deforms",
-          "rust_name": "deforms",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "ref",
-              "name": "SkeletalKeyTrackDeformKey"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.",
-          "name": "source_deforms",
-          "rust_name": "source_deforms",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "ref",
-              "name": "SkeletalKeyTrackDeformKey"
-            }
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalChannels",
-      "transparent": false,
-      "tuple": false
-    },
     "SkeletalEventPayload": {
       "fields": [
         {
@@ -34422,197 +34114,6 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::animation::SkeletalEventPayload",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalKeyTrackDeformKey": {
-      "doc": "A time-ordered track with authored key identities.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "DeformKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::DeformKey>",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalKeyTrackDrawOrderKey": {
-      "doc": "A time-ordered track with authored key identities.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "DrawOrderKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::DrawOrderKey>",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalKeyTrackPhysicsResetKey": {
-      "doc": "A time-ordered track with authored key identities.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "PhysicsResetKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::PhysicsResetKey>",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalKeyTrackSequenceKey": {
-      "doc": "A time-ordered track with authored key identities.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "SequenceKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::SequenceKey>",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalKeyTrackWarpKey": {
-      "doc": "A time-ordered track with authored key identities.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "",
-          "name": "id",
-          "rust_name": "id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "WarpKey"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalKeyTrack<zipzi_contract::skeleton::animation::WarpKey>",
-      "transparent": false,
-      "tuple": false
-    },
-    "SkeletalMotion": {
-      "doc": "Skeletal channels owned by one MotionClip. The binding name preserves lookup\nof imported clips even after changing their display name.",
-      "fields": [
-        {
-          "doc": "",
-          "name": "binding_name",
-          "rust_name": "binding_name",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "doc": "",
-          "name": "channels",
-          "rust_name": "channels",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "SkeletalChannels"
-            },
-            "kind": "shared"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::skeleton::animation::SkeletalMotion",
       "transparent": false,
       "tuple": false
     },

@@ -47,7 +47,7 @@ impl AnimationSession {
     pub fn result_playback_position(&self) -> Option<&zipzi_animation::MotionPlaybackPosition> {
         self.result_position.as_ref()
     }
-    pub(super) fn result_loop_index(&self, clip: &zipzi_core::document::MotionClip) -> u64 {
+    pub(super) fn result_loop_index(&self, clip: &zipzi_core::document::MotionClipView) -> u64 {
         self.result_position
             .as_ref()
             .filter(|position| clip.looping && position.motion_id == clip.id)

@@ -13,7 +13,7 @@ use zipzi_eval::{
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 
 use zipzi_core::{
-    document::{MotionClip, MotionTrack},
+    document::{MotionClipView, MotionTrack},
     state::DocumentState,
 };
 #[derive(Clone)]
@@ -403,7 +403,7 @@ impl MotionRuntime {
     }
 }
 
-fn sample_track(track: &MotionTrack, curve: &CompiledCurve, time: f32, clip: &MotionClip) -> f32 {
+fn sample_track(track: &MotionTrack, curve: &CompiledCurve, time: f32, clip: &MotionClipView) -> f32 {
     zipzi_eval::motion::sample_track(
         track,
         curve,

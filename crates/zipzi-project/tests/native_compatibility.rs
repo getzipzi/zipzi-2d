@@ -1139,6 +1139,18 @@ fn v47_mixed_tracks_save_as_functions_and_reopen_with_stable_ids() {
     motion["track_order"] = json!([motion["tracks"][1]["id"], motion["tracks"][0]["id"]]);
     let loaded = load_native_with_resources(&replace_project_json(&bytes, &legacy)).unwrap();
     let before = loaded.document.motion(motion_id).unwrap();
+    let mut expected: Vec<String> =
+        serde_json::from_value(legacy["document"]["motions"][0]["track_order"].clone()).unwrap();
+    expected.extend(
+        before
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .tracks()
+            .map(|t| t.id().to_owned()),
+    );
+    assert_eq!(before.track_order, expected);
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
     let current = legacy_wire::v48(&saved);
     let motion = &current["document"]["motions"][0];

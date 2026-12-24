@@ -16,7 +16,7 @@ pub(super) struct RangePlayback {
     sdk_cycle: u64,
     include_first: bool,
     events: RangeEventIndex,
-    pub clip: Arc<zipzi_core::document::MotionClip>,
+    pub clip: Arc<zipzi_core::document::MotionClipView>,
 }
 
 impl RangePlayback {
@@ -25,7 +25,7 @@ impl RangePlayback {
         head: f32,
         sdk_cycle: u64,
         resume: bool,
-        clip: Arc<zipzi_core::document::MotionClip>,
+        clip: Arc<zipzi_core::document::MotionClipView>,
     ) -> Result<Self> {
         let start = bounds.start as f32;
         let end = bounds.end as f32;
@@ -115,7 +115,7 @@ impl AnimationSession {
     pub(super) fn prepare_range_playback(
         &self,
         bounds: TimelineLoopRange,
-        clip: Arc<zipzi_core::document::MotionClip>,
+        clip: Arc<zipzi_core::document::MotionClipView>,
         resume: bool,
     ) -> Result<(RangePlayback, f32)> {
         let sdk_cycle = self

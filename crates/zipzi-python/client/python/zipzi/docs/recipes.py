@@ -544,13 +544,19 @@ def create_linear_motion(session: zipzi.Session, parameter_id: str) -> str:
     Clip and track fades are zero so the curve is visible without blending.
     """
     clip_id, track_id, first_key, last_key = (str(uuid4()) for _ in range(4))
-    track = v.MotionTrack(
+    track = v.TrackData(
         id=track_id,
-        target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=parameter_id)),
-        initial=v.MotionKey(id=first_key, time=0, value=-20),
-        segments=(
-            v.MotionSegment(end=v.MotionKey(id=last_key, time=1, value=20),
-                            curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff()),
+        binding=v.TrackBindingProperty(
+            key=v.PropertyKeyParameter(parameter=parameter_id),
+            contribution=v.Contribution.ABSOLUTE,
+        ),
+        content=v.TrackContentNumeric(
+            sampling=v.CurveSampling.STANDARD,
+            initial=v.MotionKey(id=first_key, time=0, value=-20),
+            segments=(
+                v.MotionSegment(end=v.MotionKey(id=last_key, time=1, value=20),
+                                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff()),
+            ),
         ),
         fade_in=0,
         fade_out=0,

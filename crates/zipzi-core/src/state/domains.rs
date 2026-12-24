@@ -19,7 +19,7 @@ pub struct OwnedDocument {
     pub glues: Vec<Glue>,
     pub offscreens: Vec<Offscreen>,
     pub expressions: Vec<ExpressionAsset>,
-    pub motions: Vec<MotionClip>,
+    pub motions: Vec<MotionClipView>,
     pub skeletal: crate::skeleton::SkeletalRecords,
     pub draw_order_groups: Option<Vec<DrawOrderGroup>>,
     pub display_info: DisplayInfo,
@@ -118,7 +118,7 @@ impl DocumentState {
         }
         Ok(builder.freeze_inner(FreezeMode::Load)?.state)
     }
-    pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClip>> {
+    pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClipView>> {
         Some(self.content.motions.get(id)?.view().clone())
     }
 
@@ -150,7 +150,7 @@ macro_rules! record_reads {
 }
 record_reads! {
     expressions: ExpressionAsset => expression, expression_order;
-    motions: MotionClip => motion, motion_order;
+    motions: MotionClipView => motion, motion_order;
 }
 
 document_reads! {
@@ -426,7 +426,7 @@ record_domains! {
 record_writes!(
     pub(super),
     motions,
-    MotionClip,
+    MotionClipView,
     Motion,
     create_motion_record,
     replace_motion_record,

@@ -257,33 +257,34 @@
         "looping": false,
         "restricted_beziers": false,
         "track_order": [],
-        "tracks": [],
+        "tracks": [
+          {
+            "id": "12345678-0000-4000-8000-000000000009",
+            "binding": {
+              "kind": "source_deform",
+              "attachment": "12345678-0000-4000-8000-000000000004"
+            },
+            "content": {
+              "kind": "source_deform",
+              "keys": [
+                {
+                  "id": "12345678-0000-4000-8000-00000000000a",
+                  "time": 0,
+                  "offset": 0,
+                  "values": [
+                    1,
+                    0
+                  ]
+                }
+              ]
+            },
+            "extensions": {}
+          }
+        ],
         "events": [],
         "extensions": {},
         "meta_extensions": {},
-        "skeletal": {
-          "binding_name": "packed",
-          "channels": {
-            "scalars": [],
-            "attachments": [],
-            "source_deforms": {
-              "12345678-0000-4000-8000-000000000004": {
-                "id": "12345678-0000-4000-8000-000000000009",
-                "keys": [
-                  {
-                    "id": "12345678-0000-4000-8000-00000000000a",
-                    "time": 0,
-                    "offset": 0,
-                    "values": [
-                      1,
-                      0
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        }
+        "skeletal_binding": "packed"
       }
     }
   ]

@@ -4,7 +4,7 @@ use zipzi_animation::{
     motion_frame_step_boundary, sample_motion_curve, CompiledCurve, MotionPreview,
 };
 use zipzi_core::document::{
-    MotionClip, MotionCurve, MotionEasingPreset, MotionEvent, MotionFrameStep, MotionKey,
+    MotionClipView, MotionCurve, MotionEasingPreset, MotionEvent, MotionFrameStep, MotionKey,
     MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
 };
 use zipzi_project::{export_motion3_with_summary, preflight_motion3, MotionExportLimits};
@@ -17,7 +17,7 @@ fn key(time: f32, value: f32) -> MotionKey {
     }
 }
 
-fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClip {
+fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClipView {
     let track = MotionTrack {
         id: uuid::Uuid::new_v4().to_string(),
         target: MotionTrackTarget::Property {
@@ -40,7 +40,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
         fade_out: None,
         extensions: Default::default(),
     };
-    MotionClip {
+    MotionClipView {
         id: MOTION.into(),
         name: "Curves".into(),
         duration: segments.last().map_or(1., |s| s.0).max(0.1),
@@ -58,6 +58,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
             skeletal: None,
         }]
         .into(),
+        execution_order: Vec::new(),
         track_order: vec![],
         extensions: Default::default(),
         meta_extensions: Default::default(),
@@ -67,7 +68,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
     }
 }
 
-fn state(clip: MotionClip) -> DocumentState {
+fn state(clip: MotionClipView) -> DocumentState {
     prepare(&document(), |b| b.create_authored_motion(clip))
 }
 

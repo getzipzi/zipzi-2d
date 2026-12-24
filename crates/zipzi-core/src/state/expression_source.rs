@@ -16,7 +16,7 @@ pub(crate) struct ExpressionSource {
     pub(super) registration: Registration,
     pub(crate) calls: Vec<Arc<Contribution>>,
     pub(crate) links: BTreeMap<String, crate::function::ExpressionCall>,
-    pub(super) scene: Option<Arc<FunctionRecord<MotionClip>>>,
+    pub(super) scene: Option<Arc<FunctionRecord<MotionClipView>>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -93,7 +93,7 @@ impl Contribution {
 impl ExpressionSource {
     pub(super) fn from_payload(
         fields: Payload,
-        scene: Option<Arc<FunctionRecord<MotionClip>>>,
+        scene: Option<Arc<FunctionRecord<MotionClipView>>>,
         previous: Option<&Self>,
     ) -> Self {
         let instance_id = format!("expression/{}", fields.id);

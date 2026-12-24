@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use zipzi_core::document::MotionClip;
+use zipzi_core::document::MotionClipView;
 use zipzi_core::state::{AssetContent, AssetRecord, OwnedDocument};
 use zipzi_core::types::{
     Appearance, BindingAxis, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
@@ -52,7 +52,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
 }
 
 pub(super) fn decode_wire<
-    M: TryInto<MotionClip, Error: std::fmt::Display>,
+    M: TryInto<MotionClipView, Error: std::fmt::Display>,
     G: Into<MeshWire>,
     B: Into<BlendShapeBindingWire>,
 >(

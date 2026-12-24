@@ -108,14 +108,14 @@ impl ObjectClipboard {
                 .into_iter()
                 .zip(fragment.child_ids().map(str::to_owned)),
         );
+        let order: Vec<_> = dest
+            .all_tracks()
+            .chain(fragment.all_tracks())
+            .map(|t| t.id().to_owned())
+            .collect();
         if !dest.track_order.is_empty() || !fragment.track_order.is_empty() {
-            if dest.track_order.is_empty() {
-                dest.track_order = dest.tracks.iter().map(|t| t.id.clone()).collect();
-            }
-            if fragment.track_order.is_empty() {
-                fragment.track_order = fragment.tracks.iter().map(|t| t.id.clone()).collect();
-            }
-            dest.track_order.extend(fragment.track_order);
+            dest.track_order = dest.display_track_ids();
+            dest.track_order.extend(fragment.display_track_ids());
         }
         dest.tracks.extend(fragment.tracks);
         if let Some(s) = fragment.skeletal {
@@ -156,6 +156,7 @@ impl ObjectClipboard {
                 dest.skeletal = Some(s);
             }
         }
+        dest.set_execution_order(order.into_iter());
         builder.replace_authored_motion(dest)
     }
 }

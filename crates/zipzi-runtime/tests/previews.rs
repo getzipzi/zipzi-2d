@@ -237,7 +237,7 @@ fn cancellation_before_result_installation_discards_a_completed_read() {
 }
 
 fn event_fixture(limits: RuntimeLimits, payload: usize) -> (Runtime, ClientId, Version) {
-    use zipzi_core::document::{MotionClip, MotionEvent};
+    use zipzi_core::document::{MotionClipView, MotionEvent};
     let mut rt = Runtime::new(limits);
     let c = rt.register_client().unwrap();
     let s = rt
@@ -248,7 +248,7 @@ fn event_fixture(limits: RuntimeLimits, payload: usize) -> (Runtime, ClientId, V
         .unwrap();
     let (draft, ()) = rt
         .batch(c, draft, |edit| {
-            edit.create_motion(MotionClip {
+            edit.create_motion(MotionClipView {
                 id: id(2),
                 name: "Events".into(),
                 duration: 1.,
@@ -257,6 +257,7 @@ fn event_fixture(limits: RuntimeLimits, payload: usize) -> (Runtime, ClientId, V
                 restricted_beziers: false,
                 fade_in: Some(1.),
                 fade_out: Some(1.),
+                execution_order: Vec::new(),
                 track_order: vec![],
                 tracks: vec![].into(),
                 events: vec![MotionEvent {

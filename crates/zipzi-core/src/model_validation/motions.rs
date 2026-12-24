@@ -1,16 +1,16 @@
 use super::*;
 use crate::document::MotionCurve;
 impl Model<'_> {
-    pub(crate) fn validate_motion(&self, clip: &MotionClip) -> Status {
+    pub(crate) fn validate_motion(&self, clip: &MotionClipView) -> Status {
         self.validate_motion_clip(clip, false, true, None)
     }
 
     /// The complete document has already checked all record and nested IDs.
-    pub(crate) fn validate_admitted_motion(&self, clip: &MotionClip) -> Status {
+    pub(crate) fn validate_admitted_motion(&self, clip: &MotionClipView) -> Status {
         self.validate_motion_clip(clip, true, true, None)
     }
 
-    pub(crate) fn validate_expression_source_scene(&self, clip: &MotionClip) -> Status {
+    pub(crate) fn validate_expression_source_scene(&self, clip: &MotionClipView) -> Status {
         self.validate_motion_clip(clip, false, false, None)
     }
 
@@ -18,8 +18,8 @@ impl Model<'_> {
     /// Reuse its segment checks only when all clip-wide inputs still agree.
     pub(crate) fn validate_motion_replacement(
         &self,
-        old: &MotionClip,
-        clip: &MotionClip,
+        old: &MotionClipView,
+        clip: &MotionClipView,
     ) -> Status {
         let reusable = old.duration == clip.duration
             && old.fps == clip.fps
@@ -30,10 +30,10 @@ impl Model<'_> {
 
     fn validate_motion_clip(
         &self,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         identities_validated: bool,
         require_unique_motion_name: bool,
-        admitted: Option<&MotionClip>,
+        admitted: Option<&MotionClipView>,
     ) -> Status {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.validate_motion");
@@ -81,9 +81,16 @@ impl Model<'_> {
             Err(status) => return status,
         };
         if !clip.track_order.is_empty()
-            && (clip.track_order.len() != clip.tracks.len()
-                || clip.track_order.iter().collect::<HashSet<_>>()
-                    != clip.tracks.iter().map(|t| &t.id).collect::<HashSet<_>>())
+            && (clip.track_order.len() != clip.grouped_tracks().count()
+                || clip
+                    .track_order
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<HashSet<_>>()
+                    != clip
+                        .grouped_tracks()
+                        .map(|t| t.id())
+                        .collect::<HashSet<_>>())
         {
             return Status::error("INVALID_TRACK_ORDER", &clip.id);
         }
@@ -355,7 +362,7 @@ pub(crate) fn validate_properties(
     Status::ok()
 }
 
-pub(crate) fn time_range(clip: &MotionClip, duration: f32) -> Result<(f32, f32), Status> {
+pub(crate) fn time_range(clip: &MotionClipView, duration: f32) -> Result<(f32, f32), Status> {
     let source_range = clip.source_key_range();
     if clip.meta_extensions.has_malformed_source_key_range()
         || source_range.is_some_and(|range| {

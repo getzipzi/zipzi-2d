@@ -290,10 +290,11 @@ fields! {
         id, function_id, time, name, track_order, tracks, event_stream, extensions, meta_extensions,
         opaque_source_ids, opaque_source_content_hash, skeletal_binding,
     ];
-    MotionClip => [
+    MotionClipView => [
         id,
         name,
         track_order,
+        execution_order,
         tracks,
         events,
         extensions,
@@ -956,10 +957,11 @@ pub(super) fn deletion_payload(
         }
         // Removing a track clones the clip's track list. Segment buffers
         // remain shared except when keys of a retained track are rewritten.
-        cost.add(size_of::<MotionClip>());
+        cost.add(size_of::<MotionClipView>());
         clip.id.retained(&mut cost);
         clip.name.retained(&mut cost);
         clip.track_order.retained(&mut cost);
+        clip.execution_order.retained(&mut cost);
         clip.events.retained(&mut cost);
         clip.extensions.retained(&mut cost);
         clip.meta_extensions.retained(&mut cost);

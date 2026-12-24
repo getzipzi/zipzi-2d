@@ -67,8 +67,8 @@ impl TrackUse {
     fn from_data(
         mut track: TrackData,
         private_owner: Option<&str>,
-        previous: Option<&Self>,
-    ) -> Self {
+        previous: Option<&Arc<Self>>,
+    ) -> Arc<Self> {
         let mut key_aliases = BTreeMap::new();
         if let Some(old) = previous.filter(|u| !u.key_aliases.is_empty()) {
             let by_alias: HashMap<_, _> = old
@@ -99,14 +99,33 @@ impl TrackUse {
                 weights: None,
             }
         });
-        let body = track
-            .content
-            .into_definition(previous.and_then(Self::curve));
-        let definition = match previous {
-            Some(old) if *old.definition == body => old.definition.clone(),
-            _ => Arc::new(body),
+        let definition = match (previous, &track.content) {
+            (
+                Some(old),
+                TrackContent::Numeric {
+                    sampling,
+                    initial,
+                    segments,
+                },
+            ) if old.curve().is_some_and(|curve| {
+                curve.sampling == *sampling
+                    && curve.initial == *initial
+                    && (Arc::ptr_eq(&curve.segments, segments) || curve.segments == *segments)
+            }) =>
+            {
+                old.definition.clone()
+            }
+            _ => {
+                let body = track
+                    .content
+                    .into_definition(previous.and_then(|u| u.curve()));
+                match previous {
+                    Some(old) if *old.definition == body => old.definition.clone(),
+                    _ => Arc::new(body),
+                }
+            }
         };
-        Self {
+        let next = Self {
             call,
             definition,
             key_aliases,
@@ -119,6 +138,19 @@ impl TrackUse {
             fade_in: track.fade_in,
             fade_out: track.fade_out,
             extensions: track.extensions,
+        };
+        match previous {
+            Some(old)
+                if Arc::ptr_eq(&old.definition, &next.definition)
+                    && old.application == next.application
+                    && old.key_aliases == next.key_aliases
+                    && old.fade_in == next.fade_in
+                    && old.fade_out == next.fade_out
+                    && old.extensions == next.extensions =>
+            {
+                old.clone()
+            }
+            _ => Arc::new(next),
         }
     }
 
@@ -227,70 +259,52 @@ impl MotionTracks {
 
     pub(super) fn from_tracks(
         tracks: SharedVec<MotionTrack>,
+        execution_order: &[String],
         channels: Option<Arc<SkeletalChannels>>,
         private_owner: Option<&str>,
         previous: Option<&Self>,
     ) -> Arc<Self> {
         let old = previous.into_iter().flat_map(|s| s.uses.iter());
         let by_id: HashMap<_, _> = old.clone().map(|u| (u.call.id.as_str(), u)).collect();
-        let surviving: std::collections::HashSet<_> = tracks.iter().map(|t| t.id.clone()).collect();
-        let mut standard = tracks.into_iter().map(|track| {
-            let prior = by_id
-                .get(track.id.as_str())
-                .copied()
-                .filter(|u| u.is_standard());
-            let next = TrackUse::from_data(track.into(), private_owner, prior.map(Arc::as_ref));
-            match prior {
-                Some(old) if **old == next => old.clone(),
-                _ => Arc::new(next),
-            }
-        });
+        let mut uses: Vec<_> = tracks
+            .into_iter()
+            .map(|track| {
+                let prior = by_id
+                    .get(track.id.as_str())
+                    .copied()
+                    .filter(|u| u.is_standard());
+                TrackUse::from_data(track.into(), private_owner, prior)
+            })
+            .collect();
         let reuse_channels = previous
             .and_then(|s| s.channels.get())
             .zip(channels.as_ref())
             .is_some_and(|(a, b)| Arc::ptr_eq(a, b));
-        // Projected channel maps have no execution order. Keep surviving
-        // calls in their slots and append new tracks in projection order.
-        let mut uses = Vec::with_capacity(by_id.len().max(standard.len()));
-        let mut pending = BTreeMap::new();
-        let mut added = Vec::new();
-        if !reuse_channels {
+        if reuse_channels {
+            uses.extend(old.filter(|u| !u.is_standard()).cloned());
+        } else {
             for track in channels.iter().flat_map(|s| s.tracks()) {
-                let old = by_id.get(track.id()).copied().filter(|u| !u.is_standard());
-                let usage = TrackUse::from_data(
+                let prior = by_id.get(track.id()).copied().filter(|u| !u.is_standard());
+                uses.push(TrackUse::from_data(
                     track.try_into().expect("validated channel"),
                     private_owner,
-                    old.map(Arc::as_ref),
-                );
-                if let Some(old) = old {
-                    let next = if **old == usage {
-                        old.clone()
-                    } else {
-                        Arc::new(usage)
-                    };
-                    if let Some(duplicate) = pending.insert(old.call.id.as_str(), next) {
-                        added.push(duplicate);
-                    }
-                } else {
-                    added.push(Arc::new(usage));
-                }
+                    prior,
+                ));
             }
         }
-        for u in old {
-            if u.is_standard() {
-                if surviving.contains(u.call.id.as_str()) {
-                    if let Some(next) = standard.next() {
-                        uses.push(next);
-                    }
-                }
-            } else if reuse_channels {
-                uses.push(u.clone());
-            } else if let Some(next) = pending.remove(u.call.id.as_str()) {
-                uses.push(next);
-            }
+        if !execution_order.is_empty() {
+            let positions: HashMap<_, _> = execution_order
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (id.as_str(), i))
+                .collect();
+            uses.sort_by_key(|u| {
+                positions
+                    .get(u.call.id.as_str())
+                    .copied()
+                    .unwrap_or(usize::MAX)
+            });
         }
-        uses.extend(standard);
-        uses.extend(added);
         let result = Self {
             uses,
             ..Default::default()
@@ -377,7 +391,7 @@ impl DocumentBuilder {
 
     fn install_motion_source(&mut self, source: MotionSource) -> Result<(), Status> {
         let id = source.id.clone();
-        let record: FunctionRecord<MotionClip> = FunctionRecord::Published {
+        let record: FunctionRecord<MotionClipView> = FunctionRecord::Published {
             source: Arc::new(source),
             view: OnceLock::new(),
         };
@@ -407,7 +421,7 @@ impl DocumentBuilder {
     /// changes once per definition before installing any of the candidates.
     pub(super) fn replace_linked_motions(
         &mut self,
-        clips: impl IntoIterator<Item = MotionClip>,
+        clips: impl IntoIterator<Item = MotionClipView>,
     ) -> Result<(), Status> {
         let mut changed = BTreeMap::new();
         let mut replacements = BTreeMap::new();

@@ -27,7 +27,7 @@ pub struct SkinExtension {
 #[derive(Clone, Debug)]
 pub(crate) struct MeshTopologyChanges {
     pub(crate) mesh: Mesh,
-    pub(crate) motions: Vec<MotionClip>,
+    pub(crate) motions: Vec<MotionClipView>,
     pub(crate) transfer: Option<(MeshTopologyTransfer, bool)>,
 }
 

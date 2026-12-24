@@ -3,7 +3,7 @@ use super::PreviewRefresh::Panels;
 use super::{PropertyEffect, PropertySpec, PropertyType, PropertyWrite};
 use crate::ObjectKind;
 use crate::PanelKind::{Assets, FunctionEditor};
-use zipzi_core::document::{MotionClip, MotionClipEditing};
+use zipzi_core::document::{MotionClipView, MotionClipEditing};
 
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Motion, "name", "name", PropertyType::Text);
@@ -55,7 +55,7 @@ pub const MIX_MODE: PropertySpec = PropertySpec::new(
 pub const FIELDS: &[PropertySpec] = &[NAME, DURATION, FPS, LOOPING, FADE_IN, FADE_OUT, MIX_MODE];
 
 /// Events and Spine's exported timelines need to fit inside the playback period.
-pub fn minimum_duration(clip: &MotionClip) -> f32 {
+pub fn minimum_duration(clip: &MotionClipView) -> f32 {
     let event_end = clip
         .preview_events()
         .map(|event| event.time)

@@ -1,10 +1,10 @@
 //! Per-clip object slots, track locations and Motion library fields.
 use super::*;
 use serde_json::{Value, json};
-use zipzi_core::document::{MotionClip, MotionKeyView, MotionTrack, MotionTrackView};
+use zipzi_core::document::{MotionClipView, MotionKeyView, MotionTrack, MotionTrackView};
 use zipzi_core::skeleton::SkeletalChannels;
 
-pub(super) fn motion_properties(clip: &MotionClip) -> Value {
+pub(super) fn motion_properties(clip: &MotionClipView) -> Value {
     json!({"name":clip.name,"duration":clip.duration,"fps":clip.fps,"looping":clip.looping,
         "fade_in":clip.fade_in,"fade_out":clip.fade_out,"events":clip.events,"extensions":clip.extensions})
 }
@@ -157,7 +157,7 @@ impl ObjectIndex {
         (key.id == object.id).then(|| key_properties(key))
     }
 
-    pub(crate) fn refresh_motion_clip(&mut self, model: &Model, before: &MotionClip) -> bool {
+    pub(crate) fn refresh_motion_clip(&mut self, model: &Model, before: &MotionClipView) -> bool {
         let Some(after) = model.motion(&before.id) else {
             return false;
         };
@@ -192,7 +192,7 @@ impl ObjectIndex {
             || self.refresh_motion_labels(model, &ObjectRef::new(ObjectKind::Motion, &after.id))
     }
 
-    fn refresh_motion_payload(&mut self, before: &MotionClip, after: &MotionClip) -> bool {
+    fn refresh_motion_payload(&mut self, before: &MotionClipView, after: &MotionClipView) -> bool {
         match (&before.skeletal, &after.skeletal) {
             (Some(old), Some(new))
                 if Arc::ptr_eq(&old.channels, &new.channels)

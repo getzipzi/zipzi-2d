@@ -186,7 +186,7 @@ impl Model<'_> {
                 }
             }
         }
-        let skeletal_refers = |clip: &MotionClip| {
+        let skeletal_refers = |clip: &MotionClipView| {
             clip.skeletal.as_ref().is_some_and(|motion| {
             motion.channels.tracks().any(|track| {
                 let mut found = false;

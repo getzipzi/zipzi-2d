@@ -1703,8 +1703,8 @@ fn mesh_frame_rechecks_positions_and_falls_back_for_changed_uvs() {
     }
 }
 
-fn deformation_clip() -> MotionClip {
-    let clip: MotionClip = serde_json::from_value(serde_json::json!({
+fn deformation_clip() -> MotionClipView {
+    let clip: MotionClipView = serde_json::from_value(serde_json::json!({
         "id": id(100), "name":"Motion", "duration":1., "fps":30., "looping":false,
         "restricted_beziers":false, "track_order":[], "tracks":[], "events":[],
         "extensions":{}, "meta_extensions":{}
@@ -1713,7 +1713,7 @@ fn deformation_clip() -> MotionClip {
     clip
 }
 
-fn with_offset(clip: &MotionClip, vertex: u32, key_id: String, x: f32) -> MotionClip {
+fn with_offset(clip: &MotionClipView, vertex: u32, key_id: String, x: f32) -> MotionClipView {
     use crate::skeleton::{
         DeformKey, MeshVertexOffset, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
     };

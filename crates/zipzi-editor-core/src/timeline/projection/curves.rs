@@ -102,8 +102,8 @@ impl TimelineProjection {
     pub(in crate::timeline) fn with_key_changes(
         &self,
         model: &DocumentState,
-        previous: &MotionClip,
-        next: &MotionClip,
+        previous: &MotionClipView,
+        next: &MotionClipView,
     ) -> Option<Self> {
         if self.clip_id != previous.id
             || self.display_end > self.duration
@@ -184,8 +184,8 @@ impl TimelineProjection {
     /// Share that structure and every unchanged track with earlier projections.
     pub(crate) fn with_value_changes(
         &self,
-        previous: &MotionClip,
-        next: &MotionClip,
+        previous: &MotionClipView,
+        next: &MotionClipView,
     ) -> Option<Self> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_incremental_projection");

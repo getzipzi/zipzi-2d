@@ -254,7 +254,7 @@ impl Document {
             .expression_entry(id)
             .map(|(asset, value)| (asset.clone(), value.clone()))
     }
-    pub fn motion_definition(&self, id: &str) -> Option<Arc<zipzi_core::document::MotionClip>> {
+    pub fn motion_definition(&self, id: &str) -> Option<Arc<zipzi_core::document::MotionClipView>> {
         self.model().motion(id).cloned().map(Arc::new)
     }
 

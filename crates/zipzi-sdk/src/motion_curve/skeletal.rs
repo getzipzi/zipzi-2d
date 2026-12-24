@@ -33,7 +33,7 @@ pub(super) fn authored_channels<'a>(
 
 pub(super) fn set_scalar_interpolation(
     document: &DocumentBuilder,
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     keys: &[MotionKeyRef],
     kind: MotionInterpolation,
 ) -> Result<(), Status> {
@@ -314,7 +314,7 @@ impl CurveWorkspace {
 
 #[allow(clippy::too_many_arguments)]
 fn write_bone_key_in_clip(
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     document: &DocumentBuilder,
     bone: &str,
     channel: BoneChannel,
@@ -462,7 +462,7 @@ impl CurveWorkspace {
 
 #[allow(clippy::too_many_arguments)]
 fn write_scalar_key(
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     document: &DocumentBuilder,
     owner: &str,
     target: Channel,

@@ -77,15 +77,6 @@ class AttachmentKey(Value):
     time: float
     placeholder_id: str | None = None
 
-@dataclass(frozen=True, kw_only=True, repr=False)
-class AttachmentTrack(Value):
-    """AttachmentTrack contract value.
-    """
-    _type = 'AttachmentTrack'
-    id: str = field(default_factory=lambda: _default(AttachmentTrack, 'id'))
-    slot: str
-    keys: tuple[AttachmentKey, ...]
-
 class BoneChannel(StrEnum):
     """Animatable bone-local channel on a skeletal scalar track.
     """
@@ -278,7 +269,7 @@ class MotionClip(Value):
     meta_extensions: Owned opaque motion metadata fields preserved for format roundtrips.
     opaque_source_ids: Original runtime-ID namespace used to validate preservation of opaque imported fields.
     opaque_source_content_hash: Original imported-content hash used to detect unsupported changes to opaque fields.
-    skeletal: Skeletal animation channels owned by this clip.
+    skeletal_binding: Name used to resolve skeletal animation, retained even when the last track is removed.
     """
     _type = 'MotionClip'
     id: str
@@ -290,13 +281,13 @@ class MotionClip(Value):
     fade_in: float | None = None
     fade_out: float | None = None
     track_order: tuple[str, ...]
-    tracks: tuple[MotionTrack, ...]
+    tracks: tuple[TrackData, ...]
     events: tuple[MotionEvent, ...]
     extensions: Mapping[str, object]
     meta_extensions: Mapping[str, object]
     opaque_source_ids: Mapping[str, str] | None = None
     opaque_source_content_hash: str | None = None
-    skeletal: SkeletalMotion | None = None
+    skeletal_binding: str | None = None
 
 class MotionContainer(Value):
     """Select the ungrouped root or a motion registration group.
@@ -1246,28 +1237,6 @@ class MotionTimeUnit(StrEnum):
     SECONDS = 'seconds'
     FRAMES = 'frames'
 
-@dataclass(frozen=True, kw_only=True, repr=False)
-class MotionTrack(Value):
-    """Ordered motion curve targeting one channel, with persistent key identities.
-
-    Fields:
-    id: Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
-    target: Typed target reference; unresolved imported runtime labels remain explicit.
-    initial: First persistent key of the track; following segment endpoints carry their own key IDs.
-    segments: Ordered interpolation segments after the initial key, with stable endpoint identities.
-    fade_in: Optional fade-in duration in seconds; None retains the format/runtime default.
-    fade_out: Optional fade-out duration in seconds; None retains the format/runtime default.
-    extensions: Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
-    """
-    _type = 'MotionTrack'
-    id: str
-    target: MotionTrackTarget
-    initial: MotionKey
-    segments: tuple[MotionSegment, ...]
-    fade_in: float | None = None
-    fade_out: float | None = None
-    extensions: Mapping[str, object]
-
 class MotionTrackKind(StrEnum):
     """MotionTrackKind choices.
     """
@@ -1472,17 +1441,6 @@ class ScalarSegment(Value):
     spine_bezier: tuple[MotionPoint, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class ScalarTrack(Value):
-    """ScalarTrack contract value.
-    """
-    _type = 'ScalarTrack'
-    id: str = field(default_factory=lambda: _default(ScalarTrack, 'id'))
-    initial_key_id: str = field(default_factory=lambda: _default(ScalarTrack, 'initial_key_id'))
-    target: str
-    channel: Channel
-    curve: ScalarCurve
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceKey(Value):
     """One mesh playback key. Before the first key the track contributes no frame.
 
@@ -1514,23 +1472,6 @@ class SequenceMode(StrEnum):
     PINGPONG_REVERSE = 'pingpongReverse'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalChannels(Value):
-    """SkeletalChannels contract value.
-
-    Fields:
-    source_deforms: Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.
-    """
-    _type = 'SkeletalChannels'
-    physics_resets: Mapping[str, SkeletalKeyTrackPhysicsResetKey] = field(default_factory=lambda: _default(SkeletalChannels, 'physics_resets'))
-    scalars: tuple[ScalarTrack, ...]
-    attachments: tuple[AttachmentTrack, ...]
-    draw_order: SkeletalKeyTrackDrawOrderKey = field(default_factory=lambda: _default(SkeletalChannels, 'draw_order'))
-    sequences: Mapping[str, SkeletalKeyTrackSequenceKey] = field(default_factory=lambda: _default(SkeletalChannels, 'sequences'))
-    warps: Mapping[str, SkeletalKeyTrackWarpKey] = field(default_factory=lambda: _default(SkeletalChannels, 'warps'))
-    deforms: Mapping[str, SkeletalKeyTrackDeformKey] = field(default_factory=lambda: _default(SkeletalChannels, 'deforms'))
-    source_deforms: Mapping[str, SkeletalKeyTrackDeformKey] = field(default_factory=lambda: _default(SkeletalChannels, 'source_deforms'))
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class SkeletalEventPayload(Value):
     """SkeletalEventPayload contract value.
 
@@ -1547,55 +1488,6 @@ class SkeletalEventPayload(Value):
     balance: float | None = None
     legacy_direct_only: bool = field(default_factory=lambda: _default(SkeletalEventPayload, 'legacy_direct_only'))
     legacy_order: int | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalKeyTrackDeformKey(Value):
-    """A time-ordered track with authored key identities.
-    """
-    _type = 'SkeletalKeyTrackDeformKey'
-    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackDeformKey, 'id'))
-    keys: tuple[DeformKey, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalKeyTrackDrawOrderKey(Value):
-    """A time-ordered track with authored key identities.
-    """
-    _type = 'SkeletalKeyTrackDrawOrderKey'
-    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackDrawOrderKey, 'id'))
-    keys: tuple[DrawOrderKey, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalKeyTrackPhysicsResetKey(Value):
-    """A time-ordered track with authored key identities.
-    """
-    _type = 'SkeletalKeyTrackPhysicsResetKey'
-    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackPhysicsResetKey, 'id'))
-    keys: tuple[PhysicsResetKey, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalKeyTrackSequenceKey(Value):
-    """A time-ordered track with authored key identities.
-    """
-    _type = 'SkeletalKeyTrackSequenceKey'
-    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackSequenceKey, 'id'))
-    keys: tuple[SequenceKey, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalKeyTrackWarpKey(Value):
-    """A time-ordered track with authored key identities.
-    """
-    _type = 'SkeletalKeyTrackWarpKey'
-    id: str = field(default_factory=lambda: _default(SkeletalKeyTrackWarpKey, 'id'))
-    keys: tuple[scene.WarpKey, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SkeletalMotion(Value):
-    """Skeletal channels owned by one MotionClip. The binding name preserves lookup
-    of imported clips even after changing their display name.
-    """
-    _type = 'SkeletalMotion'
-    binding_name: str
-    channels: SkeletalChannels
 
 class TrackBinding(Value):
     """An application target available to direct motion tracks.
@@ -1734,45 +1626,42 @@ from .rig import (
 
 __all__ = [
     'AnimationIssue', 'AnimationIssueCode', 'AnimationIssueScope', 'AnimationRangeEvents',
-    'AnimationRangeProgress', 'AttachmentKey', 'AttachmentTrack', 'BoneChannel',
-    'BonePoseMode', 'BonePoseSpace', 'BonePoseTarget', 'Channel',
-    'ChannelBone', 'ChannelConstraint', 'ChannelSlotRed', 'ChannelSlotGreen',
-    'ChannelSlotBlue', 'ChannelSlotAlpha', 'ChannelSlotDarkRed', 'ChannelSlotDarkGreen',
-    'ChannelSlotDarkBlue', 'Contribution', 'CurveSampling', 'DeformKey',
-    'DrawOrderKey', 'MeshInfluenceOffset', 'MeshVertexOffset', 'MotionBezierHandle',
-    'MotionClip', 'MotionContainer', 'MotionContainerRoot', 'MotionContainerGroup',
-    'MotionCurve', 'MotionCurveLinear', 'MotionCurveAutoSmooth', 'MotionCurveBezier',
-    'MotionCurveStepped', 'MotionCurveInverseStepped', 'MotionCurveSampled', 'MotionCurveEdit',
-    'MotionCurveEditMoveKeys', 'MotionCurveEditPasteKeys', 'MotionCurveEditInsertKey', 'MotionCurveEditWriteBoneKey',
-    'MotionCurveEditWriteDrawOrder', 'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteSlotColorKey', 'MotionCurveEditWriteWarpKey',
-    'MotionCurveEditWriteMeshDeformKey', 'MotionCurveEditWriteMeshInfluenceDeformKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation',
-    'MotionCurveEditEasingPreset', 'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned',
-    'MotionCurveEditTidyHandles', 'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionCurveEditWriteConstraintKey',
-    'MotionCurveEditInsertPhysicsReset', 'MotionCurveEditShare', 'MotionCurveEditMakeIndependent', 'MotionEasingPreset',
-    'MotionEdit', 'MotionEditCreate', 'MotionEditCreateGroup', 'MotionEditRenameGroup',
-    'MotionEditReorderGroups', 'MotionEditRegister', 'MotionEditPatchRegistration', 'MotionEditMoveRegistrations',
-    'MotionEditDuplicateRegistrations', 'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup', 'MotionEditDeleteGroup',
-    'MotionEditDuplicateGroup', 'MotionEditDuplicateClip', 'MotionEditDeleteClip', 'MotionEditReorderTracks',
-    'MotionEditCreateTrack', 'MotionEditSetTrackTarget', 'MotionEditMoveTracks', 'MotionEditDeleteTracks',
-    'MotionEditTransferKeys', 'MotionEditSetEvent', 'MotionEditDeleteEvents', 'MotionEditMoveEvents',
-    'MotionEditPatchEvent', 'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff',
-    'MotionFrameStepEveryFrames', 'MotionInterpolation', 'MotionIntervalAction', 'MotionIntervalActionInterpolation',
-    'MotionIntervalActionEasingPreset', 'MotionIntervalActionFrameStep', 'MotionIntervalReport', 'MotionIntervalRow',
-    'MotionKey', 'MotionKeyMove', 'MotionKeyRef', 'MotionPasteKey',
-    'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
-    'MotionSpace', 'MotionSummary', 'MotionTimeUnit', 'MotionTrack',
-    'MotionTrackKind', 'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified',
-    'MotionTrackTargetModel', 'MotionTrackTargetProperty', 'MotionTrackTargetUnresolved', 'PhysicsResetKey',
-    'ScalarCell', 'ScalarCurve', 'ScalarGrid', 'ScalarOp',
-    'ScalarOpPeriodic', 'ScalarOpIdentity', 'ScalarOpConstant', 'ScalarOpLerp',
-    'ScalarOpAdd', 'ScalarOpSubtract', 'ScalarOpMultiply', 'ScalarOpMin',
-    'ScalarOpMax', 'ScalarOpClamp', 'ScalarOpRemap', 'ScalarSegment',
-    'ScalarTrack', 'SequenceKey', 'SequenceMode', 'SkeletalChannels',
-    'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey',
-    'SkeletalKeyTrackSequenceKey', 'SkeletalKeyTrackWarpKey', 'SkeletalMotion', 'TrackBinding',
-    'TrackBindingUnspecified', 'TrackBindingModel', 'TrackBindingUnresolved', 'TrackBindingProperty',
-    'TrackBindingDrawOrder', 'TrackBindingPhysicsReset', 'TrackBindingSourceDeform', 'TrackContent',
-    'TrackContentNumeric', 'TrackContentAttachment', 'TrackContentDrawOrder', 'TrackContentPhysicsReset',
-    'TrackContentSequence', 'TrackContentWarp', 'TrackContentMeshDeform', 'TrackContentSourceDeform',
-    'TrackData', 'ConstraintChannel',
+    'AnimationRangeProgress', 'AttachmentKey', 'BoneChannel', 'BonePoseMode',
+    'BonePoseSpace', 'BonePoseTarget', 'Channel', 'ChannelBone',
+    'ChannelConstraint', 'ChannelSlotRed', 'ChannelSlotGreen', 'ChannelSlotBlue',
+    'ChannelSlotAlpha', 'ChannelSlotDarkRed', 'ChannelSlotDarkGreen', 'ChannelSlotDarkBlue',
+    'Contribution', 'CurveSampling', 'DeformKey', 'DrawOrderKey',
+    'MeshInfluenceOffset', 'MeshVertexOffset', 'MotionBezierHandle', 'MotionClip',
+    'MotionContainer', 'MotionContainerRoot', 'MotionContainerGroup', 'MotionCurve',
+    'MotionCurveLinear', 'MotionCurveAutoSmooth', 'MotionCurveBezier', 'MotionCurveStepped',
+    'MotionCurveInverseStepped', 'MotionCurveSampled', 'MotionCurveEdit', 'MotionCurveEditMoveKeys',
+    'MotionCurveEditPasteKeys', 'MotionCurveEditInsertKey', 'MotionCurveEditWriteBoneKey', 'MotionCurveEditWriteDrawOrder',
+    'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteSlotColorKey', 'MotionCurveEditWriteWarpKey', 'MotionCurveEditWriteMeshDeformKey',
+    'MotionCurveEditWriteMeshInfluenceDeformKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation', 'MotionCurveEditEasingPreset',
+    'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned', 'MotionCurveEditTidyHandles',
+    'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionCurveEditWriteConstraintKey', 'MotionCurveEditInsertPhysicsReset',
+    'MotionCurveEditShare', 'MotionCurveEditMakeIndependent', 'MotionEasingPreset', 'MotionEdit',
+    'MotionEditCreate', 'MotionEditCreateGroup', 'MotionEditRenameGroup', 'MotionEditReorderGroups',
+    'MotionEditRegister', 'MotionEditPatchRegistration', 'MotionEditMoveRegistrations', 'MotionEditDuplicateRegistrations',
+    'MotionEditDeleteRegistrations', 'MotionEditDissolveGroup', 'MotionEditDeleteGroup', 'MotionEditDuplicateGroup',
+    'MotionEditDuplicateClip', 'MotionEditDeleteClip', 'MotionEditReorderTracks', 'MotionEditCreateTrack',
+    'MotionEditSetTrackTarget', 'MotionEditMoveTracks', 'MotionEditDeleteTracks', 'MotionEditTransferKeys',
+    'MotionEditSetEvent', 'MotionEditDeleteEvents', 'MotionEditMoveEvents', 'MotionEditPatchEvent',
+    'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff', 'MotionFrameStepEveryFrames',
+    'MotionInterpolation', 'MotionIntervalAction', 'MotionIntervalActionInterpolation', 'MotionIntervalActionEasingPreset',
+    'MotionIntervalActionFrameStep', 'MotionIntervalReport', 'MotionIntervalRow', 'MotionKey',
+    'MotionKeyMove', 'MotionKeyRef', 'MotionPasteKey', 'MotionPoint',
+    'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment', 'MotionSpace',
+    'MotionSummary', 'MotionTimeUnit', 'MotionTrackKind', 'MotionTrackSummary',
+    'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel', 'MotionTrackTargetProperty',
+    'MotionTrackTargetUnresolved', 'PhysicsResetKey', 'ScalarCell', 'ScalarCurve',
+    'ScalarGrid', 'ScalarOp', 'ScalarOpPeriodic', 'ScalarOpIdentity',
+    'ScalarOpConstant', 'ScalarOpLerp', 'ScalarOpAdd', 'ScalarOpSubtract',
+    'ScalarOpMultiply', 'ScalarOpMin', 'ScalarOpMax', 'ScalarOpClamp',
+    'ScalarOpRemap', 'ScalarSegment', 'SequenceKey', 'SequenceMode',
+    'SkeletalEventPayload', 'TrackBinding', 'TrackBindingUnspecified', 'TrackBindingModel',
+    'TrackBindingUnresolved', 'TrackBindingProperty', 'TrackBindingDrawOrder', 'TrackBindingPhysicsReset',
+    'TrackBindingSourceDeform', 'TrackContent', 'TrackContentNumeric', 'TrackContentAttachment',
+    'TrackContentDrawOrder', 'TrackContentPhysicsReset', 'TrackContentSequence', 'TrackContentWarp',
+    'TrackContentMeshDeform', 'TrackContentSourceDeform', 'TrackData', 'ConstraintChannel',
 ]

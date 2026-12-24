@@ -1,7 +1,7 @@
 //! Sample native skeletal animation tracks against an immutable document.
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
-    document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
+    document::{MotionClipView, MotionEvent, MotionTrackTarget, MotionTrackView},
     function::{
         FunctionDef, MixMode, PropertyKey, SampleValue, StepTarget, Target, Timeline,
         TimelineTarget,
@@ -25,7 +25,7 @@ pub(crate) use zipzi_eval::physics::reset_in_range;
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(
     doc: &DocumentState,
-    motion: &MotionClip,
+    motion: &MotionClipView,
     mesh: &str,
     vertex_count: usize,
     time: f32,
@@ -186,7 +186,7 @@ impl TrackTarget<'_> {
     }
 }
 
-fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget<'_>)> {
+fn track_targets(motion: &MotionClipView) -> impl Iterator<Item = (&str, TrackTarget<'_>)> {
     motion.all_tracks().map(|track| {
         let target = match track {
             MotionTrackView::Curve(t) => TrackTarget::Motion(&t.target),
@@ -239,7 +239,7 @@ impl SkeletalClip {
         Self::bind_clip(document, motion)
     }
 
-    pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClip) -> Result<Self, Status> {
+    pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClipView) -> Result<Self, Status> {
         let rig = document.rig();
         let calls = has_rig_calls(document, &motion.id);
         let clip = match &motion.skeletal {
@@ -309,7 +309,7 @@ impl SkeletalClip {
     }
     /// Adopt new curve data if the cached rig indices, deform layouts and events
     /// still describe this clip. On a mismatch the caller binds it from scratch.
-    pub(crate) fn update_clip(&mut self, document: &DocumentState, motion: &MotionClip) -> bool {
+    pub(crate) fn update_clip(&mut self, document: &DocumentState, motion: &MotionClipView) -> bool {
         if document.content_id() != self.document.content_id()
             || motion.id != self.motion_id
             || !std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())

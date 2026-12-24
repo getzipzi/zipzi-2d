@@ -14,7 +14,7 @@ use std::{
 };
 use zipzi_core::skeleton::{BoneLocal, CharacterInputs};
 use zipzi_core::{
-    document::{MotionClip, MotionTrack},
+    document::{MotionClipView, MotionTrack},
     state::DocumentState,
     DrawableFrame, FrameEvaluator, PreviewValues,
 };
@@ -117,7 +117,7 @@ impl SpringCache {
 /// The scratch sampler only reads controls and bone inputs. It never
 /// evaluates geometry or constructs a replay of its own.
 struct EditingReplay {
-    motion: MotionClip,
+    motion: MotionClipView,
     expression: Option<String>,
     filter: Option<Arc<crate::ClipFilter>>,
     sampler: Option<Box<MotionEditingPreview>>,
@@ -130,7 +130,7 @@ struct EditingReplay {
 impl EditingReplay {
     fn matches(
         &self,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         expression: Option<&str>,
         filter: Option<&crate::ClipFilter>,
     ) -> bool {
@@ -285,7 +285,7 @@ impl MotionEditingPreview {
     /// needs the parameter-driven shape.
     pub fn sample_parameters(
         document: &DocumentState,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         time: f32,
     ) -> Result<PreviewValues, AnimationError> {
         let mut preview = Self::new(document);
@@ -354,7 +354,7 @@ impl MotionEditingPreview {
     /// tracks are compiled. The caller must validate the clip against this model.
     pub fn sample_clip(
         &mut self,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         time: f32,
     ) -> Result<&MotionSnapshot, AnimationError> {
         self.sample_editing(clip, time, None, None)
@@ -364,7 +364,7 @@ impl MotionEditingPreview {
     /// Reconstruct one immediate application for each sample, without replay.
     pub fn sample_with_expression(
         &mut self,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         time: f32,
         expression: &str,
     ) -> Result<&MotionSnapshot, AnimationError> {
@@ -442,7 +442,7 @@ impl MotionEditingPreview {
 
     fn sample_editing(
         &mut self,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         time: f32,
         overrides: Option<Arc<zipzi_core::function::Samples>>,
         expression: Option<&str>,
@@ -482,7 +482,7 @@ impl MotionEditingPreview {
 
     fn sample_inputs(
         &mut self,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         time: f32,
         overrides: Option<Arc<zipzi_core::function::Samples>>,
         expression: Option<&str>,
@@ -557,7 +557,7 @@ impl MotionEditingPreview {
 
     fn sample_controls(
         &mut self,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         time: f32,
         apply: bool,
         overrides: Option<&zipzi_core::function::Samples>,
@@ -925,7 +925,7 @@ mod tests {
         format!("00000000-0000-4000-8000-{n:012x}")
     }
 
-    fn skeletal_fixture() -> (DocumentState, MotionClip) {
+    fn skeletal_fixture() -> (DocumentState, MotionClipView) {
         use zipzi_core::document::{MotionContainer, MotionEdit, MotionPoint};
         use zipzi_core::skeleton::{
             Bone, BoneChannel, Channel, ScalarCurve, ScalarTrack, SkeletalChannels, SkeletalMotion,
@@ -1120,7 +1120,7 @@ mod tests {
             .unwrap();
         let doc = builder.freeze().unwrap().state;
         let mut preview = MotionEditingPreview::new(&doc);
-        let draw = |p: &mut MotionEditingPreview, clip: &MotionClip, time| {
+        let draw = |p: &mut MotionEditingPreview, clip: &MotionClipView, time| {
             p.sample_clip(Some(clip), time).unwrap();
             p.evaluate_drawables_with_pose().unwrap().1.worlds
         };

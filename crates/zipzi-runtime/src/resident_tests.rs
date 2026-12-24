@@ -1402,11 +1402,11 @@ fn immediate_save_admits_concurrency_before_acquiring_the_save_permit() {
 #[test]
 fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
     use zipzi_core::document::{
-        MotionClip, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     use zipzi_sdk::{MotionCurveEdit, MotionKeyMove, MotionKeyRef};
     let (mut rt, client, session) = setup();
-    let clip = MotionClip {
+    let clip = MotionClipView {
         id: id(30),
         name: "gesture".into(),
         duration: 1.,
@@ -1415,6 +1415,7 @@ fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
         restricted_beziers: false,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
             id: id(31),
@@ -1859,7 +1860,7 @@ fn bulk_upload_ownership_and_failed_image_batch_do_not_publish() {
 #[test]
 fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_without_publication() {
     use zipzi_core::document::{
-        MotionClip, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     let (mut rt, client, session) = setup();
     let d = draft(&mut rt, client, session);
@@ -1871,7 +1872,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 maximum: 30.,
                 ..Default::default()
             })?;
-            commands.create_motion(MotionClip {
+            commands.create_motion(MotionClipView {
                 id: id(30),
                 name: "Linear".into(),
                 duration: 1.,
@@ -1880,6 +1881,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 restricted_beziers: false,
                 fade_in: Some(0.),
                 fade_out: Some(0.),
+                execution_order: Vec::new(),
                 track_order: vec![],
                 tracks: vec![MotionTrack {
                     id: id(31),

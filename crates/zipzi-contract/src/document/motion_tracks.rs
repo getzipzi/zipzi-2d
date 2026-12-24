@@ -1,5 +1,5 @@
 //! Borrowed access to the authored tracks of a motion clip.
-use super::{MotionClip, MotionPoint, MotionTrack};
+use super::{MotionClipView, MotionPoint, MotionTrack};
 use crate::skeleton::{
     AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
     SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
@@ -146,27 +146,97 @@ impl SkeletalChannels {
     }
 }
 
-impl MotionClip {
+impl MotionClipView {
     /// Append a curve in execution order and include it in any explicit display order.
     pub fn push_curve_track(&mut self, track: MotionTrack) {
         if !self.track_order.is_empty() {
             self.track_order.push(track.id.clone());
         }
-        self.tracks.push(track);
+        if !self.execution_order.is_empty() || self.skeletal.is_some() {
+            let order = self
+                .all_tracks()
+                .map(|t| t.id().to_owned())
+                .chain([track.id.clone()])
+                .collect();
+            self.tracks.push(track);
+            self.set_execution_order(Vec::into_iter(order));
+        } else {
+            self.tracks.push(track);
+        }
     }
 
     /// Keep the same curve IDs in the execution and display orders.
     pub fn retain_curve_tracks(&mut self, keep: impl Fn(&str) -> bool) {
         self.tracks.retain(|track| keep(&track.id));
         self.track_order.retain(|id| keep(id));
+        self.execution_order.retain(|id| keep(id));
     }
 
     /// All persisted tracks, including allocated empty tracks. Events belong to the clip.
-    pub fn all_tracks(&self) -> impl Iterator<Item = MotionTrackView<'_>> {
+    pub fn grouped_tracks(&self) -> impl Iterator<Item = MotionTrackView<'_>> {
         self.tracks
             .iter()
             .map(MotionTrackView::Curve)
             .chain(self.skeletal.iter().flat_map(|s| s.channels.tracks()))
+    }
+
+    /// Keep the common case allocation-free. New tracks follow existing calls.
+    pub fn all_tracks(&self) -> impl Iterator<Item = MotionTrackView<'_>> {
+        let mut ordered = Vec::new();
+        if !self.execution_order.is_empty() {
+            let positions: std::collections::HashMap<_, _> = self
+                .execution_order
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (id.as_str(), i))
+                .collect();
+            ordered.extend(self.grouped_tracks());
+            ordered.sort_by_key(|track| positions.get(track.id()).copied().unwrap_or(usize::MAX));
+        }
+        ordered.into_iter().chain(
+            self.execution_order
+                .is_empty()
+                .then(|| self.grouped_tracks())
+                .into_iter()
+                .flatten(),
+        )
+    }
+
+    pub fn set_execution_order(&mut self, ids: impl Iterator<Item = String>) {
+        let order: Vec<_> = ids.collect();
+        self.execution_order = if self
+            .grouped_tracks()
+            .map(|t| t.id())
+            .eq(order.iter().map(String::as_str))
+        {
+            Vec::new()
+        } else {
+            order
+        };
+    }
+
+    pub fn display_track_ids(&self) -> Vec<String> {
+        if self.track_order.is_empty() {
+            self.all_tracks().map(|t| t.id().to_owned()).collect()
+        } else {
+            self.track_order.clone()
+        }
+    }
+
+    /// Call only after a local key edit. Full clip admission must reject an
+    /// invalid explicit permutation rather than silently repairing it.
+    pub fn sync_track_order(&mut self) {
+        if self.track_order.is_empty() && self.execution_order.is_empty() {
+            return;
+        }
+        let ids: Vec<_> = self.all_tracks().map(|t| t.id().to_owned()).collect();
+        if !self.track_order.is_empty() {
+            let mut missing: std::collections::HashSet<_> = ids.iter().collect();
+            self.track_order.retain(|id| missing.remove(id));
+            self.track_order
+                .extend(ids.iter().filter(|id| missing.contains(id)).cloned());
+        }
+        self.set_execution_order(ids.into_iter());
     }
 
     pub fn child_ids(&self) -> impl Iterator<Item = &str> {

@@ -324,7 +324,7 @@ impl Editor {
     fn active_slot_motion_sample<'a>(
         &'a self,
         model: &'a zipzi_core::state::DocumentState,
-    ) -> Option<(&'a zipzi_core::document::MotionClip, f32)> {
+    ) -> Option<(&'a zipzi_core::document::MotionClipView, f32)> {
         let a = self.animation()?;
         let clip_id = a.motion.as_ref()?.clip_id.as_str();
         let clip = self

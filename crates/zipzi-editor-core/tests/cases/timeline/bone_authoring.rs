@@ -988,7 +988,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     let doc = Document::open(&path)?;
     let reopened = doc.skeletal_document();
     assert!(reopened.motion(&id(10)).is_none());
-    let track = |clip: &zipzi_core::document::MotionClip| {
+    let track = |clip: &zipzi_core::document::MotionClipView| {
         let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
         (track.id.clone(), track.initial_key_id.clone())
     };

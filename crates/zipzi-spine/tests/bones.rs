@@ -648,7 +648,7 @@ struct NativeElbow {
 fn native_elbow() -> NativeElbow {
     use std::collections::BTreeMap;
     use zipzi_core::{
-        document::{MotionClip, MotionPoint},
+        document::{MotionClipView, MotionPoint},
         skeleton::*,
         state::{AssetContent, AssetRecord, ResourceKey},
         Mesh, SpaceParentId, Vec2,
@@ -834,7 +834,7 @@ fn native_elbow() -> NativeElbow {
         .into(),
     };
     let motion = id();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: motion.clone(),
         name: "bend".into(),
         duration: 1.,
@@ -843,6 +843,7 @@ fn native_elbow() -> NativeElbow {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: Default::default(),
@@ -1299,7 +1300,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     use std::collections::BTreeMap;
     use zipzi_animation::skeletal::SkeletalClip;
     use zipzi_core::{
-        document::{MotionClip, MotionPoint},
+        document::{MotionClipView, MotionPoint},
         skeleton::*,
         state::{AssetContent, AssetRecord, ResourceKey},
         Mesh, Vec2,
@@ -1684,7 +1685,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         },
     );
     let motion_id = id();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: motion_id.clone(),
         name: "anim".into(),
         duration: 1.,
@@ -1693,6 +1694,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: Default::default(),
@@ -2064,7 +2066,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
 fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
     use zipzi_contract::kernel::{QuerySource, SessionKey, Version};
     use zipzi_core::{
-        document::{MotionClip, MotionEvent},
+        document::{MotionClipView, MotionEvent},
         skeleton::*,
         Mesh, Vec2,
     };
@@ -2127,7 +2129,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
     edit.set_setup_skins(vec![skin_id]).unwrap();
     let clip_id = "44444444-4444-4444-8444-444444444444".to_owned();
     let event_id = "55555555-5555-4555-8555-555555555555".to_owned();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: clip_id.clone(),
         name: "idle".into(),
         duration: 1.,
@@ -2136,6 +2138,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: vec![MotionEvent {

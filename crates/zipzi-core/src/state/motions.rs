@@ -1,13 +1,13 @@
 use super::*;
 use std::collections::HashSet;
 
-pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
+pub(super) fn clip_ids(clip: &MotionClipView) -> impl Iterator<Item = &str> {
     std::iter::once(clip.id.as_str()).chain(clip.child_ids())
 }
 
 /// The base owns a valid, unique ID set. A point edit usually detaches
 /// exactly one segment array. Other arrays still contain the very same IDs.
-fn same_track_ids(old: &MotionClip, next: &MotionClip) -> bool {
+fn same_track_ids(old: &MotionClipView, next: &MotionClipView) -> bool {
     old.tracks.len() == next.tracks.len()
         && old.tracks.iter().zip(&next.tracks).all(|(a, b)| {
             a.id == b.id
@@ -28,7 +28,7 @@ pub(super) struct MotionIdentityCheck {
 }
 
 impl DocumentState {
-    pub fn skeletal_motion_by_name(&self, name: &str) -> Option<&MotionClip> {
+    pub fn skeletal_motion_by_name(&self, name: &str) -> Option<&MotionClipView> {
         self.motion_order()
             .iter()
             .filter_map(|id| self.motion(id))
@@ -40,7 +40,7 @@ impl DocumentState {
             })
     }
 
-    fn expression_source_scenes(&self) -> impl Iterator<Item = &MotionClip> {
+    fn expression_source_scenes(&self) -> impl Iterator<Item = &MotionClipView> {
         self.content
             .expressions
             .shared_map()
@@ -79,7 +79,7 @@ impl DocumentState {
     }
 }
 
-pub(super) fn normalize_motion(clip: &mut MotionClip) -> Result<(), Status> {
+pub(super) fn normalize_motion(clip: &mut MotionClipView) -> Result<(), Status> {
     for index in 0..clip.tracks.len() {
         if clip.tracks[index]
             .segments
@@ -209,8 +209,8 @@ impl DocumentBuilder {
     /// tracks whose key sequence may have changed, including newly added tracks.
     fn check_bone_curves<'a>(
         &self,
-        before: &'a MotionClip,
-        after: &'a MotionClip,
+        before: &'a MotionClipView,
+        after: &'a MotionClipView,
         old_ids: &mut Vec<&'a str>,
         new_ids: &mut Vec<&'a str>,
     ) -> Option<Result<(), Status>> {
@@ -327,7 +327,7 @@ impl DocumentBuilder {
     }
 
     /// Check a replacement against the admitted clip and its dependents.
-    pub(super) fn scoped_motion_validation(&self, clip: &MotionClip) -> Option<Status> {
+    pub(super) fn scoped_motion_validation(&self, clip: &MotionClipView) -> Option<Status> {
         if self.setup_touched
             || !self.roots_touched.is_empty()
             || !self.scene_initializations.is_empty()
@@ -429,13 +429,13 @@ impl DocumentBuilder {
         Some(self.content.model().validate_motion_replacement(old, clip))
     }
 
-    pub fn create_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
+    pub fn create_motion(&mut self, mut clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             normalize_motion(&mut clip)?;
             this.create_motion_record(clip)
         })
     }
-    pub fn replace_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
+    pub fn replace_motion(&mut self, mut clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             if this.content.has_linked_curves {
                 this.replace_linked_motions([clip])
@@ -447,7 +447,7 @@ impl DocumentBuilder {
     }
     // Imported tracks retain their authored ordering. Only a newly routed
     // track may introduce a conflict between two spellings of one input.
-    fn check_part_aliases(&self, clip: &MotionClip) -> Result<(), Status> {
+    fn check_part_aliases(&self, clip: &MotionClipView) -> Result<(), Status> {
         use crate::document::MotionTrackTarget::Property;
         use crate::function::PropertyKey as K;
         if !clip.tracks.iter().any(|t| {
@@ -502,7 +502,7 @@ impl DocumentBuilder {
         Ok(())
     }
 
-    pub fn create_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    pub fn create_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             this.check_part_aliases(&clip)?;
             this.content.model().validate_motion_unlocked(&clip)?;
@@ -520,7 +520,7 @@ impl DocumentBuilder {
             this.set_motion_roots(roots)
         })
     }
-    pub fn replace_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    pub fn replace_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             let old = this
                 .motion(&clip.id)

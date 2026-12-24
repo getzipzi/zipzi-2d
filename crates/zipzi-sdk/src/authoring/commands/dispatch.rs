@@ -284,11 +284,11 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateMotion { value } => {
-                    this.create_motion(value)?;
+                    this.create_motion(zipzi_core::state::project_motion(value)?)?;
                     None
                 }
                 Command::PutMotion { value } => {
-                    this.replace_motion(value)?;
+                    this.replace_motion(zipzi_core::state::project_motion(value)?)?;
                     None
                 }
                 Command::Function { edits } => {

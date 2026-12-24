@@ -802,13 +802,16 @@ class ObservationCases:
                     )
                     draft.apply(*(v.CommandRig(edit=edit) for edit in edits))
                     clip = str(uuid4())
-                    attachment = v.AttachmentTrack(
-                        slot=slot,
-                        id=str(uuid4()),
-                        keys=(
+                    attachment = v.TrackData(
+                        binding=v.TrackBindingProperty(
+                            key=v.PropertyKeySelection(member=v.StepTargetAttachment(slot=slot)),
+                            contribution=v.Contribution.SELECTION,
+                        ),
+                        id=str(uuid4()), extensions={},
+                        content=v.TrackContentAttachment(keys=(
                             v.AttachmentKey(id=str(uuid4()), time=0, placeholder_id=placeholder),
                             v.AttachmentKey(id=str(uuid4()), time=0.5, placeholder_id=None),
-                        ),
+                        )),
                     )
                     draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
                         id=clip, name="Switch attachment", registration_id=str(uuid4()),
@@ -818,12 +821,8 @@ class ObservationCases:
                     (motion,) = session.query(
                         v.QueryObjects(addresses=(address,)), source=v.QuerySourceDraft(value=draft.source)
                     ).records(v.MotionClip)
-                    skeletal = v.SkeletalMotion(
-                        binding_name=motion.name,
-                        channels=v.SkeletalChannels(scalars=(), attachments=(attachment,)),
-                    )
                     draft.apply(v.CommandPutMotion(value=replace(
-                        motion, duration=1, looping=False, fade_in=0, fade_out=0, skeletal=skeletal
+                        motion, duration=1, looping=False, fade_in=0, fade_out=0, skeletal_binding=motion.name, tracks=(attachment,)
                     )))
                     candidate = v.QuerySourceDraft(value=draft.source)
                     from zipzi.inspection import compare_geometry, geometry_samples, scan_interval

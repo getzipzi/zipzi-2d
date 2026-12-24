@@ -620,7 +620,7 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
 #[test]
 fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     use zipzi_core::{
-        document::MotionClip,
+        document::MotionClipView,
         skeleton::{Bone, DrawOrderKey, SkeletalChannels, SkeletalMotion, Skeleton, Slot},
         state::{skeletal_records_from_import, DocumentState, OwnedDocument},
     };
@@ -652,7 +652,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             setup_placeholder_id: None,
         })
         .to_vec();
-    let motion = MotionClip {
+    let motion = MotionClipView {
         id: id(9),
         name: "swap".into(),
         duration: 1.,
@@ -661,6 +661,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         restricted_beziers: false,
         fade_in: Some(0.),
         fade_out: Some(0.),
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: Default::default(),
         events: Default::default(),

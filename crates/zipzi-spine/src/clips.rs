@@ -653,7 +653,7 @@ pub fn import_animation_with_region_visitor(
         }
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
         let source_duration = tracks.duration().max(event_duration);
-        let mut motion = zipzi_core::document::MotionClip {
+        let mut motion = zipzi_core::document::MotionClipView {
             id: definitions[&name].clone(),
             name: name.clone(),
             duration: if source_duration == 0. {
@@ -666,6 +666,7 @@ pub fn import_animation_with_region_visitor(
             restricted_beziers: false,
             fade_in: Some(0.),
             fade_out: Some(0.),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: Default::default(),
             events: events.into(),

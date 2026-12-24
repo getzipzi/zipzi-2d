@@ -154,7 +154,7 @@ impl Model<'_> {
         }
         Ok(())
     }
-    pub(crate) fn validate_motion_unlocked(&self, clip: &MotionClip) -> Result<(), Status> {
+    pub(crate) fn validate_motion_unlocked(&self, clip: &MotionClipView) -> Result<(), Status> {
         if !self
             .editor_state()
             .objects
@@ -169,15 +169,14 @@ impl Model<'_> {
         self.motion_unlocked(&clip.id)?;
         if let Some(old) = self.get_motion(&clip.id) {
             let order: std::collections::HashMap<_, _> = clip
-                .display_tracks()
+                .display_track_ids()
                 .into_iter()
                 .enumerate()
-                .map(|(index, t)| (&t.id, index))
+                .map(|(index, id)| (id, index))
                 .collect();
-            for (index, track) in old.display_tracks().into_iter().enumerate() {
-                if order.get(&track.id) != Some(&index) && self.editor_state().get(&track.id).locked
-                {
-                    return Err(Status::error("OBJECT_LOCKED", &track.id));
+            for (index, id) in old.display_track_ids().into_iter().enumerate() {
+                if order.get(&id) != Some(&index) && self.editor_state().get(&id).locked {
+                    return Err(Status::error("OBJECT_LOCKED", &id));
                 }
             }
             let tracks: std::collections::HashMap<_, _> =

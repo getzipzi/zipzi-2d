@@ -1,7 +1,7 @@
 use crate::{error, Result};
 use zipzi_animation::represented_timeline_frame;
 use zipzi_contract::render_export::{RenderIssue, RenderRange, RenderRate, RenderTime};
-use zipzi_core::document::MotionClip;
+use zipzi_core::document::MotionClipView;
 
 pub(super) struct Schedule {
     pub time: RenderTime,
@@ -22,7 +22,7 @@ struct ClipCycle {
 }
 
 impl ClipCycle {
-    fn new(clip: &MotionClip, range: RenderRange, exact_loop: bool) -> Self {
+    fn new(clip: &MotionClipView, range: RenderRange, exact_loop: bool) -> Self {
         let author_fps = f64::from(clip.fps);
         let duration = f64::from(clip.duration);
         let last_frame =
@@ -67,7 +67,7 @@ impl Schedule {
     pub fn new(
         rate: RenderRate,
         range: RenderRange,
-        clip: Option<&MotionClip>,
+        clip: Option<&MotionClipView>,
         exact_loop: bool,
     ) -> Result<Self> {
         let fps = normalized(rate)?;
@@ -239,8 +239,8 @@ mod tests {
         RenderRate { num, den }
     }
 
-    fn clip(duration: f32, looping: bool) -> MotionClip {
-        MotionClip {
+    fn clip(duration: f32, looping: bool) -> MotionClipView {
+        MotionClipView {
             id: "clip".into(),
             name: "Clip".into(),
             duration,
@@ -249,6 +249,7 @@ mod tests {
             restricted_beziers: false,
             fade_in: None,
             fade_out: None,
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: Default::default(),
             events: Default::default(),

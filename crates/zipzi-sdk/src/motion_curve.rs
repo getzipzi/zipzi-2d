@@ -16,7 +16,7 @@ use zipzi_animation::{
 };
 use zipzi_core::curve::editing::{bezier_value_tolerance, is_monotonic, lerp, split, thirds};
 use zipzi_core::document::{
-    supported_model_motion_channel, MotionClip, MotionKey, MotionPoint, MotionSegment, MotionTrack,
+    supported_model_motion_channel, MotionClipView, MotionKey, MotionPoint, MotionSegment, MotionTrack,
     MotionTrackTarget,
 };
 use zipzi_core::state::DocumentBuilder;
@@ -36,7 +36,7 @@ pub use zipzi_contract::kernel_commands::{
 /// come from the caller, so a gesture can reuse its insertion IDs across updates.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CurveWorkspace {
-    clip: MotionClip,
+    clip: MotionClipView,
 }
 
 fn error(code: &str, message: impl AsRef<str>) -> Status {
@@ -50,7 +50,7 @@ fn collision(track_id: &str, first: &str, second: &str) -> Status {
     )
 }
 
-fn validate(document: &DocumentBuilder, clip: &MotionClip) -> Result<(), Status> {
+fn validate(document: &DocumentBuilder, clip: &MotionClipView) -> Result<(), Status> {
     let status = document.validate_motion(clip);
     if status.is_ok() {
         Ok(())
@@ -69,7 +69,7 @@ fn editable(track: &MotionTrack) -> Result<(), Status> {
     }
 }
 
-fn track_mut<'a>(clip: &'a mut MotionClip, id: &str) -> Result<&'a mut MotionTrack, Status> {
+fn track_mut<'a>(clip: &'a mut MotionClipView, id: &str) -> Result<&'a mut MotionTrack, Status> {
     let track = clip
         .tracks
         .iter_mut()
@@ -86,11 +86,11 @@ fn key_index(track: &MotionTrack, id: &str) -> Result<usize, Status> {
         .ok_or_else(|| error("MISSING_MOTION_KEY", id))
 }
 
-pub(crate) fn time_in_clip(clip: &MotionClip, time: f32) -> Result<(), Status> {
+pub(crate) fn time_in_clip(clip: &MotionClipView, time: f32) -> Result<(), Status> {
     key_time_in_range(time, clip.duration)
 }
 
-pub(crate) fn frame_to_key_time(clip: &MotionClip, frame: f32) -> Result<f32, Status> {
+pub(crate) fn frame_to_key_time(clip: &MotionClipView, frame: f32) -> Result<f32, Status> {
     let last = clip.duration * clip.fps;
     key_time_in_range(frame, last)?;
     // The rounded last frame need not divide back to the stored duration.
@@ -166,7 +166,7 @@ fn constrain_handles(
 
 fn outgoing_targets(
     document: &DocumentBuilder,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     keys: &[MotionKeyRef],
 ) -> Result<Vec<(usize, usize)>, Status> {
     let tracks: HashMap<_, _> = clip
@@ -283,7 +283,7 @@ fn check_unrestricted_precision(
 }
 
 fn unrestrict_beziers(
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     document: &DocumentBuilder,
     targets: &[(usize, usize)],
 ) -> Result<(), Status> {
@@ -346,7 +346,7 @@ fn unrestrict_beziers(
 }
 
 impl CurveWorkspace {
-    pub fn new(document: &DocumentBuilder, clip: MotionClip) -> Result<Self, Status> {
+    pub fn new(document: &DocumentBuilder, clip: MotionClipView) -> Result<Self, Status> {
         let original = document
             .motion(&clip.id)
             .ok_or_else(|| error("MISSING_MOTION", &clip.id))?;
@@ -361,26 +361,28 @@ impl CurveWorkspace {
     }
 
     #[cfg(test)]
-    pub fn clip(&self) -> &MotionClip {
+    pub fn clip(&self) -> &MotionClipView {
         &self.clip
     }
-    pub fn into_clip(self) -> MotionClip {
+    pub fn into_clip(self) -> MotionClipView {
         self.clip
     }
 
-    pub(crate) fn validate_clip(&self, document: &DocumentBuilder) -> Result<(), Status> {
+    pub(crate) fn validate_clip(&mut self, document: &DocumentBuilder) -> Result<(), Status> {
+        self.clip.sync_track_order();
         validate(document, &self.clip)
     }
 
     fn apply(
         &mut self,
         document: &DocumentBuilder,
-        change: impl FnOnce(&mut MotionClip) -> Result<(), Status>,
+        change: impl FnOnce(&mut MotionClipView) -> Result<(), Status>,
     ) -> Result<(), Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("sdk.motion_candidate_apply");
         let mut clip = self.clip.clone();
         change(&mut clip)?;
+        clip.sync_track_order();
         validate(document, &clip)?;
         self.clip = clip;
         Ok(())

@@ -24,7 +24,8 @@ fn session() -> DocumentBuilder {
         ..Default::default()
     })
     .unwrap();
-    s.create_authored_motion(MotionClip {
+    s.create_authored_motion(MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id(3),
         name: "Motion".into(),
@@ -113,7 +114,7 @@ fn bezier_session(restricted: bool) -> DocumentBuilder {
     s
 }
 
-fn samples(clip: &MotionClip) -> Vec<f32> {
+fn samples(clip: &MotionClipView) -> Vec<f32> {
     let curve = CompiledCurve::from_track(&clip.tracks[0], clip.fps);
     (0..=1000)
         .map(|i| sample_motion_curve(&curve, i as f32 / 1000., clip.restricted_beziers))
@@ -1253,7 +1254,7 @@ fn restricted_conversion_checks_unselected_short_intervals_before_publishing() {
     let mut c = candidate(&b);
     c.set_easing_preset(&b, &[reference(1, 0)], MotionEasingPreset::Ease)
         .unwrap();
-    let sample = |clip: &MotionClip| {
+    let sample = |clip: &MotionClipView| {
         sample_motion_curve(
             &CompiledCurve::from_track(&clip.tracks[0], clip.fps),
             middle,

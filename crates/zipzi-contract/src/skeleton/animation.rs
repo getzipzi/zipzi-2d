@@ -4,7 +4,7 @@ use crate::{document::MotionPoint, SharedVec};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Skeletal channels owned by one MotionClip. The binding name preserves lookup
+/// Skeletal channels owned by one MotionClipView. The binding name preserves lookup
 /// of imported clips even after changing their display name.
 #[derive(
     Clone,

@@ -351,11 +351,11 @@ fn event_cursor_and_virtual_target_diagnostics_are_explicit() {
 fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
     use zipzi_core::binary_wire::WireWrite;
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionEvent, MotionKey, MotionTrack, MotionTrackTarget,
     };
     let mut builder = document().builder();
     builder
-        .create_motion(MotionClip {
+        .create_motion(MotionClipView {
             id: MOTION.into(),
             name: "Short loop".into(),
             duration: 0.001,
@@ -364,6 +364,7 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
             restricted_beziers: false,
             fade_in: Some(1.),
             fade_out: Some(1.),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: vec![MotionTrack {
                 id: "00000000-0000-4000-8000-000000000d04".into(),

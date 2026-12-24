@@ -1056,7 +1056,7 @@ fn editing_preview_uses_the_candidate_skeletal_pose_and_restores_the_published_o
     let doc = &actor.document;
     let original = doc.motion(&doc.motion_order()[0]).unwrap();
     let positions = |preview: &mut MotionEditingPreview,
-                     clip: &zipzi_core::document::MotionClip| {
+                     clip: &zipzi_core::document::MotionClipView| {
         preview.sample_clip(Some(clip), 0.5).unwrap();
         preview.evaluate_drawables().unwrap().drawables[0]
             .positions

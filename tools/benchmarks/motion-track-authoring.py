@@ -89,10 +89,10 @@ def create(session, kind, count):
         outcomes = edit.apply(draft)
     published = perf_counter()
     clip = read(session, motion.id)
-    tracks = clip.tracks if kind == "parameters" else clip.skeletal.channels.scalars
+    tracks = clip.tracks
     assert len(tracks) == count
     for track in tracks:
-        curve = track if kind == "parameters" else track.curve
+        curve = track.content
         keys = [curve.initial, *(segment.end for segment in curve.segments)]
         for key, (frame, value) in zip(keys, KEYS.items(), strict=True):
             assert abs(key.value - value) < 1e-6 and abs(key.time - frame / FPS) < 1e-6
@@ -108,12 +108,12 @@ def handles(clip_id, track):
     def ref(key):
         return v.MotionKeyRef(track_id=track.id, key_id=key)
 
-    ids = [track.initial_key_id, *(segment.key_id for segment in track.curve.segments)]
+    ids = [track.content.initial.id, *(segment.end.id for segment in track.content.segments)]
     yield command(v.MotionCurveEditInterpolation(
         keys=tuple(map(ref, ids[:-1])), kind=v.MotionInterpolation.BEZIER,
     ))
-    left = track.curve.initial
-    for segment in track.curve.segments:
+    left = track.content.initial
+    for segment in track.content.segments:
         right = segment.end
         third = (right.time - left.time) / 3
         for handle, time, value in (
@@ -121,7 +121,7 @@ def handles(clip_id, track):
             (v.MotionBezierHandle.CONTROL2, right.time - third, right.value),
         ):
             yield command(v.MotionCurveEditBezierHandle(
-                end=ref(segment.key_id), handle=handle, point=v.MotionPoint(time=time, value=value),
+                end=ref(segment.end.id), handle=handle, point=v.MotionPoint(time=time, value=value),
             ))
         left = right
 
@@ -130,7 +130,7 @@ def reshape(session, clip):
     with session.draft("Restore keys") as draft:
         draft.apply(v.CommandCreateMotion(value=clip))
     start = perf_counter()
-    batches = [tuple(handles(clip.id, track)) for track in clip.skeletal.channels.scalars]
+    batches = [tuple(handles(clip.id, track)) for track in clip.tracks]
     built = perf_counter()
     with session.draft("Reshape existing tracks") as draft:
         count = sum(len(draft.apply(*batch)) for batch in batches)
@@ -140,9 +140,9 @@ def reshape(session, clip):
     for batch in batches:
         for cmd in batch[1:]:
             expected[cmd.edit.end.key_id].append(cmd.edit.point)
-    for track in shaped.skeletal.channels.scalars:
-        for segment in track.curve.segments:
-            for point, target in zip(segment.spine_bezier, expected.pop(segment.key_id), strict=True):
+    for track in shaped.tracks:
+        for segment in track.content.segments:
+            for point, target in zip((segment.curve.control1, segment.curve.control2), expected.pop(segment.end.id), strict=True):
                 assert abs(point.time - target.time) < 1e-6 and abs(point.value - target.value) < 1e-6
     assert not expected
     session.undo()

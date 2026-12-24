@@ -83,7 +83,7 @@ mod motion_timelines;
 pub(crate) use motion_timelines::{apply_spine_curve, apply_timeline};
 
 mod motions;
-pub use motion_source::MotionSource;
+pub use motion_source::{MotionSource,project_motion,authoring_motion};
 mod physics;
 mod physics_source;
 mod pose;
@@ -138,7 +138,7 @@ struct Content {
     offscreens: Records<FunctionRecord<Offscreen>>,
     expressions: Records<FunctionRecord<ExpressionAsset>>,
     motions: Records<
-        FunctionRecord<MotionClip>,
+        FunctionRecord<MotionClipView>,
         Arc<std::sync::OnceLock<std::collections::HashSet<String>>>,
     >,
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,

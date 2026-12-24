@@ -12,7 +12,7 @@ use zipzi_animation::{CompiledCurve, MotionEditingPreview};
 use zipzi_contract::kernel_tasks::ClipSelectionItem;
 use zipzi_core::document::MotionTrackView;
 use zipzi_core::document::{
-    MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, supported_model_motion_channel,
+    MOTION_EFFECT_GROUPS, MotionClipView, MotionEvent, supported_model_motion_channel,
 };
 use zipzi_core::evaluation::EvaluationModel;
 use zipzi_core::skeleton::{Channel, ScalarCurve};
@@ -343,7 +343,7 @@ pub struct TimelineProjection {
 struct TimelineBonePreview {
     model: zipzi_core::state::DocumentState,
     bone_slots: HashMap<String, usize>,
-    clip: MotionClip,
+    clip: MotionClipView,
     sample: std::sync::Mutex<BonePreviewSample>,
 }
 
@@ -362,7 +362,7 @@ struct BonePreviewSample {
 }
 
 impl TimelineBonePreview {
-    fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClip) -> Option<Self> {
+    fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClipView) -> Option<Self> {
         let rig = model.rig()?;
         if !rig.bones.iter().any(|b| b.surface_anchor.is_some())
             && !model.has_character_bone_calls()
@@ -418,13 +418,13 @@ impl TimelineProjection {
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
         Ok(Self::from_clip(&view, clip))
     }
-    pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClip) -> Self {
+    pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClipView) -> Self {
         Self::from_motion(view.model(), clip, &view.object_index())
     }
 
     pub(super) fn from_motion(
         model: &zipzi_core::state::DocumentState,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         names: &crate::ObjectIndex,
     ) -> Self {
         #[cfg(feature = "bench-instrumentation")]

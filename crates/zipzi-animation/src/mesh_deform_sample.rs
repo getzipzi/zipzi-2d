@@ -1,6 +1,6 @@
 use crate::{skeletal, MotionEditingPreview};
 use std::collections::HashMap;
-use zipzi_core::{document::MotionClip, state::DocumentState, Mesh, Status, Vec2, VertexId};
+use zipzi_core::{document::MotionClipView, state::DocumentState, Mesh, Status, Vec2, VertexId};
 
 pub use zipzi_contract::authoring::reports::{MeshDeformSample, MeshDeformSpace};
 
@@ -15,7 +15,7 @@ pub struct MeshDeformPose {
 impl MeshDeformPose {
     pub fn sample(
         doc: &DocumentState,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         mesh: &str,
         time: f32,
     ) -> Result<Self, Status> {
@@ -69,7 +69,7 @@ impl MeshDeformPose {
 
 pub fn sample_mesh_deform(
     doc: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     mesh: &str,
     vertex: VertexId,
     influence: Option<u32>,
@@ -126,7 +126,7 @@ fn checked_mesh<'a>(doc: &'a DocumentState, mesh: &str, time: f32) -> Result<&'a
 
 fn visit_bases(
     doc: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     mesh: &Mesh,
     time: f32,
     indices: std::ops::Range<usize>,
@@ -168,7 +168,7 @@ fn visit_bases(
     Ok(())
 }
 
-fn visit_offsets(clip: &MotionClip, mesh: &Mesh, time: f32, mut visit: impl FnMut(Target, Vec2)) {
+fn visit_offsets(clip: &MotionClipView, mesh: &Mesh, time: f32, mut visit: impl FnMut(Target, Vec2)) {
     let Some(track) = clip
         .skeletal
         .as_ref()

@@ -523,12 +523,13 @@ fn pending_and_unresolved_entries_preserve_order_extensions_and_ids_on_save() {
 
 #[test]
 fn expression_copy_remaps_imported_source_scene_owned_identities() {
-    use zipzi_core::document::{MotionClip, MotionKey, MotionTrack, MotionTrackTarget};
+    use zipzi_core::document::{MotionClipView, MotionKey, MotionTrack, MotionTrackTarget};
     let mut s = session();
     let mut expression = s.snapshot().document().expression(&id(3)).unwrap().clone();
     let track_id = "00000000-0000-4000-8000-00000000e010";
     let key_id = "00000000-0000-4000-8000-00000000e011";
-    let scene = MotionClip {
+    let scene = MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id(3),
         name: "A source".into(),

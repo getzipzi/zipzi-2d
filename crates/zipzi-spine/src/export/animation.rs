@@ -1,6 +1,6 @@
 use super::*;
 use zipzi_animation::skeletal::{sample_packed_deform, sample_scalar_curve, BoundDeform};
-use zipzi_core::document::MotionClip;
+use zipzi_core::document::MotionClipView;
 
 fn times(mut values: Vec<f32>) -> Vec<f32> {
     values.sort_by(f32::total_cmp);
@@ -490,7 +490,7 @@ fn extend_held_timeline(out: &mut Value, duration: f32) -> bool {
 
 fn clip(
     map: &Mapping<'_>,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     events: &mut Value,
     timing_bone: &str,
     check: &impl Fn() -> Result<(), Status>,
@@ -738,7 +738,7 @@ pub(super) fn encode(
 }
 
 pub(super) fn write_events(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     events: &mut Value,
     out: &mut Value,
     last: &mut f32,

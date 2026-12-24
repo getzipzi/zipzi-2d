@@ -10,7 +10,7 @@ pub fn represented_timeline_frame(time: f64, fps: f32) -> Option<f64> {
 /// Local seeks for canonical replay of one clip scheduled at absolute zero.
 /// Activation occurs on the first 60 Hz step; use the SDK's returned loop index.
 pub fn canonical_motion_seek_time(
-    clip: &zipzi_core::document::MotionClip,
+    clip: &zipzi_core::document::MotionClipView,
     loop_index: u64,
     local: f32,
 ) -> Result<f32, crate::AnimationError> {

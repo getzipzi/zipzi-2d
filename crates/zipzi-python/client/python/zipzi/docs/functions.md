@@ -210,12 +210,16 @@ equivalent to the Amount track above. It constructs one value offline.
 
 <!-- example: native-amount -->
 ```python
-amount_track = v.MotionTrack(
+amount_track = v.TrackData(
     id=str(uuid4()),
-    target=v.MotionTrackTargetProperty(key=v.PropertyKeyParameter(parameter=controls["Amount"].id)),
-    initial=v.MotionKey(id=str(uuid4()), time=0, value=0.8),
-    segments=(), fade_in=0, fade_out=0, extensions={})
-assert amount_track.initial.value == 0.8
+    binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=controls["Amount"].id),
+                                   contribution=v.Contribution.ABSOLUTE),
+    content=v.TrackContentNumeric(
+        sampling=v.CurveSampling.STANDARD,
+        initial=v.MotionKey(id=str(uuid4()), time=0, value=0.8),
+        segments=()),
+    fade_in=0, fade_out=0, extensions={})
+assert amount_track.content.initial.value == 0.8
 ```
 
 Place it in a new clip's tracks and sample the same Draft. For segment

@@ -88,7 +88,7 @@ fn small_deletion_shares_unrelated_records_through_preparation_publication_and_h
 fn deletion_budget_only_includes_curves_reached_by_the_request() {
     let mut s = fixture();
     let (_, prepared) = crate::support::prepared(&s, |c| {
-        c.create_motion(MotionClip {
+        c.create_motion(MotionClipView {
             id: id(80),
             name: "Dense".into(),
             duration: 6000.,
@@ -97,6 +97,7 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
             restricted_beziers: false,
             fade_in: None,
             fade_out: None,
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: vec![
                 MotionTrack {

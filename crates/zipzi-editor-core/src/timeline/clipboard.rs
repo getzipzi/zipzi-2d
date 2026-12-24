@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::{Result, ensure};
 use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionPasteKey};
-use zipzi_core::document::{MotionClip, MotionEdit, MotionEvent, MotionKey, MotionSegment};
+use zipzi_core::document::{MotionClipView, MotionEdit, MotionEvent, MotionKey, MotionSegment};
 use zipzi_core::function::PropertyKey as StateProperty;
 
 #[derive(Debug, Clone)]
@@ -40,7 +40,7 @@ struct TimelinePaste {
 impl TimelineClipboard {
     fn capture(
         document: crate::DocumentId,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         selection: &BTreeSet<TimelineKeyRef>,
         selected_events: &BTreeSet<String>,
     ) -> Result<Self> {

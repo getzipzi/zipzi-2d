@@ -1,8 +1,8 @@
 use super::*;
 use std::sync::Arc;
-use zipzi_core::document::{MotionClip, MotionPoint};
+use zipzi_core::document::{MotionClipView, MotionPoint};
 
-fn frames(c: &MotionClip) -> usize {
+fn frames(c: &MotionClipView) -> usize {
     (f64::from(c.duration) * f64::from(c.fps)).ceil() as usize
 }
 
@@ -38,9 +38,9 @@ pub fn bake_workspace(doc: &DocumentState) -> usize {
 // Keep all unrelated timelines and replace only the channels written by calls.
 pub(super) fn motion(
     doc: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     check: &impl Fn() -> Result<(), Status>,
-) -> Result<MotionClip, Status> {
+) -> Result<MotionClipView, Status> {
     let fail = |why: &str| {
         Status::error(
             "FUNCTION_EXPORT_UNSUPPORTED",

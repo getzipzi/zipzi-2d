@@ -740,7 +740,7 @@ scale or shear channel, check Bézier admission and edit an individual control.
 clip, = session.query(v.QueryObjects(addresses=(
     v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip_id),
 ))).records(v.MotionClip)
-key = v.MotionKeyRef(track_id=clip.tracks[0].id, key_id=clip.tracks[0].initial.id)
+key = v.MotionKeyRef(track_id=clip.tracks[0].id, key_id=clip.tracks[0].content.initial.id)
 with session.draft("Cubic Out on threes") as draft:
     draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditEasingPreset(
         keys=(key,), preset=v.MotionEasingPreset.CUBIC_OUT)))

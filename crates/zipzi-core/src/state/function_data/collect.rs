@@ -92,7 +92,7 @@ impl<'a> Root<'a> {
 
 /// Validation models and ordinary clips only need this motion's timeline leaves.
 pub(crate) fn slider_program(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     rig: &crate::skeleton::Skeleton,
     projection: bool,
 ) -> Result<Arc<FunctionProgram>, Status> {

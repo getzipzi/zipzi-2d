@@ -7,7 +7,7 @@ use crate::document::MotionCurve;
 
 /// Regenerate the complete clip identity graph for both live and frozen sources.
 pub(crate) fn renew_motion_ids(
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     id: String,
     name: String,
     used: impl Fn(&str) -> bool,
@@ -17,8 +17,17 @@ pub(crate) fn renew_motion_ids(
     clip.id = id;
     clip.name = name;
     if let Some(skeletal) = clip.skeletal.as_mut() {
+        let old: Vec<_> = skeletal
+            .channels
+            .tracks()
+            .map(|t| t.id().to_owned())
+            .collect();
         Arc::make_mut(&mut skeletal.channels)
             .assign_timeline_ids(true, || uuid::Uuid::new_v4().to_string());
+        remap.extend(
+            old.into_iter()
+                .zip(skeletal.channels.tracks().map(|t| t.id().to_owned())),
+        );
         skeletal.binding_name = if used(&clip.name) {
             (2..)
                 .map(|n| format!("{} ({n})", clip.name))
@@ -37,6 +46,11 @@ pub(crate) fn renew_motion_ids(
             s.end_mut().id = uuid::Uuid::new_v4().to_string();
         }
     }
+    clip.execution_order = clip
+        .execution_order
+        .iter()
+        .filter_map(|id| remap.get(id).cloned())
+        .collect();
     clip.track_order = old_order.iter().map(|id| remap[id].clone()).collect();
     for e in &mut clip.events {
         e.id = uuid::Uuid::new_v4().to_string();
@@ -46,7 +60,7 @@ pub(crate) fn renew_motion_ids(
 pub(crate) struct MotionChanges {
     pub groups: Vec<MotionGroup>,
     pub roots: Vec<MotionRegistration>,
-    pub clips: HashMap<String, Arc<MotionClip>>,
+    pub clips: HashMap<String, Arc<MotionClipView>>,
     pub order: Vec<String>,
     pub affected: Vec<String>,
 }
@@ -101,12 +115,12 @@ impl Model<'_> {
         Some((&usage.call.function_id, *key))
     }
 
-    pub fn get_motion_track(&self, id: &str) -> Option<(&MotionClip, &MotionTrack)> {
+    pub fn get_motion_track(&self, id: &str) -> Option<(&MotionClipView, &MotionTrack)> {
         let (clip, slot) = self.motion_lookup().tracks.get(id)?;
         let clip = self.get_motion(clip)?;
         Some((clip, &clip.tracks[*slot]))
     }
-    pub fn get_motion_key(&self, id: &str) -> Option<(&MotionClip, &MotionTrack, &MotionKey)> {
+    pub fn get_motion_key(&self, id: &str) -> Option<(&MotionClipView, &MotionTrack, &MotionKey)> {
         let (clip, slot, key) = self.motion_lookup().keys.get(id)?;
         let clip = self.get_motion(clip)?;
         let track = &clip.tracks[*slot];
@@ -117,7 +131,7 @@ impl Model<'_> {
         };
         Some((clip, track, key))
     }
-    pub fn get_motion_event(&self, id: &str) -> Option<(&MotionClip, &MotionEvent)> {
+    pub fn get_motion_event(&self, id: &str) -> Option<(&MotionClipView, &MotionEvent)> {
         let (clip, slot) = self.motion_lookup().events.get(id)?;
         let clip = self.get_motion(clip)?;
         Some((clip, &clip.events[*slot]))
@@ -177,7 +191,7 @@ impl Model<'_> {
                 {
                     return Err(Status::error("DUPLICATE_ID", &id));
                 }
-                let clip = MotionClip {
+                let clip = MotionClipView {
                     id: id.clone(),
                     name,
                     duration: 2.,
@@ -186,6 +200,7 @@ impl Model<'_> {
                     restricted_beziers: false,
                     fade_in: Some(0.),
                     fade_out: Some(0.),
+                    execution_order: Vec::new(),
                     track_order: vec![],
                     tracks: Default::default(),
                     events: Default::default(),
@@ -486,12 +501,8 @@ impl Model<'_> {
                         .get_mut(&destination)
                         .ok_or_else(|| Status::error("MISSING_MOTION", &destination))?,
                 );
-                let mut order = a
-                    .display_tracks()
-                    .iter()
-                    .filter(|t| copy || !ids.contains(&t.id))
-                    .map(|t| t.id.clone())
-                    .collect::<Vec<_>>();
+                let mut order = a.display_track_ids();
+                order.retain(|id| copy || !ids.contains(id));
                 let pos = match before {
                     None => order.len(),
                     Some(id) => order
@@ -759,7 +770,7 @@ impl Model<'_> {
     }
 }
 struct MotionContent {
-    motions: HashMap<String, Arc<MotionClip>>,
+    motions: HashMap<String, Arc<MotionClipView>>,
     motion_order: Vec<String>,
     motion_groups: Vec<MotionGroup>,
     motion_roots: Vec<MotionRegistration>,
@@ -803,7 +814,7 @@ impl<'a, 'b> MotionWorkspace<'a, 'b> {
     fn get_motion_group(&self, id: &str) -> Option<&MotionGroup> {
         self.content.motion_groups.iter().find(|g| g.id == id)
     }
-    fn create_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    fn create_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         let model = self.model();
         model.validate_motion_unlocked(&clip)?;
         model.validate_motion(&clip).into_result()?;
@@ -897,7 +908,7 @@ impl<'a, 'b> MotionWorkspace<'a, 'b> {
         }
     }
 }
-fn clip_ids(c: &MotionClip) -> Vec<String> {
+fn clip_ids(c: &MotionClipView) -> Vec<String> {
     c.child_ids().map(str::to_owned).collect()
 }
 
