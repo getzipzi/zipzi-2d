@@ -11,6 +11,7 @@ mod deformation;
 mod library;
 mod metadata;
 mod placement;
+mod properties;
 mod resources;
 mod rig;
 mod simulation;
@@ -275,7 +276,14 @@ impl ObjectClipboard {
         suffix: &str,
     ) -> Result<PasteOutcome, Status> {
         let source = &self.source;
-        if source.id() != builder.content.id {
+        if source.id() != builder.content.id
+            && !(self.domain == Domain::Modeling
+                && self.objects.iter().all(|id| {
+                    source.mesh(id).is_some()
+                        || source.parameter(id).is_some()
+                        || source.asset(id).is_some()
+                }))
+        {
             return Err(Status::error(
                 "CROSS_DOCUMENT_PASTE",
                 "Paste into the source document",
@@ -516,6 +524,9 @@ impl ObjectClipboard {
         }
         for t in &mut delta.transforms {
             t.name = names.next(t.part(), &t.name);
+            if let Some(skin) = &mut t.warp_skinning {
+                remap_weights(&mut Arc::make_mut(skin).binding, map);
+            }
         }
         for o in &mut delta.offscreens {
             if self.objects.len() == 1 {
@@ -550,6 +561,13 @@ impl ObjectClipboard {
                 ));
             }
             m.texture_asset_id.remap(map);
+            for frame in m.sequence.iter_mut().flat_map(|s| &mut s.frames) {
+                if let Some(id) = map.get(&frame.asset) {
+                    frame.asset.clone_from(id);
+                } else if builder.asset(&frame.asset).is_none() {
+                    return Err(Status::error("MISSING_TEXTURE", &frame.asset));
+                }
+            }
             for mask in &source.mesh(old).unwrap().masks {
                 if !map.contains_key(mask) && builder.mesh(mask).is_none() {
                     return Err(Status::error(
@@ -565,11 +583,9 @@ impl ObjectClipboard {
             if let Some(skinning) = &mut m.skinning {
                 for influence in skinning.vertices.iter().flat_map(|v| &v.influences) {
                     let bone = &influence.bind.bone_id;
-                    if !map.contains_key(bone)
-                        && current.bone_part(bone) != Some(m.part_id.as_str())
-                    {
+                    if !map.contains_key(bone) && builder.bone(bone).is_none() {
                         return Err(Status::error(
-                            "BONE_PARENT_PART_MISMATCH",
+                            "MISSING_BONE",
                             format!(
                                 "{}: {}",
                                 m.name,
@@ -635,6 +651,7 @@ impl ObjectClipboard {
         if let Some(parent) = bone_parent {
             parent.verify(&builder.preview()?, &plan.copied)?;
         }
+        builder.copy_property_calls(source, &plan.copied)?;
         self.copy_presentation(builder, &plan.copied)?;
         outcome.copied_ids = plan.copied;
         Ok(outcome)

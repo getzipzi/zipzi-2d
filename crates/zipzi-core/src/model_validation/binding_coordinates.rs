@@ -47,7 +47,7 @@ pub(crate) fn coordinates(
     keys: &mut Vec<f32>,
     samples: &mut Vec<String>,
 ) -> Result<(), Status> {
-    let active: Vec<_> = axes.iter().filter(|a| !a.parameter_id.is_empty()).collect();
+    let active: Vec<_> = crate::function::GridLayout::new(axes).active().collect();
     if samples.is_empty() && !keys.is_empty() {
         if keys.len() != active.len() {
             return Err(Status::error(

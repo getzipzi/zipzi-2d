@@ -34,6 +34,7 @@ impl BoneParent<'_> {
                 return Err(Status::error("MISSING_BONE", copy));
             };
             if !rig.bind_worlds()[new].matches_authoring_pose(self.source.bind_worlds()[old])
+                || !rig.skin_bind()[new].matches_authoring_pose(self.source.skin_bind()[old])
                 || !rig.setup_worlds()[new].matches_authoring_pose(self.source.setup_worlds()[old])
             {
                 return Err(Status::error("BONE_SETUP_NOT_PRESERVED", id));
@@ -50,17 +51,8 @@ impl ObjectClipboard {
         parent: &'a str,
     ) -> Result<BoneParent<'a>, Status> {
         let missing = || Status::error("MISSING_BONE", parent);
-        let target = builder.content.bones.get(parent).ok_or_else(missing)?;
+        builder.bone(parent).ok_or_else(missing)?;
         builder.authoring_unlocked(parent)?;
-        for id in &self.objects {
-            if self
-                .source
-                .bone_record(id)
-                .is_none_or(|r| r.part_id != target.part_id)
-            {
-                return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-            }
-        }
         let current = builder.preview()?;
         let slot = current
             .bone_order()
@@ -99,6 +91,9 @@ impl ObjectClipboard {
             };
             let mut record = record.clone();
             record.bone.id = copy.clone();
+            if let Some(anchor) = &mut record.bone.surface_anchor {
+                anchor.transform_id = mapped(map, &anchor.transform_id);
+            }
             record.part_id = mapped(map, record.part_id.as_str()).into();
             let root = record
                 .bone
@@ -111,6 +106,13 @@ impl ObjectClipboard {
                     .ok_or_else(|| {
                         Status::error("BONE_SETUP_NOT_PRESERVED", &target.order[slot])
                     })?;
+                if let Some(parent) = target.source.bone_tree().parent(slot) {
+                    crate::state::bones::rebase_motion_space(
+                        &mut record.bone,
+                        target.source.bind_worlds()[parent],
+                        target.world,
+                    )?;
+                }
                 record.bone.parent_id = Some(target.id.to_owned());
             } else if let Some(parent) = &mut record.bone.parent_id {
                 if !map.contains_key(parent) {

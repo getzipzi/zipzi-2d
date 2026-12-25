@@ -1,5 +1,5 @@
 use super::support;
-use zipzi_editor_core::{Document, TreeNodeKind};
+use zipzi_editor_core::{Document, ObjectKind, ObjectRef, TreeNodeKind};
 
 #[test]
 fn cached_dirty_state_tracks_preview_revert_save_and_history() -> anyhow::Result<()> {
@@ -51,6 +51,11 @@ fn parameter_visuals_derive_keys_from_binding_and_selection() -> anyhow::Result<
     );
     assert!(visual.keys.iter().all(|key| key.selected));
     assert!(visual.keys.iter().all(|key| !key.base));
+    let cleared = document.parameter_visuals_for_targets(&[]);
+    let cleared = &cleared[&parameter.id];
+    assert!(cleared.matches_filter());
+    assert!(!cleared.directly_related && cleared.indirect_source.is_none());
+    assert!(cleared.keys.iter().all(|key| !key.selected && !key.partial));
     Ok(())
 }
 
@@ -60,29 +65,35 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
     use zipzi_core::{
         BindingAxis, Canvas, Parameter, Part, PartKeyform, SceneBinding, SceneTrack, Vec2,
     };
-    use zipzi_sdk::AuthoringSession;
 
     let directory = tempfile::tempdir()?;
     let parameter_id = Uuid::new_v4().to_string();
     let part_id = Uuid::new_v4().to_string();
+    let opacity = Uuid::new_v4().to_string();
     let mut session = crate::support::fixture_session(
         &Uuid::new_v4().to_string(),
         Canvas::new(256., 256., Vec2::new(0., 0.), 1.),
     )?;
     crate::support::publish_fixture(&mut session, "Scene keys", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: parameter_id.clone(),
-                minimum: 0.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: opacity.clone(),
+            runtime_id: "PartEye".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        edit.create_parameter(Parameter {
+            id: parameter_id.clone(),
+            runtime_id: "Order".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         crate::support::insert_fixture_part(
             edit,
             Part {
                 id: part_id.clone(),
+                runtime_id: "PartEye".into(),
                 ..Default::default()
             },
         )?;
@@ -121,13 +132,51 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
         vec![0., 1.]
     );
     assert!(visual.keys.iter().all(|key| !key.selected));
-    let selected = document.parameter_visuals_for_targets(&[part_id.clone()]);
+    let part = ObjectRef::new(ObjectKind::Part, part_id);
+    let selected = document.parameter_visuals_for_targets(std::slice::from_ref(&part));
+    assert!(selected[&opacity].directly_related && selected[&opacity].matches_filter());
+    assert!(selected[&opacity].keys.is_empty());
     assert!(
         selected[&parameter_id]
             .keys
             .iter()
-            .all(|key| key.selected && !key.partial && key.targets == vec![part_id.clone()])
+            .all(|key| key.selected && !key.partial && key.targets == vec![part.clone()])
     );
+    // Order belongs to the Part only. An opacity contribution resolves
+    // to the real parameter and is addressable through either identity.
+    let alias = ObjectRef::new(ObjectKind::Parameter, &opacity);
+    assert!(
+        !document.parameter_visuals_for_targets(std::slice::from_ref(&alias))[&parameter_id]
+            .matches_filter()
+    );
+    let mut editor = support::editor_from_document(document);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &parameter_id)?;
+    editor.execute(zipzi_editor_core::EditorCommand::SetPreviewParameter {
+        parameter_id: parameter_id.clone(),
+        value: 0.5,
+    })?;
+    let view = editor.document().unwrap().parameter_timeline().unwrap();
+    editor.add_parameter_property(
+        id,
+        view.source(),
+        &zipzi_editor_core::TimelineChannelId::Property(
+            zipzi_core::function::PropertyKey::PartOpacity {
+                part: part.id.clone(),
+            },
+        ),
+    )?;
+    let doc = editor.document().unwrap();
+    let positions = |target| {
+        doc.parameter_visuals_for_targets(&[target])[&parameter_id]
+            .keys
+            .iter()
+            .filter(|key| key.selected)
+            .map(|key| key.value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(positions(part), [0., 0.5, 1.]);
+    assert_eq!(positions(alias), [0.5]);
     Ok(())
 }
 
@@ -359,8 +408,8 @@ fn failed_save_keeps_live_document_and_bad_open_does_not_require_replacing_it() 
 #[test]
 fn opening_multiple_layers_edits_only_the_selected_mesh() -> anyhow::Result<()> {
     use uuid::Uuid;
-    use zipzi_core::{Canvas, Vec2};
-    use zipzi_sdk::{AuthoringSession, rectangle_mesh};
+    use zipzi_core::Vec2;
+    use zipzi_sdk::rectangle_mesh;
 
     let output = tempfile::tempdir()?;
     let (mut source_document, _source) = sample_document()?;
@@ -420,10 +469,7 @@ fn assert_no_selection(document: &Document) {
 #[test]
 fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Result<()> {
     use uuid::Uuid;
-    use zipzi_core::{
-        Canvas, Part, RotationTransform, Transform, TransformData, Vec2, WarpTransform,
-    };
-    use zipzi_sdk::AuthoringSession;
+    use zipzi_core::{Part, RotationTransform, Transform, TransformData, Vec2, WarpTransform};
 
     let output = tempfile::tempdir()?;
     let (mut source, _texture) = support::sample_document_with_two_layers()?;
@@ -521,7 +567,7 @@ fn key_coverage_distinguishes_partial_selection_from_unselected_targets() -> any
     let ids: Vec<_> = document
         .layers()
         .iter()
-        .map(|layer| layer.id.clone())
+        .map(|layer| ObjectRef::new(ObjectKind::Mesh, &layer.id))
         .collect();
     let parameter = document.parameters().remove(0);
     let visuals = document.parameter_visuals_for_targets(&ids);
@@ -553,7 +599,6 @@ fn key_coverage_distinguishes_partial_selection_from_unselected_targets() -> any
 fn unused_blend_key_table_does_not_claim_bound_keyforms() -> anyhow::Result<()> {
     use uuid::Uuid;
     use zipzi_core::{BlendShapeKeyTable, Canvas, Parameter, ParameterKind, Vec2};
-    use zipzi_sdk::AuthoringSession;
     let assets = tempfile::tempdir()?;
     let parameter_id = Uuid::new_v4().to_string();
     let mut session = crate::support::fixture_session(
@@ -561,17 +606,14 @@ fn unused_blend_key_table_does_not_claim_bound_keyforms() -> anyhow::Result<()> 
         Canvas::new(256., 256., Vec2::new(0., 0.), 1.),
     )?;
     crate::support::publish_fixture(&mut session, "Unused blend table", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: parameter_id.clone(),
-                kind: ParameterKind::BlendShape,
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: parameter_id.clone(),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         crate::support::insert_blend_table(
             edit,
             BlendShapeKeyTable {
@@ -631,5 +673,127 @@ fn draw_order_nudge_respects_selection_locks_bounds_and_document_switch() -> any
         locked: true,
     })?;
     assert!(editor.begin_draw_order_nudge(-10)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn active_binding_keeps_partial_coverage_in_multi_selection() -> anyhow::Result<()> {
+    use zipzi_editor_core::{ObjectKind, ObjectRef};
+    let (mut doc, _assets) = support::sample_document_with_bound_and_unbound_layers()?;
+    let parameter = doc.parameters().remove(0);
+    let binding = doc.object_index().parameter(&parameter.id).regular[0].clone();
+    doc.open_binding(binding.clone())?;
+    let primary = doc.context().selection.clone().unwrap();
+    let other = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.id != primary.id)
+        .unwrap();
+    let secondary = ObjectRef::new(ObjectKind::Mesh, other.id);
+    doc.select_objects(vec![secondary.clone(), primary.clone()])?;
+    assert_eq!(doc.context().active_binding.as_ref(), Some(&binding));
+    let first = doc.parameter_visuals();
+    assert!(!first[&parameter.id].keys.is_empty());
+    assert!(
+        first[&parameter.id]
+            .keys
+            .iter()
+            .all(|k| k.selected && k.partial)
+    );
+    doc.select_objects(vec![primary, secondary])?;
+    assert_eq!(doc.context().active_binding, None);
+    assert_eq!(first, doc.parameter_visuals());
+    Ok(())
+}
+
+#[test]
+fn parameter_relations_offscreen_keeps_sparse_slot_pairs() -> anyhow::Result<()> {
+    use uuid::Uuid;
+    use zipzi_core::{
+        BindingAxis, Canvas, Offscreen, OffscreenKeyform, Parameter, Part, PartKeyform,
+        SceneBinding, SceneTrack, Vec2,
+    };
+    let id = || Uuid::new_v4().to_string();
+    let (x, y, part, os) = (id(), id(), id(), id());
+    let dir = tempfile::tempdir()?;
+    let mut session =
+        support::fixture_session(&id(), Canvas::new(256., 256., Vec2::default(), 1.))?;
+    support::publish_fixture(&mut session, "Sparse compositing", |edit| {
+        for axis in [&x, &y] {
+            edit.create_parameter(Parameter {
+                id: axis.clone(),
+                runtime_id: axis.clone(),
+                ..Default::default()
+            })?;
+        }
+        support::insert_fixture_part(
+            edit,
+            Part {
+                id: part.clone(),
+                runtime_id: part.clone(),
+                ..Default::default()
+            },
+        )?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(),
+            axes: [&x, &y]
+                .map(|axis| BindingAxis {
+                    parameter_id: axis.clone(),
+                    keys: vec![0., 1.],
+                    id: Default::default(),
+                    samples: Default::default(),
+                })
+                .into(),
+            track: SceneTrack::Part {
+                target_id: part.clone().into(),
+                keyforms: (0..4)
+                    .map(|i| PartKeyform {
+                        keys: vec![(i % 2) as f32, (i / 2) as f32],
+                        samples: vec![],
+                        draw_order: i as f32,
+                    })
+                    .collect(),
+            },
+        })?;
+        support::insert_offscreen(
+            edit,
+            Offscreen {
+                id: os.clone(),
+                runtime_id: os.clone(),
+                name: "Layer".into(),
+                enabled: true,
+                part_id: part.clone(),
+                masks: vec![],
+                flags: 0,
+                blend_mode: 0,
+                part_keyform_indices: vec![0, -1, -1, 0],
+                keyforms: vec![OffscreenKeyform {
+                    opacity: 0.5,
+                    ..Default::default()
+                }],
+            },
+        )?;
+        Ok(())
+    })?;
+    let path = support::save_fixture(&mut session, &dir.path().join("sparse.zipzi"))?.path;
+    let mut doc = Document::open(&path)?;
+    doc.open_parameter_timeline(&x)?;
+    for (value, expected) in [
+        (0., vec![true, false]),
+        (0.5, vec![false, false]),
+        (1., vec![false, true]),
+    ] {
+        doc.set_preview_parameter(&y, value)?;
+        let axis = doc.parameter_timeline().unwrap();
+        assert_eq!(
+            axis.mapped_samples(&doc.skeletal_document(), &axis.shared[0]),
+            Some(expected)
+        );
+    }
+    let marks = doc.parameter_visuals_for_targets(&[ObjectRef::new(ObjectKind::Offscreen, os)]);
+    assert!(marks[&x].directly_related && marks[&y].directly_related);
+    let pad = marks[&x].joint_keys(&marks[&y]);
+    assert_eq!(pad.len(), 4);
+    assert!(pad.iter().all(|k| k.selected == (k.x == k.y)));
     Ok(())
 }

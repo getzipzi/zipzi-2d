@@ -1,5 +1,5 @@
 use super::*;
-use crate::{NewParameter, PropertyValue};
+use crate::{ParameterDraft, PropertyValue};
 use std::sync::atomic::Ordering;
 use zipzi_core::BindingAxisEditing;
 use zipzi_core::document::PhysicsAssetEditing;
@@ -23,9 +23,10 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         })?;
         let mut clip = edit.read_document()?.motion(&motion.id).unwrap().clone();
         clip.tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: track.id.clone(),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: MotionKey {
                 id: Uuid::new_v4().to_string(),
@@ -40,6 +41,18 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         edit.replace_motion(clip)
     })?;
     doc.invalidate_projection(false);
+    doc.set_object_property(&motion, "mix_mode", serde_json::json!("additive"))?;
+    assert_eq!(
+        doc.model()
+            .function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&motion.id)),
+        zipzi_core::function::MixMode::Additive
+    );
+    doc.undo()?;
+    assert_eq!(
+        doc.model()
+            .function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&motion.id)),
+        zipzi_core::function::MixMode::Override
+    );
     let baseline_view = doc.view();
     let baseline = baseline_view.object_index();
     let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
@@ -123,9 +136,10 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
 
     let mut draft = doc.session.begin_draft("Timeline track target", None)?;
     draft.apply(|edit| {
-        let mut clip = edit.read_document()?.motion(&motion.id).unwrap().clone();
-        clip.tracks[0].target = MotionTrackTarget::Unspecified;
-        Ok(edit.replace_motion(clip)?)
+        Ok(edit.edit_motion(MotionEdit::SetTrackTarget {
+            id: track.id.clone(),
+            target: MotionTrackTarget::Unspecified,
+        })?)
     })?;
     doc.commit_timeline_draft(&mut draft)?;
     assert!(doc.object_index().outgoing(&track).any(|relation| {
@@ -354,15 +368,12 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     let binding = uuid::Uuid::new_v4().to_string();
     let peer_binding = uuid::Uuid::new_v4().to_string();
     doc.session.edit("Bound Mesh fixture", None, |edit| {
-        crate::test_sdk::insert_fixture_parameter(
-            edit,
-            zipzi_core::Parameter {
-                id: parameter.clone(),
-                minimum: 0.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(zipzi_core::Parameter {
+            id: parameter.clone(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         for (mesh, binding) in [(&object.id, &binding), (&peer, &peer_binding)] {
             let positions = vec![
                 zipzi_core::Vec2::new(0., 0.),
@@ -388,13 +399,9 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
                     parameter.clone(),
                     vec![0., 1.],
                 )],
-                keyforms: [0., 1.]
+                columns: [0., 1.]
                     .into_iter()
-                    .map(|key| zipzi_core::MeshKeyform {
-                        keys: vec![key],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    })
+                    .map(|_| (positions.clone(), Default::default(), None))
                     .collect(),
             })?;
         }
@@ -403,7 +410,7 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     doc.invalidate_projection(true);
     assert!(matches!(
         doc.property_scope(&object),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     let retained = doc.session.read_snapshot();
     for preview in [false, true] {
@@ -452,9 +459,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         }
         assert_eq!(doc.session.history_lengths().0, history + 1);
         assert_eq!(
-            doc.session.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            doc.session
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             0.4
         );
         assert_eq!(
@@ -471,9 +483,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
             retained.document().binding(&peer_binding)
         );
         assert_eq!(
-            retained.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            retained
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             1.
         );
         assert_eq!(old_view.object_details_json(&object).unwrap(), old_payload);
@@ -498,9 +515,14 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         );
         doc.undo()?;
         assert_eq!(
-            doc.session.document().binding(&binding).unwrap().keyforms[0]
-                .appearance
-                .opacity,
+            doc.session
+                .document()
+                .binding(&binding)
+                .unwrap()
+                .columns
+                .components[0]
+                .as_ref()
+                .unwrap()[0],
             1.
         );
         assert_eq!(
@@ -906,7 +928,7 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
     let mut doc = Document::new_blank()?;
     let parameter = ObjectRef::new(
         ObjectKind::Parameter,
-        doc.create_parameter(NewParameter::default())?,
+        doc.create_parameter(ParameterDraft::default())?,
     );
     let part = ObjectRef::new(ObjectKind::Part, uuid::Uuid::new_v4().to_string());
     doc.session.edit("Part fixture", None, |edit| {
@@ -1007,6 +1029,137 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
                 builds
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn function_mix_inspector_undo_and_redo() -> Result<()> {
+    use zipzi_core::function::MixMode;
+    let mut doc = Document::new_blank()?;
+    let id = doc.create_parameter(ParameterDraft::default())?;
+    let object = ObjectRef::new(ObjectKind::Parameter, id.clone());
+    doc.set_object_property(&object, "mix_mode", serde_json::json!("multiply"))?;
+    assert_eq!(
+        doc.model()
+            .function_mix(zipzi_core::state::PropertyHost::Parameter(&id)),
+        Some(MixMode::Multiply)
+    );
+    doc.undo()?;
+    assert_eq!(
+        doc.model()
+            .function_mix(zipzi_core::state::PropertyHost::Parameter(&id)),
+        None
+    );
+    doc.redo()?;
+    assert_eq!(
+        doc.model()
+            .function_mix(zipzi_core::state::PropertyHost::Parameter(&id)),
+        Some(MixMode::Multiply)
+    );
+    doc.set_object_property(&object, "mix_mode", serde_json::json!("override"))?;
+    assert_eq!(
+        doc.model()
+            .function_mix(zipzi_core::state::PropertyHost::Parameter(&id)),
+        Some(MixMode::Override)
+    );
+    Ok(())
+}
+
+#[test]
+fn motion_function_mix_changes_key_limits_and_neutral_without_rewriting_tracks() -> Result<()> {
+    use crate::timeline::{TimelineChannelId, TimelineProjection};
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        function::PropertyKey,
+    };
+    let mut doc = Document::new_blank()?;
+    let parameter = doc.create_parameter(ParameterDraft {
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.4,
+        ..Default::default()
+    })?;
+    let motion = ObjectRef::new(ObjectKind::Motion, Uuid::new_v4().to_string());
+    doc.session.edit("Motion fixture", None, |edit| {
+        edit.edit_motion(MotionEdit::Create {
+            id: motion.id.clone(),
+            name: "Mix".into(),
+            registration_id: Uuid::new_v4().to_string(),
+            destination: MotionContainer::Root,
+        })
+    })?;
+    doc.invalidate_projection(false);
+    let original = doc.motion_definition(&motion.id).unwrap().clone();
+    let key = TimelineChannelId::Property(PropertyKey::Parameter { parameter });
+    for (mode, range, neutral) in [
+        ("additive", Some((-1., 1.)), 0.),
+        ("multiply", None, 1.),
+        ("override", Some((0., 1.)), 0.4),
+    ] {
+        doc.set_object_property(&motion, "mix_mode", serde_json::json!(mode))?;
+        let projection = TimelineProjection::new(&doc, &motion.id)?;
+        let channel = projection.channel(&key).unwrap();
+        assert_eq!(channel.input_range(), range);
+        assert_eq!(channel.default_value, neutral);
+        assert!(channel.editable);
+        assert_eq!(doc.motion_definition(&motion.id).unwrap(), original);
+    }
+    Ok(())
+}
+
+#[test]
+fn motion_function_mix_accepts_signed_offsets_and_factors_in_the_timeline() -> Result<()> {
+    use crate::{AnimationPreviewMode, Editor, LayoutTemplate, MotionSelection, TimelineChannelId};
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        function::PropertyKey,
+    };
+    for (mode, value) in [("additive", -0.25), ("multiply", 1.5)] {
+        let mut doc = Document::new_blank()?;
+        let parameter = doc.create_parameter(ParameterDraft {
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.5,
+            ..Default::default()
+        })?;
+        let motion = ObjectRef::new(ObjectKind::Motion, Uuid::new_v4().to_string());
+        doc.session.edit("Motion", None, |edit| {
+            edit.edit_motion(MotionEdit::Create {
+                id: motion.id.clone(),
+                name: "Mix".into(),
+                registration_id: Uuid::new_v4().to_string(),
+                destination: MotionContainer::Root,
+            })
+        })?;
+        doc.invalidate_projection(false);
+        doc.set_object_property(&motion, "mix_mode", serde_json::json!(mode))?;
+        let mut editor = Editor::from_document(doc);
+        let id = editor.active_id().unwrap();
+        editor.set_workspace(LayoutTemplate::Animation)?;
+        editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+        editor.select_motion(
+            id,
+            MotionSelection {
+                clip_id: motion.id.clone(),
+                entry: None,
+            },
+        )?;
+        let channel = TimelineChannelId::Property(PropertyKey::Parameter { parameter });
+        let cmd = editor.motion_field_command(&channel, Some(value))?;
+        editor.execute_timeline(id, cmd)?;
+        assert_eq!(editor.motion_field_value(&channel), Some(value));
+        assert_eq!(
+            editor
+                .document()
+                .unwrap()
+                .motion_definition(&motion.id)
+                .unwrap()
+                .tracks[0]
+                .initial
+                .value,
+            value
+        );
     }
     Ok(())
 }

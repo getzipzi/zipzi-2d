@@ -106,6 +106,7 @@ fn animated_rotations() -> DocumentBuilder {
         .is_ok());
     assert!(doc
         .create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(21),
             target_id: id(6),
             target_kind: BlendShapeTargetKind::Rotation,

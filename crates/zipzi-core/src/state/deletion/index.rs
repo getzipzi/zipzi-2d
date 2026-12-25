@@ -165,7 +165,42 @@ impl IndexBuilder {
             },
             &track.id,
         );
-        if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
+        use crate::function::PropertyKey as P;
+        if let MotionTrackTarget::Property { key } = &track.target {
+            let target = match key {
+                P::Rotation { deformer, .. }
+                | P::DeformerAppearance { deformer, .. }
+                | P::WarpPoints { deformer } => Some((
+                    DeletionField::MotionDeformer,
+                    DeletionKind::Deformer,
+                    deformer,
+                )),
+                P::GlueIntensity { glue } => {
+                    Some((DeletionField::MotionGlue, DeletionKind::Glue, glue))
+                }
+                P::PartOrder { part } => {
+                    Some((DeletionField::MotionPart, DeletionKind::Part, part))
+                }
+                _ => None,
+            };
+            if let Some((field, kind, id)) = target {
+                self.edge(owner.clone(), field, object(kind, id));
+            }
+        }
+        if let MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+        } = &track.target
+        {
+            self.edge(
+                owner.clone(),
+                DeletionField::MotionMesh,
+                object(DeletionKind::Mesh, mesh_id),
+            );
+        }
+        if let MotionTrackTarget::Property {
+            key: crate::function::PropertyKey::PartOpacity { part: part_id },
+        } = &track.target
+        {
             self.edge(
                 owner.clone(),
                 if expression.is_some() {
@@ -176,7 +211,13 @@ impl IndexBuilder {
                 object(DeletionKind::Part, part_id),
             );
         }
-        if let MotionTrackTarget::Parameter { parameter_id } = &track.target {
+        if let MotionTrackTarget::Property {
+            key:
+                crate::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } = &track.target
+        {
             self.edge(
                 owner.clone(),
                 if expression.is_some() {
@@ -413,6 +454,9 @@ impl Model<'_> {
                     | DeletionField::HitAreaMesh
                     | DeletionField::PosePart
                     | DeletionField::PoseLinkPart
+                    | DeletionField::MotionMesh
+                    | DeletionField::MotionDeformer
+                    | DeletionField::MotionGlue
                     | DeletionField::MotionPart
                     | DeletionField::ExpressionSourcePart
                     | DeletionField::ParameterAxis

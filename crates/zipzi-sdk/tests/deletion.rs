@@ -12,164 +12,135 @@ fn id(n: u32) -> String {
     format!("30000000-0000-4000-8000-{n:012x}")
 }
 fn fixture() -> AuthoringSession {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_image(
-                    e,
-                    crate::support::image_fixture(
-                        &id(2),
-                        "shared",
-                        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("tests/fixtures/asymmetric-2x2.png"),
-                    )?,
-                )?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(3),
-                        minimum: 0.,
-                        maximum: 1.,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_part({
-                    let mut value = Part {
-                        id: id(4),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(5),
-                    axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-                    track: SceneTrack::Part {
-                        target_id: id(4).into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| PartKeyform {
-                                keys: vec![v],
-                                samples: vec![],
-                                draw_order: v,
-                            })
-                            .collect(),
-                    },
-                })?;
-                for n in 10..=12 {
-                    e.create_mesh(rectangle_mesh(
-                        &id(n),
-                        "mesh",
-                        &id(2),
-                        Vec2::default(),
-                        Vec2::new(10., 10.),
-                    )?)?;
-                    let positions = e
-                        .read_document()
-                        .unwrap()
-                        .mesh(&id(n))
-                        .unwrap()
-                        .base_positions
-                        .clone();
-                    e.create_binding(MeshBinding {
-                        id: id(n + 10),
-                        mesh_id: id(n),
-                        axes: vec![BindingAxis {
-                            id: String::new(),
-                            samples: vec![],
-                            parameter_id: id(3),
-                            keys: vec![0., 1.],
-                        }],
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| MeshKeyform {
-                                keys: vec![v],
-                                samples: vec![],
-                                positions: positions.clone(),
-                                appearance: Appearance::default(),
-                                draw_order: None,
-                            })
-                            .collect(),
-                    })?;
-                }
-                let mut b = e.read_document().unwrap().mesh(&id(11)).unwrap().clone();
-                b.masks = vec![id(12), id(10)];
-                b.inverted_mask = true;
-                e.replace_mesh(b)?;
-                crate::support::insert_glue(
-                    e,
-                    Glue {
-                        id: id(30),
-                        runtime_id: "seam".into(),
-                        mesh_a_id: id(10).into(),
-                        mesh_b_id: id(12).into(),
-                        pairs: vec![GlueVertexPair {
-                            id: id(31),
-                            vertex_a: Some(0),
-                            vertex_b: Some(0),
-                            ..Default::default()
-                        }],
-                        binding: Some(GlueBinding {
-                            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-                            keyforms: vec![
-                                GlueKeyform {
-                                    samples: vec![],
-                                    intensity: 1.
-                                };
-                                2
-                            ],
-                        }),
-                        ..Default::default()
-                    },
-                )?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(40),
-                        runtime_id: "composite".into(),
-                        part_id: id(4),
-                        masks: vec![id(10), id(12)],
-                        ..Default::default()
-                    },
-                )?;
-                e.replace_model3_settings(Model3Settings {
-                    hit_areas: Some(vec![
-                        ModelHitArea {
-                            id: id(50),
-                            name: "area".into(),
-                            mesh: ModelTargetRef::Resolved { object_id: id(10) },
-                            extensions: Default::default(),
-                        },
-                        ModelHitArea {
-                            id: id(51),
-                            name: "imported".into(),
-                            mesh: ModelTargetRef::Unresolved {
-                                runtime_id: "missing".into(),
-                            },
-                            extensions: Default::default(),
-                        },
-                    ]),
+    let mut s = crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.));
+    s.edit("fixture", |e| {
+        crate::support::insert_image(
+            e,
+            crate::support::image_fixture(
+                &id(2),
+                "shared",
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/asymmetric-2x2.png"),
+            )?,
+        )?;
+        e.create_parameter(Parameter {
+            id: id(3),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(4),
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(5),
+            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+            track: SceneTrack::Part {
+                target_id: id(4).into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|v| PartKeyform {
+                        keys: vec![v],
+                        samples: vec![],
+                        draw_order: v,
+                    })
+                    .collect(),
+            },
+        })?;
+        for n in 10..=12 {
+            e.create_mesh(rectangle_mesh(
+                &id(n),
+                "mesh",
+                &id(2),
+                Vec2::default(),
+                Vec2::new(10., 10.),
+            )?)?;
+            let positions = e
+                .read_document()
+                .unwrap()
+                .mesh(&id(n))
+                .unwrap()
+                .base_positions
+                .clone();
+            e.create_binding(MeshBinding {
+                id: id(n + 10),
+                mesh_id: id(n),
+                axes: vec![BindingAxis {
+                    id: String::new(),
+                    samples: vec![],
+                    parameter_id: id(3),
+                    keys: vec![0., 1.],
+                }],
+                columns: [0., 1.]
+                    .into_iter()
+                    .map(|_| (positions.clone(), Appearance::default(), None))
+                    .collect(),
+            })?;
+        }
+        let mut b = e.read_document().unwrap().mesh(&id(11)).unwrap().clone();
+        b.masks = vec![id(12), id(10)];
+        b.inverted_mask = true;
+        e.replace_mesh(b)?;
+        crate::support::insert_glue(
+            e,
+            Glue {
+                id: id(30),
+                runtime_id: "seam".into(),
+                mesh_a_id: id(10).into(),
+                mesh_b_id: id(12).into(),
+                pairs: vec![GlueVertexPair {
+                    id: id(31),
+                    vertex_a: Some(0),
+                    vertex_b: Some(0),
                     ..Default::default()
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }],
+                binding: Some(GlueBinding {
+                    axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+                    keyforms: vec![
+                        GlueKeyform {
+                            samples: vec![],
+                            intensity: 1.
+                        };
+                        2
+                    ],
+                }),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(40),
+                runtime_id: "composite".into(),
+                part_id: id(4),
+                masks: vec![id(10), id(12)],
+                ..Default::default()
+            },
+        )?;
+        e.replace_model3_settings(Model3Settings {
+            hit_areas: Some(vec![
+                ModelHitArea {
+                    id: id(50),
+                    name: "area".into(),
+                    mesh: ModelTargetRef::Resolved { object_id: id(10) },
+                    extensions: Default::default(),
+                },
+                ModelHitArea {
+                    id: id(51),
+                    name: "imported".into(),
+                    mesh: ModelTargetRef::Unresolved {
+                        runtime_id: "missing".into(),
+                    },
+                    extensions: Default::default(),
+                },
+            ]),
+            ..Default::default()
+        })
+    })
     .unwrap();
     s
 }
@@ -180,25 +151,17 @@ fn request(ids: &[u32]) -> DeletionRequest {
     }
 }
 fn lock(s: &mut AuthoringSession, id: &str) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut flags = e.read_document().unwrap().editor_state().clone();
-                flags.objects.insert(
-                    id.into(),
-                    ObjectEditorState {
-                        locked: true,
-                        ..Default::default()
-                    },
-                );
-                e.replace_editor_state(flags)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("lock", |e| {
+        let mut flags = e.read_document().unwrap().editor_state().clone();
+        flags.objects.insert(
+            id.into(),
+            ObjectEditorState {
+                locked: true,
+                ..Default::default()
+            },
+        );
+        e.replace_editor_state(flags)
+    })
     .unwrap();
 }
 
@@ -251,7 +214,7 @@ fn cleans_mask_glue_hit_area_and_owned_identities_in_one_history_step() {
     let before = s.snapshot().document().clone();
     let mesh = {
         let kind = ObjectKind::Mesh;
-        let object_id = (&id(10)).to_owned();
+        let object_id = id(10);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -351,22 +314,14 @@ fn cleans_mask_glue_hit_area_and_owned_identities_in_one_history_step() {
 #[test]
 fn multi_root_order_duplicates_cycles_and_mask_normalization() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut a = e.read_document().unwrap().mesh(&id(10)).unwrap().clone();
-                a.masks = vec![id(12)];
-                e.replace_mesh(a)?;
-                let mut c = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
-                c.masks = vec![id(10)];
-                e.replace_mesh(c)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("cycle")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("cycle", |e| {
+        let mut a = e.read_document().unwrap().mesh(&id(10)).unwrap().clone();
+        a.masks = vec![id(12)];
+        e.replace_mesh(a)?;
+        let mut c = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
+        c.masks = vec![id(10)];
+        e.replace_mesh(c)
+    })
     .unwrap();
     let a = analyze(&s, &request(&[10, 12, 10])).unwrap();
     let b = analyze(&s, &request(&[12, 10])).unwrap();
@@ -478,6 +433,17 @@ fn glue_and_offscreen_roots_preserve_endpoint_meshes_and_part_binding() {
     );
     assert!(s.snapshot().document().glue(&id(30)).is_none());
     assert!(s.snapshot().document().offscreen(&id(40)).is_none());
+    let original = before.function_data().unwrap().function_graph;
+    let remaining = s
+        .snapshot()
+        .document()
+        .function_data()
+        .unwrap()
+        .function_graph;
+    for key in [format!("glue/{}", id(30)), format!("offscreen/{}", id(40))] {
+        assert!(original.functions.contains_key(&key));
+        assert!(!remaining.functions.contains_key(&key));
+    }
 }
 
 #[test]
@@ -565,20 +531,12 @@ fn accepted_noop_advances_candidate_sequence_and_expires_deletion_plans() {
 #[test]
 fn can_plan_after_an_earlier_edit_and_publish_both_atomically() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut mesh = e.read_document().unwrap().mesh(&id(11)).unwrap().clone();
-                mesh.name = "kept".into();
-                e.replace_mesh(mesh)?;
-                e.edit_deletion(&request(&[10]), Default::default(), &Default::default())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("composed")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("composed", |e| {
+        let mut mesh = e.read_document().unwrap().mesh(&id(11)).unwrap().clone();
+        mesh.name = "kept".into();
+        e.replace_mesh(mesh)?;
+        e.edit_deletion(&request(&[10]), Default::default(), &Default::default())
+    })
     .unwrap();
     assert_eq!(s.snapshot().document().mesh(&id(11)).unwrap().name, "kept");
     s.undo(s.version()).unwrap();
@@ -638,24 +596,16 @@ fn budget_rejection_and_cancel_preserve_source_and_redo() {
 #[test]
 fn model3_namespace_regression_requires_explicit_acceptance_and_keeps_provenance() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut settings = e.read_document().unwrap().model3_settings().clone();
-                settings
-                    .extensions
-                    .insert("Vendor".into(), serde_json::json!({"Mesh": "external"}));
-                settings.source_runtime_ids = Some(zipzi_project::model3::runtime_namespace(
-                    &e.read_document().unwrap(),
-                ));
-                e.replace_model3_settings(settings)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("opaque provenance")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("opaque provenance", |e| {
+        let mut settings = e.read_document().unwrap().model3_settings().clone();
+        settings
+            .extensions
+            .insert("Vendor".into(), serde_json::json!({"Mesh": "external"}));
+        settings.source_runtime_ids = Some(zipzi_project::model3::runtime_namespace(
+            &e.read_document().unwrap(),
+        ));
+        e.replace_model3_settings(settings)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let analysis = analyze(&s, &request(&[10])).unwrap();
@@ -693,25 +643,17 @@ fn model3_namespace_regression_requires_explicit_acceptance_and_keeps_provenance
 #[test]
 fn userdata_namespace_loss_is_reported_even_without_a_hit_area_and_existing_loss_is_not_new() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut settings = e.read_document().unwrap().model3_settings().clone();
-                settings.hit_areas = None;
-                settings.user_data = Some(AttachmentRef::Unresolved {
-                    path: "model.userdata3.json".into(),
-                });
-                settings.source_runtime_ids = Some(zipzi_project::model3::runtime_namespace(
-                    &e.read_document().unwrap(),
-                ));
-                e.replace_model3_settings(settings)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("userdata")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("userdata", |e| {
+        let mut settings = e.read_document().unwrap().model3_settings().clone();
+        settings.hit_areas = None;
+        settings.user_data = Some(AttachmentRef::Unresolved {
+            path: "model.userdata3.json".into(),
+        });
+        settings.source_runtime_ids = Some(zipzi_project::model3::runtime_namespace(
+            &e.read_document().unwrap(),
+        ));
+        e.replace_model3_settings(settings)
+    })
     .unwrap();
     assert!(zipzi_project::model3::export_settings(s.snapshot().document()).is_ok());
     assert_eq!(
@@ -749,24 +691,16 @@ fn missing_and_wrong_kind_roots_are_rejected_and_strict_deletion_stays_strict() 
         "MISSING_DELETION_TARGET"
     );
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.edit_scene(
-                        SceneEdit::Delete {
-                            ids: vec![id(10)],
-                            scope: Default::default(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("strict")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("strict", |e| {
+            e.edit_scene(
+                SceneEdit::Delete {
+                    ids: vec![id(10)],
+                    scope: Default::default(),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        })
         .unwrap_err()
         .code
         .as_str(),
@@ -811,86 +745,75 @@ fn native_plan_rejects_a_different_branch_with_equal_revision() {
 #[test]
 fn removes_owned_blend_bindings_but_keeps_locked_shared_tables_and_constraints() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(60),
-                        minimum: 0.,
-                        maximum: 1.,
-                        kind: ParameterKind::BlendShape,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(61),
-                            parameter_id: id(60),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
-                        constraint: BlendShapeConstraint {
-                            id: id(62),
-                            parameter_id: id(3),
-                            keys: vec![0., 1.],
-                            weights: vec![1., 1.],
-                            samples: vec![],
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                for (binding, mesh) in [(63, 10), (64, 12)] {
-                    {
-                        let binding = BlendShapeBinding {
-                            id: id(binding),
-                            target_id: id(mesh),
-                            target_kind: BlendShapeTargetKind::Mesh,
-                            key_table_id: id(61),
-                            constraint_ids: vec![id(62)],
-                            keyforms: DeltaKeyforms::Mesh(vec![
-                                DeltaMeshKeyform {
-                                    positions: vec![Vec2::default(); 4],
-                                    ..Default::default()
-                                };
-                                2
-                            ]),
+    s.edit("blend", |e| {
+        e.create_parameter(Parameter {
+            id: id(60),
+            minimum: 0.,
+            maximum: 1.,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(61),
+                    parameter_id: id(60),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    id: id(62),
+                    parameter_id: id(3),
+                    keys: vec![0., 1.],
+                    weights: vec![1., 1.],
+                    samples: vec![],
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        for (binding, mesh) in [(63, 10), (64, 12)] {
+            {
+                let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
+                    id: id(binding),
+                    target_id: id(mesh),
+                    target_kind: BlendShapeTargetKind::Mesh,
+                    key_table_id: id(61),
+                    constraint_ids: vec![id(62)],
+                    keyforms: DeltaKeyforms::Mesh(vec![
+                        DeltaMeshKeyform {
+                            positions: vec![Vec2::default(); 4],
+                            ..Default::default()
                         };
-                        e.edit_blend_shape(
-                            zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                                id: binding.id.clone(),
-                                target_id: binding.target_id.clone(),
-                                target_kind: binding.target_kind,
-                                key_table_id: binding.key_table_id.clone(),
-                            },
-                            Default::default(),
-                            &Default::default(),
-                        )?;
-                        e.replace_blend_binding(binding)
-                    }?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("blend")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                        2
+                    ]),
+                };
+                e.edit_blend_shape(
+                    zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                        id: binding.id.clone(),
+                        target_id: binding.target_id.clone(),
+                        target_kind: binding.target_kind,
+                        key_table_id: binding.key_table_id.clone(),
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                e.replace_blend_binding(binding)
+            }?;
+        }
+        Ok(())
+    })
     .unwrap();
     lock(&mut s, &id(61));
     lock(&mut s, &id(62));

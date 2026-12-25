@@ -15,6 +15,7 @@ Import from `zipzi.values.blend_shapes` or `zipzi.values`; both expose the same 
 - [zipzi.values.BlendAuthoringEditTable](values-blend_shapes.md#zipzi-values-blendauthoringedittable)
 - [zipzi.values.BlendAuthoringEditConstraint](values-blend_shapes.md#zipzi-values-blendauthoringeditconstraint)
 - [zipzi.values.BlendAuthoringEditSetBindingTable](values-blend_shapes.md#zipzi-values-blendauthoringeditsetbindingtable)
+- [zipzi.values.BlendConstraintMix](values-blend_shapes.md#zipzi-values-blendconstraintmix)
 - [zipzi.values.BlendEditTarget](values-blend_shapes.md#zipzi-values-blendedittarget)
 - [zipzi.values.BlendShapeBinding](values-blend_shapes.md#zipzi-values-blendshapebinding)
 - [zipzi.values.BlendShapeConstraint](values-blend_shapes.md#zipzi-values-blendshapeconstraint)
@@ -158,6 +159,21 @@ Switch a binding to another key table, optionally resetting its shape data.
 
 Related: [zipzi.values.BlendAuthoringEdit](values-blend_shapes.md#zipzi-values-blendauthoringedit)
 
+<a id="zipzi-values-blendconstraintmix"></a>
+
+## zipzi.values.BlendConstraintMix
+
+```python
+class BlendConstraintMix(StrEnum)
+```
+
+Determines how a single delta call combines its ordered constraint factors.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `MINIMUM` | `'minimum'` | Start at one and take the smallest interpolated factor. |
+| `MULTIPLY` | `'multiply'` | Multiply raw interpolated factors in connection order and saturate once. |
+
 <a id="zipzi-values-blendedittarget"></a>
 
 ## zipzi.values.BlendEditTarget
@@ -191,9 +207,10 @@ Binds a target to a BlendShape key table and optional constraints using typed de
 | `target_kind` | `BlendShapeTargetKind` | Required | Category of the BlendShape target; must agree with target_id and keyform payload kind. |
 | `key_table_id` | `str` | Required | Stable BlendShape key-table ID controlling the binding. |
 | `constraint_ids` | `tuple[str, ...]` | Required | Ordered IDs of BlendShape constraints applied to this binding. |
+| `constraint_mix` | `BlendConstraintMix` | `"minimum"` | Combine constraint factors for this binding only. Defaults to minimum. |
 | `keyforms` | `DeltaKeyforms` | Required | Shape samples for this binding; coordinate/sample identities must match its axes or key<br>table. |
 
-Related: [zipzi.values.BlendShapeTargetKind](values-blend_shapes.md#zipzi-values-blendshapetargetkind), [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms)
+Related: [zipzi.values.BlendConstraintMix](values-blend_shapes.md#zipzi-values-blendconstraintmix), [zipzi.values.BlendShapeTargetKind](values-blend_shapes.md#zipzi-values-blendshapetargetkind), [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms)
 
 <a id="zipzi-values-blendshapeconstraint"></a>
 

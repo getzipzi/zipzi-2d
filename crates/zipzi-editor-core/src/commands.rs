@@ -31,7 +31,7 @@ pub enum CommandTarget {
     Document(DocumentId),
     AnimationLibrary {
         document: DocumentId,
-        panel: crate::PanelKind,
+        section: crate::AssetKind,
     },
     Hierarchy {
         document: DocumentId,
@@ -128,8 +128,9 @@ impl Editor {
     }
     pub fn timeline_command_target(&self) -> Option<TimelineCommandTarget> {
         let session = self.active_session()?;
-        (self.editing_context() == Some(crate::EditingContext::Animation)
+        ((self.editing_context() == Some(crate::EditingContext::Animation)
             && session.animation.timeline.current().is_some())
+            || self.call_key_selection().is_some())
         .then(|| TimelineCommandTarget {
             panel: None,
             document: self.active_id().unwrap(),
@@ -173,17 +174,10 @@ impl Editor {
     }
     fn command_target_valid(&self, command: Command) -> bool {
         match (command.id.spec().target, command.target) {
-            (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, panel }) => {
+            (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, section }) => {
                 command.id.is_object_clipboard()
                     && self.active_id() == Some(document)
-                    && self.editing_context() == Some(crate::EditingContext::Animation)
-                    && matches!(
-                        panel,
-                        crate::PanelKind::AnimationMotions
-                            | crate::PanelKind::AnimationExpressions
-                            | crate::PanelKind::AnimationPose
-                            | crate::PanelKind::AnimationPhysics
-                    )
+                    && self.library_clipboard_available(section)
             }
             (CommandTargetKind::Objects, CommandTarget::Hierarchy { document, .. }) => {
                 self.active_id() == Some(document)
@@ -234,8 +228,12 @@ impl Editor {
         let drawing_bones = matches!(command.target,
             CommandTarget::Viewport(binding) if self.bone_chain_active_for(binding));
         let checked = match command.id {
-            ModelingWorkspace => self.workspace() == crate::WorkspaceKind::Modeling,
-            AnimationWorkspace => self.workspace() == crate::WorkspaceKind::Animation,
+            ModelingWorkspace => {
+                self.layout_id() == crate::LayoutId::BuiltIn(crate::LayoutTemplate::Modeling)
+            }
+            AnimationWorkspace => {
+                self.layout_id() == crate::LayoutId::BuiltIn(crate::LayoutTemplate::Animation)
+            }
             PlayPause => self
                 .animation()
                 .is_some_and(|animation| animation.playing && !animation.physics_preview.manual),
@@ -247,9 +245,7 @@ impl Editor {
             DrawBoneChain => drawing_bones,
             LassoTool => !self.manual_active() && self.active_tool() == crate::ToolId::Lasso,
             BrushSelectTool => {
-                !animation_navigation
-                    && !self.manual_active()
-                    && self.active_tool() == crate::ToolId::BrushSelect
+                !self.manual_active() && self.active_tool() == crate::ToolId::BrushSelect
             }
             BoneWeightsTool => {
                 !self.manual_active() && self.active_tool() == crate::ToolId::BoneWeights
@@ -262,7 +258,7 @@ impl Editor {
             GlueWeights => self.glue_editing_weights(),
             GlueInsertPoint => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.manual_glue_controls(binding).is_some_and(|controls| controls.add_glue_point)),
-            HandTool => !animation_navigation && self.active_tool() == crate::ToolId::Hand,
+            HandTool => self.active_tool() == crate::ToolId::Hand,
             ManualMesh => self.manual_active(),
             ManualSelect => self.manual_tool() == Some(crate::ManualTool::Select),
             ManualLasso => self.manual_tool() == Some(crate::ManualTool::Lasso),
@@ -323,6 +319,13 @@ impl Editor {
         if !valid_target {
             return Err(disabled());
         }
+        use crate::EditTarget;
+        if (matches!(command.id, Undo | Redo) && self.read_only_preview())
+            || (command.id.scene_creation_type().is_some()
+                && self.edit_target() != EditTarget::Setup)
+        {
+            return Err(disabled());
+        }
         let target = command.document().is_some();
         let modeling = match command.target {
             CommandTarget::Viewport(binding) => {
@@ -348,10 +351,10 @@ impl Editor {
         let enabled = match command.id {
             PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
             | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
-            | Motions | AnimationTimeline | Expressions | Physics => {
-                !self.exiting()
-                    && crate::PanelKind::for_command(command.id, self.workspace()).is_some()
+            | Assets | FunctionEditor => {
+                !self.exiting() && self.panel_for_command(command.id).is_some()
             }
+            SearchAssets => self.active_id().is_some() && !self.exiting(),
             TimelineDelete
             | TimelineSelectAll
             | TimelineCopy
@@ -379,8 +382,7 @@ impl Editor {
             | CreatePoseGroup
             | CreatePoseEntry
             | CreatePoseLink => {
-                let creation_in_modeling = command.id.scene_creation_type().is_some();
-                modeling == creation_in_modeling
+                self.edit_target() == crate::EditTarget::Setup
                     && target
                     && !self.is_busy()
                     && !self.exiting()
@@ -407,16 +409,14 @@ impl Editor {
                     })
             }
 
-            Settings | New | Open | ImportModel3 | ImportSpine | ImportPsd | ImportCubism => {
-                !self.exiting()
-            }
+            Settings | New | Open | ImportModel3 | ImportSpine | ImportPsd => !self.exiting(),
             Quit => true,
             Previous | Next => self.document_count() > 1,
-            ResetLayout | ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
+            ApplyLive2dLayout | ApplySpineLayout => !self.exiting(),
             ResetShortcuts | ShowShortcuts => true,
             Close => target,
-            Save | SaveAs => target && !self.is_busy(),
-            ExportRuntime | ExportCubism | PreflightSpine | ExportSpine | ExportPsd => {
+            Save | SaveAs | SaveUpgradeCopy => target && !self.is_busy(),
+            ExportRuntime | PreflightSpine | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
             ExportAnimation => {
@@ -443,6 +443,7 @@ impl Editor {
             }
             ManualMesh => {
                 modeling
+                    && self.edit_target() == EditTarget::Setup
                     && target
                     && !self.is_busy()
                     && !self.exiting()
@@ -601,19 +602,19 @@ impl Editor {
             ResetView => target && !self.is_busy() && !self.gesture_active(),
             FitView => target && !self.is_busy() && !self.gesture_active() && metrics().visible(),
             ToggleViewportIsolation => {
-                modeling
-                    && !self.is_busy()
+                !self.is_busy()
                     && matches!(command.target,
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
-            SelectTool | LassoTool | BoneWeightsTool => {
+            SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | HandTool => {
                 (modeling || animation_canvas) && target && !self.is_busy()
             }
-            BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
+            GlueTool => {
+                modeling && self.edit_target() == EditTarget::Setup && target && !self.is_busy()
+            }
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
-            HandTool => modeling && target && !self.is_busy(),
             ToggleDeformers | ToggleBones | ToggleAncestorDeformers => {
                 modeling && target && !self.is_busy()
             }
@@ -724,15 +725,7 @@ impl Editor {
                     if let Some(token) = self.viewport_interaction {
                         self.cancel_viewport_interaction(token);
                     }
-                    let session = self.active_session_mut().unwrap();
-                    let animation = &mut session.animation;
-                    animation.tools.set_tool(tool, &mut session.document);
-                    if tool == crate::ToolId::BoneWeights {
-                        animation.playback.pause();
-                        animation
-                            .tools
-                            .sync_weight_selection(&animation.playback.selection.selected_objects);
-                    }
+                    self.active_session_mut().unwrap().set_animation_tool(tool);
                 } else {
                     self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
                 }
@@ -876,7 +869,7 @@ impl Editor {
                 }
                 self.cancel_gesture_for(binding);
                 if self.picking_weight_bones() {
-                    self.execute(EditorCommand::ToggleWeightBinding)?;
+                    self.execute(EditorCommand::CancelBoneBinding)?;
                 }
                 if exit_manual {
                     self.exit_manual_mesh();
@@ -884,21 +877,20 @@ impl Editor {
             }
             ModelingWorkspace
             | AnimationWorkspace
-            | AnimationTimeline
+            | FunctionEditor
             | Open
             | ImportModel3
             | Settings
             | ImportSpine
             | ImportPsd
-            | ImportCubism
             | ExportRuntime
             | ExportAnimation
             | PreflightSpine
             | ExportSpine
-            | ExportCubism
             | ExportPsd
             | Save
             | SaveAs
+            | SaveUpgradeCopy
             | Close
             | Quit
             | PaletteMoveUp
@@ -944,12 +936,10 @@ impl Editor {
             | Skins
             | Constraints
             | Glue
-            | Motions
-            | Expressions
-            | Physics
+            | Assets
+            | SearchAssets
             | Pose
             | Resources
-            | ResetLayout
             | ApplyLive2dLayout
             | ApplySpineLayout
             | ResetShortcuts

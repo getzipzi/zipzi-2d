@@ -3,6 +3,8 @@ use crate::*;
 use zipzi_editor_core::{ViewportId, ViewportKind};
 
 pub(super) struct PresentationHost {
+    #[cfg(target_os = "macos")]
+    pub(crate) layer_probe: Option<crate::viewports::latency::Probe>,
     pub(crate) focused_viewport: Option<zipzi_editor_core::ViewportId>,
     pub(crate) frozen_frames: std::collections::HashMap<
         zipzi_editor_core::DocumentId,
@@ -13,7 +15,8 @@ pub(super) struct PresentationHost {
     pub(crate) viewport_scene: Option<viewports::ViewportScene>,
     pub(crate) viewport_frames:
         std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
-    pub(crate) animation_content: Option<zipzi_editor_core::AnimationEvaluated>,
+    pub(crate) pending_commit: Option<zipzi_editor_core::AnimationViewportIdentity>,
+    pub(crate) animation_content: Option<animation::AnimationEvaluated>,
     pub(crate) animation_worker: Option<animation::AnimationWorker>,
     pub(crate) _animation_results: Option<Task<()>>,
     pub(crate) animation_anchor: Option<(std::time::Instant, f64)>,
@@ -29,12 +32,15 @@ pub(super) struct PresentationHost {
 impl Default for PresentationHost {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            layer_probe: None,
             focused_viewport: None,
             frozen_frames: Default::default(),
             viewport_slots: std::array::from_fn(|_| ViewportId::new()),
             #[cfg(any(test, feature = "test-support"))]
             viewport_scene: None,
             viewport_frames: Default::default(),
+            pending_commit: None,
             animation_content: None,
             animation_worker: None,
             _animation_results: None,
@@ -111,7 +117,7 @@ impl EditorView {
         }
         #[cfg(any(test, feature = "test-support"))]
         if let Some(scene) = &self.presentation.viewport_scene {
-            return scene.instances.iter().any(|(id, _)| *id == viewport);
+            return scene.instances.contains(&viewport);
         }
         self.dock
             .as_ref()
@@ -149,10 +155,10 @@ impl EditorView {
             })
     }
     pub(crate) fn modeling_frame(&self) -> Option<&preview::Presented> {
-        self.modeling_frame_for(self.presentation.viewport_slots[0])
+        self.modeling_frame_for(self.editor.primary_viewport_id()?)
     }
     pub(crate) fn animation_frame(&self) -> Option<&animation::Presented> {
-        self.animation_frame_for(self.presentation.viewport_slots[1])
+        self.animation_frame_for(self.editor.primary_viewport_id()?)
     }
     pub(crate) fn viewport_error(&self, viewport: ViewportId) -> Option<&String> {
         self.presentation
@@ -173,6 +179,7 @@ impl EditorView {
     }
 
     pub(crate) fn connect_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.presentation.pending_commit = None;
         self.presentation._frames = None;
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
@@ -209,6 +216,10 @@ impl EditorView {
         };
         if self.presentation.animation_worker.is_none() {
             self.init_animation(cx);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.presentation.layer_probe = crate::viewports::latency::Probe::start(window);
         }
         self.presentation.gpu_device = device;
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -270,6 +281,9 @@ impl EditorView {
             return;
         }
         if let Some(state) = frame.animation.take() {
+            if self.presentation.pending_commit == Some(state.viewport) {
+                self.presentation.pending_commit = None;
+            }
             if state.viewport.binding != binding {
                 return;
             }
@@ -298,15 +312,20 @@ impl EditorView {
                     // Keep the inspector live without rebuilding unrelated pose panels.
                     let physics_only = changed
                         && previous.animation.as_ref().is_some_and(|frame| {
-                            std::sync::Arc::ptr_eq(
-                                &frame.state.drawable_frame,
-                                &state.drawable_frame,
-                            ) && frame.state.snapshot == state.snapshot
+                            frame
+                                .state
+                                .drawable_frame
+                                .as_ref()
+                                .zip(state.drawable_frame.as_ref())
+                                .is_some_and(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+                                && frame.state.snapshot == state.snapshot
                         });
                     previous.animation = Some(animation::Presented { image, state });
                     previous.stats = frame.stats;
                     previous.error = None;
                     frame_trace::emit(frame.trace_id, "accepted", &[]);
+                    #[cfg(target_os = "macos")]
+                    self.probe_accepted_frame(binding, frame.trace_id, cx);
                     self.sync_animation_clock(cx);
                     workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
                     if changed && !physics_only {
@@ -342,6 +361,8 @@ impl EditorView {
         if !self.install_modeling_frame(frame) {
             return;
         }
+        #[cfg(target_os = "macos")]
+        self.probe_accepted_frame(binding, trace_id, cx);
         self.sync_viewport_notice(cx);
         workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
         frame_trace::emit(trace_id, "preview_frame_refresh", &[]);
@@ -477,6 +498,15 @@ impl EditorView {
     /// Pose-only inputs may retain the current canvas when new modeling work
     /// has been enqueued successfully; navigation uses immediate invalidation.
     pub(crate) fn request_preview_for_input(&mut self, input: u64) -> bool {
+        self.request_edit_preview(input, false, false)
+    }
+
+    pub(super) fn request_edit_preview(
+        &mut self,
+        input: u64,
+        motion_commit: bool,
+        playback: bool,
+    ) -> bool {
         let mut requested = false;
         let mut failed = false;
         let bindings = self.editor.visible_viewport_bindings();
@@ -515,7 +545,7 @@ impl EditorView {
                         transform: canvas.transform,
                         canvas: Some(canvas),
                         animation: None,
-                        scene: preview.scene,
+                        scene: zipzi_editor_core::ViewportScene::Full(preview.scene),
                         target: preview::Target { width, height },
                     });
                 }
@@ -538,16 +568,18 @@ impl EditorView {
                     .is_some_and(|metrics| metrics.visible())
         });
         if animation_visible {
-            if let Some(request) = self.editor.animation_request() {
-                if let Some(worker) = &mut self.presentation.animation_worker {
-                    worker.send_for_input(request, input);
+            let direct = self.editor.animation_request().is_some_and(|mut request| {
+                if playback {
+                    self.editor.configure_playback_capture(&mut request);
                 }
-            }
-            if let Some(content) = self
-                .presentation
-                .animation_content
-                .clone()
-                .filter(|content| self.editor.animation_content_valid(content.identity))
+                self.queue_animation(request, input, motion_commit)
+            });
+            if !direct
+                && let Some(content) = self
+                    .presentation
+                    .animation_content
+                    .clone()
+                    .filter(|content| self.editor.animation_content_valid(content.identity))
             {
                 self.render_animation(content, frame_trace::next_id());
             }
@@ -583,6 +615,9 @@ impl EditorView {
     pub(crate) fn take_ready_preview(&self, viewport: ViewportId) -> Option<preview::Frame> {
         if !self.editor.viewport_binding(viewport).is_some_and(|b| {
             b.kind == ViewportKind::Modeling
+                || self.presentation.pending_commit.is_some_and(|commit| {
+                    commit.binding == b && self.editor.accepts_animation(commit.content)
+                })
                 || self
                     .editor
                     .animation()
@@ -605,7 +640,7 @@ impl EditorView {
     ) {
         let binding = frame.binding;
         frame_trace::emit(frame.trace_id, "preview_latched", &[]);
-        // A physics sample can finish after the window started drawing.
+        // A physics sample or commit can finish during the window draw.
         // Apply the normal identity and geometry checks before deriving the
         // viewport image and overlay together. Never wait for a result.
         if frame.animation.is_some() {
@@ -613,7 +648,13 @@ impl EditorView {
             return;
         }
         frame_trace::emit(frame.trace_id, "ui_received", &[]);
+        #[cfg(target_os = "macos")]
+        let trace_id = frame.trace_id;
         if self.install_modeling_frame(frame) {
+            #[cfg(target_os = "macos")]
+            if let Some(binding) = binding {
+                self.probe_accepted_frame(binding, trace_id, cx);
+            }
             // This viewport is already rendering the adopted pose. Async
             // delivery still notifies when a result arrives after this point.
             self.sync_viewport_notice(cx);

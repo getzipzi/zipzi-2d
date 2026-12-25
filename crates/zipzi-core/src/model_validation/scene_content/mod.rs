@@ -1,17 +1,17 @@
 //! Dedicated geometry and scene-content edits. Array positions are topology
 //! coordinates, never object identities. Every plan binds the native snapshot.
 use super::conversion::{ConversionControl, ConversionLimits, ConversionWork};
-use super::organization::{Delta, OrganizationChanges, SceneWorkspace};
+use super::organization::{OrganizationChanges, SceneWorkspace};
 use super::*;
 use crate::evaluation::EvaluationModel;
 use crate::{GlueVertexPair, OffscreenKeyform, Vec2, VertexId, WarpBezier};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 mod address;
 mod budget;
 mod deformer_original;
 mod effects;
 mod mesh;
-mod warp;
+pub(crate) mod warp;
 use super::mesh_topology::MeshTopologyChanges;
 
 pub use zipzi_contract::document::{
@@ -35,20 +35,66 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<ContentChanges, Status> {
         control.check()?;
-        let (work, growth) = self.content_growth(&edit)?;
+        let (mut work, mut growth) = self.content_growth(&edit)?;
+        if let SceneContentEdit::ResizeWarp {
+            transform_id,
+            rows,
+            columns,
+            ..
+        } = &edit
+        {
+            let count = (*rows as usize)
+                .saturating_add(1)
+                .saturating_mul((*columns as usize).saturating_add(1));
+            if let Some(skin) = self
+                .get_transform(transform_id)
+                .and_then(|t| t.warp_skinning.as_ref())
+            {
+                // Each destination may combine up to four distinct source palettes.
+                let largest = skin
+                    .binding
+                    .vertices
+                    .iter()
+                    .map(|v| {
+                        v.influences
+                            .iter()
+                            .map(|i| size_of_val(i) + i.bind.bone_id.len())
+                            .sum::<usize>()
+                    })
+                    .max()
+                    .unwrap_or(0);
+                let per_node = largest.saturating_mul(4).saturating_add(
+                    size_of::<Vec2>() + size_of::<crate::skeleton::MeshSkinVertex>(),
+                );
+                growth = growth.saturating_add(count.saturating_mul(per_node));
+            }
+            for clip in self
+                .motion_order()
+                .iter()
+                .filter_map(|key| self.get_motion(key))
+            {
+                if let Some(track) = clip
+                    .skeletal
+                    .as_ref()
+                    .and_then(|m| m.channels.warps.get(transform_id))
+                {
+                    work = work.saturating_add(track.keys.len());
+                    growth = growth.saturating_add(
+                        track
+                            .keys
+                            .len()
+                            .saturating_mul(count.saturating_mul(size_of::<Vec2>())),
+                    );
+                }
+            }
+        }
         let input = self.content_edit_payload(&edit);
         let payload = input.checked_add(growth).ok_or_else(|| {
             Status::error("AUTHORING_CAPACITY_OVERFLOW", "Content payload overflows")
         })?;
         let cost = limits.check_conversion(work, payload)?;
         let mut plan = ContentChanges {
-            domain: OrganizationChanges {
-                delta: Delta::default(),
-                affected: vec![],
-                copied: BTreeMap::new(),
-                effects: Default::default(),
-                no_op: true,
-            },
+            domain: OrganizationChanges::default(),
             report: Default::default(),
             cost,
             topology: None,
@@ -145,7 +191,6 @@ impl Model<'_> {
             .delta
             .offscreens
             .retain(|v| self.get_offscreen(&v.id) != Some(v));
-        plan.domain.no_op = plan.topology.is_none() && !plan.domain.delta.changed(self);
         plan.domain.affected.sort();
         plan.domain.affected.dedup();
         control.check()?;
@@ -153,13 +198,6 @@ impl Model<'_> {
     }
     pub(super) fn content_unlocked(&self, id: &str) -> Result<(), Status> {
         self.authoring_unlocked(id)
-    }
-}
-fn check(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
     }
 }
 fn permutation(order: &[usize], len: usize) -> Result<(), Status> {
@@ -190,7 +228,7 @@ impl Model<'_> {
     fn content_growth(&self, edit: &SceneContentEdit) -> Result<(usize, usize), Status> {
         use SceneContentEdit as E;
         let shapes = |id: &str| {
-            1 + self.binding_for_mesh(id).map_or(0, |b| b.keyforms.len())
+            1 + self.binding_for_mesh(id).map_or(0, |b| b.columns.len())
                 + self.binding_for_scene(id).map_or(0, |b| b.track.len())
                 + self
                     .iter_blend_bindings_for_target(id)
@@ -214,7 +252,7 @@ impl Model<'_> {
                         .and_then(|s| s.bezier_grid)
                         != Some(*grid)
                 }) {
-                    check(grid.validate())?;
+                    grid.validate().into_result()?;
                     (
                         shapes(transform_id),
                         (grid.rows as usize + 1) * (grid.columns as usize + 1),

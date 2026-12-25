@@ -10,16 +10,8 @@ fn static_affine_reparent_preserves_unbound_and_bound_mesh_over_domain() {
         ] {
             let mut s = if bound_mesh { bound() } else { fixture() };
             if !bound_mesh {
-                {
-                    let mut draft = s.begin_draft();
-                    draft
-                        .batch(draft.source(), |e| e.create_parameter(parameter(false)))
-                        .and_then(|value| {
-                            let prepared = draft.prepare("parameter")?;
-                            s.publish(prepared).map(|receipt| (value, receipt))
-                        })
-                }
-                .unwrap();
+                s.edit("parameter", |e| e.create_parameter(parameter(false)))
+                    .unwrap();
             }
             rotation(&mut s, 1.75);
             let original: Vec<_> = (0..=16)
@@ -82,52 +74,35 @@ fn singular_driven_and_nonlinear_parents_reject_without_mutation() {
     assert_eq!(s.version(), version);
     let mut t = s.snapshot().document().transform(R).unwrap().clone();
     t.rotation_mut().unwrap().pose.scale = 1.0;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_transform(t))
-            .and_then(|value| {
-                let prepared = draft.prepare("scale")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_scene_binding(zipzi_core::SceneBinding {
-                    id: T.into(),
-                    axes: vec![BindingAxis {
-                        id: Default::default(),
-                        samples: Default::default(),
-                        parameter_id: PARAMETER_ID.into(),
-                        keys: vec![0.0, 1.0],
-                    }],
-                    track: zipzi_core::SceneTrack::Rotation {
-                        target_id: R.into(),
-                        keyforms: vec![
-                            zipzi_core::RotationKeyform {
-                                keys: vec![0.0],
-                                ..Default::default()
-                            },
-                            zipzi_core::RotationKeyform {
-                                keys: vec![1.0],
-                                rotation: RotationPose {
-                                    angle: 30.0,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            },
-                        ],
+    s.edit("scale", |e| e.replace_transform(t)).unwrap();
+    s.edit("drive", |e| {
+        e.create_scene_binding(zipzi_core::SceneBinding {
+            id: T.into(),
+            axes: vec![BindingAxis {
+                id: Default::default(),
+                samples: Default::default(),
+                parameter_id: PARAMETER_ID.into(),
+                keys: vec![0.0, 1.0],
+            }],
+            track: zipzi_core::SceneTrack::Rotation {
+                target_id: R.into(),
+                keyforms: vec![
+                    zipzi_core::RotationKeyform {
+                        keys: vec![0.0],
+                        ..Default::default()
                     },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("drive")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    zipzi_core::RotationKeyform {
+                        keys: vec![1.0],
+                        rotation: RotationPose {
+                            angle: 30.0,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                ],
+            },
+        })
+    })
     .unwrap();
     let version = s.version();
     assert_eq!(
@@ -158,32 +133,24 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
     use zipzi_core::*;
     let mut s = bound();
     rotation(&mut s, 1.25);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        parent_id: Some(R.into()),
-                        data: TransformData::Rotation(RotationTransform {
-                            pose: RotationPose {
-                                angle: -32.0,
-                                scale: 0.75,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }),
+    s.edit("child rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: T.into(),
+                parent_id: Some(R.into()),
+                data: TransformData::Rotation(RotationTransform {
+                    pose: RotationPose {
+                        angle: -32.0,
+                        scale: 0.75,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("child rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let original = frame(&s, 0.3, 0.0).drawables[0].positions.clone();
     apply(
@@ -223,16 +190,8 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock descendant")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock descendant", |e| e.replace_editor_state(flags))
+        .unwrap();
     assert_eq!(
         crate::support::binding(
             &s,
@@ -252,35 +211,27 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
         "OBJECT_LOCKED"
     );
     s.undo(s.version()).unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: Q.into(),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points: vec![
-                                Vec2::new(0.0, 0.0),
-                                Vec2::new(1.0, 0.0),
-                                Vec2::new(0.0, 1.0),
-                                Vec2::new(1.0, 1.1),
-                            ],
-                            bezier: None,
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: Q.into(),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points: vec![
+                        Vec2::new(0.0, 0.0),
+                        Vec2::new(1.0, 0.0),
+                        Vec2::new(0.0, 1.0),
+                        Vec2::new(1.0, 1.1),
+                    ],
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let before = s.version();
     assert_eq!(
@@ -335,23 +286,15 @@ fn grid_and_parent_changes_are_directional_on_undo_redo() {
 fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
     let mut s = bound();
     rotation(&mut s, 1.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("destination")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("destination", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: T.into(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     apply(&mut s, parent_edit(ReparentStrategy::KeepLocalData, R));
     let base = s
@@ -403,24 +346,16 @@ fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
 fn pending_rotation_axes_do_not_block_static_reparent() {
     let mut s = bound();
     rotation(&mut s, 1.75);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_scene_binding(zipzi_core::SceneBinding {
-                    id: T.into(),
-                    axes: vec![BindingAxis::new("", vec![])],
-                    track: zipzi_core::SceneTrack::Rotation {
-                        target_id: R.into(),
-                        keyforms: vec![],
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("pending parent binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("pending parent binding", |e| {
+        e.create_scene_binding(zipzi_core::SceneBinding {
+            id: T.into(),
+            axes: vec![BindingAxis::new("", vec![])],
+            track: zipzi_core::SceneTrack::Rotation {
+                target_id: R.into(),
+                keyforms: vec![],
+            },
+        })
+    })
     .unwrap();
     let mut binding = s
         .snapshot()
@@ -431,16 +366,8 @@ fn pending_rotation_axes_do_not_block_static_reparent() {
     binding
         .axes
         .extend((0..15).map(|_| BindingAxis::new("", vec![])));
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("pending mesh axes")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("pending mesh axes", |e| e.replace_binding(binding))
+        .unwrap();
     apply(
         &mut s,
         E::Blend(zipzi_sdk::BlendAuthoringEdit::CreateBinding {
@@ -479,27 +406,15 @@ fn pending_rotation_axes_do_not_block_static_reparent() {
     let drivers: Vec<_> = (0..pending.len())
         .map(|i| format!("00000000-0000-4000-8000-{:012x}", 3000 + i))
         .collect();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for id in &drivers {
-                    e.create_parameter({
-                        let mut value = Parameter {
-                            id: id.clone(),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("singleton drivers")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("singleton drivers", |e| {
+        for id in &drivers {
+            e.create_parameter(Parameter {
+                id: id.clone(),
+                ..Default::default()
+            })?;
+        }
+        Ok(())
+    })
     .unwrap();
     for (i, (axis, driver)) in pending.iter().zip(&drivers).enumerate() {
         for operation in [
@@ -543,53 +458,41 @@ fn pending_rotation_axes_do_not_block_static_reparent() {
 
 fn driven_rotation(s: &mut AuthoringSession) {
     rotation(s, 1.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: Q.into(),
-                        minimum: 0.,
-                        maximum: 1.,
+    s.edit("driver", |e| {
+        e.create_parameter(Parameter {
+            id: Q.into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.create_scene_binding(zipzi_core::SceneBinding {
+            id: T.into(),
+            axes: vec![BindingAxis::new(Q, vec![0., 1.])],
+            track: zipzi_core::SceneTrack::Rotation {
+                target_id: R.into(),
+                keyforms: vec![
+                    zipzi_core::RotationKeyform {
+                        keys: vec![0.],
+                        rotation: RotationPose {
+                            angle: -15.,
+                            scale: 0.8,
+                            ..Default::default()
+                        },
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_scene_binding(zipzi_core::SceneBinding {
-                    id: T.into(),
-                    axes: vec![BindingAxis::new(Q, vec![0., 1.])],
-                    track: zipzi_core::SceneTrack::Rotation {
-                        target_id: R.into(),
-                        keyforms: vec![
-                            zipzi_core::RotationKeyform {
-                                keys: vec![0.],
-                                rotation: RotationPose {
-                                    angle: -15.,
-                                    scale: 0.8,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            },
-                            zipzi_core::RotationKeyform {
-                                keys: vec![1.],
-                                rotation: RotationPose {
-                                    angle: 35.,
-                                    scale: 1.4,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            },
-                        ],
                     },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("driver")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    zipzi_core::RotationKeyform {
+                        keys: vec![1.],
+                        rotation: RotationPose {
+                            angle: 35.,
+                            scale: 1.4,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                ],
+            },
+        })
+    })
     .unwrap();
 }
 
@@ -712,35 +615,27 @@ fn preservation_requires_complete_finite_context_and_does_not_relax_tolerance() 
 fn support_matrix_includes_rotation_warp_subtrees_and_same_parent_noop() {
     let mut s = bound();
     rotation(&mut s, 1.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        data: TransformData::Warp(zipzi_core::WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points: vec![
-                                Vec2::new(0., 0.),
-                                Vec2::new(1., 0.),
-                                Vec2::new(0., 1.),
-                                Vec2::new(1., 1.),
-                            ],
-                            bezier: None,
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: T.into(),
+                data: TransformData::Warp(zipzi_core::WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(1., 0.),
+                        Vec2::new(0., 1.),
+                        Vec2::new(1., 1.),
+                    ],
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     for id in [R, T] {
         let mut edit =
@@ -802,16 +697,8 @@ fn domain_can_fix_an_ancestor_driver_and_dynamic_singularity_requires_a_plan() {
     if let zipzi_core::SceneTrack::Rotation { keyforms, .. } = &mut binding.track {
         keyforms[0].rotation.scale = 0.;
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_scene_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("singular sample")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("singular sample", |e| e.replace_scene_binding(binding))
+        .unwrap();
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveEditState, R) else {
         panic!()
     };
@@ -835,72 +722,61 @@ fn snapshot_uses_runtime_blend_driver_normalization_and_rotation_clamps() {
     use zipzi_core::*;
     let mut s = bound();
     rotation(&mut s, 1.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: Q.into(),
-                        kind: ParameterKind::BlendShape,
-                        repeat: true,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: T.into(),
-                            parameter_id: Q.into(),
-                            keys: vec![-1., 0., 1.],
-                            base_key_idx: 1,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: "00000000-0000-4000-8000-000000000499".into(),
-                        target_id: R.into(),
-                        target_kind: BlendShapeTargetKind::Rotation,
-                        key_table_id: T.into(),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Rotation(
-                            [-0.5, 0., 0.5]
-                                .into_iter()
-                                .map(|v| DeltaRotationKeyform {
-                                    angle: Some(v * 30.),
-                                    scale: Some(v),
-                                    origin: Some(Vec2::new(v, v)),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("blend parent")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("blend parent", |e| {
+        e.create_parameter(Parameter {
+            id: Q.into(),
+            kind: ParameterKind::BlendShape,
+            repeat: true,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: T.into(),
+                    parameter_id: Q.into(),
+                    keys: vec![-1., 0., 1.],
+                    base_key_idx: 1,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: "00000000-0000-4000-8000-000000000499".into(),
+                target_id: R.into(),
+                target_kind: BlendShapeTargetKind::Rotation,
+                key_table_id: T.into(),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Rotation(
+                    [-0.5, 0., 0.5]
+                        .into_iter()
+                        .map(|v| DeltaRotationKeyform {
+                            angle: Some(v * 30.),
+                            scale: Some(v),
+                            origin: Some(Vec2::new(v, v)),
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     for value in [0.37, 1.] {
         let before = frame(&s, 0.5, value).drawables[0].positions.clone();
@@ -985,16 +861,7 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
     sibling.id = T.into();
     sibling.runtime_id = "sibling".into();
     sibling.parent_id = zipzi_core::SpaceParentId::transform(R);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.create_mesh(sibling))
-            .and_then(|value| {
-                let prepared = draft.prepare("Sibling")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Sibling", |e| e.create_mesh(sibling)).unwrap();
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveParameterDomain, R) else {
         panic!()
     };

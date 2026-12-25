@@ -21,6 +21,7 @@ fn main() {
             "WarpGridPreviewMetrics":zipzi_contract::authoring::reports::WarpGridPreviewMetrics::api_shape(),
             "MotionIntervalReport":zipzi_contract::authoring::reports::MotionIntervalReport::api_shape(),
             "MotionSummary":zipzi_contract::authoring::reports::MotionSummary::api_shape(),
+            "TrackData":zipzi_contract::document::TrackData::api_shape(),
             "MotionTrackSummary":zipzi_contract::authoring::reports::MotionTrackSummary::api_shape(),
             "BoneDependencyReport":zipzi_contract::authoring::reports::BoneDependencyReport::api_shape(),
             "InfluenceReport":zipzi_contract::authoring::reports::InfluenceReport::api_shape(),

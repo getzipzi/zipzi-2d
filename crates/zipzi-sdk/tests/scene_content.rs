@@ -14,17 +14,7 @@ fn id(n: u32) -> String {
     format!("20000000-0000-4000-8000-{n:012x}")
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 
 // Query values carry the complete formal source; Commands also checks the field value.
@@ -87,24 +77,15 @@ fn warp_content_addresses_expire_after_organization_context_roundtrip() {
     })
     .unwrap();
     s.publish(create.1).unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(3),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Part", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(3),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let address = read_content(
         &s,
@@ -300,34 +281,20 @@ fn shape_address_rejects_recreated_binding_with_identical_content() {
         .unwrap()
         .base_positions
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(3),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_binding(MeshBinding {
-                    id: id(4),
-                    mesh_id: id(2),
-                    axes: vec![BindingAxis::new(id(3), vec![0.])],
-                    keyforms: vec![MeshKeyform {
-                        keys: vec![0.],
-                        positions,
-                        ..Default::default()
-                    }],
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Binding", |e| {
+        e.create_parameter(Parameter {
+            id: id(3),
+            ..Default::default()
+        })?;
+        e.create_binding(MeshBinding {
+            id: id(4),
+            mesh_id: id(2),
+            axes: vec![BindingAxis::new(id(3), vec![0.])],
+            columns: vec![(positions, Default::default(), None)]
+                .into_iter()
+                .collect(),
+        })
+    })
     .unwrap();
     let binding = s.snapshot().document().binding(&id(4)).unwrap().clone();
     let address = read_content(
@@ -337,33 +304,27 @@ fn shape_address_rejects_recreated_binding_with_identical_content() {
             vertex_id: 1,
             shape: ShapeTarget::Ordinary {
                 binding_id: id(4),
-                samples: binding.keyforms[0].samples.clone(),
+                samples: zipzi_core::function::GridLayout::new(&binding.axes)
+                    .sample_ids(0)
+                    .unwrap(),
             },
         },
     )
     .unwrap();
     let handle = {
         let kind = ObjectKind::MeshBinding;
-        let object_id = (&id(4)).to_owned();
+        let object_id = id(4);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
             .map(|()| (kind, object_id, s.read_snapshot().source))
     }
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut binding = binding;
-                binding.keyforms[0].positions[0].x += 1.;
-                e.replace_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Recreate binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Recreate binding", |e| {
+        let mut binding = binding;
+        binding.columns.positions_mut(0).unwrap()[0].x += 1.;
+        e.replace_binding(binding)
+    })
     .unwrap();
     assert!((s.read_snapshot().source != handle.2));
     assert!(prepare_content(&s, &address, V::Point(Vec2::new(8., 9.))).is_err());
@@ -376,32 +337,19 @@ fn run(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
     s.publish(p.1).unwrap()
 }
 fn mesh(s: &mut AuthoringSession, n: u32) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_mesh({
-                    let mut value = Mesh {
-                        id: id(n),
-                        vertex_ids: vec![1, 2, 3],
-                        base_positions: vec![
-                            Vec2::new(0., 0.),
-                            Vec2::new(10., 0.),
-                            Vec2::new(0., 10.),
-                        ],
-                        uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
-                        triangles: vec![[1, 2, 3]],
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Mesh")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Mesh", |e| {
+        crate::support::insert_fixture_mesh(
+            e,
+            Mesh {
+                id: id(n),
+                vertex_ids: vec![1, 2, 3],
+                base_positions: vec![Vec2::new(0., 0.), Vec2::new(10., 0.), Vec2::new(0., 10.)],
+                uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+                triangles: vec![[1, 2, 3]],
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
 }
 fn lock(s: &mut AuthoringSession, id: &str) {
@@ -413,38 +361,21 @@ fn lock(s: &mut AuthoringSession, id: &str) {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock", |e| e.replace_editor_state(state)).unwrap();
 }
 fn glue(s: &mut AuthoringSession, n: u32, a: u32, b: u32, pairs: Vec<GlueVertexPair>) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_glue(
-                    e,
-                    Glue {
-                        id: id(n),
-                        mesh_a_id: id(a).into(),
-                        mesh_b_id: id(b).into(),
-                        pairs,
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Glue")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Glue", |e| {
+        crate::support::insert_glue(
+            e,
+            Glue {
+                id: id(n),
+                mesh_a_id: id(a).into(),
+                mesh_b_id: id(b).into(),
+                pairs,
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
 }
 fn pair(n: u32, a: Option<u32>, b: Option<u32>) -> GlueVertexPair {
@@ -456,72 +387,59 @@ fn pair(n: u32, a: Option<u32>, b: Option<u32>) -> GlueVertexPair {
     }
 }
 fn offscreen(s: &mut AuthoringSession, bound: bool) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(20),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                if bound {
-                    e.create_parameter({
-                        let mut value = Parameter {
-                            id: id(21),
-                            minimum: 0.,
-                            maximum: 1.,
+    s.edit("Offscreen", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(20),
+                ..Default::default()
+            },
+        )?;
+        if bound {
+            e.create_parameter(Parameter {
+                id: id(21),
+                minimum: 0.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            e.create_scene_binding(SceneBinding {
+                id: id(22),
+                axes: vec![BindingAxis::new(id(21), vec![0., 1.])],
+                track: SceneTrack::Part {
+                    target_id: id(20).into(),
+                    keyforms: vec![
+                        PartKeyform {
+                            keys: vec![0.],
                             ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                    e.create_scene_binding(SceneBinding {
-                        id: id(22),
-                        axes: vec![BindingAxis::new(id(21), vec![0., 1.])],
-                        track: SceneTrack::Part {
-                            target_id: id(20).into(),
-                            keyforms: vec![
-                                PartKeyform {
-                                    keys: vec![0.],
-                                    ..Default::default()
-                                },
-                                PartKeyform {
-                                    keys: vec![1.],
-                                    ..Default::default()
-                                },
-                            ],
                         },
-                    })?;
-                }
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(23),
-                        part_id: id(20),
-                        keyforms: vec![
-                            OffscreenKeyform {
-                                opacity: 0.2,
-                                ..Default::default()
-                            },
-                            OffscreenKeyform {
-                                opacity: 0.8,
-                                ..Default::default()
-                            },
-                        ],
-                        part_keyform_indices: if bound { vec![0, 1] } else { vec![] },
+                        PartKeyform {
+                            keys: vec![1.],
+                            ..Default::default()
+                        },
+                    ],
+                },
+            })?;
+        }
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(23),
+                part_id: id(20),
+                keyforms: vec![
+                    OffscreenKeyform {
+                        opacity: 0.2,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Offscreen")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    OffscreenKeyform {
+                        opacity: 0.8,
+                        ..Default::default()
+                    },
+                ],
+                part_keyform_indices: if bound { vec![0, 1] } else { vec![] },
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
 }
 
@@ -532,44 +450,28 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
         .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 / 2., y as f32 / 2.)))
         .collect();
     let controller = WarpBezier::from_lattice(2, 2, false, &points);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_transform(
-                    edit,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 2,
-                            columns: 2,
-                            quad: false,
-                            points: points.clone(),
-                            bezier: Some(controller.clone()),
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Warp", |edit| {
+        crate::support::insert_transform(
+            edit,
+            Transform {
+                id: id(2),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 2,
+                    columns: 2,
+                    quad: false,
+                    points: points.clone(),
+                    bezier: Some(controller.clone()),
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let mut detail = points.clone();
     detail[4].y += 0.25;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                update_points(edit, &id(2), detail.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Lattice detail")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Lattice detail", |edit| {
+        update_points(edit, &id(2), detail.clone())
+    })
     .unwrap();
     let warp = s
         .snapshot()
@@ -644,61 +546,49 @@ fn warp_authoring_density_refits_all_stored_controllers_and_roundtrips_without_c
         .flat_map(|y| (0..=4).map(move |x| Vec2::new(x as f32, y as f32)))
         .collect::<Vec<_>>();
     let controller = WarpBezier::from_lattice(4, 4, false, &points);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_transform(
-                    edit,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 4,
-                            columns: 4,
-                            quad: false,
-                            points: points.clone(),
-                            bezier: Some(controller.clone()),
-                        }),
+    s.edit("Warp and shapes", |edit| {
+        crate::support::insert_transform(
+            edit,
+            Transform {
+                id: id(2),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 4,
+                    columns: 4,
+                    quad: false,
+                    points: points.clone(),
+                    bezier: Some(controller.clone()),
+                }),
+                ..Default::default()
+            },
+        )?;
+        edit.create_parameter(Parameter {
+            id: id(3),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(4),
+            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(2).into(),
+                keyforms: vec![
+                    WarpKeyform {
+                        keys: vec![0.],
+                        positions: points.clone(),
                         ..Default::default()
                     },
-                )?;
-                edit.create_parameter({
-                    let mut value = Parameter {
-                        id: id(3),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.,
+                    WarpKeyform {
+                        keys: vec![1.],
+                        positions: points.clone(),
+                        bezier: Some(controller.clone()),
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.create_scene_binding(SceneBinding {
-                    id: id(4),
-                    axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-                    track: SceneTrack::Warp {
-                        target_id: id(2).into(),
-                        keyforms: vec![
-                            WarpKeyform {
-                                keys: vec![0.],
-                                positions: points.clone(),
-                                ..Default::default()
-                            },
-                            WarpKeyform {
-                                keys: vec![1.],
-                                positions: points.clone(),
-                                bezier: Some(controller.clone()),
-                                ..Default::default()
-                            },
-                        ],
                     },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp and shapes")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                ],
+            },
+        })
+    })
     .unwrap();
     let original = s.snapshot().document().transform(&id(2)).cloned().unwrap();
     let binding = s
@@ -838,16 +728,11 @@ fn warp_authoring_density_refits_all_stored_controllers_and_roundtrips_without_c
             ..Default::default()
         },
     );
-    {
-        let mut draft = reopened.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.replace_editor_state(locks))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock controller owner")?;
-                reopened.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    reopened
+        .edit("Lock controller owner", |edit| {
+            edit.replace_editor_state(locks)
+        })
+        .unwrap();
     let version = reopened.version();
     assert!(
         crate::support::prepared(&reopened, |c| c.edit_scene_content(
@@ -921,45 +806,27 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
         .flat_map(|y| (0..=4).map(move |x| Vec2::new(x as f32, y as f32)))
         .collect::<Vec<_>>();
     let controller = WarpBezier::from_lattice(4, 4, false, &points);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_transform(
-                    edit,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 4,
-                            columns: 4,
-                            quad: false,
-                            points: points.clone(),
-                            bezier: Some(controller),
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Warp", |edit| {
+        crate::support::insert_transform(
+            edit,
+            Transform {
+                id: id(2),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 4,
+                    columns: 4,
+                    quad: false,
+                    points: points.clone(),
+                    bezier: Some(controller),
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let mut detail = points;
     detail[12].y += 0.5;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                update_points(edit, &id(2), detail.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Detail")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Detail", |edit| update_points(edit, &id(2), detail.clone()))
+        .unwrap();
     run(
         &mut s,
         E::WarpShape {
@@ -1082,45 +949,30 @@ fn unchanged_warp_points_preserve_bezier_controller_and_redo() {
         Vec2::new(1., 1.),
     ];
     let controller = WarpBezier::from_lattice(1, 1, false, &points);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: false,
-                            points: points.clone(),
-                            bezier: Some(controller.clone()),
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Warp", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(2),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: false,
+                    points: points.clone(),
+                    bezier: Some(controller.clone()),
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     mesh(&mut s, 3);
     s.undo(s.version()).unwrap();
     let history = s.history_state();
     let version = s.version();
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| update_points(e, &id(2), points))
-            .and_then(|value| {
-                let prepared = draft.prepare("Unchanged points")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Unchanged points", |e| update_points(e, &id(2), points))
+        .unwrap();
     assert!(receipt.writes.is_empty());
     assert_eq!(s.version(), version);
     assert_eq!(s.history_state(), history);
@@ -1140,49 +992,31 @@ fn unchanged_warp_points_preserve_bezier_controller_and_redo() {
 fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
     let mut s = session();
     mesh(&mut s, 2);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(3),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_binding(MeshBinding {
-                    id: id(4),
-                    mesh_id: id(2),
-                    axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
-                    keyforms: vec![
-                        MeshKeyform {
-                            keys: vec![-1.],
-                            positions: vec![
-                                Vec2::new(0., 2.),
-                                Vec2::new(20., 2.),
-                                Vec2::new(0., 20.),
-                            ],
-                            ..Default::default()
-                        },
-                        MeshKeyform {
-                            keys: vec![1.],
-                            positions: vec![
-                                Vec2::new(4., 2.),
-                                Vec2::new(24., 2.),
-                                Vec2::new(4., 20.),
-                            ],
-                            ..Default::default()
-                        },
-                    ],
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Binding", |e| {
+        e.create_parameter(Parameter {
+            id: id(3),
+            ..Default::default()
+        })?;
+        e.create_binding(MeshBinding {
+            id: id(4),
+            mesh_id: id(2),
+            axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
+            columns: vec![
+                (
+                    vec![Vec2::new(0., 2.), Vec2::new(20., 2.), Vec2::new(0., 20.)],
+                    Default::default(),
+                    None,
+                ),
+                (
+                    vec![Vec2::new(4., 2.), Vec2::new(24., 2.), Vec2::new(4., 20.)],
+                    Default::default(),
+                    None,
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        })
+    })
     .unwrap();
     let old = s.snapshot().document().binding(&id(4)).unwrap().clone();
     run(
@@ -1218,7 +1052,13 @@ fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
         Vec2::new(5., 0.)
     );
     assert_eq!(
-        s.snapshot().document().binding(&id(4)).unwrap().keyforms[0].positions[2],
+        s.snapshot()
+            .document()
+            .binding(&id(4))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()[2],
         Vec2::new(10., 2.)
     );
     assert_eq!(
@@ -1237,7 +1077,13 @@ fn mesh_topology_seeds_every_shape_and_keeps_vertex_identity() {
         [[1, 2, 3]]
     );
     assert_eq!(
-        s.snapshot().document().binding(&id(4)).unwrap().keyforms[1].positions[0],
+        s.snapshot()
+            .document()
+            .binding(&id(4))
+            .unwrap()
+            .columns
+            .positions(1)
+            .unwrap()[0],
         Vec2::new(14., 2.)
     );
     s.undo(s.version()).unwrap();
@@ -1252,7 +1098,7 @@ fn vertex_deletion_requires_policy_and_cleans_dependent_pairs() {
     glue(&mut s, 4, 2, 3, vec![pair(5, Some(1), Some(2))]);
     let old = {
         let kind = ObjectKind::GlueVertexPair;
-        let object_id = (&id(5)).to_owned();
+        let object_id = id(5);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -1324,7 +1170,7 @@ fn pair_pending_configuration_and_reordering_keep_ids_and_runtime_slots() {
     );
     let h = {
         let kind = ObjectKind::GlueVertexPair;
-        let object_id = (&id(5)).to_owned();
+        let object_id = id(5);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -1402,7 +1248,7 @@ fn pair_transfer_keeps_handle_but_expires_owner_address() {
     glue(&mut s, 6, 3, 2, vec![]);
     let h = {
         let kind = ObjectKind::GlueVertexPair;
-        let object_id = (&id(5)).to_owned();
+        let object_id = id(5);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -1469,17 +1315,9 @@ fn uv_and_triangle_addresses_expire_after_topology_and_undo() {
         },
     )
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("Face").into())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Label")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Label", |e| {
+        e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("Face").into())
+    })
     .unwrap();
     let current = read_content(&s, &a.1, a.2.clone()).unwrap();
     assert!(prepare_content(&s, &current, V::Point(Vec2::new(2., 3.))).is_ok());
@@ -1628,43 +1466,36 @@ fn static_offscreen_implicit_zero_is_preserved_by_structural_edits() {
 #[test]
 fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        rotation_scale_unit: None,
-                        warp_authoring: None,
-                        original_shape: None,
-                        id: id(2),
-                        runtime_id: "Warp".into(),
-                        name: "Warp".into(),
-                        part_id: None,
-                        parent_id: None,
-                        appearance: Default::default(),
-                        enabled: true,
-                        data: TransformData::Warp(WarpTransform {
-                            bezier: None,
-                            rows: 1,
-                            columns: 1,
-                            quad: false,
-                            points: vec![
-                                Vec2::new(0., 0.),
-                                Vec2::new(10., 0.),
-                                Vec2::new(0., 10.),
-                                Vec2::new(10., 10.),
-                            ],
-                        }),
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Warp", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                rotation_scale_unit: None,
+                warp_skinning: None,
+                warp_authoring: None,
+                original_shape: None,
+                id: id(2),
+                runtime_id: "Warp".into(),
+                name: "Warp".into(),
+                part_id: None,
+                parent_id: None,
+                appearance: Default::default(),
+                enabled: true,
+                data: TransformData::Warp(WarpTransform {
+                    bezier: None,
+                    rows: 1,
+                    columns: 1,
+                    quad: false,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(10., 0.),
+                        Vec2::new(0., 10.),
+                        Vec2::new(10., 10.),
+                    ],
+                }),
+            },
+        )
+    })
     .unwrap();
     let a = read_content(
         &s,
@@ -1847,136 +1678,118 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
         .unwrap()
         .points
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(3),
+    s.edit("Shapes", |e| {
+        e.create_parameter(Parameter {
+            id: id(3),
+            ..Default::default()
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(4),
+            axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(9).into(),
+                keyforms: vec![
+                    WarpKeyform {
+                        keys: vec![-1.],
+                        positions: points.clone(),
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(4),
-                    axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
-                    track: SceneTrack::Warp {
-                        target_id: id(9).into(),
-                        keyforms: vec![
-                            WarpKeyform {
-                                keys: vec![-1.],
-                                positions: points.clone(),
-                                ..Default::default()
-                            },
-                            WarpKeyform {
-                                keys: vec![1.],
-                                positions: points
-                                    .iter()
-                                    .map(|p| Vec2::new(p.x + 4., p.y + 3.))
-                                    .collect(),
-                                ..Default::default()
-                            },
-                        ],
                     },
-                })?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(5),
-                        kind: ParameterKind::BlendShape,
-                        minimum: 0.,
-                        maximum: 1.,
+                    WarpKeyform {
+                        keys: vec![1.],
+                        positions: points
+                            .iter()
+                            .map(|p| Vec2::new(p.x + 4., p.y + 3.))
+                            .collect(),
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(6),
-                            parameter_id: id(5),
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                        },
                     },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(7),
-                        target_id: id(2),
-                        target_kind: BlendShapeTargetKind::Mesh,
-                        key_table_id: id(6),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Mesh(vec![
-                            DeltaMeshKeyform {
-                                positions: vec![Vec2::default(); 3],
-                                ..Default::default()
-                            },
-                            DeltaMeshKeyform {
-                                positions: vec![
-                                    Vec2::new(2., 3.),
-                                    Vec2::new(6., 7.),
-                                    Vec2::new(10., 11.),
-                                ],
-                                ..Default::default()
-                            },
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(8),
-                        target_id: id(9),
-                        target_kind: BlendShapeTargetKind::Warp,
-                        key_table_id: id(6),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Warp(vec![
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::default(); points.len()],
-                                ..Default::default()
-                            },
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::new(2., 3.); points.len()],
-                                ..Default::default()
-                            },
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Shapes")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                ],
+            },
+        })?;
+        e.create_parameter(Parameter {
+            id: id(5),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(6),
+                    parameter_id: id(5),
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(7),
+                target_id: id(2),
+                target_kind: BlendShapeTargetKind::Mesh,
+                key_table_id: id(6),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Mesh(vec![
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::default(); 3],
+                        ..Default::default()
+                    },
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::new(2., 3.), Vec2::new(6., 7.), Vec2::new(10., 11.)],
+                        ..Default::default()
+                    },
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(8),
+                target_id: id(9),
+                target_kind: BlendShapeTargetKind::Warp,
+                key_table_id: id(6),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Warp(vec![
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::default(); points.len()],
+                        ..Default::default()
+                    },
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::new(2., 3.); points.len()],
+                        ..Default::default()
+                    },
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     let table = s
         .snapshot()
@@ -2128,18 +1941,10 @@ fn content_reference_receipts_invert_and_locked_pair_flags_are_not_dropped() {
     let mut g = s.snapshot().document().glue(&id(4)).unwrap().clone();
     g.pairs.clear();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_glue(g))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Clear locked")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("Clear locked", |e| e.replace_glue(g))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     assert!(

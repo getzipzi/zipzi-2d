@@ -1,8 +1,8 @@
 use super::super::{Harness, document_fixture, setup_with_document};
 use super::common::present_canvas;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, TestAppContext, point, px, test::TestWindowExt,
+    InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    TestAppContext, point, px, test::TestWindowExt,
 };
 use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, ViewportPoint};
 
@@ -40,12 +40,12 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
     use zipzi_editor_core::OverlayVertexKind as K;
     let (h, object) = setup_warp(cx);
     let before = points(&h, &object, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         for id in ["deformer-warp-bezier", "deformer-warp-fine"] {
             assert!(window.try_find(id).is_none());
         }
-        let overlay = h.view.read(cx).editor.overlay();
+        let overlay = h.editor(cx).overlay();
         assert_eq!(
             overlay
                 .vertices
@@ -113,7 +113,7 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
             .position;
         window.click_at("canvas-body", point(px(anchor.x), px(anchor.y)), cx);
         window.render_frame(cx);
-        let overlay = h.view.read(cx).editor.overlay();
+        let overlay = h.editor(cx).overlay();
         assert!(overlay.warp_frame_lines.is_empty());
         assert!(overlay.handles.iter().all(|h| h.tangent));
         assert!(
@@ -129,8 +129,7 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
                 .filter(|v| v.kind == K::WarpGrid)
                 .all(|v| !v.selected)
         );
-    })
-    .unwrap();
+    });
     assert_eq!(points(&h, &object, cx), before);
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -142,23 +141,14 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
 fn warp_native_rotation_handle_cancel_commit_and_history(cx: &mut TestAppContext) {
     let (h, object) = setup_warp(cx);
     let before = points(&h, &object, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .overlay()
-                .vertices
-                .iter()
-                .all(|v| !v.selected)
-        );
+        assert!(h.editor(cx).overlay().vertices.iter().all(|v| !v.selected));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     for cancel in [true, false] {
         present_canvas(&h, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.activate_window();
             let (start, center) = h.view.read_with(cx, |view, _| {
                 let frame = view
@@ -229,8 +219,7 @@ fn warp_native_rotation_handle_cancel_commit_and_history(cx: &mut TestAppContext
                 cx,
             );
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert!(!view.editor.gesture_active());
@@ -266,7 +255,7 @@ fn warp_native_shift_drag_keeps_selection_and_holds_axis_while_shift_is_held(
     cx: &mut TestAppContext,
 ) {
     let (h, object) = setup_warp(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         let start = h
             .view
@@ -323,8 +312,7 @@ fn warp_native_shift_drag_keeps_selection_and_holds_axis_while_shift_is_held(
             cx,
         );
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let after = points(&h, &object, cx);
     assert!((after[0]["x"].as_f64().unwrap() - 20.).abs() < 0.02);
     assert_eq!(after[0]["y"], 0.);

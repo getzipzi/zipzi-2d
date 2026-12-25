@@ -4,7 +4,7 @@ use super::{
     setup_with_document,
 };
 use crate::authoring::{AuthoringContext, texture::Control};
-use gpui_kit::{AppContext as _, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
 use zipzi_core::state::AssetContent;
 use zipzi_editor_core::{EditorCommand, ObjectKind as K, ObjectRef as R, PanelKind};
 
@@ -12,7 +12,7 @@ fn setup(cx: &mut TestAppContext) -> Harness {
     let (doc, assets) = document_fixture::sample_document_with_two_layers().unwrap();
     let h = setup_with_document(cx, doc, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1000.)));
         h.view.update(cx, |v, cx| {
             v.dock
@@ -21,18 +21,16 @@ fn setup(cx: &mut TestAppContext) -> Harness {
                 .show(PanelKind::Resources, None, window, cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h
 }
 fn click(h: &Harness, id: impl Into<gpui_kit::ElementId>, cx: &mut TestAppContext) {
     let id = id.into();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click(id, cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
@@ -42,25 +40,19 @@ fn selected(h: &Harness, cx: &mut TestAppContext) -> R {
     })
 }
 fn run(h: &Harness, asset: Option<String>, control: Control, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.run_texture_control(context, asset, control, window, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.run_texture_control(context, asset, control, window, cx);
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn inspect(h: &Harness, object: R, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            v.show_object_properties(v.editor.active_id().unwrap(), object, window, cx)
-                .unwrap();
-            v.redraw(cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.show_object_properties(v.editor.active_id().unwrap(), object, window, cx)
+            .unwrap();
+        v.redraw(cx);
+    });
     cx.run_until_parked();
 }
 fn png(h: &Harness) -> std::path::PathBuf {
@@ -73,17 +65,15 @@ fn png(h: &Harness) -> std::path::PathBuf {
     path
 }
 fn choose(h: &Harness, id: &str, query: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.within(id.to_owned()).click("input", cx);
         window.input(query, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
 }
 #[gpui_kit::test]
@@ -91,15 +81,14 @@ fn new_texture_inspects_immediately_and_cancelled_chooser_keeps_empty_resource(
     cx: &mut TestAppContext,
 ) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let body = window.find("Resources-body").bounds();
         for id in ["texture-new", "texture-import"] {
             let button = window.within("resources-panel-toolbar").find(id).bounds();
             assert!(button.bottom() <= body.top());
             assert!((button.size.height - crate::ui::compact::scaled(20., cx)).abs() <= px(0.5));
         }
-    })
-    .unwrap();
+    });
     click(&h, "texture-new", cx);
     let asset = selected(&h, cx);
     assert_eq!(asset.kind, K::Texture);
@@ -228,8 +217,7 @@ fn mesh_properties_omit_texture_and_replacement_refreshes_existing_resource_user
     run(&h, None, Control::New, cx);
     let asset = selected(&h, cx);
     fill(&h, "property-input-name", "TextureSearchTarget", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.update(cx, |v, cx| {
         let d = v.editor.document().unwrap();
@@ -251,12 +239,11 @@ fn mesh_properties_omit_texture_and_replacement_refreshes_existing_resource_user
         v.redraw(cx);
     });
     inspect(&h, mesh.clone(), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("property-input-name").visible());
         assert!(window.try_find("property-select-texture").is_none());
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert_eq!(
             v.editor
@@ -316,25 +303,23 @@ fn delete_reviews_real_users_requires_replacement_and_can_cancel(cx: &mut TestAp
     run(&h, None, Control::New, cx);
     let replacement = selected(&h, cx);
     fill(&h, "property-input-name", "DeleteReplacement", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     let history = h
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
     run(&h, Some(source.id.clone()), Control::Delete, cx);
     click(&h, "deletion-choice-0-0", cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.try_find("deletion-texture").is_some());
-    })
-    .unwrap();
+    });
     click(&h, "tree-deletion-submit", cx);
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), history)
     });
     click(&h, "tree-deletion-cancel", cx);
     run(&h, Some(source.id.clone()), Control::Delete, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         for _ in 0..32 {
             if window.find(("deletion-section", 4usize)).focused() == Some(true) {
@@ -349,8 +334,7 @@ fn delete_reviews_real_users_requires_replacement_and_can_cancel(cx: &mut TestAp
         window.press("enter", cx);
         window.render_frame(cx);
         assert!(window.try_find("deletion-texture").is_some());
-    })
-    .unwrap();
+    });
     choose(&h, "deletion-texture", "DeleteReplacement", cx);
 
     click(&h, "deletion-choice-0-0", cx);
@@ -420,7 +404,7 @@ fn dependency_review_virtualizes_large_lists_and_keeps_the_last_user_reachable(
     click(&h, "deletion-details", cx);
     click(&h, ("deletion-section", 2usize), cx);
     for page in 0..16 {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.resize(size(px(1100.), px(1000.)));
             window.render_frame(cx);
             assert_eq!(
@@ -432,8 +416,7 @@ fn dependency_review_virtualizes_large_lists_and_keeps_the_last_user_reachable(
             if page == 15 {
                 assert_ne!(window.find("deletion-next").disabled(), Some(false));
             }
-        })
-        .unwrap();
+        });
         if page < 15 {
             click(&h, "deletion-next", cx);
         }

@@ -9,6 +9,7 @@ pub const MESH_THUMBNAIL_SIZE: u32 = 40;
 #[derive(Clone, Debug)]
 pub struct MeshTextureRegion {
     texture: SceneTexture,
+    solid: Option<[u8; 4]>,
     // Top-down pixel bounds, with an exclusive right/bottom edge.
     bounds: [u32; 4],
     triangles: Arc<[[Vec2; 3]]>,
@@ -17,6 +18,7 @@ pub struct MeshTextureRegion {
 impl PartialEq for MeshTextureRegion {
     fn eq(&self, other: &Self) -> bool {
         self.bounds == other.bounds
+            && self.solid == other.solid
             && self.triangles == other.triangles
             && self.texture.width == other.texture.width
             && self.texture.height == other.texture.height
@@ -35,12 +37,22 @@ impl MeshTextureRegion {
         if mesh.vertex_ids.len() != mesh.uvs.len() || mesh.triangles.is_empty() {
             return None;
         }
+        // A single texel has no useful UV footprint. Its silhouette comes from
+        // the unposed mesh, even when every UV samples the same clamped edge.
+        let solid = texture.width == 1
+            && texture.height == 1
+            && mesh.base_positions.len() == mesh.vertex_ids.len();
+        let points = if solid {
+            &mesh.base_positions
+        } else {
+            &mesh.uvs
+        };
         // Triangles contain stable vertex IDs, not offsets into the UV array.
         let vertices: HashMap<_, _> = mesh
             .vertex_ids
             .iter()
             .copied()
-            .zip(mesh.uvs.iter().copied())
+            .zip(points.iter().copied())
             .collect();
         let mut triangles = Vec::with_capacity(mesh.triangles.len());
         for ids in &mesh.triangles {
@@ -57,25 +69,55 @@ impl MeshTextureRegion {
                 return None;
             }
             for (axis, value) in [uv.x, uv.y].into_iter().enumerate() {
-                min[axis] = min[axis].min(value.clamp(0., 1.));
-                max[axis] = max[axis].max(value.clamp(0., 1.));
+                let value = if solid { value } else { value.clamp(0., 1.) };
+                min[axis] = min[axis].min(value);
+                max[axis] = max[axis].max(value);
             }
         }
         if min[0] >= max[0] || min[1] >= max[1] {
             return None;
         }
-        // Mesh UVs are bottom-up; decoded texture pixels are top-down.
+        if solid {
+            let width = max[0] - min[0];
+            let height = max[1] - min[1];
+            let size = width.max(height);
+            if !size.is_finite() {
+                return None;
+            }
+            for p in triangles.iter_mut().flatten() {
+                p.x = (p.x - min[0] + (size - width) * 0.5) / size;
+                p.y = (max[1] - p.y + (size - height) * 0.5) / size;
+            }
+            // Keep hidden objects recognizable. Only the source texel's
+            // alpha and the static color factors belong to this preview.
+            let mut color: [u8; 4] = texture.rgba.as_ref().try_into().ok()?;
+            for (i, channel) in color[..3].iter_mut().enumerate() {
+                let base = *channel as f32 * mesh.appearance.multiply[i];
+                *channel = (base + mesh.appearance.screen[i] * (255. - base)).round() as u8;
+            }
+            return Some(Self {
+                texture: texture.clone(),
+                solid: Some(color),
+                bounds: [0, 0, 1, 1],
+                triangles: triangles.into(),
+            });
+        }
+        // Mesh UVs and decoded pixels are top-down.
+        if (0..2).any(|i| f64::from(max[i] - min[i]) <= f64::EPSILON) {
+            return None;
+        }
         let bounds = [
             (min[0] as f64 * texture.width as f64).floor() as u32,
-            ((1. - max[1] as f64) * texture.height as f64).floor() as u32,
+            (min[1] as f64 * texture.height as f64).floor() as u32,
             (max[0] as f64 * texture.width as f64).ceil() as u32,
-            ((1. - min[1] as f64) * texture.height as f64).ceil() as u32,
+            (max[1] as f64 * texture.height as f64).ceil() as u32,
         ];
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return None;
         }
         Some(Self {
             texture: texture.clone(),
+            solid: None,
             bounds,
             triangles: triangles.into(),
         })
@@ -92,7 +134,7 @@ impl MeshTextureRegion {
             let points = triangle.map(|uv| {
                 [
                     (uv.x as f64 * self.texture.width as f64 - left as f64) * scale_x,
-                    ((1. - uv.y as f64) * self.texture.height as f64 - top as f64) * scale_y,
+                    (uv.y as f64 * self.texture.height as f64 - top as f64) * scale_y,
                 ]
             });
             let [a, b, c] = points;
@@ -154,6 +196,14 @@ impl MeshTextureRegion {
                     for sx in 0..samples_x {
                         if !mask[((y * samples_y + sy) * mask_width + x * samples_x + sx) as usize]
                         {
+                            continue;
+                        }
+                        if let Some(color) = self.solid {
+                            let a = color[3] as f32 * weight;
+                            for channel in 0..3 {
+                                sum[channel] += color[channel] as f32 * a;
+                            }
+                            sum[3] += a;
                             continue;
                         }
                         let px = left as f32
@@ -226,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_bottom_up_uvs_without_neighbor_bleed_and_preserves_aspect() {
+    fn crops_top_down_uvs_without_neighbor_bleed_and_preserves_aspect() {
         let mut pixels = vec![0; 4 * 4 * 4];
         for pixel in pixels.chunks_exact_mut(4) {
             pixel.copy_from_slice(&[0, 0, 255, 255]);
@@ -234,7 +284,7 @@ mod tests {
         // Top-right 2x1 region is red; everything else is blue.
         pixels[8..16].copy_from_slice(&[255, 0, 0, 255, 255, 0, 0, 255]);
         let source = texture(4, 4, pixels);
-        let region = rectangle(&source, &[Vec2::new(0.5, 0.75), Vec2::new(1., 1.)]).unwrap();
+        let region = rectangle(&source, &[Vec2::new(0.5, 0.), Vec2::new(1., 0.25)]).unwrap();
         let image = region.rgba();
         for y in 0..40 {
             for x in 0..40 {
@@ -358,6 +408,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn single_texel_uses_mesh_silhouette_and_static_tint_even_with_clamped_uvs() {
+        let source = texture(1, 1, vec![255, 255, 255, 200]);
+        let mut mesh = Mesh {
+            vertex_ids: vec![10, 20, 30],
+            uvs: vec![Vec2::new(0.5, 255.5); 3],
+            base_positions: vec![Vec2::new(-2., 3.), Vec2::new(2., 3.), Vec2::new(-2., 5.)],
+            triangles: vec![[10, 20, 30]],
+            ..Default::default()
+        };
+        mesh.appearance.multiply = [0., 0.5, 0.];
+        mesh.appearance.screen = [1., 0., 0.];
+        let region = MeshTextureRegion::new(&source, &mesh).unwrap();
+        let pixels = region.rgba();
+        let pixel = |x: usize, y: usize| &pixels[(y * 40 + x) * 4..(y * 40 + x + 1) * 4];
+        assert_eq!(pixel(2, 25), [255, 128, 0, 200]);
+        assert_eq!(pixel(2, 31), [0; 4]);
+        assert_eq!(pixel(35, 15), [0; 4]);
+        mesh.appearance.screen[2] = 1.;
+        assert_ne!(region, MeshTextureRegion::new(&source, &mesh).unwrap());
     }
 
     #[test]

@@ -5,7 +5,7 @@ mod compat;
 mod constraints;
 pub mod export;
 mod source;
-pub use atlas::{UnmarkedAtlasAlpha, atlas_pages, resolve_atlas_regions};
+pub use atlas::{atlas_pages, resolve_atlas_regions, UnmarkedAtlasAlpha};
 pub use source::SpineSource;
 mod clips;
 mod merge_slots;
@@ -161,6 +161,8 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), S
             name: b.name,
             parent_id,
             length: b.length,
+            surface_anchor: None,
+            motion_space: None,
             inherit: b.inherit.into(),
             setup: BoneLocal {
                 x: b.x,

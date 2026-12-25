@@ -3,6 +3,7 @@ use super::*;
 
 pub(crate) struct ExpressionChanges {
     pub edit: ExpressionEdit,
+    pub copied_entries: Vec<(String, String)>,
     pub replacements: Vec<ExpressionAsset>,
     pub removed: Vec<String>,
     pub order: Vec<String>,
@@ -16,6 +17,7 @@ impl Model<'_> {
     ) -> Result<ExpressionChanges, Status> {
         let mut plan = ExpressionChanges {
             edit: edit.clone(),
+            copied_entries: vec![],
             replacements: vec![],
             removed: vec![],
             order: self.expression_order().to_vec(),
@@ -153,6 +155,7 @@ impl Model<'_> {
                         if self.contains_id(id) {
                             return Err(Status::error("DUPLICATE_ID", id));
                         }
+                        plan.copied_entries.push((entry.id.clone(), id.clone()));
                         entry.id = id.clone();
                     }
                 }
@@ -201,6 +204,7 @@ impl Model<'_> {
                     if self.contains_id(id) {
                         return Err(Status::error("DUPLICATE_ID", id));
                     }
+                    plan.copied_entries.push((entry.id.clone(), id.clone()));
                     entry.id = id.clone();
                 }
                 plan.affected_entries = entry_ids.clone();

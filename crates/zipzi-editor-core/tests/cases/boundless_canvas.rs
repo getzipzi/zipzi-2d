@@ -230,9 +230,9 @@ fn fit_ignores_a_distant_mesh_sampling_only_transparent_atlas_texels() -> anyhow
             // The opaque texel is inside the UV bounding box but outside the triangle.
             mesh.triangles.truncate(1);
             mesh.uvs[..3].copy_from_slice(&[
-                Vec2::new(0.2, 0.8),
-                Vec2::new(0.85, 0.8),
-                Vec2::new(0.2, 0.15),
+                Vec2::new(0.2, 0.2),
+                Vec2::new(0.85, 0.2),
+                Vec2::new(0.2, 0.85),
             ]);
             support::insert_fixture_mesh(edit, mesh)
         },
@@ -252,7 +252,7 @@ fn content_fit_preserves_other_viewports_and_pointer_zoom_anchor() -> anyhow::Re
     let first = editor.preview()?.canvas.unwrap();
     let first_view = editor.view();
     let second = ViewportId::new();
-    editor.register_viewport(second, ViewportKind::Modeling)?;
+    editor.register_viewport(second);
     editor.set_viewport_metrics(
         second,
         ViewportMetrics {
@@ -308,7 +308,8 @@ fn visibility_changes_preserve_navigation_until_explicit_fit() -> anyhow::Result
 #[test]
 fn animation_can_fit_without_a_modeling_preview() -> anyhow::Result<()> {
     let (mut editor, _dir) = fixture()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_canvas_metrics(metrics(2.));
     let request = editor.animation_request().unwrap();
     let evaluated = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;

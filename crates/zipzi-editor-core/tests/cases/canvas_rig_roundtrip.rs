@@ -191,16 +191,43 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         },
     )?;
     editor.sync_runtime()?;
+    editor.open_character_axis(document, &id(100))?;
+    let modeling = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(modeling, 2.1, None)?;
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
+    let original = editor.document().unwrap().skeletal_document();
+    let Some(zipzi_core::state::SceneFunction::Bone(initial)) = original.scene_function(&id(101))
+    else {
+        panic!("missing forearm function");
+    };
+    assert_eq!(initial.definition.table.rows[1].local.rotation, 30.);
     let origin = editor.overlay_for_viewport(modeling).bones[1].origin;
     let token = press(&mut editor, modeling, grip(origin, 30.))?
         .capture
         .unwrap();
     release(&mut editor, token, grip(origin, 45.))?;
+    let posed = editor.document().unwrap().skeletal_document();
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .scene_function(&id(101)),
+        original.scene_function(&id(101))
+    );
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .scene_function(&id(101)),
+        posed.scene_function(&id(101))
+    );
 
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 760.,
         height: 600.,
@@ -209,7 +236,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let animation = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(animation, 2., None)?;
     let peer = ViewportId::new();
-    editor.register_viewport(peer, ViewportKind::Animation)?;
+    editor.register_viewport(peer);
     editor.set_viewport_metrics(
         peer,
         ViewportMetrics {
@@ -221,6 +248,8 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let peer = editor.viewport_binding(peer).unwrap();
     editor.set_viewport_zoom(peer, 1.4, None)?;
     let clip = editor.create_timeline_motion(document)?;
+    let animation = editor.primary_viewport_binding().unwrap();
+    let peer = editor.viewport_binding(peer.viewport).unwrap();
     let mut evaluator = AnimationEvaluator::default();
     for (time, degrees) in [(0., 12.), (12. / 30., -20.)] {
         editor.seek_timeline(document, time)?;
@@ -244,6 +273,27 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     };
     editor.execute_timeline(document, write_vertex(26.))?;
     let baseline = editor.document().unwrap().skeletal_document();
+    let Some(zipzi_core::state::SceneFunction::Bone(source)) = baseline.scene_function(&id(101))
+    else {
+        panic!("expected a local bone pose function");
+    };
+    assert_eq!(
+        source.call.arguments[&source.definition.table.axes[0].id]
+            .input()
+            .unwrap(),
+        id(100)
+    );
+    assert_eq!(
+        baseline.scene_function(&id(101)),
+        posed.scene_function(&id(101))
+    );
+    assert_eq!(source.call, initial.call);
+    assert_eq!(
+        source.definition.table.rows[0],
+        initial.definition.table.rows[0]
+    );
+    assert!((source.definition.table.rows[1].local.rotation - 45.).abs() < 1e-4);
+    assert!(source.definition.table.rows[1].keys.is_empty());
     let before = baseline.motion(&clip).unwrap();
     let channels = &before.skeletal.as_ref().unwrap().channels;
     assert_eq!(channels.scalars[0].keys().count(), 2);
@@ -261,12 +311,12 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert_eq!(
-        payload["document"]["transforms"][0]["geometry_parent"],
-        serde_json::json!({"kind": "bone", "id": forearm.id})
+        payload["document"]["scene"]["transforms"][0]["parent_id"],
+        serde_json::json!({"kind": "bone", "value": forearm.id})
     );
     assert_eq!(
-        payload["document"]["meshes"][0]["geometry_parent"],
-        serde_json::json!({"kind": "transform", "id": id(102)})
+        payload["document"]["scene"]["meshes"][0]["parent_id"],
+        serde_json::json!({"kind": "transform", "value": id(102)})
     );
 
     let reopened = Document::open(&path)?;
@@ -278,6 +328,10 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     assert_eq!(
         reconnect.scene_binding(&id(101)),
         baseline.scene_binding(&id(101))
+    );
+    assert_eq!(
+        reconnect.scene_function(&id(101)),
+        baseline.scene_function(&id(101))
     );
     assert_eq!(reconnect.motion(&clip), Some(before));
     let samples = |model: &zipzi_core::state::DocumentState| -> anyhow::Result<Vec<_>> {
@@ -301,7 +355,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
 
     let mut editor = support::editor_from_document(reopened);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 760.,
         height: 600.,

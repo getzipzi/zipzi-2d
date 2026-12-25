@@ -18,6 +18,34 @@ fn parent_choices(
     object: &ObjectRef,
     key: PropertyKey,
 ) -> Option<Vec<Choice>> {
+    if key == SURFACE.key {
+        let doc = document.skeletal_document();
+        let mut choices = vec![Choice {
+            label: t!("skeletal.no_anchor").into(),
+            value: String::new(),
+        }];
+        for id in doc.transform_order() {
+            let t = doc.transform(id)?;
+            let mut node = t;
+            loop {
+                if node.warp_skinning.is_some()
+                    || matches!(node.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
+                {
+                    break;
+                }
+                if let Some(parent) = doc.transform(node.parent()) {
+                    node = parent;
+                } else {
+                    choices.push(Choice {
+                        label: t.name.clone().into(),
+                        value: id.clone(),
+                    });
+                    break;
+                }
+            }
+        }
+        return Some(choices);
+    }
     (key == PARENT.key).then(|| {
         let index = document.object_index();
         document
@@ -53,6 +81,14 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
         },
         FieldSpec::new(LENGTH, "properties.rotation_bone_length", Number),
         FieldSpec::new(INHERIT, "skeletal.inherit", BoneInheritance),
+        FieldSpec::new(MOTION_SPACE, "skeletal.motion_space", Toggle),
+        FieldSpec {
+            searchable: true,
+            ..FieldSpec::new(SURFACE, "skeletal.surface", Select)
+        },
+        FieldSpec::new(ANCHOR_X, "skeletal.anchor_x", Number),
+        FieldSpec::new(ANCHOR_Y, "skeletal.anchor_y", Number),
+        FieldSpec::new(ORIENT, "skeletal.orient", Toggle),
         FieldSpec::new(ICON, "skeletal.bone_icon", BoneIcon),
     ]);
     let transform = FormDefinition::new(&[

@@ -34,6 +34,8 @@ class Editor:
                         ZIPZI_DEV_SESSION_DIR=str(self.root / 'target/dev-session-zipzi-editor'),
                         ZIPZI_EDITOR_HOST=str(self.binary))
         # Metal also draws a compact counter on popup layers.
+        if sys.platform == 'darwin':
+            self.env.setdefault('MTL_HUD_ENABLED', '1')
         if self.env.get('MTL_HUD_ENABLED') == '1':
             self.env.setdefault('MTL_HUD_ALIGNMENT', 'bottomleft')
             self.env.setdefault('MTL_HUD_SCALE', '0.16')

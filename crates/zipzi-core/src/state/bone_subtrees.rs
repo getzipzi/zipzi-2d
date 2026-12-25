@@ -106,7 +106,7 @@ impl DocumentBuilder {
         Ok(root)
     }
 
-    /// Move a chain and its dependent scene geometry to another Part. Shared weights across Parts are invalid.
+    /// Move a chain, its Slot attachments and its exclusively local geometry.
     pub fn move_bone_subtree(
         &mut self,
         id: &str,
@@ -124,17 +124,14 @@ impl DocumentBuilder {
             }
             this.authoring_unlocked(dest)?;
             if let Some(parent) = &parent {
-                if this
-                    .content
-                    .bones
-                    .get(parent)
-                    .is_none_or(|r| r.part_id != part)
-                {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", parent));
-                }
+                this.bone(parent)
+                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
                 this.authoring_unlocked(parent)?;
             }
-            let moving: HashSet<_> = records.iter().map(|r| r.bone.id.as_str()).collect();
+            let moving: HashMap<_, _> = records
+                .iter()
+                .map(|r| (r.bone.id.as_str(), r.part_id.as_str()))
+                .collect();
             for record in &records {
                 this.authoring_unlocked(&record.bone.id)?;
             }
@@ -151,13 +148,22 @@ impl DocumentBuilder {
             let mut geometry = Vec::new();
             let mut drawings = Vec::new();
             for mesh in this.content.meshes.ordered() {
-                let owners = mesh
+                // Drawing membership follows the Slot, regardless of influences.
+                if let Some(bone) = slots.get(mesh.id.as_str()) {
+                    if moving.contains_key(bone) && mesh.part_id != dest {
+                        geometry.push(mesh.id.clone());
+                        drawings.push(mesh.id.clone());
+                    }
+                    continue;
+                }
+                // Do not pull in artwork from other Parts or move shared meshes
+                // when only some of their influencing bones change Part.
+                let mut owners = mesh
                     .skinning
                     .iter()
                     .flat_map(|s| &s.vertices)
                     .flat_map(|v| &v.influences)
                     .map(|i| i.bind.bone_id.as_str())
-                    .chain(slots.get(mesh.id.as_str()).copied())
                     .chain(
                         this.hierarchy_order()
                             .mesh_bone_owners
@@ -167,22 +173,20 @@ impl DocumentBuilder {
                     .chain(mesh.parent_id.iter().filter_map(|p| match p {
                         crate::SpaceParentId::Bone(id) => Some(id.as_str()),
                         _ => None,
-                    }));
-                if owners.clone().any(|bone| moving.contains(bone)) {
-                    if owners.clone().any(|bone| !moving.contains(bone)) {
-                        return Err(Status::error("BONE_SUBTREE_SHARED_MESH", &mesh.id));
-                    }
+                    }))
+                    .peekable();
+                if mesh.part_id != dest
+                    && owners.peek().is_some()
+                    && owners.all(|bone| moving.get(bone).copied() == Some(mesh.part_id.as_str()))
+                {
                     geometry.push(mesh.id.clone());
-                    if slots.contains_key(mesh.id.as_str()) {
-                        drawings.push(mesh.id.clone());
-                    }
                 }
             }
             for transform in this
                 .content
                 .transforms
                 .ordered()
-                .filter(|t| moving.contains(t.parent()))
+                .filter(|t| moving.contains_key(t.parent()) && t.part() != dest)
             {
                 geometry.push(transform.id.clone());
             }

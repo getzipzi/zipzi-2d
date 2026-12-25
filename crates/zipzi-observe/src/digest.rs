@@ -254,11 +254,9 @@ mod tests {
             id: "binding".into(),
             mesh_id: "mesh".into(),
             axes: vec![axis.clone()],
-            keyforms: vec![MeshKeyform {
-                keys: vec![1.],
-                samples: samples.clone(),
-                ..Default::default()
-            }],
+            columns: vec![(Vec::new(), Default::default(), None); 2]
+                .into_iter()
+                .collect(),
         });
         for track in [
             SceneTrack::Warp {
@@ -334,7 +332,7 @@ mod tests {
         restored.authoring.restore_binding_coordinates().unwrap();
         assert_eq!(scene.authoring, restored.authoring);
         assert_eq!(scene_hash(&restored).unwrap(), digest);
-        restored.authoring.bindings[0].keyforms[0].samples[0] = "missing".into();
+        restored.authoring.bindings[0].axes[0].samples.pop();
         assert_eq!(scene_hash(&restored).unwrap_err().code, "SCENE_FORMAT");
         scene.authoring.bindings[0].axes[0].keys[0] = f32::NAN;
         assert_eq!(scene_hash(&scene).unwrap_err().code, "NONFINITE_SCENE");

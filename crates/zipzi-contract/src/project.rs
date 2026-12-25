@@ -82,8 +82,6 @@ pub enum ImportFormat {
     Model3,
     /// Import a layered PSD source.
     Psd,
-    /// Import a Cubism project source.
-    Cubism,
     /// Import a bare MOC3 with explicitly selected texture slots.
     Moc3,
 }
@@ -93,12 +91,6 @@ pub enum ImportFormat {
 pub enum ExportFormat {
     /// Export a project package.
     Package,
-    /// Export a CMO3 model.
-    Cmo3,
-    /// Export a CAN3 animation.
-    Can3,
-    /// Export a Cubism project representation.
-    Cubism,
     /// Export one selected Motion3 asset.
     Motion3,
     /// Export one selected Expression3 asset.

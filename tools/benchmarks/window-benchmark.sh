@@ -26,7 +26,11 @@ if ioreg -n Root -d1 | rg '"IOConsoleLocked" = Yes' > /dev/null; then
 fi
 # Builds without this feature silently use benchmark_disabled.rs.
 features=benchmark
-if [[ "${ZIPZI_BENCH_PROPERTIES:-0}" == 1 ]]; then
+if [[ -n "${ZIPZI_BENCH_FUNCTION:-}" ]]; then
+    features+=,test-support
+    export ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_WARMUP="${ZIPZI_BENCH_WARMUP:-2}"
+    samples="${3:-10}"
+elif [[ "${ZIPZI_BENCH_PROPERTIES:-0}" == 1 ]]; then
     features+=,test-support
     if [[ "${ZIPZI_BENCH_CHAIN_STAGES:-0}" == 1 ]]; then
         features+=,bench-instrumentation
@@ -50,9 +54,20 @@ if [[ "${ZIPZI_BENCH_FIRST_FRAME:-0}" == 1 ]]; then
     python3 "$repo_root/tools/benchmarks/first-frame-trace-report.py" "$output/trace.jsonl" --output "$output/summary.json"
 elif [[ "${ZIPZI_BENCH_PROPERTIES:-0}" == 1 ]]; then
     python3 "$repo_root/tools/benchmarks/properties-trace-report.py" "$output/trace.jsonl" --output "$output"
+elif [[ -n "${ZIPZI_BENCH_FUNCTION:-}" ]]; then
+    python3 "$repo_root/tools/benchmarks/function-trace-report.py" "$output"
 elif [[ "${ZIPZI_BENCH_ANIMATION:-0}" == 1 ]]; then
     python3 "$repo_root/tools/benchmarks/animation-trace-report.py" "$output/trace.jsonl" > "$output/summary.json"
     cat "$output/summary.json"
 else
     python3 "$repo_root/tools/benchmarks/frame-trace-report.py" "$output/trace.jsonl" --output "$output"
+fi
+if [[ "${ZIPZI_LAYER_PROBE:-0}" == 1 ]]; then
+    if [[ -n "${ZIPZI_BENCH_FUNCTION:-}" && -z "${ZIPZI_LAYER_CONTROL:-}" ]]; then
+        python3 "$repo_root/tools/benchmarks/function-trace-report.py" --layer "$output"
+    else
+        python3 "$repo_root/tools/benchmarks/viewport-layer-report.py" "$output"
+    fi
+elif [[ "${ZIPZI_DRAG_LAYER:-0}" == 1 && "${ZIPZI_BENCH_FUNCTION:-}" =~ ^(mesh|multi|rotate|translate|scale)$ ]]; then
+    python3 "$repo_root/tools/benchmarks/function-trace-report.py" --drag-layer "$output"
 fi

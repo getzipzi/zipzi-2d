@@ -28,9 +28,15 @@ impl ParametersPanel {
                 .into_iter()
                 .map(|parameter| (parameter.id, parameter.default_value))
                 .collect();
-            let result = owner
-                .editor
-                .execute_for(document_id, EditorCommand::SetPreviewParameters { values });
+            let Some(batch) = ParameterBatch::exact(values) else {
+                return;
+            };
+            let result = owner.editor.execute_for(
+                document_id,
+                EditorCommand::SetPreviewParameters {
+                    values: batch.into_values(),
+                },
+            );
             owner.complete_preview_edit(result, cx);
         });
         self.sync_with_editor(window, cx);
@@ -55,67 +61,24 @@ impl ParametersPanel {
             if !owner.prepare_property_inputs(document_id, window, cx) {
                 return;
             }
-            let Some(document) = owner.editor.document() else {
-                return;
-            };
-            let index = document.object_index();
-            let context = document.context();
-            // Paths start at the parameter and its binding, followed by the
-            // directly bound ancestor and its descendants. Prefer the primary
-            // selection's shortest path when several selected objects qualify.
-            let target = index
-                .parameter(parameter_id)
-                .indirect
-                .iter()
-                .filter(|path| context.selections.contains(&path.target))
-                .min_by_key(|path| {
-                    (
-                        context.selection.as_ref() != Some(&path.target),
-                        path.path.len(),
-                    )
-                })
-                .and_then(|path| {
-                    path.path
-                        .iter()
-                        .find_map(|reference| index.binding(reference))
-                })
-                .map(|binding| binding.target.clone());
+            let target = owner
+                .editor
+                .workspace_parameter_visuals()
+                .and_then(|v| v.get(parameter_id)?.indirect_source.clone());
             if let Some(target) = target {
+                if target.kind == zipzi_editor_core::ObjectKind::Parameter
+                    && target.id == parameter_id
+                    && !self.animation
+                {
+                    // A computed-only input has no closer bound object.
+                    owner.show_parameter_axis(document_id, parameter_id, window, cx);
+                    return;
+                }
                 let result = owner
                     .editor
-                    .execute_for(document_id, EditorCommand::SelectObject(target));
+                    .select_workspace_objects(document_id, vec![target]);
                 owner.complete_edit(result, cx);
             }
-        });
-    }
-
-    pub(super) fn edit_keyforms(
-        &mut self,
-        document_id: DocumentId,
-        parameter_id: &str,
-        action: zipzi_editor_core::ParameterKeyformAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.document_id != Some(document_id) || !self.slider_interaction_allowed(window, cx) {
-            return;
-        }
-        self.cancel_parameter_drag(window, cx);
-        let Some(owner) = self.owner.upgrade() else {
-            return;
-        };
-        owner.update(cx, |owner, cx| {
-            if !owner.prepare_property_inputs(document_id, window, cx) {
-                return;
-            }
-            let result = owner.editor.execute_for(
-                document_id,
-                EditorCommand::EditSelectedParameterKeyforms {
-                    parameter_id: parameter_id.to_owned(),
-                    action,
-                },
-            );
-            owner.complete_edit(result, cx);
         });
     }
 
@@ -213,12 +176,21 @@ impl ParametersPanel {
         };
         let value = controls.input.read(cx).value().trim().parse::<f32>().ok();
         let valid = value.filter(|value| {
-            value.is_finite() && (row.parameter.minimum..=row.parameter.maximum).contains(value)
+            // The timeline validates authored values against the Function's input
+            // range, which can be wider than the parameter slider.
+            value.is_finite()
+                && (self.animation
+                    || (row.parameter.minimum..=row.parameter.maximum).contains(value))
         });
         let original = row.parameter.value;
         let input = controls.input.clone();
         if let Some(value) = valid.filter(|value| *value != original) {
-            self.apply_values(document_id, &[(parameter_id.to_owned(), value)], window, cx);
+            self.apply_values(
+                document_id,
+                vec![(parameter_id.to_owned(), value)],
+                window,
+                cx,
+            );
         }
         let displayed = self
             .rows
@@ -240,7 +212,7 @@ impl ParametersPanel {
     pub(super) fn apply_values(
         &mut self,
         document_id: DocumentId,
-        values: &[(String, f32)],
+        values: Vec<(String, f32)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -254,6 +226,10 @@ impl ParametersPanel {
         if window.has_active_dialog(cx) {
             return;
         }
+        let Some(batch) = ParameterBatch::exact(values) else {
+            return;
+        };
+        let values = batch.entries();
         let changed = values.iter().any(|(id, value)| {
             self.rows
                 .iter()
@@ -266,37 +242,34 @@ impl ParametersPanel {
             {
                 return false;
             }
-            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
-                if !changed || values.len() != 1 {
+            if let Some(state) = &mut self.number_edit {
+                let Some(edit) = &mut state.edit else {
+                    return false;
+                };
+                if !changed {
+                    return true;
+                }
+                return match edit.update(&mut owner.editor, &batch) {
+                    Ok(updated) => {
+                        if updated && edit.is_motion() {
+                            owner.refresh_motion_candidate(frame_trace::current_input(), cx);
+                        } else if updated {
+                            owner.complete_preview_edit(Ok(()), cx);
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        owner.set_edit_error(e.to_string(), cx);
+                        false
+                    }
+                };
+            }
+            if owner.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+            {
+                if !changed {
                     return false;
                 }
-                let (id, value) = &values[0];
-                let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
-                if let Some((doc, parameter, token)) = &mut self.number_edit {
-                    if *doc != document_id || parameter != id {
-                        return false;
-                    }
-                    let result = owner
-                        .editor
-                        .motion_field_command(&channel, Some(*value))
-                        .and_then(|cmd| owner.editor.update_timeline_edit(*doc, *token, cmd));
-                    return match result {
-                        Ok(next) => {
-                            *token = next;
-                            owner.refresh_motion_candidate(frame_trace::current_input(), cx);
-                            true
-                        }
-                        Err(e) => {
-                            owner.set_edit_error(e.to_string(), cx);
-                            false
-                        }
-                    };
-                }
-                let result = owner
-                    .editor
-                    .inspect_animation_resource(document_id, channel.object().unwrap())
-                    .and_then(|_| owner.editor.motion_field_command(&channel, Some(*value)))
-                    .and_then(|cmd| owner.editor.execute_timeline(document_id, cmd));
+                let result = batch.commit_motion(&mut owner.editor, document_id);
                 let applied = result.is_ok();
                 owner.complete_edit(result, cx);
                 return applied;
@@ -322,12 +295,9 @@ impl ParametersPanel {
                 return true;
             }
             let result = crate::benchmark::parameter_overlay::capture(5, || {
-                owner.editor.execute_for(
-                    document_id,
-                    EditorCommand::SetPreviewParameters {
-                        values: values.to_vec(),
-                    },
-                )
+                owner
+                    .editor
+                    .execute_for(document_id, batch.preview_command())
             });
             let applied = result.is_ok();
             owner.complete_preview_edit(result, cx);
@@ -339,6 +309,9 @@ impl ParametersPanel {
                     row.parameter.value = *value;
                     row.sync_value_display(false, window, cx);
                 }
+            }
+            if !self.animation {
+                self.sync_linked_values(cx);
             }
         }
     }

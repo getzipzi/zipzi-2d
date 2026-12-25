@@ -53,6 +53,11 @@ impl Editor {
             generation: self.timeline_panels.generation,
         });
         if let Some(binding) = previous {
+            if let Some((panel, serial)) = self.document().and_then(|d| d.scalar_curve_owner())
+                && panel == binding
+            {
+                self.cancel_scalar_curve(binding, serial);
+            }
             if self
                 .timeline_scrub_owner
                 .is_some_and(|token| token.binding == binding)

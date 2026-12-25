@@ -1,7 +1,7 @@
-use super::{Harness, document_fixture, setup_with_document};
+use super::{Harness, document_fixture, setup_function_document};
 use crate::authoring::{AuthoringContext, animation::AnimationAction as A};
 use gpui_kit::{
-    AppContext as _, MouseButton, TestAppContext, px,
+    MouseButton, TestAppContext, px,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{
@@ -9,32 +9,28 @@ use zipzi_editor_core::{
 };
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view
             .update(cx, |v, _| v.editor.advance_animation_clock(0.4));
-    })
-    .unwrap();
+    });
     h
 }
 fn action(h: &Harness, action: A, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.run_animation_action(context, action, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.run_animation_action(context, action, window, cx);
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn menu(h: &Harness, label: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let index = (0..24usize)
             .find(|i| {
                 window
@@ -48,22 +44,19 @@ fn menu(h: &Harness, label: &str, cx: &mut TestAppContext) {
             Some(true)
         );
         window.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 fn choose_motion(h: &Harness, name: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.within("motion-reference-select").click("input", cx);
         window.input(name, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
 }
 #[gpui_kit::test]
@@ -72,14 +65,13 @@ fn right_click_content_copy_inspects_new_content_without_activating_it(cx: &mut 
     let selected = h.view.read_with(cx, |v, _| {
         v.editor.animation().unwrap().motion.clone().unwrap()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             ("animation-motion", 1usize),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         )
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     menu(&h, "Copy Motion Content", cx);
     h.view.read_with(cx, |v, _| {
@@ -111,14 +103,13 @@ fn reference_picker_inserts_after_captured_registration_and_inherits_without_pre
             v.editor.document().unwrap().motion_groups()[0].clone(),
         )
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             ("animation-motion", 1usize),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         )
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     menu(&h, "Add Existing Motion Reference…", cx);
     h.view.read_with(cx, |v, _| {
@@ -126,14 +117,13 @@ fn reference_picker_inserts_after_captured_registration_and_inherits_without_pre
         assert!(v.editor.animation().unwrap().playing);
     });
     choose_motion(&h, "Loop", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_ne!(
             window.find("motion-reference-submit").disabled(),
             Some(true)
         );
         window.click("motion-reference-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -183,10 +173,7 @@ fn group_copy_and_empty_group_reference_keep_shared_content_and_playback(cx: &mu
     });
     action(&h, A::AddMotionReference(Some(group.clone())), cx);
     choose_motion(&h, "Once", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("motion-reference-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("motion-reference-submit", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -213,13 +200,10 @@ fn deletion_review_defaults_to_cancel_and_executes_the_reported_migration(cx: &m
     });
     let source = R::new(K::MotionGroup, &group.id);
     action(&h, A::DeleteAnimation(source.clone(), D::Group), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.try_find("tree-deletion-dialog").is_some());
-        assert!(h.view.read(cx).editor.animation().unwrap().playing);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert!(h.editor(cx).animation().unwrap().playing);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         assert!(
             window.try_find("deletion-summary-title").is_some(),
             "{:?}",
@@ -228,17 +212,13 @@ fn deletion_review_defaults_to_cancel_and_executes_the_reported_migration(cx: &m
                 .and_then(|n| n.label().map(str::to_owned))
         );
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().motion_groups()[0], group)
     });
     action(&h, A::DeleteAnimation(source, D::Group), cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("tree-deletion-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("tree-deletion-submit", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -267,11 +247,9 @@ fn deletion_review_defaults_to_cancel_and_executes_the_reported_migration(cx: &m
             assert!(!a.playing);
         }
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |v, cx| v.run_command(CommandId::Undo, window, cx))
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(CommandId::Undo, window, cx)
+    });
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().motion_groups()[0], group)
     });
@@ -304,12 +282,9 @@ fn deleting_shared_clip_reviews_all_usages_cleans_preview_and_does_not_autoplay_
             .collect::<Vec<_>>()
     });
     action(&h, A::DeleteAnimation(clip.clone(), D::Motion), cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("deletion-details", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("deletion-details", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let mut lines = String::new();
         for i in 0..20usize {
@@ -321,10 +296,9 @@ fn deleting_shared_clip_reviews_all_usages_cleans_preview_and_does_not_autoplay_
             assert!(lines.contains(id), "{lines}");
         }
         assert!(!lines.is_empty());
-        assert!(h.view.read(cx).editor.animation().unwrap().playing);
+        assert!(h.editor(cx).animation().unwrap().playing);
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -334,11 +308,9 @@ fn deleting_shared_clip_reviews_all_usages_cleans_preview_and_does_not_autoplay_
         assert!(v.editor.animation().unwrap().motion.is_none());
         assert!(!v.editor.animation().unwrap().playing);
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |v, cx| v.run_command(CommandId::Undo, window, cx))
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(CommandId::Undo, window, cx)
+    });
     h.view.read_with(cx, |v, _| {
         assert!(
             v.editor
@@ -371,7 +343,7 @@ fn last_registration_is_explained_and_stale_review_cannot_consume_redo(cx: &mut 
         )
     });
     action(&h, A::DeleteAnimation(root, D::Registration), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -381,13 +353,9 @@ fn last_registration_is_explained_and_stale_review_cannot_consume_redo(cx: &mut 
                 .contains("last reference to this motion")
         );
         window.click("tree-deletion-submit", cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     action(&h, A::Create(K::MotionGroup, None), cx);
     let group = h.view.read_with(cx, |v, _| {
@@ -397,7 +365,7 @@ fn last_registration_is_explained_and_stale_review_cannot_consume_redo(cx: &mut 
         )
     });
     action(&h, A::DeleteAnimation(group, D::DissolveGroup), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.editor
                 .execute(zipzi_editor_core::EditorCommand::Undo)
@@ -405,10 +373,9 @@ fn last_registration_is_explained_and_stale_review_cannot_consume_redo(cx: &mut 
             cx.notify();
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .find("animation-delete-reason")
@@ -418,8 +385,7 @@ fn last_registration_is_explained_and_stale_review_cannot_consume_redo(cx: &mut 
         );
         window.click("animation-delete-submit", cx);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 1));
@@ -431,29 +397,27 @@ fn reference_cancel_and_workspace_roundtrip_reject_frozen_choice(cx: &mut TestAp
     let h = setup(cx);
     action(&h, A::AddMotionReference(None), cx);
     choose_motion(&h, "Once", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("escape", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("escape", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0))
     });
     action(&h, A::AddMotionReference(None), cx);
     choose_motion(&h, "Loop", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
                 .unwrap();
             v.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             cx.notify();
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .find("motion-reference-reason")
@@ -463,8 +427,7 @@ fn reference_cancel_and_workspace_roundtrip_reject_frozen_choice(cx: &mut TestAp
         );
         window.click("motion-reference-submit", cx);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0))
@@ -480,20 +443,16 @@ fn group_menu_dissolve_preserves_all_registrations_and_preview(cx: &mut TestAppC
             v.editor.animation().unwrap().motion.clone().unwrap(),
         )
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             ("animation-motion-group-header", 0usize),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         )
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     menu(&h, "Dissolve Motion Group…", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("animation-delete-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("animation-delete-submit", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -522,20 +481,19 @@ fn expression_deletion_clears_only_expression_preview_and_empty_group_requires_r
             &v.editor.document().unwrap().expression_resources()[0].id,
         )
     });
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |v, _| {
-            v.editor
-                .select_expression(v.editor.active_id().unwrap(), expression.id.clone())
-                .unwrap()
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, _, cx| {
+        v.editor
+            .select_expression(v.editor.active_id().unwrap(), expression.id.clone())
+            .unwrap();
+        super::canvas::common::present_motion(v, cx, &mut Default::default());
+        assert_eq!(v.editor.animation().unwrap().edit_time, 0.4);
+    });
     action(
         &h,
         A::DeleteAnimation(expression.clone(), D::Expression),
         cx,
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window.try_find("deletion-summary-title").is_some(),
@@ -545,8 +503,7 @@ fn expression_deletion_clears_only_expression_preview_and_empty_group_requires_r
                 .and_then(|n| n.label().map(str::to_owned))
         );
         window.click("tree-deletion-submit", cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -573,12 +530,11 @@ fn expression_deletion_clears_only_expression_preview_and_empty_group_requires_r
         assert!(document.object_index().get(&group).is_some());
         assert_eq!(document.history_lengths(), (2, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(

@@ -1,44 +1,19 @@
 # Zipzi Python SDK
 
-Start with [installation and your first script](docs/getting-started.md) to
-choose Local or Connected and complete a runnable example. Read
-[ownership and lifetimes](docs/lifecycle.md) for Session, Draft, Snapshot,
-Job and Blob cleanup, publication, timeouts and recovery.
+| Start with a character | First check |
+| --- | --- |
+| [Open an existing project](docs/getting-started.md#inspect-an-existing-project) | [Inventory](docs/guide.md#inventory-an-unfamiliar-project) motions, controls, bones and slots |
+| [Find or rebuild a blink](docs/animation.md#find-a-blink) | Check slot switches, image tracks and the resolved skin |
+| [Animate slot attachments](docs/frame-animation.md) | Switch images with keys or parameters |
+| [Turn a head and delay the hair](docs/functions.md) | Compare a direct local key with a shared weight |
+| [Ease a parameter track](docs/functions.md#ease-a-parameter-track) | Keep the authored peaks and shape the intervals with a preset or Bézier handles |
+| [Reuse part of a motion](docs/functions.md#retime-one-occurrence) | Apply chosen presets and inspect both clocks |
+| [A control moves but the picture stays still](docs/diagnostics.md) | Check the exact source, local time and weight |
+| [Change one saved key](docs/diagnostics.md#change-a-saved-key) | Resolve stable IDs and compare a candidate before publishing |
 
-Use the [workflow guide](docs/guide.md) to open an existing project, edit PSD
-geometry, query a scene and save your changes. To build a character, start with
-[bones and skins](docs/rig.md) and [mesh binding](docs/skinning.md).
-For an executable example that edits a bone curve, measures the pose at frame
-7.5 and exports PNG frames or an MP4, follow the [clip workflow](docs/animation.md).
-Its functions ship in [the recipes module](docs/recipes.py).
-To identify a bone in a rendered image and isolate its chain, follow the
-[pixel picking example](docs/guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
+- [Installation and first scripts](docs/getting-started.md) for Local and Connected sessions.
+- [Workflow guide](docs/guide.md) and [lifetimes and recovery](docs/lifecycle.md) for querying, editing, saving and handling timeouts.
+- [Rigging](docs/rig.md), [skinning](docs/skinning.md), [animation](docs/animation.md) and [runnable recipes](docs/recipes.py).
+- [Generated API reference](docs/reference/index.md) for methods, value types and result shapes.
 
-The [generated API reference](docs/reference/index.md) lists public methods,
-overloads, response shapes and domain values, including field defaults and
-enum members. It ships with this package and matches its version.
-
-Find API details offline, without a native backend or running Editor:
-
-```python
-import zipzi
-
-print(zipzi.describe().format())
-print(zipzi.describe('Session.query').format())
-print(zipzi.describe('values.CommandCreateParameter').format())
-print(zipzi.describe('results.SaveReceipt').format())
-```
-
-Follow `children` paths; continue with `offset=entry.next_offset` when present.
-Generated commands and domain values live in `zipzi.values`; read-only query and
-save response shapes live in `zipzi.results`. `snapshot.records(values.Parameter)`
-decodes record payloads into immutable values with named attributes. `repr` is a
-preview; `.to_wire()` returns the complete content.
-
-Values are organized by domain. Browse `zipzi.describe('values.meshes')`, or
-import `Mesh` from `zipzi.values.meshes`. The unified `zipzi.values.Mesh` entry
-remains available and refers to the same class.
-
-Locate installed documents with `importlib.resources.files('zipzi')`. Local
-sessions require the matching optional `zipzi-native` package; Connected sessions
-use a private endpoint on a v4 host.
+Inspect the installed API offline with `zipzi.describe("Session.query").format()`. Use `importlib.resources.files("zipzi")` to locate the bundled guides.

@@ -253,7 +253,7 @@ impl PoseAsset {
     }
 }
 
-impl MotionClip {
+impl MotionClipView {
     pub fn display_tracks(&self) -> Vec<&MotionTrack> {
         if self.track_order.is_empty() {
             self.tracks.iter().collect()

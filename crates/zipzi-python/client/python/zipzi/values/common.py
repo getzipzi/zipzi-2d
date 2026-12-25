@@ -2,9 +2,17 @@
 
 """Generated common values; available through zipzi.values too."""
 from __future__ import annotations
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
+from . import bindings as bindings
+from . import expressions as expressions
+from . import meshes as meshes
+from . import motion as motion
+from . import physics as physics
+from . import rig as rig
+from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AnimationDeletionImpact(Value):
@@ -32,12 +40,84 @@ class Appearance(Value):
     multiply: tuple[float, ...]
     screen: tuple[float, ...]
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class AutoEyeBlinkDef(Value):
+    """Cubism automatic eye blink timing, in seconds. Playback owns the seed,
+    next deadline and current phase.
+    """
+    _type = 'AutoEyeBlinkDef'
+    max_wait: float
+    closing: float
+    closed: float
+    opening: float
+
 class BlendMode(StrEnum):
     """Compositing mode used when drawing a drawable.
     """
     NORMAL = 'normal'
     ADDITIVE = 'additive'
     MULTIPLICATIVE = 'multiplicative'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class BreathDef(Value):
+    """A sinusoidal contribution at an explicit time in seconds.
+
+    Fields:
+    period: Positive cycle duration in seconds.
+    center: Vertical offset in parameter units.
+    amplitude: Nonnegative peak deviation from the center.
+    phase: Initial phase in radians.
+    """
+    _type = 'BreathDef'
+    period: float
+    center: float
+    amplitude: float
+    phase: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelection(Value):
+    """Choose direct tracks or independent nested writes on the editing baseline.
+    """
+    _type = 'ClipSelection'
+    mode: ClipSelectionMode
+    items: tuple[ClipSelectionItem, ...]
+
+class ClipSelectionItem(Value):
+    """ClipSelectionItem variants; inspect subclasses for constructors.
+    """
+    _type = 'ClipSelectionItem'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelectionItemTrack(ClipSelectionItem):
+    """Track variant of ClipSelectionItem.
+    """
+    _variant = 'track'
+    track: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ClipSelectionItemCall(ClipSelectionItem):
+    """Call variant of ClipSelectionItem.
+    """
+    _variant = 'call'
+    instance: str
+    path: tuple[str, ...]
+
+class ClipSelectionMode(StrEnum):
+    """ClipSelectionMode choices.
+    """
+    ONLY = 'only'
+    EXCLUDE = 'exclude'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ControlDomain(Value):
+    """Numerical inputs to selection and evaluation, independent of host metadata.
+    """
+    _type = 'ControlDomain'
+    minimum: float
+    maximum: float
+    default_value: float
+    decimal_places: int
+    repeat: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DependencyEdge(Value):
@@ -103,6 +183,48 @@ class DependencySpecial(StrEnum):
     GLUE_BINDING = 'glue_binding'
     UNRESOLVED = 'unresolved'
 
+class Domain(Value):
+    """Domain variants; inspect subclasses for constructors.
+    """
+    _type = 'Domain'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainValue(Domain):
+    """Pass a scalar unchanged. Only outputs that read the port depend on it.
+    All other variants describe axes shared by the entire call.
+    """
+    _variant = 'value'
+    unit: Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainControl(Domain):
+    """Control variant of Domain.
+    """
+    _variant = 'control'
+    value: ControlDomain
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainDegrees(Domain):
+    """Degrees variant of Domain.
+    """
+    _variant = 'degrees'
+    value: ControlDomain
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainWeight(Domain):
+    """Weight variant of Domain.
+    """
+    _variant = 'weight'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DomainSeconds(Domain):
+    """Seconds variant of Domain.
+    """
+    _variant = 'seconds'
+    duration: float
+    fps: float
+    restricted_beziers: bool
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DraftSource(Value):
     """Exact candidate source for queries and prepared worker results.
@@ -111,6 +233,624 @@ class DraftSource(Value):
     draft: str
     base: Version
     sequence: int
+
+class ExtractionScope(StrEnum):
+    """ExtractionScope choices.
+    """
+    SELECTED = 'selected'
+    UPSTREAM = 'upstream'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionArgument(Value):
+    """FunctionArgument contract value.
+    """
+    _type = 'FunctionArgument'
+    port: str
+    value: FunctionValue
+
+class FunctionCallAddress(Value):
+    """A call is local to a definition. A path identifies an occurrence in one root.
+    """
+    _type = 'FunctionCallAddress'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionCallAddressLocal(FunctionCallAddress):
+    """Local variant of FunctionCallAddress.
+    """
+    _variant = 'local'
+    owner: str
+    call: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionCallAddressPath(FunctionCallAddress):
+    """Path variant of FunctionCallAddress.
+    """
+    _variant = 'path'
+    instance: str
+    path: tuple[str, ...]
+
+class FunctionEdit(Value):
+    """FunctionEdit variants; inspect subclasses for constructors.
+    """
+    _type = 'FunctionEdit'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditIsolateColumn(FunctionEdit):
+    """Move a single absolute mesh contribution to a private table, preserving its application.
+    """
+    _variant = 'isolate_column'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRejoinColumn(FunctionEdit):
+    """Return a column to its mesh group only when the layout and input mapping match.
+    """
+    _variant = 'rejoin_column'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDisconnectColumn(FunctionEdit):
+    """Remove one absolute application. Other readers and the group domain survive.
+    """
+    _variant = 'disconnect_column'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditEditColumnLayout(FunctionEdit):
+    """Reconfigure a private column's existing layout. An ordinary group requires a group edit.
+    """
+    _variant = 'edit_column_layout'
+    application: str
+    operation: bindings.GridOperation
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetSharedScalar(FunctionEdit):
+    """Edit a shared scalar source after reviewing every reading application.
+    """
+    _variant = 'set_shared_scalar'
+    binding: str
+    output: str
+    applications: tuple[str, ...]
+    samples: Mapping[str, str]
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditEditSharedLayout(FunctionEdit):
+    """Resample an existing shared layout with an explicit set of readers.
+    """
+    _variant = 'edit_shared_layout'
+    binding: str
+    applications: tuple[str, ...]
+    operation: bindings.GridOperation
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetShapeScalar(FunctionEdit):
+    """Change one existing field of a scene shape without inserting samples.
+    """
+    _variant = 'set_shape_scalar'
+    binding: str
+    key: PropertyKey
+    samples: Mapping[str, str]
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetColumnScalar(FunctionEdit):
+    """Write a scalar column at stable sample IDs without copying unrelated buffers.
+    """
+    _variant = 'set_column_scalar'
+    application: str
+    samples: Mapping[str, str]
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddDeformGrid(FunctionEdit):
+    """Create an independent neutral deformation table with one or more parameter axes.
+    """
+    _variant = 'add_deform_grid'
+    id: str
+    mesh: str
+    axes: tuple[bindings.BindingAxis, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditEditDeformGrid(FunctionEdit):
+    """EditDeformGrid variant of FunctionEdit.
+    """
+    _variant = 'edit_deform_grid'
+    id: str
+    operation: bindings.GridOperation
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetDeformCell(FunctionEdit):
+    """SetDeformCell variant of FunctionEdit.
+    """
+    _variant = 'set_deform_cell'
+    id: str
+    samples: Mapping[str, str]
+    offsets: tuple[motion.MeshVertexOffset, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveDeformGrid(FunctionEdit):
+    """RemoveDeformGrid variant of FunctionEdit.
+    """
+    _variant = 'remove_deform_grid'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetProperty(FunctionEdit):
+    """Connect a source or explicitly disconnect according to the resolved property.
+    """
+    _variant = 'set_property'
+    address: PropertyAddress
+    source: FunctionValue | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMapProperty(FunctionEdit):
+    """Insert a Remap with explicit input and output intervals before connecting.
+    """
+    _variant = 'map_property'
+    address: PropertyAddress
+    source: FunctionValue
+    input: Unit
+    from_: tuple[float, ...]
+    to: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExtractPure(FunctionEdit):
+    """Move selected pure calls, optionally including upstream calls, into
+    a named definition. Preserve the original public inputs and outputs.
+    """
+    _variant = 'extract_pure'
+    owner: str
+    definition: str
+    name: str
+    call: str
+    calls: tuple[str, ...]
+    scope: ExtractionScope
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditCreate(FunctionEdit):
+    """Create a named, single-axis control function. The input ID is x.
+    """
+    _variant = 'create'
+    id: str
+    name: str
+    domain: ControlDomain
+    unit: Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditCreateComposite(FunctionEdit):
+    """Create a reusable composite with ordered, stable input IDs.
+    """
+    _variant = 'create_composite'
+    id: str
+    name: str
+    inputs: tuple[Input, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditEditInputs(FunctionEdit):
+    """Replace the signature. Update every affected caller in the same batch.
+    """
+    _variant = 'edit_inputs'
+    owner: str
+    inputs: tuple[Input, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddScalarOp(FunctionEdit):
+    """Declare a unit-specialized scalar operation and one local call to it.
+    Reuse the definition in another occurrence with AddCall.
+    """
+    _variant = 'add_scalar_op'
+    owner: str
+    id: str
+    function: str
+    operation: motion.ScalarOp
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddScalarGrid(FunctionEdit):
+    """Add one scalar table and bind its assigned axes to Control sources.
+    """
+    _variant = 'add_scalar_grid'
+    owner: str
+    id: str
+    function: str
+    grid: motion.ScalarGrid
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetScalarCell(FunctionEdit):
+    """Set a cell by axis ID to sample ID. Addresses survive insertion.
+    """
+    _variant = 'set_scalar_cell'
+    output: str
+    function: str
+    samples: Mapping[str, str]
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditInsertScalarSample(FunctionEdit):
+    """Insert an interior sample and interpolate the entire new slice.
+    """
+    _variant = 'insert_scalar_sample'
+    function: str
+    axis: str
+    sample: bindings.BindingSample
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditReorderScalarAxes(FunctionEdit):
+    """Reorder every declared axis, including pending axes, by stable ID.
+    """
+    _variant = 'reorder_scalar_axes'
+    function: str
+    axis_ids: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveScalarSample(FunctionEdit):
+    """Move a sample and its entire slice without resampling.
+    """
+    _variant = 'move_scalar_sample'
+    function: str
+    sample_id: str
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDeleteScalarSample(FunctionEdit):
+    """Remove a slice, leaving at least one sample on the active axis.
+    """
+    _variant = 'delete_scalar_sample'
+    function: str
+    sample_id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetArguments(FunctionEdit):
+    """Replace all arguments, including added or removed input ports.
+    """
+    _variant = 'set_arguments'
+    owner: str
+    call: str
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRenameOutput(FunctionEdit):
+    """Set an export label without changing its ID. None restores the ID.
+    """
+    _variant = 'rename_output'
+    owner: str
+    id: str
+    name: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditReplaceOutput(FunctionEdit):
+    """Change the producer for an existing export while preserving its ID.
+    """
+    _variant = 'replace_output'
+    owner: str
+    id: str
+    call: str
+    output: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveOutput(FunctionEdit):
+    """Remove an export. References must be resolved in the same batch.
+    """
+    _variant = 'remove_output'
+    owner: str
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddCall(FunctionEdit):
+    """Insert an occurrence with explicit arguments. Exports and targets are separate edits.
+    """
+    _variant = 'add_call'
+    owner: str
+    id: str
+    function: str
+    arguments: tuple[FunctionArgument, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyPreset(FunctionEdit):
+    """Select stateless default applications by preset ID, in selection order.
+    Omit presets for all. Supply source_instance when copying from an instance.
+    """
+    _variant = 'apply_preset'
+    owner: str
+    call: str
+    source_instance: str | None = None
+    presets: tuple[str, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetArgument(FunctionEdit):
+    """SetArgument variant of FunctionEdit.
+    """
+    _variant = 'set_argument'
+    owner: str
+    call: str
+    argument: FunctionArgument
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditArgumentKey(FunctionEdit):
+    """Make a new local curve only when explicitly requested. An existing
+    connection may be edited only by naming its actual source curve.
+    """
+    _variant = 'argument_key'
+    owner: str
+    call: str
+    port: str
+    axis: str
+    curve: str
+    create: bool
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditScalarKey(FunctionEdit):
+    """Key a named scalar output on a reusable definition or a local character curve.
+    """
+    _variant = 'scalar_key'
+    owner: str
+    call: str
+    axis: str
+    unit: Unit
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExportOutput(FunctionEdit):
+    """Re-export a child output from a reusable composite, without binding a scene target.
+    """
+    _variant = 'export_output'
+    owner: str
+    id: str
+    call: str
+    output: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetStep(FunctionEdit):
+    """Insert or replace a single parameter selection, retaining an existing key ID.
+    """
+    _variant = 'set_step'
+    id: str
+    property: StepTarget
+    axis: str
+    coordinate: float
+    value: StepValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveStep(FunctionEdit):
+    """Remove one key. Disconnect the application explicitly to remove the last key.
+    """
+    _variant = 'remove_step'
+    id: str
+    key: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetSceneScalar(FunctionEdit):
+    """One component of the slot multiplier before motion and ordered sliders.
+    """
+    _variant = 'set_scene_scalar'
+    key: PropertyKey
+    source: FunctionOutput | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetSlotColor(FunctionEdit):
+    """SetSlotColor variant of FunctionEdit.
+    """
+    _variant = 'set_slot_color'
+    slot: str
+    channel: SlotColorChannel
+    source: FunctionOutput | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetConstraintInput(FunctionEdit):
+    """Connect a pure scalar output to one constraint setup channel.
+    A missing source disconnects it, revealing the unchanged setup value.
+    """
+    _variant = 'set_constraint_input'
+    constraint: str
+    channel: rig.ConstraintChannel
+    source: FunctionOutput | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyControl(FunctionEdit):
+    """Create or retarget one application of a character call's scalar result.
+    """
+    _variant = 'apply_control'
+    id: str
+    call: str
+    output: str
+    parameter: str
+    blend: expressions.ExpressionBlend
+    weight: FunctionValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyBone(FunctionEdit):
+    """Apply a scalar to a bone component relative to its incoming local pose.
+    """
+    _variant = 'apply_bone'
+    channel: motion.BoneChannel
+    id: str
+    call: str
+    output: str
+    bone: str
+    weight: FunctionValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyMeshAppearance(FunctionEdit):
+    """Apply a signed local appearance offset before blend shapes.
+    """
+    _variant = 'apply_mesh_appearance'
+    id: str
+    mesh: str
+    channel: meshes.MeshAppearanceChannel
+    call: str
+    output: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveMeshAppearance(FunctionEdit):
+    """RemoveMeshAppearance variant of FunctionEdit.
+    """
+    _variant = 'remove_mesh_appearance'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveDiscrete(FunctionEdit):
+    """Disconnect one Character sequence or slot application. Keep its motion call.
+    """
+    _variant = 'remove_discrete'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveBone(FunctionEdit):
+    """Remove one character bone contribution and its unshared export.
+    """
+    _variant = 'remove_bone'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveControl(FunctionEdit):
+    """Reorder contributions to the same parameter. None places the entry last.
+    """
+    _variant = 'move_control'
+    id: str
+    before: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveControl(FunctionEdit):
+    """Disconnect one application without deleting its reusable source.
+    """
+    _variant = 'remove_control'
+    id: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditBoneKey(FunctionEdit):
+    """Create or update one independently sampled bone channel.
+    """
+    _variant = 'bone_key'
+    channel: motion.BoneChannel
+    owner: str
+    bone: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveKey(FunctionEdit):
+    """Update a numeric key by stable identity, including a change of coordinate.
+    """
+    _variant = 'move_key'
+    definition: str
+    key: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExtractMeshes(FunctionEdit):
+    """Move the selected direct mesh uses into a named composite. Character
+    ports, mesh IDs, axis IDs and sample identities are preserved.
+    """
+    _variant = 'extract_meshes'
+    definition: str
+    name: str
+    call: str
+    bindings: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditIndependentKey(FunctionEdit):
+    """Detach a single occurrence and edit a source key as one publication.
+    Path starts at the root instance and ends at the numeric leaf.
+    """
+    _variant = 'independent_key'
+    instance: str
+    path: tuple[str, ...]
+    definition: str
+    key: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveCall(FunctionEdit):
+    """RemoveCall variant of FunctionEdit.
+    """
+    _variant = 'remove_call'
+    owner: str
+    call: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSharePhysics(FunctionEdit):
+    """Adopt another group's input configuration and particle chain. Both
+    groups retain their own drivers, output mappings and playback state.
+    """
+    _variant = 'share_physics'
+    group: str
+    source: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditIndependentPhysics(FunctionEdit):
+    """Fork just this use. Apply local property changes in the same transaction.
+    """
+    _variant = 'independent_physics'
+    group: str
+    changes: tuple[physics.PhysicsProperty, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditBindExpression(FunctionEdit):
+    """Replace one expression-local call and its complete entry mapping.
+    """
+    _variant = 'bind_expression'
+    expression: str
+    call: expressions.ExpressionCall
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditDisconnectExpression(FunctionEdit):
+    """Restore just one entry to its original constant or activation curve.
+    """
+    _variant = 'disconnect_expression'
+    entry: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExpressionCurve(FunctionEdit):
+    """Replace the tail after the current expression entry's time-zero value.
+    An empty tail returns to a constant. Time is local to each activation.
+    """
+    _variant = 'expression_curve'
+    entry: str
+    fps: float
+    segments: tuple[motion.MotionSegment, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionOutput(Value):
+    """A confirmed local producer. A raw input or literal must be adapted first.
+    """
+    _type = 'FunctionOutput'
+    call: str
+    output: str
+
+class FunctionValue(Value):
+    """FunctionValue variants; inspect subclasses for constructors.
+    """
+    _type = 'FunctionValue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueInput(FunctionValue):
+    """Input variant of FunctionValue.
+    """
+    _variant = 'input'
+    input: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueConstant(FunctionValue):
+    """Constant variant of FunctionValue.
+    """
+    _variant = 'constant'
+    unit: Unit
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueOutput(FunctionValue):
+    """Output variant of FunctionValue.
+    """
+    _variant = 'output'
+    call: str
+    output: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class InfluencePath(Value):
@@ -134,6 +874,15 @@ class InfluenceReport(Value):
     unique_targets: int
     truncated: bool
     next_offset: int | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class Input(Value):
+    """Input contract value.
+    """
+    _type = 'Input'
+    id: str
+    name: str
+    domain: Domain
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ObjectAddress(Value):
@@ -233,6 +982,155 @@ class PreciseVec2(Value):
     x: float
     y: float
 
+class PropertyAddress(Value):
+    """An address is resolved against the current document. Omit application
+    when adding a new contribution to a parameter.
+    """
+    _type = 'PropertyAddress'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressArgument(PropertyAddress):
+    """Argument variant of PropertyAddress.
+    """
+    _variant = 'argument'
+    owner: str
+    call: str
+    port: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressApplicationWeight(PropertyAddress):
+    """ApplicationWeight variant of PropertyAddress.
+    """
+    _variant = 'application_weight'
+    application: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyAddressState(PropertyAddress):
+    """State variant of PropertyAddress.
+
+    Fields:
+    blend: Only parameter applications choose a blend explicitly.
+    """
+    _variant = 'state'
+    key: PropertyKey
+    application: str | None = None
+    blend: expressions.ExpressionBlend | None = None
+
+class PropertyKey(Value):
+    """PropertyKey variants; inspect subclasses for constructors.
+    """
+    _type = 'PropertyKey'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyPartOrder(PropertyKey):
+    """PartOrder variant of PropertyKey.
+    """
+    _variant = 'part_order'
+    part: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyGlueIntensity(PropertyKey):
+    """GlueIntensity variant of PropertyKey.
+    """
+    _variant = 'glue_intensity'
+    glue: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyDeformerAppearance(PropertyKey):
+    """DeformerAppearance variant of PropertyKey.
+    """
+    _variant = 'deformer_appearance'
+    deformer: str
+    channel: meshes.MeshAppearanceChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyRotation(PropertyKey):
+    """Rotation variant of PropertyKey.
+    """
+    _variant = 'rotation'
+    deformer: str
+    channel: scene.RotationChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyWarpPoints(PropertyKey):
+    """WarpPoints variant of PropertyKey.
+    """
+    _variant = 'warp_points'
+    deformer: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyParameter(PropertyKey):
+    """Parameter variant of PropertyKey.
+    """
+    _variant = 'parameter'
+    parameter: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshAppearance(PropertyKey):
+    """MeshAppearance variant of PropertyKey.
+    """
+    _variant = 'mesh_appearance'
+    mesh: str
+    channel: meshes.MeshAppearanceChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshOrder(PropertyKey):
+    """MeshOrder variant of PropertyKey.
+    """
+    _variant = 'mesh_order'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyMeshGeometry(PropertyKey):
+    """MeshGeometry variant of PropertyKey.
+    """
+    _variant = 'mesh_geometry'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyBone(PropertyKey):
+    """Bone variant of PropertyKey.
+    """
+    _variant = 'bone'
+    bone: str
+    channel: motion.BoneChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeySlotColor(PropertyKey):
+    """SlotColor variant of PropertyKey.
+    """
+    _variant = 'slot_color'
+    slot: str
+    channel: SlotColorChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyConstraint(PropertyKey):
+    """Constraint variant of PropertyKey.
+    """
+    _variant = 'constraint'
+    constraint: str
+    channel: rig.ConstraintChannel
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyPartOpacity(PropertyKey):
+    """PartOpacity variant of PropertyKey.
+    """
+    _variant = 'part_opacity'
+    part: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeyModelOpacity(PropertyKey):
+    """ModelOpacity variant of PropertyKey.
+    """
+    _variant = 'model_opacity'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class PropertyKeySelection(PropertyKey):
+    """Selection variant of PropertyKey.
+    """
+    _variant = 'selection'
+    member: StepTarget
+
 class QuerySource(Value):
     """Queries preserve whether they observed formal or candidate content.
     """
@@ -252,6 +1150,40 @@ class QuerySourceDraft(QuerySource):
     _variant = 'draft'
     value: DraftSource
 
+class SliderSource(Value):
+    """Determines the sampled time at the Slider's position in constraint order.
+    Mapping coefficients keep file precision through signed loop reduction.
+    """
+    _type = 'SliderSource'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SliderSourceManual(SliderSource):
+    """Use the setup time or the active Time timeline.
+    """
+    _variant = 'Manual'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SliderSourceBone(SliderSource):
+    """Read the current pose after preceding constraints.
+
+    Fields:
+    bone: Source bone identity in the containing skeleton.
+    property: Transform component used to compute the motion time.
+    local: Read local coordinates when true and world coordinates otherwise.
+    from: Origin in source property units.
+    to: Offset in target seconds.
+    scale: Seconds per unit of source property.
+    max: Optional editor extent. The runtime uses the scale.
+    """
+    _variant = 'Bone'
+    bone: str
+    property: rig.TransformProperty
+    local: bool
+    from_: float
+    to: float
+    scale: float
+    max: float | None = None
+
 class SlotColorChannel(StrEnum):
     """Color or dark-tint channel written on a Slot.
     """
@@ -263,6 +1195,33 @@ class SlotColorChannel(StrEnum):
     DARK_GREEN = 'DarkGreen'
     DARK_BLUE = 'DarkBlue'
 
+class SolverSource(Value):
+    """Read the pose as it exists when this step is reached.
+    """
+    _type = 'SolverSource'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceLocalRotation(SolverSource):
+    """LocalRotation variant of SolverSource.
+    """
+    _variant = 'local_rotation'
+    bone: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceParameter(SolverSource):
+    """Parameter variant of SolverSource.
+    """
+    _variant = 'parameter'
+    parameter: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SolverSourceConstant(SolverSource):
+    """Constant variant of SolverSource.
+    """
+    _variant = 'constant'
+    unit: Unit
+    value: float
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Status(Value):
     """Status contract value.
@@ -270,6 +1229,90 @@ class Status(Value):
     _type = 'Status'
     code: str
     message: str
+
+class StepTarget(Value):
+    """A sparse selection in parameter space. No time, playback mode or event cursor.
+    """
+    _type = 'StepTarget'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetAttachment(StepTarget):
+    """Attachment variant of StepTarget.
+    """
+    _variant = 'attachment'
+    slot: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetSequence(StepTarget):
+    """Sequence variant of StepTarget.
+    """
+    _variant = 'sequence'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetSlotOrder(StepTarget):
+    """SlotOrder variant of StepTarget.
+    """
+    _variant = 'slot_order'
+    slot: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepTargetMeshOrder(StepTarget):
+    """MeshOrder variant of StepTarget.
+    """
+    _variant = 'mesh_order'
+    mesh: str
+
+class StepValue(Value):
+    """StepValue variants; inspect subclasses for constructors.
+    """
+    _type = 'StepValue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueAttachment(StepValue):
+    """Attachment variant of StepValue.
+    """
+    _variant = 'attachment'
+    placeholder_id: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueSequence(StepValue):
+    """Sequence variant of StepValue.
+    """
+    _variant = 'sequence'
+    frame: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class StepValueOrder(StepValue):
+    """Order variant of StepValue.
+    """
+    _variant = 'order'
+    value: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SurfaceAnchor(Value):
+    """Sample the displacement of a point from the source's unanimated setup.
+
+    Fields:
+    transform_id: Independent Warp or Rotation. All ancestors must also be independent of bones.
+    point: Warp UV or Rotation-local XY.
+    orient: Follow the change in direction of the surface's positive horizontal tangent.
+    """
+    _type = 'SurfaceAnchor'
+    transform_id: str
+    point: tuple[float, ...]
+    orient: bool
+
+class Unit(StrEnum):
+    """The unit travels with a value, including constants. A sampled weight is
+    a single normalized scalar, distinct from a sparse vector of sample weights.
+    """
+    SECONDS = 'seconds'
+    CONTROL = 'control'
+    DEGREES = 'degrees'
+    WEIGHT = 'weight'
+    DISTANCE = 'distance'
+    RATIO = 'ratio'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Vec2(Value):
@@ -299,6 +1342,8 @@ from .rig import (
     ConstraintKindPath as ConstraintKindPath,
     ConstraintKindIk as ConstraintKindIk,
     ConstraintKindTransform as ConstraintKindTransform,
+    ConstraintKindSlider as ConstraintKindSlider,
+    ConstraintKindFunction as ConstraintKindFunction,
     PathRotation as PathRotation,
     PathSpacing as PathSpacing,
     ScaleYMode as ScaleYMode,
@@ -306,13 +1351,44 @@ from .rig import (
 )
 
 __all__ = [
-    'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'DependencyEdge',
+    'AnimationDeletionImpact', 'Appearance', 'AutoEyeBlinkDef', 'BlendMode',
+    'BreathDef', 'ClipSelection', 'ClipSelectionItem', 'ClipSelectionItemTrack',
+    'ClipSelectionItemCall', 'ClipSelectionMode', 'ControlDomain', 'DependencyEdge',
     'DependencyNode', 'DependencyRelation', 'DependencyRole', 'DependencyRoleObject',
-    'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource', 'InfluencePath',
-    'InfluenceReport', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
-    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'SlotColorChannel', 'Status',
-    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation',
+    'DependencyRoleSpecial', 'DependencySpecial', 'Domain', 'DomainValue',
+    'DomainControl', 'DomainDegrees', 'DomainWeight', 'DomainSeconds',
+    'DraftSource', 'ExtractionScope', 'FunctionArgument', 'FunctionCallAddress',
+    'FunctionCallAddressLocal', 'FunctionCallAddressPath', 'FunctionEdit', 'FunctionEditIsolateColumn',
+    'FunctionEditRejoinColumn', 'FunctionEditDisconnectColumn', 'FunctionEditEditColumnLayout', 'FunctionEditSetSharedScalar',
+    'FunctionEditEditSharedLayout', 'FunctionEditSetShapeScalar', 'FunctionEditSetColumnScalar', 'FunctionEditAddDeformGrid',
+    'FunctionEditEditDeformGrid', 'FunctionEditSetDeformCell', 'FunctionEditRemoveDeformGrid', 'FunctionEditSetProperty',
+    'FunctionEditMapProperty', 'FunctionEditExtractPure', 'FunctionEditCreate', 'FunctionEditCreateComposite',
+    'FunctionEditEditInputs', 'FunctionEditAddScalarOp', 'FunctionEditAddScalarGrid', 'FunctionEditSetScalarCell',
+    'FunctionEditInsertScalarSample', 'FunctionEditReorderScalarAxes', 'FunctionEditMoveScalarSample', 'FunctionEditDeleteScalarSample',
+    'FunctionEditSetArguments', 'FunctionEditRenameOutput', 'FunctionEditReplaceOutput', 'FunctionEditRemoveOutput',
+    'FunctionEditAddCall', 'FunctionEditApplyPreset', 'FunctionEditSetArgument', 'FunctionEditArgumentKey',
+    'FunctionEditScalarKey', 'FunctionEditExportOutput', 'FunctionEditSetStep', 'FunctionEditRemoveStep',
+    'FunctionEditSetSceneScalar', 'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
+    'FunctionEditApplyBone', 'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete',
+    'FunctionEditRemoveBone', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditBoneKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression',
+    'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue', 'FunctionValueInput',
+    'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',
+    'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
+    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress',
+    'PropertyAddressArgument', 'PropertyAddressApplicationWeight', 'PropertyAddressState', 'PropertyKey',
+    'PropertyKeyPartOrder', 'PropertyKeyGlueIntensity', 'PropertyKeyDeformerAppearance', 'PropertyKeyRotation',
+    'PropertyKeyWarpPoints', 'PropertyKeyParameter', 'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder',
+    'PropertyKeyMeshGeometry', 'PropertyKeyBone', 'PropertyKeySlotColor', 'PropertyKeyConstraint',
+    'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity', 'PropertyKeySelection', 'QuerySource',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
+    'SliderSourceBone', 'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation',
+    'SolverSourceParameter', 'SolverSourceConstant', 'Status', 'StepTarget',
+    'StepTargetAttachment', 'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder',
+    'StepValue', 'StepValueAttachment', 'StepValueSequence', 'StepValueOrder',
+    'SurfaceAnchor', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
     'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

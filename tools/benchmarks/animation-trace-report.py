@@ -28,6 +28,7 @@ PAIRS = {
     "compose_gpu_ms": ("compose_gpu_start", "compose_gpu_end"),
     "gpu_to_present_ms": ("compose_gpu_end", "presented"),
     "enqueue_to_accept_ms": ("animation_enqueued", "accepted"),
+    "enqueue_to_present_ms": ("animation_enqueued", "presented"),
 }
 
 

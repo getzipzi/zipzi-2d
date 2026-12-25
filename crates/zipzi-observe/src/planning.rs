@@ -33,20 +33,30 @@ pub fn referenced_assets(document: &DocumentState) -> Result<Vec<AssetRecord>, O
     let mut assets = BTreeMap::new();
     for mesh_id in document.mesh_order() {
         let mesh = document.mesh(mesh_id).expect("document mesh order");
-        let id = mesh.texture_asset_id.resolved_id().ok_or_else(|| {
-            invalid(
-                "MISSING_ASSET",
-                format!("Mesh {mesh_id} has no resolved texture reference"),
-                None,
-            )
-        })?;
-        if assets.contains_key(id) {
-            continue;
+        // A sequence always supplies a frame, including before its first key.
+        // Freeze the complete set so a seek never needs an unbudgeted upload.
+        let mut include = |id: &str| -> Result<(), ObservationError> {
+            if !assets.contains_key(id) {
+                let asset = document.asset(id).ok_or_else(|| {
+                    invalid("MISSING_ASSET", "Mesh references an absent asset", Some(id))
+                })?;
+                assets.insert(id.to_owned(), asset.clone());
+            }
+            Ok(())
+        };
+        if let Some(table) = &mesh.sequence {
+            for frame in &table.frames {
+                include(&frame.asset)?;
+            }
+        } else {
+            include(mesh.texture_asset_id.resolved_id().ok_or_else(|| {
+                invalid(
+                    "MISSING_ASSET",
+                    format!("Mesh {mesh_id} has no resolved texture reference"),
+                    None,
+                )
+            })?)?;
         }
-        let asset = document
-            .asset(id)
-            .ok_or_else(|| invalid("MISSING_ASSET", "Mesh references an absent asset", Some(id)))?;
-        assets.insert(id.to_owned(), asset.clone());
     }
     Ok(assets.into_values().collect())
 }

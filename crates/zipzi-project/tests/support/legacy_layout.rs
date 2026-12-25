@@ -1,40 +1,13 @@
 use serde_json::{json, Value};
 
-/// Convert current track records to the two collections used in legacy test inputs.
-pub fn split_motion_tracks(project: &mut Value) {
+/// Reconstruct the grouped v22–24 layout from a v48 test archive.
+pub fn group_v24_fields(project: &mut Value) {
     fn split(clip: &mut Value) {
-        let clip = clip.as_object_mut().unwrap();
-        let binding = clip.remove("binding_name");
-        let tracks = clip.get_mut("tracks").unwrap().as_array_mut().unwrap();
-        if binding.is_none() && tracks.iter().all(|t| t.get("kind").is_none()) {
-            return;
-        }
-        let mut channels = json!({"scalars": [], "attachments": [], "sequences": {}, "deforms": {}, "physics_resets": {}});
-        for mut track in std::mem::take(tracks) {
-            let kind = track.as_object_mut().unwrap().remove("kind").unwrap();
-            match kind.as_str().unwrap() {
-                "curve" => tracks.push(track),
-                "scalar" => channels["scalars"].as_array_mut().unwrap().push(track),
-                "attachment" => channels["attachments"].as_array_mut().unwrap().push(track),
-                "draw_order" => channels["draw_order"] = track,
-                kind => {
-                    let collection = match kind {
-                        "physics_reset" => "physics_resets",
-                        "sequence" => "sequences",
-                        "mesh_deform" => "deforms",
-                        "source_deform" => "source_deforms",
-                        _ => panic!("unexpected track kind {kind}"),
-                    };
-                    let target = track.as_object_mut().unwrap().remove("target").unwrap();
-                    channels[collection][target.as_str().unwrap()] = track;
-                }
+        assert!(clip.get("binding_name").is_none());
+        for track in clip["tracks"].as_array_mut().unwrap() {
+            if let Some(kind) = track.as_object_mut().unwrap().remove("kind") {
+                assert_eq!(kind, "curve");
             }
-        }
-        if let Some(name) = binding {
-            clip.insert(
-                "skeletal".into(),
-                json!({"binding_name":name,"channels":channels}),
-            );
         }
     }
     let doc = &mut project["document"];
@@ -46,11 +19,6 @@ pub fn split_motion_tracks(project: &mut Value) {
             split(scene);
         }
     }
-}
-
-/// Reconstruct the v38 record layout for fixtures built from a current save.
-pub fn group_v38_fields(project: &mut Value) {
-    split_motion_tracks(project);
     let doc = project["document"].as_object_mut().unwrap();
     let mut assets = json!({});
     for field in [
@@ -94,5 +62,22 @@ pub fn group_v38_fields(project: &mut Value) {
             assert!(items.is_array());
             binding["keyforms"] = json!({"type": binding["target_kind"], "items": items});
         }
+    }
+    fn downgrade(record: &mut Value, legacy_key: &str) {
+        let record = record.as_object_mut().unwrap();
+        let parent = match record.remove("geometry_parent") {
+            None => json!(""),
+            Some(parent) => match parent["kind"].as_str().unwrap() {
+                "transform" => parent["id"].clone(),
+                kind => panic!("unexpected parent kind {kind}"),
+            },
+        };
+        assert!(record.insert(legacy_key.into(), parent).is_none());
+    }
+    for mesh in doc["meshes"].as_array_mut().unwrap() {
+        downgrade(&mut mesh["properties"], "deformer_id");
+    }
+    for transform in doc["transforms"].as_array_mut().unwrap() {
+        downgrade(transform, "parent_id");
     }
 }

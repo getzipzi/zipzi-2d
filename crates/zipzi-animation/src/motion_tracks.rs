@@ -1,138 +1,259 @@
-use crate::parameter_values::{repeat_value, set_value};
-use crate::pose::real_parameter_for_part;
 use crate::MotionSnapshot;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use zipzi_contract::document::MeshAppearanceChannel;
 use zipzi_core::{
-    document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
+    document::{MotionClipView, MotionTrack, MOTION_EFFECT_GROUPS},
+    function::{PropertyKey as K, Target},
     state::DocumentState,
-    Parameter,
 };
+use zipzi_eval::motion_controls::{self, Input, ParameterSlot, Slots, Source, Target as Channel};
+
+/// The editing preview shares one set of samples between parameter and
+/// skeletal channels. Runtime playback owns its samples for this call only.
+pub(crate) fn motion_calls<'a>(
+    document: &'a DocumentState,
+    clip: &str,
+    time: f32,
+    overrides: Option<&'a zipzi_core::function::Samples>,
+) -> Result<
+    Vec<(
+        usize,
+        &'a zipzi_core::function::Application,
+        Cow<'a, zipzi_core::function::FunctionSample>,
+    )>,
+    zipzi_core::Status,
+> {
+    if let Some(samples) = overrides {
+        return Ok(document
+            .function_applications(clip)
+            // Preserve the application index even when editing suppresses
+            // an earlier output from the same motion.
+            .enumerate()
+            .filter_map(|(i, app)| Some((i, app, Cow::Borrowed(samples.get(&app.output_id)?))))
+            .collect());
+    }
+    Ok(document
+        .sample_motion_calls(clip, time)?
+        .into_iter()
+        .enumerate()
+        .map(|(i, (app, sample))| (i, app, Cow::Owned(sample)))
+        .collect())
+}
 
 pub(crate) fn apply_motion_tracks(
     document: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
+    time: f32,
+    overrides: Option<&zipzi_core::function::Samples>,
+    filter: Option<&crate::ClipFilter>,
     sample: impl Fn(&MotionTrack) -> f32,
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
-) {
-    let settings = document.model3_settings();
-    let mut effects = [None, None];
-    for track in &clip.tracks {
-        if let MotionTrackTarget::Model { runtime_id } = &track.target {
-            if runtime_id == "Opacity" {
-                snapshot.model_opacity = sample(track);
-            } else if let Some(index) = MOTION_EFFECT_GROUPS.iter().position(|id| id == runtime_id)
+    baseline: Option<&mut BTreeMap<String, f32>>,
+    mut trace: Option<(&mut crate::FunctionTrace, usize)>,
+) -> Result<bool, crate::AnimationError> {
+    // Only the root host mixes effects. Model outputs from either source
+    // must be available before any parameter is applied.
+    let calls = motion_calls(document, &clip.id, time, overrides)
+        .map_err(|s| crate::AnimationError::Evaluation(s.message))?;
+    let tracks = || {
+        clip.tracks
+            .iter()
+            .filter(|t| filter.is_none_or(|f| f.includes_track(&t.id)))
+    };
+    let mode = document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&clip.id));
+    let mut warp = |record: &str, id: &str, keys: &[zipzi_core::skeleton::WarpKey], t: f32| {
+        if !motion_controls::warp(
+            &mut snapshot.scene_offsets,
+            id,
+            keys,
+            t,
+            motion_weight,
+            mode,
+        ) {
+            return;
+        }
+        if let Some((observer, activation)) = &mut trace {
+            observer.write(
+                zipzi_core::function::SourceKind::Motion,
+                &clip.id,
+                record,
+                crate::Contribution {
+                    activation: Some(*activation),
+                    elapsed: Some(t),
+                    weight: Some(motion_weight),
+                    ..Default::default()
+                },
+            );
+        }
+    };
+    if let Some(s) = &clip.skeletal {
+        for (id, track) in &s.channels.warps {
+            if filter.is_none_or(|f| f.includes_track(&track.id)) {
+                warp(&track.id, id, &track.keys, time);
+            }
+        }
+    }
+    for (_, app, sample) in &calls {
+        if let (
+            Target::Property {
+                key: K::WarpPoints { deformer },
+                ..
+            },
+            zipzi_core::function::SampleValue::Timeline { seconds },
+        ) = (&app.target, &sample.value)
+        {
+            if let Some(zipzi_core::function::FunctionDef::Timeline(
+                zipzi_core::function::Timeline::Warp(keys),
+            )) = document
+                .function_program()
+                .and_then(|p| p.definition(&sample.definition))
             {
-                if settings
-                    .motion_effect_parameters(runtime_id)
-                    .next()
-                    .is_some()
-                {
-                    effects[index] = Some(sample(track));
-                }
+                warp(&app.id, deformer, keys, *seconds);
             }
         }
     }
-    let [blink, lip_sync] = effects;
-    let has_effects = blink.is_some() || lip_sync.is_some();
-    for track in &clip.tracks {
-        if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
-            crate::diagnostics::emit(issue, &mut snapshot.coverage, &mut snapshot.diagnostics);
-        }
-        match &track.target {
-            MotionTrackTarget::Parameter { parameter_id } => {
-                let parameter = document
-                    .parameter(parameter_id)
-                    .expect("resolved parameter");
-                let blink = blink.filter(|_| {
-                    settings
-                        .motion_effect_parameters("EyeBlink")
-                        .any(|id| id == parameter_id)
-                });
-                let lip_sync = lip_sync.filter(|_| {
-                    settings
-                        .motion_effect_parameters("LipSync")
-                        .any(|id| id == parameter_id)
-                });
-                let mut value = sample(track);
-                if let Some(blink) = blink {
-                    value *= blink;
-                }
-                if let Some(lip_sync) = lip_sync {
-                    value += lip_sync;
-                }
-                let driven = blink.is_some() || lip_sync.is_some();
-                if driven {
-                    value = repeat_value(parameter, value);
-                }
-                apply_value(snapshot, parameter, value, track_weight(track), driven);
-            }
-            MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
-                apply_part_opacity(document, part_id, sample(track), snapshot);
-            }
-            MotionTrackTarget::Model { .. } | MotionTrackTarget::PartOpacity { .. } => {}
-            MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
+    let groups = MOTION_EFFECT_GROUPS.map(|name| document.motion_effect(name));
+
+    for t in tracks() {
+        if let Some(issue) = crate::diagnostics::motion_issue(document, clip, t) {
+            snapshot.diagnostics.push(issue);
         }
     }
-    if has_effects {
-        // Native SDK applies unkeyed members in EyeBlink, LipSync order, then Parts.
-        for (group, effect) in MOTION_EFFECT_GROUPS.into_iter().zip(effects) {
-            if let Some(value) = effect {
-                for id in settings.motion_effect_parameters(group) {
-                    let keyed = clip.tracks.iter().any(|track| {
-                        matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                    });
-                    if !keyed {
-                        let parameter = document.parameter(id).expect("resolved effect member");
-                        apply_value(snapshot, parameter, value, motion_weight, true);
+    let direct = tracks().filter_map(|t| {
+        let property = t.target.property();
+        if time < t.initial.time
+            && (t.before_first == zipzi_contract::function::BeforeFirst::Inactive
+                || property.is_some_and(K::is_reflection))
+        {
+            return None;
+        }
+        let target = match property {
+            Some(key) => Channel::property(key)?,
+            None => Channel::model(t.target.model_channel()?),
+        };
+        Some(Input {
+            target,
+            record: t.id.as_str(),
+            property,
+            source: Source::Track(t),
+        })
+    });
+    let linked = calls.iter().filter_map(|(_, app, sample)| {
+        let value = sample.scalar()?;
+        let (target, property) = match &app.target {
+            Target::ModelEffect { runtime_id } => (Channel::model(runtime_id), None),
+            Target::Property { key, .. } => {
+                // Reflection is stepped even when another reader of this
+                // curve needs the continuous value before its first key.
+                if key.is_reflection() {
+                    if let Some(zipzi_core::function::FunctionDef::Curve(curve)) = document
+                        .function_program()
+                        .and_then(|p| p.definition(&sample.definition))
+                    {
+                        if sample
+                            .arguments
+                            .get(&curve.input_id)
+                            .is_some_and(|t| *t < curve.initial.time)
+                        {
+                            return None;
+                        }
                     }
                 }
+                (Channel::property(key)?, Some(key))
             }
-        }
-        for track in &clip.tracks {
-            if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
-                apply_part_opacity(document, part_id, sample(track), snapshot);
+            _ => return None,
+        };
+        Some(Input {
+            target,
+            property,
+            record: app.id.as_str(),
+            source: Source::Linked(value, motion_weight),
+        })
+    });
+    let mut slots = NamedSlots {
+        document,
+        parameters: &mut snapshot.parameters,
+        parts: &mut snapshot.part_opacity_channels,
+        meshes: &mut snapshot.mesh_offsets,
+        baseline,
+    };
+    let result = motion_controls::apply(
+        direct.chain(linked),
+        |t| (sample(t), track_weight(t)),
+        |i| {
+            groups[i]
+                .into_iter()
+                .flat_map(|g| g.members().map(|(row, id)| (id, row)))
+        },
+        mode,
+        motion_weight,
+        &mut slots,
+        &mut snapshot.scene_offsets,
+        |w| {
+            if let Some((observer, activation)) = &mut trace {
+                use zipzi_core::function::SourceKind;
+                let (kind, owner) = match w.group {
+                    Some(i) => (SourceKind::MotionEffect, &groups[i].unwrap().binding.owner),
+                    None => (SourceKind::Motion, &clip.id),
+                };
+                observer.write(
+                    kind,
+                    owner,
+                    w.record,
+                    crate::Contribution {
+                        activation: Some(*activation),
+                        before: w.before,
+                        value: Some(w.value),
+                        weight: w.weight,
+                        after: w.after,
+                        ..Default::default()
+                    },
+                );
             }
+        },
+    )
+    .map_err(|s| crate::AnimationError::Evaluation(s.message))?;
+    if let Some(opacity) = result.opacity {
+        snapshot.model_opacity = opacity;
+    }
+    Ok(result.opacity.is_some())
+}
+
+struct NamedSlots<'d, 's, 'b> {
+    document: &'d DocumentState,
+    parameters: &'s mut BTreeMap<String, f32>,
+    parts: &'s mut BTreeMap<String, f32>,
+    meshes: &'s mut BTreeMap<String, [f32; 7]>,
+    baseline: Option<&'b mut BTreeMap<String, f32>>,
+}
+impl<'d> Slots<&'d str> for NamedSlots<'d, '_, '_> {
+    fn parameter(&mut self, id: &'d str) -> ParameterSlot<'_> {
+        ParameterSlot {
+            parameter: self.document.parameter(id).expect("resolved parameter"),
+            current: self.parameters.get_mut(id).expect("initial parameter"),
+            baseline: self.baseline.as_deref_mut().and_then(|b| b.get_mut(id)),
         }
     }
-}
-
-fn apply_value(
-    snapshot: &mut MotionSnapshot,
-    parameter: &Parameter,
-    value: f32,
-    weight: f32,
-    effect: bool,
-) {
-    let current = snapshot.parameters[&parameter.id];
-    let value = if weight == 1. {
-        value
-    } else if weight == 0. {
-        current
-    } else {
-        current + (value - current) * weight
-    };
-    let value = if effect && parameter.repeat {
-        repeat_value(parameter, value)
-    } else {
-        value.clamp(parameter.minimum, parameter.maximum)
-    };
-    set_value(&mut snapshot.parameters, &parameter.id, value);
-}
-
-fn apply_part_opacity(
-    document: &DocumentState,
-    part_id: &str,
-    value: f32,
-    snapshot: &mut MotionSnapshot,
-) {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
-        set_value(
-            &mut snapshot.parameters,
-            &parameter.id,
-            value.clamp(parameter.minimum, parameter.maximum),
-        );
-    } else {
-        set_value(&mut snapshot.part_opacity_channels, part_id, value);
+    fn part_parameter(&self, id: &'d str) -> Option<&'d str> {
+        self.document
+            .real_parameter_for_part(id)
+            .map(|p| p.id.as_str())
+    }
+    fn set_part(&mut self, id: &'d str, value: f32) -> Option<f32> {
+        if let Some(old) = self.parts.get_mut(id) {
+            Some(std::mem::replace(old, value))
+        } else {
+            self.parts.insert(id.into(), value);
+            None
+        }
+    }
+    fn mesh(&mut self, id: &'d str, ch: MeshAppearanceChannel) -> (&mut f32, f32) {
+        (
+            &mut self.meshes.entry(id.into()).or_default()[ch as usize],
+            0.,
+        )
     }
 }

@@ -66,28 +66,21 @@ fn session(groups: usize, nodes: usize) -> AuthoringSession {
         )
         .unwrap(),
     );
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                for (id, runtime) in [(X, "ParamX"), (Y, "ParamY")] {
-                    edit.create_parameter(Parameter {
-                        id: id.into(),
-                        runtime_id: runtime.into(),
-                        minimum: -1.,
-                        maximum: 1.,
-                        ..Default::default()
-                    })?;
-                }
-                let physics = asset(groups, nodes);
-                edit.replace_physics(Some(physics))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Fixture")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("Fixture", |edit| {
+            for (id, runtime) in [(X, "ParamX"), (Y, "ParamY")] {
+                edit.create_parameter(Parameter {
+                    id: id.into(),
+                    runtime_id: runtime.into(),
+                    minimum: -1.,
+                    maximum: 1.,
+                    ..Default::default()
+                })?;
+            }
+            let physics = asset(groups, nodes);
+            edit.replace_physics(Some(physics))
+        })
+        .unwrap();
     session
 }
 fn patch(changes: Vec<P>) -> PhysicsPatch {
@@ -225,23 +218,16 @@ fn rejected_multi_field_patch_is_atomic_and_sdk_failure_cannot_commit() {
 #[test]
 fn binding_patches_prune_unused_ids_and_noop_edits_preserve_redo() {
     let mut session = session(1, 2);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.patch_physics(&patch(vec![P::InputParameter {
-                    id: fid(1100),
-                    target: PhysicsTarget::Resolved {
-                        parameter_id: Y.into(),
-                    },
-                }]))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rebind")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("Rebind", |edit| {
+            edit.patch_physics(&patch(vec![P::InputParameter {
+                id: fid(1100),
+                target: PhysicsTarget::Resolved {
+                    parameter_id: Y.into(),
+                },
+            }]))
+        })
+        .unwrap();
     let asset = session.snapshot().document().physics().as_ref().unwrap();
     assert_eq!(
         asset.data.settings[0].inputs[0].source.parameter_id(),
@@ -252,21 +238,14 @@ fn binding_patches_prune_unused_ids_and_noop_edits_preserve_redo() {
         let history = session.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    let (_, receipt) = {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.patch_physics(&patch(vec![P::VertexMobility {
-                    id: fid(1301),
-                    value: 0.95,
-                }]))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Noop")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = session
+        .edit("Noop", |edit| {
+            edit.patch_physics(&patch(vec![P::VertexMobility {
+                id: fid(1301),
+                value: 0.95,
+            }]))
+        })
+        .unwrap();
     assert!(receipt.writes.is_empty());
     assert_eq!(
         {
@@ -282,40 +261,26 @@ fn binding_patches_prune_unused_ids_and_noop_edits_preserve_redo() {
 #[test]
 fn rebinding_after_parameter_renames_preserves_other_rigs_wire_keys() {
     let mut session = session(2, 2);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                let mut x = edit.read_document().unwrap().parameter(X).unwrap().clone();
-                x.runtime_id = "Renamed".into();
-                edit.replace_parameter(x)?;
-                let mut y = edit.read_document().unwrap().parameter(Y).unwrap().clone();
-                y.runtime_id = "ParamX".into();
-                edit.replace_parameter(y)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rename parameters")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.patch_physics(&patch(vec![P::InputParameter {
-                    id: fid(1100),
-                    target: PhysicsTarget::Resolved {
-                        parameter_id: Y.into(),
-                    },
-                }]))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rebind first rig")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("Rename parameters", |edit| {
+            let mut x = edit.read_document().unwrap().parameter(X).unwrap().clone();
+            x.runtime_id = "Renamed".into();
+            edit.replace_parameter(x)?;
+            let mut y = edit.read_document().unwrap().parameter(Y).unwrap().clone();
+            y.runtime_id = "ParamX".into();
+            edit.replace_parameter(y)
+        })
+        .unwrap();
+    session
+        .edit("Rebind first rig", |edit| {
+            edit.patch_physics(&patch(vec![P::InputParameter {
+                id: fid(1100),
+                target: PhysicsTarget::Resolved {
+                    parameter_id: Y.into(),
+                },
+            }]))
+        })
+        .unwrap();
     let asset = session.snapshot().document().physics().as_ref().unwrap();
     assert_eq!(
         asset.data.settings[0].inputs[0].source.parameter_id(),
@@ -332,20 +297,13 @@ fn rebinding_after_parameter_renames_preserves_other_rigs_wire_keys() {
 #[test]
 fn new_channels_preserve_bound_and_unresolved_references_after_runtime_rename() {
     let mut session = session(2, 2);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut x = e.read_document().unwrap().parameter(X).unwrap().clone();
-                x.runtime_id = "RenamedX".into();
-                e.replace_parameter(x)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rename")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("Rename", |e| {
+            let mut x = e.read_document().unwrap().parameter(X).unwrap().clone();
+            x.runtime_id = "RenamedX".into();
+            e.replace_parameter(x)
+        })
+        .unwrap();
     let mut asset = session
         .snapshot()
         .document()
@@ -363,16 +321,9 @@ fn new_channels_preserve_bound_and_unresolved_references_after_runtime_rename() 
         .inputs
         .push(input);
     asset.reconcile_counts();
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_physics(Some(asset)))
-            .and_then(|value| {
-                let prepared = draft.prepare("Add unresolved")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("Add unresolved", |e| e.replace_physics(Some(asset)))
+        .unwrap();
     let asset = session.snapshot().document().physics().as_ref().unwrap();
     assert_eq!(
         asset.data.settings[1].inputs[0].source.parameter_id(),
@@ -434,16 +385,9 @@ fn asset_fps_patch_supports_empty_assets_and_preserves_history_on_noop_or_error(
         asset_changes: vec![PhysicsAssetProperty::Fps(Some(60.))],
         rig: None,
     };
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.patch_physics(&patch))
-            .and_then(|value| {
-                let prepared = draft.prepare("FPS")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("FPS", |edit| edit.patch_physics(&patch))
+        .unwrap();
     assert_eq!(
         session
             .snapshot()
@@ -462,16 +406,9 @@ fn asset_fps_patch_supports_empty_assets_and_preserves_history_on_noop_or_error(
         (history.undo_steps, history.redo_steps)
     };
     patch.asset_changes = vec![PhysicsAssetProperty::Fps(Some(30.))];
-    let (_, receipt) = {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.patch_physics(&patch))
-            .and_then(|value| {
-                let prepared = draft.prepare("Noop")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = session
+        .edit("Noop", |edit| edit.patch_physics(&patch))
+        .unwrap();
     assert!(receipt.writes.is_empty());
     assert_eq!(
         {
@@ -482,16 +419,9 @@ fn asset_fps_patch_supports_empty_assets_and_preserves_history_on_noop_or_error(
     );
     patch.asset_changes = vec![PhysicsAssetProperty::Fps(Some(f32::NAN))];
     let before = session.read_snapshot();
-    assert!({
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.patch_physics(&patch))
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(session
+        .edit("Invalid", |edit| edit.patch_physics(&patch))
+        .is_err());
     assert_eq!(
         session.snapshot().document().physics(),
         before.snapshot.document().physics()
@@ -505,16 +435,9 @@ fn asset_fps_patch_supports_empty_assets_and_preserves_history_on_noop_or_error(
     );
     for fps in [Some(0.), None] {
         patch.asset_changes = vec![PhysicsAssetProperty::Fps(fps)];
-        {
-            let mut draft = session.begin_draft();
-            draft
-                .batch(draft.source(), |edit| edit.patch_physics(&patch))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Variable FPS")?;
-                    session.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        session
+            .edit("Variable FPS", |edit| edit.patch_physics(&patch))
+            .unwrap();
         assert_eq!(
             session
                 .snapshot()
@@ -544,34 +467,20 @@ fn unified_field_patch_paths_match_local_patches_and_share_untouched_rigs() {
     for route in 0..3 {
         let receipt = match route {
             0 => {
-                {
-                    let mut draft = session.begin_draft();
-                    draft
-                        .batch(draft.source(), |e| e.patch_physics(&patch))
-                        .and_then(|value| {
-                            let prepared = draft.prepare("Local patch")?;
-                            session.publish(prepared).map(|receipt| (value, receipt))
-                        })
-                }
-                .unwrap()
-                .1
+                session
+                    .edit("Local patch", |e| e.patch_physics(&patch))
+                    .unwrap()
+                    .1
             }
             1 => {
-                {
-                    let mut draft = session.begin_draft();
-                    draft
-                        .batch(draft.source(), |e| {
-                            e.edit_physics(PhysicsEdit::Patch {
-                                patch: patch.clone(),
-                            })
+                session
+                    .edit("Unified patch", |e| {
+                        e.edit_physics(PhysicsEdit::Patch {
+                            patch: patch.clone(),
                         })
-                        .and_then(|value| {
-                            let prepared = draft.prepare("Unified patch")?;
-                            session.publish(prepared).map(|receipt| (value, receipt))
-                        })
-                }
-                .unwrap()
-                .1
+                    })
+                    .unwrap()
+                    .1
             }
             _ => {
                 let plan = super::physics_authoring::prepare(

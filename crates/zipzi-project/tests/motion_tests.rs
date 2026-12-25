@@ -1,3 +1,5 @@
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 mod support;
 use serde_json::Value;
 use support::*;
@@ -53,7 +55,9 @@ fn motion_import_roundtrips_segments_events_and_project() {
     invalid.remove_parameter(PARAM).unwrap();
     assert!(invalid.freeze().is_err());
     reopened = prepare(&reopened, |builder| {
-        builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id: MOTION.into() })
+        builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip {
+            clip: MOTION.into(),
+        })
     });
     reopened = prepare(&reopened, |builder| builder.remove_parameter(PARAM));
     assert!(reopened.parameter(PARAM).is_none());
@@ -124,8 +128,8 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     visibility.id = uuid::Uuid::new_v4().to_string();
     visibility.initial.id = uuid::Uuid::new_v4().to_string();
     visibility.initial.value = 0.5;
-    visibility.target = zipzi_core::document::MotionTrackTarget::PartOpacity {
-        part_id: PART.into(),
+    visibility.target = zipzi_core::document::MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::PartOpacity { part: PART.into() },
     };
     scene.tracks.push(visibility);
     let mut expression = state.expression(EXPRESSION).unwrap().clone();
@@ -147,20 +151,35 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         builder.replace_expression(expression)
     }));
     let bytes = native_bytes(&state);
-    let wire = project_json(&bytes);
+    let wire = legacy_wire::v48(&bytes);
     let scene_path = "/document/expressions/0/extensions/ZipziSourceScene";
     assert_eq!(
         wire.pointer(scene_path).unwrap()["tracks"][0]["kind"],
         "curve"
     );
     let mut old = wire;
-    support::legacy_layout::split_motion_tracks(&mut old);
-    old["format_version"] = 42.into();
+    old["format_version"] = 47.into();
     let upgraded = roundtrip(&load_native(&replace_project_json(&bytes, &old)).unwrap());
     assert_eq!(
         upgraded.expression(EXPRESSION).unwrap().source_scene(),
         Some(&scene)
     );
+    support::verify_function_archive(&upgraded, &Default::default());
+    let source = upgraded.expression_motion_source(EXPRESSION).unwrap();
+    assert_eq!(source.id, EXPRESSION);
+    assert!(upgraded.motion_source(EXPRESSION).is_none());
+    let program = upgraded.function_snapshot().unwrap();
+    let root = &upgraded.expression_binding(EXPRESSION).unwrap().instance_id;
+    assert_ne!(root, EXPRESSION);
+    assert!(program.instances().contains_key(EXPRESSION));
+    assert!(program.instances()[root].applications.is_empty());
+    assert_eq!(source.tracks.iter().len(), 2);
+    assert_eq!(Some(source), state.expression_motion_source(EXPRESSION));
+    assert!(!upgraded
+        .expression_payload(EXPRESSION)
+        .unwrap()
+        .extensions
+        .contains_key("ZipziSourceScene"));
     assert_eq!(
         upgraded.references_to(PART),
         [format!("expression {EXPRESSION} source scene track 1")]
@@ -168,15 +187,6 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     let mut deletion = upgraded.builder();
     deletion.remove_part(PART).unwrap();
     assert_eq!(deletion.freeze().unwrap_err().code, "MISSING_PART");
-    let export = |document: &DocumentState| {
-        let expression_only = prepare(document, |builder| {
-            builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id: MOTION.into() })
-        });
-        zipzi_cmo3::encode_can3(&expression_only, &Default::default())
-            .unwrap()
-            .bytes
-    };
-    assert_eq!(export(&state), export(&upgraded));
 
     let extensions = std::collections::BTreeMap::from([
         ("Vendor".to_owned(), serde_json::json!({"label": "保留"})),
@@ -263,7 +273,8 @@ fn key_ids_persist_in_project_and_reimport_allocates_fresh_identities() {
         "UNSUPPORTED_VERSION"
     );
     let mut missing_id = wire;
-    missing_id["document"]["motions"][0]["tracks"][0]["initial"]
+    missing_id["document"]["function_graph"]["functions"][format!("curve/{}", clip.tracks[0].id)]
+        ["initial"]
         .as_object_mut()
         .unwrap()
         .remove("id");
@@ -545,7 +556,7 @@ fn motion3_groups_targets_without_reordering_curves_within_a_target() {
 }
 
 #[test]
-fn event_only_motion_reports_native_payload_before_asset_resolution() {
+fn motion3_rejects_native_payload_on_event_only_motion() {
     use zipzi_core::skeleton::SkeletalEventPayload;
     let state = import_motion3(
         &document(),
@@ -573,22 +584,6 @@ fn event_only_motion_reports_native_payload_before_asset_resolution() {
     let err = export_motion3(&state, MOTION).unwrap_err();
     assert_eq!(err.code, "EVENT_PAYLOAD_NOT_REPRESENTABLE");
     assert!(err.path.contains(&event));
-    let mut options = zipzi_cmo3::CubismOptions::default();
-    options.model.loss_policy = zipzi_cmo3::LossPolicy::Allow;
-    let err = zipzi_cmo3::encode_cubism(
-        &state,
-        &|_: &zipzi_core::state::AssetRecord| panic!("read asset"),
-        &options,
-    )
-    .unwrap_err();
-    let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
-        panic!("{err}")
-    };
-    assert!(report.has_blocker());
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.message.contains(&event)));
 }
 
 #[test]
@@ -596,7 +591,7 @@ fn event_only_motion_reports_native_payload_before_asset_resolution() {
 fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
     use std::{fs, path::PathBuf, process::Command};
     use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
-    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform};
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding};
     let uid = || uuid::Uuid::new_v4().to_string();
     let base = document();
     let asset = uid();
@@ -631,15 +626,16 @@ fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
             id: uid(),
             mesh_id: target.clone(),
             axes: vec![axis.clone()],
-            keyforms: axis
+            columns: axis
                 .samples
                 .iter()
                 .zip([(0., 0.), (12., 50.), (0., 100.)])
-                .map(|(s, (x, order))| MeshKeyform {
-                    samples: vec![s.id.clone()],
-                    positions: p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
-                    draw_order: Some(order),
-                    ..Default::default()
+                .map(|(_, (x, order))| {
+                    (
+                        p.iter().map(|v| Vec2::new(v.x + x, v.y)).collect(),
+                        Default::default(),
+                        Some(order),
+                    )
                 })
                 .collect(),
         })
@@ -787,5 +783,34 @@ fn grouped_motion3_matches_official_pose_with_duplicate_and_real_part_controls()
         let reference = trace(&baseline);
         assert_ne!(trace(&mixed), reference);
         assert_eq!(trace(&encoded), reference);
+    }
+}
+
+#[test]
+fn motion3_rejects_delayed_activation_in_preflight_and_publication() {
+    use zipzi_core::function::BeforeFirst;
+    use zipzi_project::motion::preflight_motion3;
+    let state = import_motion3(
+        &document(),
+        MOTION,
+        "activation",
+        include_str!("../../../fixtures/animation_cpu/minimal.motion3.json"),
+    )
+    .unwrap()
+    .candidate;
+    let mut clip = state.motion(MOTION).unwrap().clone();
+    let track = &mut clip.tracks[0];
+    track.before_first = BeforeFirst::Inactive;
+    let track_id = track.id.clone();
+    let at_zero = prepare(&state, |b| b.replace_authored_motion(clip.clone()));
+    assert!(export_motion3(&at_zero, MOTION).is_ok());
+    clip.tracks[0].initial.time = 0.5;
+    let delayed = prepare(&state, |b| b.replace_authored_motion(clip));
+    for error in [
+        preflight_motion3(&delayed, MOTION, &Default::default()).unwrap_err(),
+        export_motion3(&delayed, MOTION).unwrap_err(),
+    ] {
+        assert_eq!(error.code, "MOTION_ACTIVATION_NOT_REPRESENTABLE");
+        assert!(error.path.contains(&track_id));
     }
 }

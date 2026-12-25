@@ -145,8 +145,8 @@ with zipzi.connect() as c:
                 minimum=-30.,maximum=30.,default_value=0.,runtime_id='ParamExternal',decimal_places=3)),
             v.CommandCreateBinding(spec=v.MeshBindingCreateSpec(id=binding, mesh_id=mesh,
                 axes=(v.MeshBindingAxisSpec(parameter_id=parameter,keys=(-30.,30.)),),
-                keyforms=(v.MeshKeyformSpec(keys=(-30.,),positions=positions),
-                    v.MeshKeyformSpec(keys=(30.,),positions=tuple(v.Vec2(x=p.x+10.,y=p.y) for p in positions))))))
+                columns=v.MeshSamples(positions=(positions,tuple(v.Vec2(x=p.x+10.,y=p.y) for p in positions)),
+                    components=(None,)*7))))
         assert e.source.sequence==1
         assert record(e,v.ObjectKind.MESH_BINDING,binding)['mesh_id']==mesh
         assert abs(sample_x(s,mesh,({parameter:15.},),source=v.QuerySourceDraft(value=e.source))[0]-base-7.5)<1e-5
@@ -247,8 +247,9 @@ with zipzi.connect() as c:
     assert abs(sample_x(s,mesh,({parameter:15.},))[0]-base-7.5)<1e-5
     e=s.draft('temporary CPU sample')
     try:
-        e.apply(v.CommandMeshKeyform(binding=binding,value=v.MeshKeyformSpec(
-            keys=(30.,),positions=tuple(v.Vec2(x=p.x+20.,y=p.y) for p in positions))))
+        sample=record(e,v.ObjectKind.MESH_BINDING,binding)['axes'][0]['samples'][1]['id']
+        e.apply(v.CommandMeshCell(binding=binding,value=v.MeshCellEdit(
+            samples=(sample,), value=v.MeshCellValuePositions(positions=tuple(v.Vec2(x=p.x+20.,y=p.y) for p in positions)))))
         assert abs(sample_x(s,mesh,({parameter:15.},),source=v.QuerySourceDraft(value=e.source))[0]-base-15.)<1e-5
     finally:
         e.cancel()

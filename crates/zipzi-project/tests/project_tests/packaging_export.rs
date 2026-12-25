@@ -271,11 +271,12 @@ fn export_plan_is_inspectable_and_publication_never_reopens_sources() {
 
 #[test]
 fn transfer_replaces_removed_and_renamed_runtime_files_but_keeps_unmanaged_files() {
-    use zipzi_core::document::MotionClip;
+    use zipzi_core::document::MotionClipView;
     use zipzi_project::TransferFormat;
     let tmp = TestDirectory::new();
     let (mut doc, resources) = tmp.fixture();
-    let motion = MotionClip {
+    let motion = MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id(800),
         name: "Original motion".into(),

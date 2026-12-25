@@ -33,6 +33,7 @@ impl Editor {
         point: crate::ViewportPoint,
     ) -> Result<bool> {
         if binding.kind != ViewportKind::Modeling
+            || self.edit_target() != crate::EditTarget::Setup
             || self.editing_context() != Some(crate::EditingContext::Modeling)
             || self.active_tool() != crate::ToolId::Select
             || self.manual_active()
@@ -230,6 +231,23 @@ impl Editor {
         {
             return self.begin_animation_weights(binding, input);
         }
+        if binding.kind == ViewportKind::Animation
+            && let CanvasInput::BrushResizeDown { point } = input
+        {
+            ensure!(
+                point.x.is_finite()
+                    && point.y.is_finite()
+                    && !self.cursor_physics_active()
+                    && self.active_tool() == crate::ToolId::BrushSelect,
+                "Brush resize unavailable"
+            );
+            let id = self
+                .viewport_presentation(binding.viewport)
+                .and_then(|p| p.animation)
+                .filter(|id| id.binding == binding && self.animation_object_frame(*id).is_some())
+                .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
+            return self.begin_animation_selection(id, point, None, false, false, true);
+        }
         if let CanvasInput::Down {
             point,
             shift,
@@ -254,6 +272,10 @@ impl Editor {
                     !self.cursor_physics_active(),
                     "Finish cursor preview before selecting"
                 );
+                if self.active_tool() == crate::ToolId::BrushSelect {
+                    return self
+                        .begin_animation_selection(identity, point, None, shift, alt, false);
+                }
                 use super::objects::AnimationPick;
                 // Modifiers and Lasso pick through bone gizmos, but still hit vertices.
                 let pose_handles =
@@ -269,11 +291,20 @@ impl Editor {
                     }
                     pick => pick.map(|hit| hit.object().clone()),
                 };
-                return self.begin_animation_selection(identity, point, hit, shift, alt);
+                return self.begin_animation_selection(identity, point, hit, shift, alt, false);
             }
         }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
+        if self.edit_target() != crate::EditTarget::Setup {
+            ensure!(
+                !matches!(
+                    self.active_tool(),
+                    crate::ToolId::BoneWeights | crate::ToolId::Glue
+                ) && !self.bone_chain_active_for(binding),
+                "Enter Setup before using this tool"
+            );
+        }
         if let CanvasInput::Down {
             point,
             shift,

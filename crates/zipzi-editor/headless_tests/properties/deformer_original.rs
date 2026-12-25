@@ -3,11 +3,10 @@ use zipzi_editor_core::{EditorCommand, PropertyValue};
 
 fn press(h: &super::super::Harness, id: &str, cx: &mut TestAppContext) {
     show(h, id, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(id.to_owned(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 #[gpui_kit::test]
@@ -73,7 +72,7 @@ fn deformer_properties_original_restore_reviews_shared_density_and_cancel_is_unc
     let h = setup_with_document(cx, document, assets);
     for cancel in [true, false] {
         press(&h, "property-original-restore", cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             assert!(window.try_find("original-restore-review").is_some());
             window.click(
                 if cancel {
@@ -83,10 +82,9 @@ fn deformer_properties_original_restore_reviews_shared_density_and_cancel_is_unc
                 },
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             if !cancel {
                 assert!(
@@ -101,8 +99,7 @@ fn deformer_properties_original_restore_reviews_shared_density_and_cancel_is_unc
                     "Restore dialog did not submit"
                 );
             }
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let doc = view.editor.document().unwrap();

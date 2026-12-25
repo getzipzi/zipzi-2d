@@ -61,6 +61,41 @@ fn commit(session: &mut AuthoringSession, name: &str) -> Publication {
 }
 
 #[test]
+fn edit_publishes_one_step_and_discards_partial_work_on_error() {
+    let mut session = AuthoringSession::new(snapshot());
+    let (value, receipt) = session
+        .edit("rename", |c| {
+            c.rename(NameTarget::Mesh(&id(4)), "new".into())?;
+            Ok(42)
+        })
+        .unwrap();
+    assert_eq!(value, 42);
+    assert_eq!(&*receipt.description, "rename");
+    assert_eq!(receipt.history.undo_steps, 1);
+    session.undo(receipt.version).unwrap();
+    session.take_events();
+    let before = session.version();
+    let error = session
+        .edit("invalid", |c| {
+            c.rename(NameTarget::Mesh(&id(4)), "discard".into())?;
+            c.rename(NameTarget::Mesh("missing"), "invalid".into())
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "MISSING_OBJECT");
+    assert_eq!(session.version(), before);
+    assert!(session.take_events().is_empty());
+    assert_eq!(
+        session.snapshot().document().mesh(&id(4)).unwrap().name,
+        "mesh"
+    );
+    session.redo(before).unwrap();
+    assert_eq!(
+        session.snapshot().document().mesh(&id(4)).unwrap().name,
+        "new"
+    );
+}
+
+#[test]
 fn two_drafts_are_isolated_and_publication_rejects_stale_or_foreign_sources() {
     let initial = snapshot();
     let mut session = AuthoringSession::new(initial.clone());
@@ -442,28 +477,47 @@ fn image_versions_follow_snapshots_history_and_last_holder_lifetime() {
 #[test]
 fn replacing_and_clearing_shared_images_pairs_only_the_live_versions() {
     let store = ResourceStore::default();
-    let red = store.prepare_rgba(1, 1, Arc::from([255, 0, 0, 255])).unwrap();
-    let blue = store.prepare_rgba(1, 1, Arc::from([0, 0, 255, 255])).unwrap();
+    let red = store
+        .prepare_rgba(1, 1, Arc::from([255, 0, 0, 255]))
+        .unwrap();
+    let blue = store
+        .prepare_rgba(1, 1, Arc::from([0, 0, 255, 255]))
+        .unwrap();
     let mut session = AuthoringSession::new(snapshot());
     let mut draft = session.begin_draft();
-    draft.batch(draft.source(), |commands| {
-        commands.replace_image(&id(5), red.clone())?;
-        commands.duplicate_asset(&id(5), id(6), "Shared image".into())
-    }).unwrap();
-    session.publish(draft.prepare("Share an image").unwrap()).unwrap();
+    draft
+        .batch(draft.source(), |commands| {
+            commands.replace_image(&id(5), red.clone())?;
+            commands.duplicate_asset(&id(5), id(6), "Shared image".into())
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Share an image").unwrap())
+        .unwrap();
     let original = session.read_snapshot();
     assert_eq!(original.snapshot.resources().len(), 1);
 
     let mut draft = session.begin_draft();
-    draft.batch(draft.source(), |commands| commands.replace_image(&id(5), blue.clone())).unwrap();
+    draft
+        .batch(draft.source(), |commands| {
+            commands.replace_image(&id(5), blue.clone())
+        })
+        .unwrap();
     assert_eq!(draft.read_snapshot().unwrap().snapshot.resources().len(), 2);
-    draft.batch(draft.source(), |commands| commands.clear_image(&id(6))).unwrap();
-    session.publish(draft.prepare("Replace and clear").unwrap()).unwrap();
+    draft
+        .batch(draft.source(), |commands| commands.clear_image(&id(6)))
+        .unwrap();
+    session
+        .publish(draft.prepare("Replace and clear").unwrap())
+        .unwrap();
     assert!(session.snapshot().resources().image(red.key()).is_none());
     assert!(session.snapshot().resources().image(blue.key()).is_some());
     assert!(original.snapshot.resources().image(red.key()).is_some());
     session.undo(session.version()).unwrap();
-    assert!(session.snapshot().resources().shares_image_table(original.snapshot.resources()));
+    assert!(session
+        .snapshot()
+        .resources()
+        .shares_image_table(original.snapshot.resources()));
 }
 
 #[test]
@@ -700,4 +754,42 @@ fn one_candidate_sequence_has_one_snapshot_through_preview_and_publication() {
     let receipt = session.publish(draft.prepare("confirm").unwrap()).unwrap();
     assert_eq!(receipt.content, displayed.content_id());
     assert_eq!(session.snapshot().content_id(), displayed.content_id());
+}
+
+#[test]
+fn installed_preview_accounts_for_net_cost_and_invalidates_on_later_batch() {
+    let mut session = AuthoringSession::new(snapshot());
+    for follow_up in [false, true] {
+        let mut draft = session.begin_draft();
+        let (preview, ()) = draft
+            .prepare_baseline_preview(draft.source(), |c| {
+                c.rename(NameTarget::Mesh(&id(4)), "drag".into())
+            })
+            .unwrap();
+        draft.install_preview(preview).unwrap();
+        if follow_up {
+            draft
+                .batch(draft.source(), |c| {
+                    c.rename(NameTarget::Mesh(&id(4)), "mesh".into())?;
+                    c.rename(NameTarget::Parameter(&id(2)), "changed".into())
+                })
+                .unwrap();
+        }
+        let reference = draft.document().unwrap().clone().freeze().unwrap();
+        let change = draft.prepare("edit").unwrap();
+        assert_eq!(change.writes(), &reference.writes);
+        assert!(change.writes().estimated_bytes() > 0);
+        let published = session.publish(change).unwrap();
+        assert_eq!(*published.writes, reference.writes);
+        let expected = if follow_up { "mesh" } else { "drag" };
+        assert_eq!(
+            session.snapshot().document().mesh(&id(4)).unwrap().name,
+            expected
+        );
+        session.undo(session.version()).unwrap();
+        assert_eq!(
+            session.snapshot().document().mesh(&id(4)).unwrap().name,
+            "mesh"
+        );
+    }
 }

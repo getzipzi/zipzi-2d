@@ -1,9 +1,10 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{
     Harness, setup_with_document,
     slide_number_input::{press, release, slide},
     timeline::tool,
 };
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 use zipzi_core::skeleton::BoneChannel;
 use zipzi_editor_core::{
@@ -19,22 +20,16 @@ fn present_requested_frame(
 ) {
     cx.run_until_parked();
     h.view.update(cx, |view, cx| {
-        let (request, trace_id) = view
+        let result = view
             .presentation
             .animation_worker
             .as_ref()
             .unwrap()
-            .take_pending()
+            .evaluate_pending(evaluator)
             .expect("the input must enqueue an animation evaluation");
-        assert_eq!(request.identity.candidate, candidate);
-        view.receive_animation_result(
-            crate::animation::ResultFrame {
-                trace_id,
-                identity: request.identity,
-                result: evaluator.evaluate(&request, |_, _| true),
-            },
-            cx,
-        );
+        let identity = result.identity;
+        assert_eq!(identity.candidate, candidate);
+        view.receive_animation_result(result, cx);
         let frame = view
             .presentation
             .requests
@@ -42,7 +37,7 @@ fn present_requested_frame(
             .unwrap()
             .take_pending()
             .expect("the evaluated input must enqueue a viewport frame");
-        assert_eq!(frame.animation.as_ref().unwrap().identity, request.identity);
+        assert_eq!(frame.animation.as_ref().unwrap().identity, identity);
         view.receive_viewport_frame(
             crate::preview::Frame {
                 binding: Some(frame.binding),
@@ -69,16 +64,16 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
     .unwrap();
     let (document, _) = Document::import_spine(&input).unwrap();
     let h = setup_with_document(cx, document, assets);
-    let (start, end, peer) = cx.update_window(h.window, |_, window, cx| {
+    let (start, end, peer) = h.in_window(cx, |window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        let projection = h.view.read(cx).editor.timeline_projection().unwrap();
+        let projection = h.editor(cx).timeline_projection().unwrap();
         let track_id = |component| {
             projection.tracks.values().find(|track| {
-                matches!(track.channel, TimelineChannelId::Bone { channel, .. } if channel == component)
+                matches!(track.channel, TimelineChannelId::Property(StateProperty::Bone { channel, .. }) if channel == component)
             }).unwrap().id.clone()
         };
         let track = &projection.tracks[&track_id(BoneChannel::X)];
@@ -89,7 +84,7 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
         press(window, origin, cx);
         release(window, origin, cx);
         tool(window, "timeline-view", cx);
-        let document = h.view.read(cx).editor.active_id().unwrap();
+        let document = h.editor(cx).active_id().unwrap();
         h.view.update(cx, |view, cx| {
             view.editor.update_timeline_view(document, |state| {
                 state.aligned_handles = true;
@@ -102,7 +97,7 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
         });
         window.render_frame(cx);
         (start, end, track_id(BoneChannel::Y))
-    }).unwrap();
+    });
     let mut evaluator = AnimationEvaluator::default();
     present_requested_frame(&h, cx, &mut evaluator, None);
     cx.run_until_parked();
@@ -133,21 +128,19 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
     for (normalized, commit) in [(false, true), (true, true), (true, false)] {
         let before = *controls.last().unwrap();
         let history = (controls.len() - 1, 0);
-        let (origin, baseline) = cx
-            .update_window(h.window, |_, window, cx| {
-                if h.view.read(cx).editor.timeline_view().unwrap().normalized != normalized {
-                    tool(window, "timeline-normalized", cx);
-                }
-                window.render_frame(cx);
-                let origin = timeline.read(cx).handle_position(&end).unwrap();
-                let editor = &h.view.read(cx).editor;
-                assert_eq!(editor.timeline_view().unwrap().normalized, normalized);
-                let baseline = editor.timeline_projection().unwrap();
-                press(window, origin, cx);
-                assert_eq!(get_handles(h.view.read(cx)).control1, before);
-                (origin, baseline)
-            })
-            .unwrap();
+        let (origin, baseline) = h.in_window(cx, |window, cx| {
+            if h.editor(cx).timeline_view().unwrap().normalized != normalized {
+                tool(window, "timeline-normalized", cx);
+            }
+            window.render_frame(cx);
+            let origin = timeline.read(cx).handle_position(&end).unwrap();
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.timeline_view().unwrap().normalized, normalized);
+            let baseline = editor.timeline_projection().unwrap();
+            press(window, origin, cx);
+            assert_eq!(get_handles(h.view.read(cx)).control1, before);
+            (origin, baseline)
+        });
         cx.run_until_parked();
         let notifications = owner_notifications.get();
         let mut revision = h.view.read_with(cx, |view, _| {
@@ -157,15 +150,12 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
         let mut previous_pose = None;
         for step in [1., 2.] {
             let destination = origin + point(px(4. * step), px(-7. * step));
-            cx.update_window(h.window, |_, window, cx| {
-                slide(window, destination, false, cx)
-            })
-            .unwrap();
+            h.in_window(cx, |window, cx| slide(window, destination, false, cx));
             let candidate = h
                 .view
                 .read_with(cx, |view, _| view.editor.timeline_edit().unwrap().identity);
             present_requested_frame(&h, cx, &mut evaluator, Some(candidate));
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.draw(cx).clear(cx);
                 let view = h.view.read(cx);
                 let edit = view.editor.timeline_edit().unwrap();
@@ -206,11 +196,10 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
                 let displayed = field.read(cx).value().parse::<f32>().unwrap();
                 assert!((displayed - handles.control1.value).abs() < 0.002);
                 previous_value = handles.control1.value;
-            })
-            .unwrap();
+            });
         }
         assert_eq!(owner_notifications.get(), notifications);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if !commit {
                 window.press("escape", cx);
             }
@@ -229,8 +218,7 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
             if commit {
                 controls.push(get_handles(view).control1);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 
@@ -241,27 +229,24 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
         (CommandId::Redo, controls[1]),
         (CommandId::Redo, controls[2]),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view
                 .update(cx, |view, cx| view.run_command(command, window, cx));
             window.render_frame(cx);
             assert_eq!(get_handles(h.view.read(cx)).control1, expected);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 
     let field = "property-input-control2_value";
     super::super::properties::show(&h, field, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(field, cx);
         window.press("cmd-a", cx);
         window.input("7.125", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let handles = get_handles(view);

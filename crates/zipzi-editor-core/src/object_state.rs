@@ -194,6 +194,11 @@ impl ObjectStateLayout {
 }
 
 impl ObjectStateIndex {
+    pub(crate) fn hides_artwork(&self) -> bool {
+        self.layout.objects.iter().any(|object| {
+            matches!(object.kind, K::Mesh | K::Offscreen) && !self.state(object).visible()
+        })
+    }
     pub fn state(&self, object: &ObjectRef) -> &ObjectState {
         static EMPTY: ObjectState = ObjectState {
             explicit: ObjectEditorState {

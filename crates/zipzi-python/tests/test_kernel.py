@@ -20,6 +20,8 @@ if native := os.environ.get('ZIPZI_KERNEL_NATIVE'):
 
 sys.path.append(str(Path(__file__).resolve().parent))
 from observation_cases import ObservationCases
+from animation_cases import AnimationCases
+from motion_track_cases import MotionTrackCases
 
 import zipzi
 from zipzi import values as v
@@ -99,11 +101,34 @@ def documented_example(name, arguments):
 
 
 class Values(unittest.TestCase):
-    def test_adaptive_generation_with_an_older_host(self):
+    def test_observation_straight_rgba(self):
+        from io import BytesIO
+        from PIL import Image
+        from zipzi.inspection import straight_rgba
+        pixels = bytes([100, 50, 25, 128, 0, 0, 0, 0, 20, 30, 90, 255])
+        out = BytesIO()
+        Image.frombytes('RGBA', (3, 1), pixels).save(out, format='PNG')
+        png = out.getvalue()
+        decoded = straight_rgba((dict(alpha_mode='premultiplied'), png))
+        self.assertEqual(decoded.tobytes(), bytes([199, 100, 50, 128, 0, 0, 0, 0, 20, 30, 90, 255]))
+        self.assertEqual(straight_rgba((dict(alpha_mode='straight'), png)).tobytes(), pixels)
+        for header in ({'alpha_mode': 'invalid'}, {}, {'width': 5, 'alpha_mode': 'straight'}):
+            with self.assertRaises(ValueError):
+                straight_rgba((header, png))
+
+    def test_clip_selection_wire_distinguishes_full_and_empty(self):
+        clip = v.SampleInputClip(clip='motion', unit=v.MotionTimeUnit.FRAMES, times=(0,))
+        self.assertNotIn('selection', clip.to_wire())
+        empty = v.ClipSelection(mode=v.ClipSelectionMode.ONLY, items=())
+        filtered = replace(clip, selection=empty)
+        self.assertEqual(filtered.to_wire()['selection'], {'mode': 'only', 'items': []})
+        self.assertEqual(v.SampleInput.from_wire(filtered.to_wire()), filtered)
+
+    def test_adaptive_generation_requires_host_capability(self):
         from unittest.mock import Mock
         from zipzi._kernel import Runtime
 
-        backend = Mock(connection_info={"capabilities": []})
+        backend = Mock(connection_info={"capabilities": ["editor_mesh_generate"]})
         runtime = Runtime(backend)
         with self.assertRaises(zipzi.SdkFailure) as error:
             runtime.generate_mesh(1, 1, alpha=b'x')
@@ -260,24 +285,30 @@ class Values(unittest.TestCase):
         command = v.CommandRename(target=v.ObjectAddress(kind=v.ObjectKind.PARAMETER, id=identity), name='Angle')
         self.assertIn(identity, repr(command))
 
-    def test_disabled_diagnostics_are_omitted_for_older_v4_hosts(self):
+    def test_optional_observation_fields_roundtrip(self):
         pose = v.SampleInputParameters(values=({},))
         request = v.SampleRequest(input=pose)
         view = v.ObservationView(width=16, height=16, roi=(0, 0, 1, 1))
-        self.assertEqual(set(request.to_wire()), {"input", "queries", "quality"})
-        self.assertEqual(set(view.to_wire()), {"width", "height", "roi", "padding_model",
-                                               "texture_policy", "topology", "quality"})
+        for value, fields in [(request, ("function_target", "skin_weights", "bones")),
+                              (view, ("diagnostics", "skin_weights", "bones"))]:
+            for field in fields:
+                self.assertIsNone(value.to_wire()[field])
         self.assertEqual(v.SampleRequest.from_wire(request.to_wire()), request)
         self.assertEqual(v.ObservationView.from_wire(view.to_wire()), view)
         self.assertIn("bones", replace(request, bones=v.BoneSelection()).to_wire())
+        self.assertEqual(replace(request, function_target="strand").to_wire()["function_target"], "strand")
         self.assertIn("diagnostics", replace(view, diagnostics=v.ObservationDiagnostics()).to_wire())
 
-    def test_skeletal_timed_track_id_defaults_roundtrip(self):
-        track = v.SkeletalKeyTrackPhysicsResetKey(keys=(v.PhysicsResetKey(time=0.25),))
-        channels = v.SkeletalChannels(scalars=(), attachments=(), physics_resets={'spring': track})
-        self.assertEqual((track.id, track.keys[0].id), ('', ''))
-        self.assertEqual(channels.draw_order.keys, ())
-        self.assertEqual(v.SkeletalChannels.from_wire(channels.to_wire()), channels)
+    def test_timed_track_roundtrip(self):
+        track = v.TrackData(
+            id=str(uuid4()), binding=v.TrackBindingPhysicsReset(constraint="spring"),
+            content=v.TrackContentPhysicsReset(keys=(v.PhysicsResetKey(time=0.25),)),
+            extensions={},
+        )
+        self.assertEqual(track.content.keys[0].id, "")
+        self.assertEqual(v.TrackData.from_wire(track.to_wire()), track)
+        empty = replace(track, binding=v.TrackBindingDrawOrder(), content=v.TrackContentDrawOrder(keys=()))
+        self.assertEqual(v.TrackData.from_wire(empty.to_wire()), empty)
 
     def test_snapshot_records_decode_values_and_reject_non_object_queries(self):
         source = v.QuerySourcePublished(value=v.Version(session=str(uuid4()), generation=0, revision=0))
@@ -302,7 +333,143 @@ class Values(unittest.TestCase):
         with self.assertRaises(TypeError): v.Version(session=str(uuid4()),generation=True,revision=0)
 
 
-class Lifecycle(ObservationCases):
+class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
+    def test_channel_setup_and_blob_reads(self):
+        channel = v.ConstraintChannel.BEND_POSITIVE
+        constraint = v.RigConstraint(id="aim", name="Aim", target="root", bones=("arm",),
+            kind=v.ConstraintKindIk(scale_y=v.ScaleYMode.NONE), globals=(channel,),
+            setup={"bend_positive": 1.0}, skin_required=False)
+        self.assertEqual(constraint.setup[channel], 1.0)
+        wire = constraint.to_wire()
+        self.assertEqual(wire["setup"], {"bendPositive": 1.0})
+        self.assertEqual(wire["globals"], ["bendPositive"])
+        self.assertEqual(v.RigConstraint.from_wire(wire), constraint)
+        with self.factory() as runtime, runtime.blob(2**20 + 3) as blob:
+            block = bytes(2**20)
+            blob.append(0, block)
+            blob.append(len(block), b"end")
+            blob.seal()
+            self.assertEqual(len(blob), len(block) + 3)
+            self.assertEqual(blob.read(), block + b"end")
+            self.assertEqual(blob.read(1, len(blob)), block[1:] + b"end")
+            self.assertEqual(blob.read(len(block), 99), b"end")
+            self.assertEqual(blob.read(len(blob)), b"")
+            self.assertEqual(blob.read(len(blob) + 7), b"")
+            with self.assertRaises(ValueError):
+                blob.read(-1)
+
+    def test_batch_curve_edits(self):
+        from animation_cases import scene
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            model = scene(session)
+            bone = model.bones["Head"].id
+            clip = str(uuid4())
+            scope = dict(clip=clip, bone=bone)
+            with session.draft() as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditCreate(id=clip, name="Dense",
+                    registration_id=str(uuid4()), destination=v.MotionContainerRoot())))
+                scope["draft"] = draft
+                exec(installed_example("animation.md", "batch-curve-edits"), scope)
+            def read():
+                address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip)
+                return session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)[0]
+            self.assertEqual(len(scope["results"]), 5)
+            before = read()
+            track, = before.tracks
+            self.assertEqual(track.id, scope["track_id"])
+            self.assertEqual(track.binding.key.bone, bone)
+            self.assertEqual((track.content.initial.time, track.content.initial.value), (0, 0))
+            segment, = track.content.segments
+            self.assertEqual((segment.end.time, segment.end.value), (1, 20))
+            self.assertEqual((segment.curve.control1, segment.curve.control2), (
+                v.MotionPoint(time=.25, value=2), v.MotionPoint(time=.75, value=18)))
+            end = scope["end"]
+
+            def handles(x):
+                return tuple(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditBezierHandle(
+                    end=end, handle=h, point=v.MotionPoint(time=t, value=y)))
+                    for h, t, y in ((v.MotionBezierHandle.CONTROL1, .25, 6),
+                                    (v.MotionBezierHandle.CONTROL2, x, 16)))
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(*handles(4))
+            self.assertEqual(read(), before)
+            with session.draft() as draft:
+                self.assertEqual(len(draft.apply(*handles(.75))), 2)
+            current = read().tracks[0]
+            curve = current.content.segments[0].curve
+            self.assertEqual([curve.control1.value, curve.control2.value], [6, 16])
+            session.undo()
+            self.assertEqual(read(), before)
+
+    def test_hidden_slot_and_relative_drawing(self):
+        part, bone, slot, first, second, left, right, skin, art = (str(uuid4()) for _ in range(9))
+        choices = (v.Placeholder(id=first, name="Open"), v.Placeholder(id=second, name="Closed"))
+        create = v.RigEditCreateSlot(id=slot, name="Eyes", bone=bone, placeholders=choices)
+        def move(key, anchor, after):
+            return v.CommandRig(edit=v.RigEditMoveDrawing(id=key, anchor=anchor, after=after))
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            def read(kind, key, cls):
+                address = v.ObjectAddress(kind=kind, id=key)
+                return session.query(v.QueryObjects(addresses=(address,))).records(cls)[0]
+            with session.draft() as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name="Actor", parent_id="", enabled=True, draw_order=0)),
+                    v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
+                        id=bone, name="Head", length=1, inherit=v.Inherit.NORMAL,
+                        setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
+                    *(v.CommandScene(edit=v.SceneEditCreate(id=k, name=k, object=v.SceneCreateMesh(), part_id=part))
+                      for k in (left, right, art)),
+                    v.CommandRig(edit=create),
+                    v.CommandRig(edit=v.RigEditCreateSkin(id=skin, name="Face")),
+                    v.CommandRig(edit=v.RigEditSetSkinMapping(skin=skin, slot=slot, placeholder=second,
+                        target=v.SkinMappingTargetMesh(value=art))),
+                    move(slot, left, True))
+            record = read(v.ObjectKind.SLOT, slot, v.Slot)
+            self.assertIsNone(record.setup_placeholder_id)
+            self.assertEqual(record.placeholders, choices)
+            self.assertEqual(record.draw_order, 1)
+            self.assertEqual(read(v.ObjectKind.MESH, right, v.Mesh).draw_order, 2)
+            with session.draft() as draft:
+                draft.apply(move(right, slot, False))
+            self.assertLess(read(v.ObjectKind.MESH, right, v.Mesh).draw_order, record.draw_order)
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(move(slot, art, True))
+            with self.assertRaises(zipzi.SdkFailure), session.draft() as draft:
+                draft.apply(v.CommandRig(edit=replace(create, id=str(uuid4()), placeholders=(choices[0], choices[0]))))
+            with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                draft.apply(v.CommandRig(edit=replace(create, id=str(uuid4()), setup_placeholder_id=str(uuid4()))))
+            self.assertEqual(failure.exception.code, "MISSING_SLOT_PLACEHOLDER")
+
+    def test_documented_animation_authoring(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            for ending in ("retime", "saved-key"):
+                s = runtime.sessions.create()
+                scope = dict(session=s, folder=Path(directory))
+                for page, example in [
+                    ("functions", "small-actor"), ("functions", "shared-turn"),
+                    ("functions", "parameter-easing"),
+                    ("functions", "native-amount"),
+                    ("guide", "inventory"), ("guide", "function-inventory"),
+                    ("animation", "discover-switches"), ("animation", "copy-switches"),
+                    ("diagnostics", "explain-turn"),
+                    ("functions" if ending == "retime" else "diagnostics", ending),
+                ]:
+                    with self.subTest(page=page, example=example):
+                        exec(installed_example(page + ".md", example), scope)
+                from zipzi.docs.recipes import inspect_switches, compare_motion
+                self.assertEqual(len(inspect_switches(s.model)), 2)
+                self.assertIsNone(compare_motion(s.model.motions["Listen"], s.model.motions["Listen"], tuple(range(91))))
+                s.close(discard_modified=True)
+            if self.factory is zipzi.local:
+                with patch.object(sys, "argv", ["inspect.py", str(scope["changed"])]):
+                    exec(installed_example("getting-started.md", "existing-project"), {})
+        self.assertIn("diagnostics.md", zipzi.describe("animation.Pose.explain").format())
+        self.assertNotIn("Steps[", zipzi.describe("animation.Pose.sample").signature)
+
     factory = staticmethod(zipzi.local)
 
     def test_spine_preflight_reads_published_and_draft_without_writing(self):
@@ -328,6 +495,7 @@ class Lifecycle(ObservationCases):
                 issues = {issue.code:issue for issue in blocked.issues}
                 self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].details["boundary_count"],2)
                 self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].object_name, "Ring")
+                self.assertIn("spine_compatible=True", issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].suggestion)
                 self.assertIn("SPINE_MISSING_IMAGE", issues)
                 self.assertIn("skipped", [s.status for s in blocked.stages])
                 self.assertEqual(
@@ -352,6 +520,105 @@ class Lifecycle(ObservationCases):
                 job.blob = lambda: self.fail("close() must not download the preflight blob")  # type: ignore[method-assign]
             finally:
                 job.close()
+
+    def test_bone_presets_and_spine_baking(self):
+        import json
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            def read():
+                return session.query(query).records(v.MotionClip)[0]
+            track, = read().tracks
+            start = v.MotionKeyRef(track_id=track.id, key_id=track.content.initial.id)
+            end = v.MotionKeyRef(track_id=track.id, key_id=track.content.segments[0].end.id)
+            def command(edit):
+                return v.CommandMotionCurve(clip=clip, edit=edit)
+            preset = v.MotionEasingPreset.EASE_IN_OUT
+            report = v.MotionIntervalReport.from_wire(session.query(v.QueryMotionIntervals(
+                clip=clip, keys=(start,), action=v.MotionIntervalActionEasingPreset(preset=preset))).value)
+            self.assertIsNone(report.batch_error)
+            self.assertIsNone(report.intervals[0].error)
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditEasingPreset(keys=(start,), preset=preset)))
+            curve = read().tracks[0].content.segments[0].curve
+            self.assertIsInstance(curve, v.MotionCurveUniformCubic)
+            self.assertAlmostEqual(curve.control1.time, .21)
+            self.assertAlmostEqual(curve.control2.time, .29)
+            self.assertEqual((curve.control1.value, curve.control2.value), (0., 1.))
+            session.undo()
+            self.assertEqual(read().tracks[0], track)
+            session.redo()
+            root = Path(folder).resolve()
+            with session.save(root/'preset.zipzi') as job:
+                job.wait()
+            with session.open(root/'preset.zipzi') as job:
+                job.wait()
+            self.assertEqual(read().tracks[0].content.segments[0].curve, curve)
+            with session.export(root/'strict', v.ExportFormat.SPINE) as job:
+                job.wait()
+            before = session.source
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditInterpolation(keys=(start,), kind=v.MotionInterpolation.BEZIER)),
+                            command(v.MotionCurveEditBezierHandle(end=end, handle=v.MotionBezierHandle.CONTROL1,
+                                point=v.MotionPoint(time=.1, value=.9))))
+                src = v.QuerySourceDraft(value=draft.source)
+                with session.preflight_export(v.ExportFormat.SPINE, source=src) as job:
+                    issues = {i.code: i for i in job.wait().issues}
+                    self.assertIn('bake=True', issues['SPINE_ENCODING'].suggestion)
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    with session.export(root/'blocked', v.ExportFormat.SPINE, source=src) as job:
+                        job.wait()
+                self.assertEqual(failure.exception.code, 'SPINE_NOT_REPRESENTABLE')
+                self.assertFalse((root/'blocked').exists())
+                with session.preflight_export(v.ExportFormat.SPINE, source=src, bake=True) as job:
+                    self.assertEqual(job.wait().decision, 'ready')
+                with session.export(root/'baked', v.ExportFormat.SPINE, source=src, bake=True) as job:
+                    job.wait()
+                baked = json.loads((root/'baked'/'skeleton.json').read_text())
+                self.assertTrue(baked['animations'])
+                draft.cancel()
+            self.assertEqual(before, session.source)
+            with self.assertRaises(ValueError):
+                session.export(root/'wrong', v.ExportFormat.RUNTIME, bake=True)
+
+    def test_restricted_bone_handles_accept_queried_times(self):
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+            def read():
+                return session.query(query).records(v.MotionClip)[0]
+            motion = read()
+            track, = motion.tracks
+            start = v.MotionKeyRef(track_id=track.id, key_id=track.content.initial.id)
+            end = v.MotionKeyRef(track_id=track.id, key_id=track.content.segments[0].end.id)
+            def command(edit):
+                return v.CommandMotionCurve(clip=clip, edit=edit)
+            with session.draft() as draft:
+                draft.apply(v.CommandPutMotion(value=replace(motion, restricted_beziers=True)),
+                    command(v.MotionCurveEditMoveKeys(value=(v.MotionKeyMove(
+                        key=end, point=v.MotionPoint(time=.3, value=1.)),))),
+                    command(v.MotionCurveEditInterpolation(keys=(start,), kind=v.MotionInterpolation.BEZIER)))
+            segment = read().tracks[0].content.segments[0]
+            handle = segment.curve.control1
+            def change(point):
+                with session.draft() as draft:
+                    draft.apply(command(v.MotionCurveEditBezierHandle(end=end,
+                        handle=v.MotionBezierHandle.CONTROL1, point=point)))
+            change(replace(handle, value=.75))
+            self.assertEqual(read().tracks[0].content.segments[0].curve.control1, replace(handle, value=.75))
+            with self.assertRaises(zipzi.SdkFailure) as error:
+                change(replace(handle, time=.11))
+            self.assertEqual(error.exception.code, 'RESTRICTED_BEZIER_TIME')
+            with session.draft() as draft:
+                draft.apply(command(v.MotionCurveEditEasingPreset(keys=(start,), preset=v.MotionEasingPreset.EASE)))
+            self.assertTrue(read().restricted_beziers)
+            self.assertIsInstance(read().tracks[0].content.segments[0].curve, v.MotionCurveUniformCubic)
 
     def test_documented_bone_curve_changes_only_the_candidate_until_published(self):
         from zipzi.docs import recipes
@@ -545,6 +812,7 @@ class Lifecycle(ObservationCases):
         from zipzi.docs.recipes import observation_packets, read_all
 
         part, upper, arm, wrist, root, tip, slot, placeholder, bend, first, last = (str(uuid4()) for _ in range(11))
+        controls = str(uuid4())
         rest = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
         wrist_setup = replace(rest, x=5)
         def bone(identity, setup, parent=None):
@@ -562,7 +830,10 @@ class Lifecycle(ObservationCases):
                     v.CommandCreateAsset(id=asset, name='White artwork'),
                     v.CommandCreatePart(value=v.Part(id=part, runtime_id=part, name='Actor', parent_id='',
                                                      enabled=True, draw_order=0)),
-                    *(v.CommandCreateBone(part_id=v.PartId(value=part), bone=b) for b in (
+                    v.CommandCreatePart(value=v.Part(id=controls, runtime_id=controls, name='Controls',
+                                                     parent_id='', enabled=True, draw_order=0)),
+                    *(v.CommandCreateBone(part_id=v.PartId(value=controls if b.id in (wrist, tip) else part),
+                                          bone=b) for b in (
                         bone(upper, replace(rest, x=8, y=4, rotation=35, scale_x=-2, scale_y=0.7)), forearm,
                         bone(wrist, wrist_setup, arm), bone(root, replace(rest, x=2, y=3)), tip_bone)),
                     v.CommandCreateParameter(spec=v.ParameterCreateSpec(id=bend, name='Bend', minimum=0,
@@ -573,7 +844,7 @@ class Lifecycle(ObservationCases):
                         track=v.SceneTrackBone(target_id=wrist, keyforms=(
                             v.BoneKeyform(samples=(first,), local=wrist_setup),
                             v.BoneKeyform(samples=(last,), local=replace(wrist_setup, y=4, rotation=70)))))),
-                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholders=(v.Placeholder(id=placeholder, name='Blade'),), setup_placeholder_id=placeholder)),
                     v.CommandRig(edit=v.RigEditSetSlotDrawOrder(slot=slot, value=12)),
                 )
                 with runtime.blob(4) as upload:
@@ -629,6 +900,7 @@ class Lifecycle(ObservationCases):
             self.assertEqual(meshes(), original)
             exec(installed_example('skinning.md', 'bind-sword-and-hair'), scope)
             bound = meshes()
+            self.assertEqual([m.part_id for m in bound], [part] * 3)
             self.assertEqual([m.parent_id for m in bound], [v.SpaceParentIdBone(value=wrist)] * 2 + [None])
             self.assertEqual(drawing(), relations)
             after = positions(frame(reference))
@@ -691,7 +963,7 @@ class Lifecycle(ObservationCases):
             edges = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
             session = runtime.sessions.create()
             before = session.info()
-            self.assertIn('editor_mesh_generate', runtime.capabilities())
+            self.assertNotIn('editor_mesh_generate', runtime.capabilities())
             for edge_mode in ('single', 'double', 'triple'):
                 self.assertTrue(runtime.generate_mesh(64, 64, alpha=alpha,
                     settings=settings, edge_mode=edge_mode).triangles)
@@ -754,7 +1026,7 @@ class Lifecycle(ObservationCases):
             lo, _, hi, _ = original.base_positions
             for uv, point in zip(saved.uvs, saved.base_positions, strict=True):
                 self.assertAlmostEqual(point.x, lo.x + (hi.x - lo.x) * uv.x, places=5)
-                self.assertAlmostEqual(point.y, lo.y + (hi.y - lo.y) * uv.y, places=5)
+                self.assertAlmostEqual(point.y, lo.y + (hi.y - lo.y) * (1.0 - uv.y), places=5)
             self.assertEqual(session.info()['history']['undo_steps'], 1)
             session.undo()
             self.assertEqual(session.query(scope['query']).records(v.Mesh), (original,))
@@ -793,7 +1065,7 @@ class Lifecycle(ObservationCases):
             x0, y0, x1, y1 = info['base_bounds']
             for uv, point in zip(layer.uvs, layer.base_positions, strict=True):
                 self.assertAlmostEqual(point.x, x0 - 1 + (x1 - x0 + 2) * uv.x, places=5)
-                self.assertAlmostEqual(point.y, y0 - 1 + (y1 - y0 + 2) * uv.y, places=5)
+                self.assertAlmostEqual(point.y, y0 - 1 + (y1 - y0 + 2) * (1.0 - uv.y), places=5)
             self.assertLess(min(p.x for p in layer.base_positions), x0)
             self.assertGreater(max(p.x for p in layer.base_positions), x1)
             with session.image_blob(layer.texture_asset_id.object_id, source=session.source) as image:
@@ -832,10 +1104,10 @@ class Lifecycle(ObservationCases):
                 job.wait()
             row = session.query(v.QueryMeshSummaries(offset=0, limit=1)).value['records'][0]['value']
             mesh, asset = row['id'], row['texture_asset_id']['object_id']
-            bones = tuple(str(uuid4()) for _ in range(8))
+            bones = tuple(str(uuid4()) for _ in range(32))
             rgba = bytes([255, 20, 30, 255]) * 16
             with session.draft('Rig and outpaint dense layer') as draft:
-                draft.apply(v.CommandRectangleGrid(mesh=mesh, columns=39, rows=39))
+                draft.apply(v.CommandRectangleGrid(mesh=mesh, columns=52, rows=52))
                 for i, bone in enumerate(bones):
                     draft.apply(v.CommandCreateBone(
                         part_id=v.PartId(value=row['part_id']),
@@ -885,6 +1157,15 @@ class Lifecycle(ObservationCases):
                                             uvs=layer.uvs, triangles=layer.triangles))))
             query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=layer.id),))
             path = Path(folder).resolve() / 'ring.zipzi'
+            compatible = psd_layer_remesh(session, layer.id, source=session.source, settings={},
+                                          spine_compatible=True)
+            with session.draft() as draft:
+                draft.apply(compatible)
+                src = v.QuerySourceDraft(value=draft.source)
+                with session.preflight_export(v.ExportFormat.SPINE, source=src) as job:
+                    issues = job.wait().issues
+                    self.assertFalse(any(i.stage == 'mesh_layout' and i.object_id == layer.id for i in issues))
+                draft.cancel()
             for stage in ('full', 'interior'):
                 command = psd_layer_remesh(session, layer.id, source=session.source, stage=stage,
                     settings=dict(fill_algorithm='simple_triangles', edge_spacing=6, interior_spacing=10))
@@ -918,6 +1199,10 @@ class Lifecycle(ObservationCases):
                 self.assertTrue(covered(17, 64))
                 self.assertTrue(covered(108, 64))
                 self.assertFalse(covered(94, 64))
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    psd_layer_remesh(session, layer.id, source=session.source, stage='interior',
+                                     settings={}, spine_compatible=True)
+                self.assertEqual(failure.exception.code, 'MESH_GENERATION_FAILED')
 
     def test_interior_remesh_keeps_animated_vertices(self):
         import json
@@ -1207,7 +1492,7 @@ class Lifecycle(ObservationCases):
             self.assertEqual(record().base_positions, original.base_positions)
             for old, new in zip(original.uvs, record().uvs, strict=True):
                 self.assertAlmostEqual(new.x, (old.x + 1) / 4)
-                self.assertAlmostEqual(new.y, old.y / 3)
+                self.assertAlmostEqual(new.y, (old.y + 2) / 3)
             padded = record()
             session.undo()
             self.assertEqual((record(), pixels()), (original, bytes([255]) * 4))
@@ -1337,7 +1622,7 @@ class Lifecycle(ObservationCases):
             with session.draft() as draft:
                 draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:6]))
                 draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, name='Switcher',
-                    bone=case['setup'][1]['bone']['id'], placeholder=placeholder)),
+                    bone=case['setup'][1]['bone']['id'], placeholders=(v.Placeholder(id=placeholder, name='Switcher'),), setup_placeholder_id=placeholder)),
                     v.CommandCreateMeshUnder(under=v.ObjectAddress(kind=v.ObjectKind.SLOT, id=slot),
                         spec=v.MeshCreateSpec(id=right, name='Inactive endpoint', geometry=geometry)),
                     v.CommandBindMatchedGlueVertices(mesh_a=left, mesh_b=right,
@@ -1371,8 +1656,9 @@ class Lifecycle(ObservationCases):
             session = runtime.sessions.create()
             with session.draft() as draft:
                 draft.apply(*(v.Command.from_wire(c) for c in case['setup'][:3]))
+                choice = v.Placeholder(id=str(uuid4()), name='Control slot')
                 draft.apply(v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=owner,
-                    name='Control slot', placeholder=str(uuid4()))))
+                    name='Control slot', placeholders=(choice,), setup_placeholder_id=choice.id)))
                 for identity, weight in ((active, 1), (zero, 0)):
                     influences = tuple(v.MeshSkinInfluence(id=i, bind=v.BoneInfluence(
                         bone_id=bone, local=point, weight=w))
@@ -1393,6 +1679,27 @@ class Lifecycle(ObservationCases):
             paths = session.query(v.QueryParameterInfluences(parameter=parameter, offset=0, limit=32)).value
             self.assertEqual({p['nodes'][-1]['id'] for p in paths['paths']}, {driver, active})
 
+    def test_put_mesh_protects_sequence_table(self):
+        fixture = ROOT / 'fixtures/spine_compat/dating/sequence.json'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(fixture, v.ImportFormat.SPINE) as job:
+                job.wait()
+            model = session.model
+            track, = model.motions['seq'].tracks
+            mesh = model.meshes.by_id(track.target_id).record()
+            table = mesh.sequence
+            for change in (None, replace(table, frames=table.frames[::-1]), replace(table, setup=1)):
+                with (
+                    self.assertRaisesRegex(zipzi.SdkFailure, 'READ_ONLY_SEQUENCE'),
+                    session.draft() as draft,
+                ):
+                    draft.apply(v.CommandPutMesh(value=replace(mesh, sequence=change)))
+                self.assertEqual(session.model.source, model.source)
+            with session.draft() as draft:
+                draft.apply(v.CommandPutMesh(value=replace(mesh, name='Renamed')))
+            self.assertEqual(session.model.meshes['Renamed'].record().sequence, table)
+
     def test_skeletal_constraint_authoring_and_key_identity(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
         with self.factory() as runtime:
@@ -1405,7 +1712,7 @@ class Lifecycle(ObservationCases):
 
             def channels():
                 motion, = records(v.ObjectKind.MOTION, v.MotionClip)
-                return motion.skeletal.channels
+                return motion.tracks
 
             source, = records(v.ObjectKind.SKELETAL_CONSTRAINT, v.RigConstraint)
             motion, = records(v.ObjectKind.MOTION, v.MotionClip)
@@ -1426,16 +1733,863 @@ class Lifecycle(ObservationCases):
                     v.CommandMotionCurve(clip=motion.id, edit=replace(reset,
                         track_id=str(uuid4()), key_id=str(uuid4()))))
             keyed = channels()
-            track, = (t for t in keyed.scalars if t.target == clone.id)
-            self.assertEqual((track.id, track.initial_key_id, track.curve.initial.value),
+            track, = (t for t in keyed if isinstance(t.binding, v.TrackBindingProperty) and t.binding.key == v.PropertyKeyConstraint(constraint=clone.id, channel=write.channel))
+            self.assertEqual((track.id, track.content.initial.id, track.content.initial.value),
                              (write.track_id, write.key_id, 0.75))
-            resets = keyed.physics_resets[clone.id]
-            self.assertEqual((resets.id, [key.id for key in resets.keys]), (reset.track_id, [reset.key_id]))
+            resets, = (t for t in keyed if t.binding == v.TrackBindingPhysicsReset(constraint=clone.id))
+            self.assertEqual((resets.id, [key.id for key in resets.content.keys]), (reset.track_id, [reset.key_id]))
             with session.draft('Remove the constraint and its keys') as draft:
                 draft.apply(v.CommandRig(edit=v.RigEditRemoveConstraint(id=clone.id, remove_references=True)))
-            self.assertEqual(channels(), motion.skeletal.channels)
+            self.assertEqual(channels(), motion.tracks)
             session.undo()
             self.assertEqual(channels(), keyed)
+
+    def test_nested_functions_read_draft_edit_undo_and_reopen(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/calls/blink-v53.zipzi') as job:
+                job.wait(timeout=15)
+            catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            names = {r['name']: r['definition'] for r in catalog}
+            happy = names['Happy']
+            detail = session.query(v.QueryFunctionDefinition(definition=happy)).value
+            calls = {c['id']: c for c in detail['body']['calls']}
+            self.assertEqual(calls['blink']['function_id'], names['Blink'])
+            pace = calls[calls['blink']['arguments']['time']['call_id']]['function_id']
+            query = v.QueryFunctionSamples(definition=happy, inputs={'time': 48 / 30}, outputs=())
+
+            def lid(reader, q=query):
+                rotation, = [a for a in reader.query(q).value.values()
+                             if a['value'].get('unit') == 'degrees']
+                self.assertEqual(rotation['path'][0], 'blink')
+                return rotation['value']['value']
+
+            self.assertAlmostEqual(lid(session), 18)
+            key = v.FunctionEditArgumentKey(owner=happy, call='blink', port='time',
+                axis='time', curve=pace, create=False, coordinate=48 / 30, value=5 / 30)
+            with session.draft('Change one pace key') as draft:
+                draft.apply(v.CommandFunction(edits=(key,)))
+                self.assertAlmostEqual(lid(draft), 9)
+            self.assertAlmostEqual(lid(session), 9)
+            self.assertAlmostEqual(lid(session, replace(query, definition=names['Idle'],
+                                                       inputs={'time': 20 / 30})), 18)
+            session.undo()
+            self.assertAlmostEqual(lid(session), 18)
+            session.redo()
+            before = session.version
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.draft() as draft:
+                    draft.apply(v.CommandFunction(edits=(key, replace(key, value=0))))
+            self.assertEqual(session.version, before)
+            path = Path(folder) / 'nested.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertAlmostEqual(lid(session), 9)
+
+    def test_function_sources_and_repeated_activation_trace(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        import shutil
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'hair.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function/playback/hair-v53.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            mesh = '00000000-0000-4000-8000-000000000002'
+            query = v.QueryFunctionSources(object=mesh)
+            sources = session.query(query).value
+            self.assertEqual([r['kind'] for r in sources],
+                             ['shape'] * 10 + ['physics_output', 'physics_input', 'motion', 'expression'])
+            self.assertCountEqual((s['property']['kind'] for s in sources[1:10]),
+                                  ['mesh_appearance'] * 7 + ['mesh_geometry', 'mesh_order'])
+            binding = sources[0]['record']
+            readers = session.query(v.QueryFunctionTableReaders(binding=binding)).value
+            self.assertCountEqual([a['id'] for a in readers], [s['record'] for s in sources[:10]])
+            single, = session.query(v.QueryFunctionTableReaders(
+                binding=binding, output='opacity')).value
+            self.assertEqual(single['target']['key']['channel'], 'opacity')
+            output, physics_input, motion_source, expression = sources[10:]
+            motion, add = motion_source['owner'], expression['owner']
+            catalog = session.query(v.QueryFunctionProperties(
+                motion=motion, offset=0, limit=256)).value
+            opacity = next(r for r in catalog['records'] if r['key'] == {
+                'kind': 'mesh_appearance', 'mesh': mesh, 'channel': 'opacity'})
+            self.assertEqual(opacity['contribution'], 'offset')
+            self.assertEqual(opacity['unit'], 'ratio')
+            self.assertEqual(opacity['neutral'], 0.)
+            sample = v.SampleRequest(function_target=mesh, input=v.SampleInputAnimation(
+                times=(1., 1.6, 1.), motions=((motion, 0.), (motion, 2.4)),
+                expressions=((add, .2), (add, 1.5)), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            traces = [f['function_trace'] for f in frames]
+            self.assertEqual(traces[0]['contributions'], traces[2]['contributions'])
+            self.assertEqual(traces[0]['states'], traces[2]['states'])
+            state, = traces[0]['states']
+            self.assertEqual(state['steps'], 60)
+            self.assertGreater(state['integrations'], 0)
+            self.assertEqual(state['address']['path'], [output['owner']])
+            self.assertEqual(state['address']['instance'], output['instance'])
+            rows = [r for r in traces[1]['contributions'] if sources[r['source']] == expression]
+            self.assertEqual([r['activation'] for r in rows], [0, 1])
+            self.assertAlmostEqual(rows[0]['value'], .2)
+            cursor_binding = v.CursorPreviewBinding(axis=v.CursorPreviewAxis.RIGHT_X,
+                influence_percent=50., reversed=True)
+            with session.draft('Configure test drag') as draft:
+                draft.apply(v.CommandEditorState(value=v.EditorState(
+                    cursor_preview_bindings={expression['target']: cursor_binding})))
+                cursor, = [s for s in draft.query(query).value if s['kind'] == 'cursor']
+                drag = v.QueryFunctionSamples(definition=cursor['instance'],
+                    inputs={'axis': -.8}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(drag).value['value']['value']['value'], .4)
+            self.assertAlmostEqual(session.query(drag).value['value']['value']['value'], .4)
+            session.undo()
+            with session.draft('Configure interactive breathing') as draft:
+                draft.apply(v.CommandEditorState(value=v.EditorState(
+                    breath_preview_parameters=(expression['target'],))))
+                breath, = [s for s in draft.query(query).value if s['kind'] == 'breath']
+                wave = v.QueryFunctionSamples(definition=breath['instance'],
+                    inputs={'time': 0.}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(wave).value['value']['value']['value'], .25)
+            self.assertAlmostEqual(session.query(wave).value['value']['value']['value'], .25)
+            session.undo()
+            member = v.ReferenceEntryModelTargetRef(id=str(uuid4()),
+                target=v.ModelTargetRefResolved(object_id=expression['target']))
+            group = v.ModelParameterGroup(id=str(uuid4()), name='EyeBlink', parameters=(member,))
+            with session.draft('Bind a model effect') as draft:
+                draft.apply(v.CommandModelSettings(value=v.Model3Settings(groups=(group,), extensions={})))
+                mapping, = [s for s in draft.query(query).value if s['kind'] == 'motion_effect']
+                self.assertEqual(mapping['record'], member.id)
+                auto, = [s for s in draft.query(query).value if s['kind'] == 'auto_eye_blink']
+                self.assertEqual(auto['record'], member.id)
+
+                def check_blink(reader):
+                    detail = reader.query(v.QueryFunctionDefinition(definition=auto['instance'])).value
+                    self.assertEqual(detail['session_outputs'], ('value',))
+                    for outputs in ((), detail['session_outputs']):
+                        with self.assertRaises(zipzi.SdkFailure) as error:
+                            reader.query(v.QueryFunctionSamples(definition=auto['instance'],
+                                inputs={}, outputs=outputs))
+                        self.assertEqual(error.exception.code, 'FUNCTION_SESSION_REQUIRED')
+                    instance = reader.query(v.QueryFunctionInstance(instance=auto['instance'])).value
+                    self.assertEqual(instance['binding']['phase'], 'auto_eye_blink')
+
+                check_blink(draft)
+                generator = draft.query(v.QueryFunctionDefinition(definition=auto['definition'])).value
+                self.assertEqual(generator['body']['max_wait'], 7.)
+                mix = v.QueryFunctionSamples(definition=mapping['instance'],
+                    inputs={'base': .8, 'effect': .5}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(mix).value['value']['value']['value'], .4)
+            check_blink(session)
+            self.assertAlmostEqual(session.query(mix).value['value']['value']['value'], .4)
+            session.undo()
+            self.assertEqual(session.query(query).value, sources)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            pose = next(r['definition'] for r in roots if r['definition'].startswith('pose/'))
+            detail = session.query(v.QueryFunctionDefinition(definition=pose)).value
+            instance = session.query(v.QueryFunctionInstance(instance=pose)).value
+            self.assertEqual(instance['binding']['phase'], 'pose')
+            self.assertTrue(all(d['parameter'] is None for d in instance['drivers'].values()))
+            group, = detail['body']['calls']
+            query_group = v.QueryFunctionDefinition(definition=group['function_id'])
+
+            def pose_order(reader):
+                return tuple(e['id'] for e in reader.query(query_group).value['body']['entries'])
+
+            first, second = pose_order(session)
+            with session.draft('Reorder pose entries') as draft:
+                draft.apply(v.CommandPose(edit=v.PoseEditMove(ids=(second,), before=first,
+                    destination=v.PoseCollectionEntries(group_id=group['id']))))
+                self.assertEqual(pose_order(draft), (second, first))
+            self.assertEqual(pose_order(session), (second, first))
+            session.undo()
+            self.assertEqual(pose_order(session), (first, second))
+            physics = session.query(v.QueryFunctionInstance(instance=output['instance'])).value
+            signature = session.query(v.QueryFunctionDefinition(definition=physics['definition'])).value
+            self.assertEqual(physics['binding']['phase'], 'physics')
+            self.assertIn(output['record'], signature['session_outputs'])
+            self.assertEqual(physics['drivers'][physics_input['record']]['source']['parameter_id'],
+                             expression['target'])
+            rig = v.QueryFunctionDefinition(definition=output['definition'])
+
+            def mobility(reader):
+                nodes = reader.query(rig).value['body']['nodes']
+                return next(n['mobility'] for n in nodes if n['id'] == output['node'])
+
+            original = mobility(session)
+            changed = .25 if original != .25 else .5
+            patch = v.PhysicsPatch(asset_id=physics['binding']['owner'], asset_changes=(),
+                rig=v.PhysicsRigPatch(group_id=output['owner'], changes=(
+                    v.PhysicsPropertyVertexMobility(id=output['node'], value=changed),)))
+            with session.draft('Edit a particle by node ID') as draft:
+                draft.apply(v.CommandPhysics(edit=v.PhysicsEditPatch(patch=patch)))
+                self.assertAlmostEqual(mobility(draft), changed)
+            self.assertAlmostEqual(mobility(session), changed)
+            session.undo()
+            self.assertEqual(mobility(session), original)
+            source = expression
+            root = source['instance']
+            entry = source['record']
+            self.assertNotEqual(root, add)
+            detail = session.query(v.QueryFunctionDefinition(definition=root)).value
+            self.assertEqual(detail['body']['calls'][0]['function_id'], source['definition'])
+            instance = session.query(v.QueryFunctionInstance(instance=root)).value
+            self.assertEqual(instance['applications'][0]['id'], entry)
+            raw = v.QueryFunctionSamples(definition=root, inputs={}, outputs=(entry,))
+
+            def contribution(reader):
+                result = reader.query(raw).value[entry]
+                self.assertEqual(result['path'], (entry,))
+                return result['value']['value']
+
+            fields = v.ExpressionEntryFields(target=v.ExpressionTargetResolved(
+                parameter_id=source['target']), value=.2, blend=v.ExpressionBlend.ADD)
+            with session.draft('Edit the expression contribution') as draft:
+                self.assertEqual(draft.query(query).value, sources)
+                draft.apply(v.CommandExpression(edit=v.ExpressionEditPatchEntry(
+                    id=entry, expected=fields, fields=replace(fields, value=.4))))
+                self.assertAlmostEqual(contribution(draft), .4)
+            self.assertAlmostEqual(contribution(session), .4)
+            session.undo()
+            self.assertAlmostEqual(contribution(session), .2)
+            session.redo()
+            self.assertAlmostEqual(contribution(session), .4)
+
+    def test_stage_shared_uses_and_activation_curve(self):
+        import shutil
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'strands.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function/playback/strands-v53.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            root = v.QueryFunctionDefinition(definition='physics/00000000-0000-4000-8000-000000000e05')
+
+            def calls(reader):
+                return reader.query(root).value['body']['calls']
+
+            def config(reader):
+                return [reader.query(v.QueryFunctionDefinition(
+                    definition=c['function_id'])).value['body']['nodes'][1]['mobility']
+                    for c in calls(reader)]
+
+            left, right = calls(session)
+            self.assertEqual(left['function_id'], right['function_id'])
+            self.assertNotEqual(left['arguments'], right['arguments'])
+            node = session.query(v.QueryFunctionInstance(instance=root.definition)).value['applications'][2]['target']['mapping']['node_id']
+            prop = v.PhysicsPropertyVertexMobility(id=node, value=.25)
+            detach = v.FunctionEditIndependentPhysics(group=right['id'], changes=(prop,))
+            share = v.FunctionEditSharePhysics(group=right['id'], source=left['id'])
+            start = config(session)
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.draft('Refuse competing edits') as draft:
+                    draft.apply(v.CommandFunction(edits=(share, detach)))
+            self.assertEqual(config(session), start)
+            with session.draft('Fork right and tune') as draft:
+                draft.apply(v.CommandFunction(edits=(detach,)))
+                self.assertEqual(config(draft), [start[0], .25])
+                self.assertEqual(config(session), start)
+            session.undo()
+            self.assertEqual(calls(session), (left, right))
+            session.redo()
+            self.assertEqual(config(session), [start[0], .25])
+            with session.draft('Rejoin') as draft:
+                draft.apply(v.CommandFunction(edits=(share,)))
+            self.assertEqual(calls(session), (left, right))
+            expr = 'expression/00000000-0000-4000-8000-000000000e06'
+            entry = session.query(v.QueryFunctionDefinition(
+                definition=expr)).value['body']['calls'][0]['id']
+            sample = v.QueryFunctionSamples(definition=expr, inputs={'time': 1.}, outputs=(entry,))
+
+            def value(reader):
+                return reader.query(sample).value[entry]['value']['value']
+
+            self.assertAlmostEqual(value(session), .4)
+            segment = v.MotionSegment(end=v.MotionKey(id=str(uuid4()), time=2., value=.8),
+                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff())
+            animated = v.FunctionEditExpressionCurve(entry=entry, fps=30., segments=(segment,))
+            with session.draft('Replace activation curve') as draft:
+                draft.apply(v.CommandFunction(edits=(animated, animated)))
+                self.assertAlmostEqual(value(draft), .5)
+            with session.save() as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(calls(session), (left, right))
+            self.assertAlmostEqual(value(session), .5)
+            with session.draft('Hold first value') as draft:
+                draft.apply(v.CommandFunction(edits=(replace(animated, segments=()),)))
+                fixed = v.QueryFunctionSamples(definition=expr, inputs={}, outputs=(entry,))
+                self.assertAlmostEqual(draft.query(fixed).value[entry]['value']['value'], .2)
+            session.undo()
+            self.assertAlmostEqual(value(session), .5)
+
+    def test_scalar_functions_upgrade_in_memory_and_keep_two_typed_outputs(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/playback/joy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            domain = v.ControlDomain(minimum=0., maximum=1., default_value=0.,
+                                     decimal_places=3, repeat=False)
+            create = v.FunctionEditCreateComposite(id='response', name='Response', inputs=(
+                v.Input(id='x', name='Smile', domain=v.DomainControl(value=domain)),
+                v.Input(id='k', name='Strength', domain=v.DomainWeight())))
+            arg = v.FunctionArgument
+            edits = [create]
+            for port, unit, start, end in [('eye', v.Unit.RATIO, 1., v.FunctionValueConstant(
+                    unit=v.Unit.RATIO, value=.6)), ('cheek', v.Unit.CONTROL, 0.,
+                                                    v.FunctionValueInput(input='x'))]:
+                edits.extend((
+                    v.FunctionEditAddScalarOp(owner='response', id=port, function='mix-'+port,
+                        operation=v.ScalarOpLerp(unit=unit), arguments=(
+                            arg(port='a', value=v.FunctionValueConstant(unit=unit, value=start)),
+                            arg(port='b', value=end),
+                            arg(port='k', value=v.FunctionValueInput(input='k')))),
+                    v.FunctionEditExportOutput(owner='response', id=port, call=port, output='value'),
+                    v.FunctionEditRenameOutput(owner='response', id=port, name=port.title())))
+            command = v.CommandFunction(edits=tuple(edits))
+            path = Path(folder) / 'response.zipzi'
+            sample = v.QueryFunctionSamples(definition='response', inputs={'x': .8, 'k': .5},
+                                            outputs=())
+            with session.draft('Two scalar outputs') as draft:
+                draft.apply(command)
+                result = draft.query(sample).value
+                self.assertAlmostEqual(result['eye']['value']['value'], .8)
+                self.assertAlmostEqual(result['cheek']['value']['value'], .4)
+                detail = draft.query(v.QueryFunctionDefinition(definition='response')).value
+                self.assertEqual(detail['output_names']['eye'], 'Eye')
+                leaf = draft.query(v.QueryFunctionDefinition(definition='mix-eye')).value
+                self.assertEqual(dict(leaf['scalar_inputs']), {'a': 'ratio', 'b': 'ratio', 'k': 'weight'})
+                self.assertEqual(dict(leaf['scalar_outputs']), {'value': 'ratio'})
+                page = v.QueryFunctionConnections(address=v.PropertyAddressArgument(
+                    owner='response', call='eye', port='a'),
+                                                  offset=0, limit=2)
+                options = draft.query(page).value
+                self.assertEqual(options['unit'], 'ratio')
+                self.assertEqual(options['next_offset'], 2)
+                self.assertEqual(options['records'][0]['suggested_mapping']['op'], 'remap')
+                last = draft.query(replace(page, offset=2)).value
+                self.assertIsNone(last['next_offset'])
+                self.assertEqual(last['records'][0]['error']['code'], 'FUNCTION_OUTPUT_CYCLE')
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(sample)
+            session.redo()
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(sample).value, result)
+
+            extract = v.FunctionEditExtractPure(owner='response', definition='shared',
+                                                scope=v.ExtractionScope.SELECTED,
+                                                name='Shared', call='nested', calls=('eye', 'cheek'))
+            with session.draft('Extract both branches') as draft:
+                draft.apply(v.CommandFunction(edits=(extract,)))
+                nested = draft.query(sample).value
+                for port in ('eye', 'cheek'):
+                    self.assertEqual(tuple(nested[port]['path']), ('nested', port))
+                    self.assertEqual(nested[port]['value'], result[port]['value'])
+            session.undo()
+            self.assertEqual(session.query(sample).value, result)
+            session.redo()
+            with session.save() as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(sample).value, nested)
+
+    def test_grid_commands_and_queries_keep_their_public_fields(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/scalar/grid-v53.zipzi') as job:
+                job.wait(timeout=15)
+            mesh = session.query(v.QueryFunctionDefinition(
+                definition='mesh/1d234209-b6fe-4dfe-b2d2-a3b798f93be5')).value['body']
+            self.assertEqual(set(mesh), {'kind', 'sampling', 'axes', 'outputs'})
+            self.assertEqual(mesh['sampling'], 'ordinary')
+            positions = mesh['outputs']['positions']
+            self.assertEqual(len(positions['values'][0]), len(positions['vertex_ids']))
+            self.assertEqual(len(positions['values']), len(mesh['outputs']['opacity']['values']))
+            axis, sample = str(uuid4()), str(uuid4())
+            grid = v.ScalarGrid(unit=v.Unit.WEIGHT, axes=(v.GridAxis(
+                id=axis, samples=(v.BindingSample(id=sample, value=0.),)),),
+                cells=(v.ScalarCell(samples=(sample,), value=.25),))
+            add = v.FunctionEditAddScalarGrid(
+                owner='character', id='probe', function='constant-weight', grid=grid,
+                arguments=(v.FunctionArgument(port=axis, value=v.FunctionValueConstant(
+                    unit=v.Unit.CONTROL, value=0.)),))
+            with session.draft('Create a scalar grid') as draft:
+                draft.apply(v.CommandFunction(edits=(add,)))
+                body = draft.query(v.QueryFunctionDefinition(definition='constant-weight')).value['body']
+                self.assertEqual(set(body), {'kind', 'sampling', 'axes', 'outputs'})
+                self.assertEqual(body['sampling'], 'exact')
+                self.assertEqual(body['axes'][0]['samples'][0]['id'], sample)
+                self.assertEqual(body['outputs']['value']['values'], (.25,))
+
+    def test_scalar_grid_expands_a_slice_and_reopens_by_sample_identity(self):
+        def gid(n):
+            return f'58000000-0000-4000-8000-{n:012}'
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/scalar/grid-v53.zipzi') as job:
+                job.wait(timeout=15)
+            table = v.QueryFunctionDefinition(definition='eye-weight')
+            before = session.query(table).value['body']
+            self.assertEqual(len(before['outputs']['value']['values']), 4)
+            edits = [v.FunctionEditInsertScalarSample(function='eye-weight', axis=gid(n+1),
+                     sample=v.BindingSample(id=gid(n+4), value=0.)) for n in (10, 20)]
+            with session.draft('Add center samples') as draft:
+                draft.apply(v.CommandFunction(edits=tuple(edits)))
+                cells = draft.query(table).value['body']['outputs']['value']['values']
+                self.assertEqual(len(cells), 9)
+                self.assertAlmostEqual(cells[4], .4)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditReorderScalarAxes(
+                    function='eye-weight', axis_ids=(gid(21), gid(11))),)))
+                body = draft.query(table).value['body']
+                self.assertEqual(set(body), {'kind', 'axes', 'sampling', 'outputs'})
+                self.assertEqual([a['id'] for a in body['axes']], [gid(21), gid(11)])
+                self.assertEqual(body['axes'][0]['samples'][0]['id'], gid(22))
+                self.assertEqual(body['axes'][1]['samples'][2]['id'], gid(13))
+                self.assertAlmostEqual(body['outputs']['value']['values'][6], .2)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditSetScalarCell(
+                    function='eye-weight', output='value', samples={gid(11): gid(14), gid(21): gid(24)},
+                    value=.75),)))
+            session.undo()
+            self.assertEqual(session.query(table).value['body'], before)
+            session.redo()
+            path = Path(folder) / 'expanded.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.query(table).value['body']['outputs']['value']['values'][4], .75)
+            with session.draft('Move and delete a slice') as draft:
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditMoveScalarSample(
+                    function='eye-weight', sample_id=gid(14), value=10.),)))
+                body = draft.query(table).value['body']
+                self.assertEqual(body['axes'][1]['samples'][1]['value'], 10.)
+                self.assertEqual(body['outputs']['value']['values'][4], .75)
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditDeleteScalarSample(
+                    function='eye-weight', sample_id=gid(14)),)))
+            cells = session.query(table).value['body']['outputs']['value']['values']
+            self.assertEqual(len(cells), 6)
+            self.assertTrue(all(s['id'] != gid(14) for a in session.query(table).value['body']['axes'] for s in a['samples']))
+
+    def test_stage_upgrade_copy_preserves_original_and_history(self):
+        import shutil
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / "hair.zipzi"
+            output = Path(folder) / "upgraded.zipzi"
+            shutil.copyfile(ROOT / "fixtures/function/playback/hair-v53.zipzi", path)
+            original = path.read_bytes()
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            expr = 'expression/00000000-0000-4000-8000-000000000e06'
+            entry = session.query(v.QueryFunctionDefinition(
+                definition=expr)).value['body']['calls'][0]['id']
+            segment = v.MotionSegment(end=v.MotionKey(id=str(uuid4()), time=2., value=.8),
+                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff())
+            curve = v.FunctionEditExpressionCurve(entry=entry, fps=30., segments=(segment,))
+            sample = v.QueryFunctionSamples(definition=expr, inputs={'time': 1.}, outputs=(entry,))
+            with session.draft('Animate before saving a copy') as draft:
+                draft.apply(v.CommandFunction(edits=(curve,)))
+            version = session.version
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.save_upgrade_copy(path) as job:
+                    job.wait(timeout=15)
+            with session.save_upgrade_copy(output) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.version, version)
+            self.assertEqual(path.read_bytes(), original)
+            session.undo()
+            fixed = replace(sample, inputs={})
+            self.assertAlmostEqual(session.query(fixed).value[entry]['value']['value'], .2)
+            session.redo()
+            self.assertAlmostEqual(session.query(sample).value[entry]['value']['value'], .5)
+            with session.open(output) as job:
+                job.wait(timeout=15)
+            self.assertAlmostEqual(session.query(sample).value[entry]['value']['value'], .5)
+            with session.save() as job:
+                job.wait(timeout=15)
+            import json
+            from zipfile import ZipFile
+            with ZipFile(output) as archive:
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 53)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_slider_step_source_and_consumption(self):
+        import json
+        import shutil
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'slider.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function/playback/slider-v53.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            sliders = [r['definition'] for r in roots if r['definition'].startswith('slider/')]
+            self.assertEqual(len(sliders), 2)
+            details = [session.query(v.QueryFunctionInstance(instance=s)).value for s in sliders]
+            last, = [d for d in details if len(d['applications']) == 1]
+            self.assertEqual(last['binding']['phase'], 'slider')
+            target = last['applications'][0]['target']['key']['bone']
+            sample = v.SampleRequest(function_target=target, input=v.SampleInputAnimation(
+                times=(0., .1, 0.), motions=(), expressions=(), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            for frame in frames:
+                trace = frame['function_trace']
+                first, second = trace['rig']['sliders']
+                self.assertEqual(second['input'], .5)
+                self.assertEqual(second['instance'], last['binding']['instance_id'])
+                self.assertEqual(trace['contributions'][-1]['after'], 15.)
+
+    def test_function_insertion_has_no_implicit_exports_or_presets(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/properties/soften-v53.zipzi') as job:
+                job.wait(timeout=15)
+            child = session.query(v.QueryFunctionDefinition(definition='Soften')).value
+            self.assertEqual(tuple(child['presets']), ())
+            self.assertEqual(dict(child['scalar_outputs']), {'result': 'ratio'})
+            args = tuple(v.FunctionArgument(port=k, value=v.FunctionValueConstant(
+                unit=unit, value=x)) for k, unit, x in (
+                    ('gain', v.Unit.RATIO, 1.4), ('strength', v.Unit.WEIGHT, .5)))
+            with session.draft('Insert, then export') as draft:
+                draft.apply(v.CommandFunction(edits=(
+                    v.FunctionEditCreateComposite(id='caller', name='Caller', inputs=()),
+                    v.FunctionEditAddCall(owner='caller', id='use', function='Soften',
+                                          arguments=args))))
+                query = v.QueryFunctionDefinition(definition='caller')
+                self.assertEqual(tuple(draft.query(query).value['scalar_outputs']), ())
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditExportOutput(
+                    owner='caller', call='use', output='result', id='ratio'),)))
+                sample = v.QueryFunctionSamples(definition='caller', inputs={}, outputs=())
+                self.assertAlmostEqual(draft.query(sample).value['ratio']['value']['value'], 1.2)
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(query)
+
+    def test_function_ordered_call_reads_pose_at_the_solver_position(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime:
+            self.assertIn('function_solver', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/properties/look-at-v53.zipzi') as job:
+                job.wait(timeout=15)
+            key = lambda i: f'61000000-0000-4000-8000-{i:012}'
+            query = v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=8)
+            ik, call, _ = session.query(query).records(v.RigConstraint)
+            self.assertEqual(call.kind.inputs['angle'], v.SolverSourceLocalRotation(bone=key(2)))
+            self.assertEqual(call.kind.outputs[0], v.RotationOutput(port='eye', weight=1.))
+            self.assertEqual(call.target, 'LookAt')
+            sample = v.SampleRequest(function_target=key(4), input=v.SampleInputAnimation(
+                times=(0.,), motions=(), expressions=(), physics=False))
+
+            def check(position, angle, eye):
+                with session.samples(sample) as job:
+                    job.wait(timeout=15)
+                    with job.blob() as blob:
+                        frame, = json.loads(read_all(blob))['frames']
+                step, = frame['function_trace']['rig']['function_steps']
+                self.assertEqual(step['position'], position)
+                self.assertAlmostEqual(step['inputs']['angle'], angle, places=5)
+                self.assertAlmostEqual(step['outputs'][0]['after'], eye, places=5)
+
+            check(1, 15., 10.)
+            with session.draft('Read before IK') as draft:
+                draft.apply(v.CommandRig(edit=v.RigEditMoveConstraint(id=call.id, index=0)))
+                self.assertEqual(draft.query(query).records(v.RigConstraint)[1], ik)
+            check(0, 0., 2.5)
+            session.undo()
+            check(1, 15., 10.)
+
+    def test_function_expressions_share_a_definition_and_keep_local_entries(self):
+        with self.factory() as runtime:
+            self.assertIn('function_expressions', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/properties/happy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            uses = v.QueryFunctionLocations(definition='SmileResponse', offset=0, limit=8)
+            occurrences = session.query(uses).value['records']
+            self.assertEqual(len(occurrences), 2)
+            self.assertEqual({row['path'] for row in occurrences}, {('face',)})
+            key = lambda i: f'60000000-0000-4000-8000-{i:012}'
+            owner = 'expression/' + key(10)
+            detail = session.query(v.QueryFunctionDefinition(definition=owner)).value
+            parameter = next(port for port in detail['value_inputs'][key(11)]
+                             if port.startswith('before/'))
+            query = v.QueryFunctionSamples(definition=owner, outputs=(),
+                                           inputs={'elapsed': .5, parameter: .8})
+            def values(reader):
+                raw = reader.query(query).value
+                return [round(raw[key(i)]['value']['value'], 6) for i in (11, 12)]
+            self.assertEqual(values(session), [.8, .4])
+            with session.draft('Disconnect just one row') as draft:
+                draft.apply(v.CommandFunction(edits=(v.FunctionEditDisconnectExpression(
+                    entry=key(11)),)))
+                self.assertEqual(values(draft), [1., .4])
+            session.undo()
+            self.assertEqual(values(session), [.8, .4])
+
+    def test_function_periodic_and_independent_bone_weights(self):
+        with self.factory() as runtime:
+            self.assertIn('function_bone_channels', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/properties/turn-v53.zipzi') as job:
+                job.wait(timeout=15)
+            weight = v.PropertyAddressApplicationWeight(application='turn-link')
+            query = v.QueryFunctionConnections(address=weight, offset=0, limit=8)
+            self.assertEqual(session.query(query).value['read_at'], 'bone_base')
+            preset = v.BreathDef(period=4., center=.5, amplitude=.25, phase=0.)
+            edits = (
+                v.FunctionEditSetProperty(address=weight, source=v.FunctionValueOutput(
+                    call='head', output='weight')),
+                v.FunctionEditCreateComposite(id='wave', name='Wave', inputs=(
+                    v.Input(id='t', name='Time', domain=v.DomainValue(unit=v.Unit.SECONDS)),)),
+                v.FunctionEditAddScalarOp(owner='wave', id='read', function='oscillator',
+                    operation=v.ScalarOpPeriodic(preset=preset), arguments=(
+                        v.FunctionArgument(port='time', value=v.FunctionValueInput(input='t')),)),
+                v.FunctionEditExportOutput(owner='wave', id='wave', call='read', output='value'))
+            with session.draft('Weight and periodic') as draft:
+                draft.apply(v.CommandFunction(edits=edits))
+                self.assertEqual(draft.query(query).value['current']['output'], 'weight')
+                for t, expected in enumerate((.5, .75, .5, .25, .5)):
+                    result = draft.query(v.QueryFunctionSamples(
+                        definition='wave', inputs={'t': float(t)}, outputs=())).value
+                    self.assertAlmostEqual(result['wave']['value']['value'], expected, places=6)
+            session.undo()
+            self.assertEqual(session.query(query).value['current']['value'], .5)
+
+    def test_function_value_ports_are_independent_and_persist(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            self.assertIn('function_values', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/playback/joy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            units = {'amount': v.Unit.RATIO, 'delta': v.Unit.DISTANCE, 'time': v.Unit.SECONDS}
+            inputs = tuple(v.Input(id=k, name=k, domain=v.DomainValue(unit=u))
+                           for k, u in units.items())
+            edits = [v.FunctionEditCreateComposite(id='raw', name='Values', inputs=inputs)]
+            for key, unit in units.items():
+                edits.extend((
+                    v.FunctionEditAddScalarOp(owner='raw', id=key, function='read-' + key,
+                        operation=v.ScalarOpMin(unit=unit), arguments=tuple(
+                            v.FunctionArgument(port=p, value=v.FunctionValueInput(input=key))
+                            for p in ('a', 'b'))),
+                    v.FunctionEditExportOutput(owner='raw', id=key, call=key, output='value')))
+            values = {'amount': 1.4, 'delta': -10., 'time': 25.}
+            query = v.QueryFunctionSamples(definition='raw', inputs=values, outputs=())
+
+            def check(reader):
+                detail = reader.query(v.QueryFunctionDefinition(definition='raw')).value
+                self.assertEqual(set(detail['value_inputs']), set(values))
+                result = reader.query(query).value
+                for name, value in values.items():
+                    self.assertEqual(tuple(detail['value_inputs'][name]), (name,))
+                    self.assertAlmostEqual(result[name]['value']['value'], value)
+
+            with session.draft('Pass values unchanged') as draft:
+                draft.apply(v.CommandFunction(edits=tuple(edits)))
+                check(draft)
+            session.undo()
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(query)
+            session.redo()
+            path = Path(folder) / 'values.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            check(session)
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(replace(query, inputs=dict(values, time=-1.)))
+
+    def test_function_paged_occurrences_and_scoped_readers(self):
+        with self.factory() as runtime:
+            self.assertIn('function_inspection', runtime.capabilities())
+            self.assertIn('function_properties', runtime.capabilities())
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/scalar/smile-v53.zipzi') as job:
+                job.wait(timeout=15)
+            def read(query):
+                return session.query(query).value
+            uses = v.QueryFunctionLocations(definition='SmileResponse', offset=0, limit=1)
+            self.assertFalse(read(v.QueryFunctionInstances(
+                definition='SmileResponse', offset=0, limit=1))['records'])
+            occurrence, = read(uses)['records']
+            self.assertEqual(occurrence['path'], ('use-SmileResponse',))
+            nested = v.FunctionCallAddressPath(instance=occurrence['instance'],
+                path=occurrence['path'] + ('narrow',))
+            query = v.QueryFunctionCall(address=nested, offset=0, limit=1)
+            detail = read(query)
+            self.assertEqual([s['owner'] for s in detail['scopes']], ['character', 'SmileResponse'])
+            self.assertEqual(detail['records'][0]['port'], 'b')
+            self.assertEqual(detail['records'][0]['call'], 'eyeRatio')
+            local = v.FunctionCallAddressLocal(owner='SmileResponse', call='narrow')
+            self.assertEqual(read(replace(query, address=local))['call'], detail['call'])
+            root = replace(query, address=replace(nested, path=occurrence['path']))
+            self.assertEqual(read(root)['next_offset'], 1)
+            self.assertIsNone(read(replace(root,offset=1))['next_offset'])
+            self.assertEqual({read(replace(root,offset=i))['records'][0]['kind'] for i in (0,1)},
+                             {'application'})
+            for q in (replace(query, address=replace(nested, path=())),
+                      replace(query, address=replace(nested, path=('narrow',))),
+                      replace(uses, limit=0), replace(query, limit=257)):
+                with self.assertRaises(zipzi.SdkFailure):
+                    read(q)
+
+    def test_function_instance_identity_channel_reads_and_draft_cancel(self):
+        import json
+        import shutil
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'slider.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function/scalar/slider-v53.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            motions = [r for r in roots if r['definition'].startswith('motion/')]
+            self.assertEqual(len(motions), 2)
+            for row in motions:
+                self.assertEqual(row['instance_count'], 1)
+                self.assertTrue(row['reusable'])
+                name = row['definition']
+                detail = session.query(v.QueryFunctionDefinition(definition=name)).value
+                self.assertTrue({'drivers', 'applications', 'binding', 'locations'}.isdisjoint(detail))
+                page = session.query(v.QueryFunctionInstances(definition=name, offset=0, limit=1)).value
+                root, = page['records']
+                self.assertIsNone(page['next_offset'])
+                self.assertNotEqual(root['instance'], name)
+                self.assertEqual(root['definition'], name)
+                self.assertEqual(root['drivers']['time']['kind'], 'clock')
+                self.assertEqual(session.query(v.QueryFunctionInstance(instance=root['instance'])).value, root)
+                with self.assertRaises(zipzi.SdkFailure) as error:
+                    session.query(v.QueryFunctionInstance(instance=name))
+                self.assertEqual(error.exception.code, 'MISSING_FUNCTION_INSTANCE')
+            slider = next(r['definition'].split('/')[1] for r in roots
+                          if r['definition'].startswith('slider/'))
+            def source(channel):
+                return v.QueryFunctionSources(object=slider, channel=v.ChannelConstraint(value=channel))
+            query = source(v.ConstraintChannel.TIME)
+            existing, = session.query(query).value
+            self.assertEqual(existing['kind'], 'constraint_input')
+            self.assertTrue(existing['inputs'])
+            self.assertFalse(session.query(source(v.ConstraintChannel.MIX)).value)
+            def edit(channel, unit, value):
+                address = v.PropertyAddressState(key=v.PropertyKeyConstraint(constraint=slider, channel=channel))
+                source = v.FunctionValueConstant(unit=unit, value=value)
+                return v.FunctionEditSetProperty(address=address, source=source)
+            time = edit(v.ConstraintChannel.TIME, v.Unit.SECONDS, .4)
+            command = v.CommandFunction(edits=(time, edit(v.ConstraintChannel.MIX, v.Unit.WEIGHT, .5)))
+            props = v.QueryFunctionConnections(address=time.address, offset=0, limit=8)
+            initial = session.query(props).value
+            self.assertEqual(initial['unit'], 'seconds')
+            self.assertEqual(initial['disconnect'], 'setup')
+            self.assertEqual(initial['current']['kind'], 'output')
+            preflight = v.QueryFunctionSourcePlan(address=time.address, source=time.source)
+            steps = session.query(preflight).value
+            self.assertEqual([e['kind'] for e in steps], ['add_scalar_op', 'set_constraint_input'])
+            self.assertEqual(steps[0]['operation']['op'], 'constant')
+            with self.assertRaises(zipzi.SdkFailure):
+                session.query(replace(preflight, source=v.FunctionValueConstant(
+                    unit=v.Unit.DEGREES, value=.4)))
+            with session.draft('Preview two channels') as draft:
+                draft.apply(command)
+                candidate, = draft.query(query).value
+                self.assertFalse(candidate['inputs'])
+                self.assertEqual(candidate['path'], (draft.query(props).value['current']['call'],))
+                mix, = draft.query(source(v.ConstraintChannel.MIX)).value
+                self.assertNotEqual(mix['path'], candidate['path'])
+                draft.cancel()
+            self.assertEqual(session.query(query).value, (existing,))
+            with session.draft('Set two channels') as draft:
+                draft.apply(command)
+            sample = v.SampleRequest(function_target=slider, input=v.SampleInputAnimation(
+                times=(0., .1, 0.), motions=(), expressions=(), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            for frame in frames:
+                trace = frame['function_trace']
+                step, = trace['rig']['sliders']
+                self.assertAlmostEqual(step['input'], .4)
+                self.assertAlmostEqual(step['sample_time'], .4)
+                self.assertAlmostEqual(step['mix'], .5)
+                for i, row in enumerate(trace['sources']):
+                    if row['kind'] == 'constraint_input':
+                        self.assertEqual(trace['participation'][i], 'applied')
+                        item, = [c for c in trace['contributions'] if c['source'] == i]
+                        self.assertAlmostEqual(item['value'], .4 if row['channel']['Constraint'] == 'time' else .5)
+            session.undo()
+            self.assertEqual(session.query(query).value, (existing,))
+
+    def test_character_contributions_and_pure_call_samples_are_distinct(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function/controls/joy-v53.zipzi') as job:
+                job.wait(timeout=15)
+            root = session.query(v.QueryFunctionDefinition(definition='character')).value['body']
+            ids = {p['name']: p['id'] for p in root['inputs']}
+            joy, smile, eye = (ids[k] for k in ('Joy', 'Smile', 'EyeOpen'))
+            inputs = {joy: 1., smile: 0., eye: 1.}
+            outputs = ('apply-NarrowEyes',)
+            query = v.QueryFunctionControls(inputs=inputs, outputs=outputs)
+            weights = v.QueryFunctionConnections(address=v.PropertyAddressApplicationWeight(
+                application=outputs[0]), offset=0, limit=32)
+
+            def check(reader, delta):
+                options = reader.query(weights).value
+                self.assertEqual(options['unit'], 'weight')
+                sources = {row['value']['input']: row for row in options['records']
+                           if row['value']['kind'] == 'input'}
+                self.assertEqual(sources[eye]['error']['code'], 'CONTROL_CYCLE')
+                self.assertEqual(sources[joy]['suggested_mapping']['op'], 'remap')
+                result = reader.query(query).value
+                controls_only = reader.query(replace(query, outputs=())).value
+                self.assertFalse(controls_only['outputs'])
+                self.assertEqual(controls_only['contributions'], result['contributions'])
+                self.assertEqual(result['entry'], inputs)
+                self.assertAlmostEqual(result['parameters'][smile], delta)
+                self.assertAlmostEqual(result['parameters'][eye], 1 - delta / 2)
+                self.assertEqual([c['parameter'] for c in result['contributions']], [smile, eye])
+                self.assertAlmostEqual(result['outputs'][outputs[0]]['arguments']['x'], delta)
+
+            check(session, .8)
+            raw = session.query(v.QueryFunctionSamples(definition='character',
+                                inputs=inputs, outputs=outputs)).value
+            self.assertEqual(raw[outputs[0]]['arguments']['x'], 0.)
+            edit = v.FunctionEditScalarKey(owner='HappyFace', call='delta',
+                axis='x', coordinate=1., value=.4, unit=v.Unit.CONTROL)
+            with session.draft('Edit shared smile curve') as draft:
+                draft.apply(v.CommandFunction(edits=(edit,)))
+                check(draft, .4)
+            check(session, .4)
+            session.undo()
+            check(session, .8)
+            session.redo()
+            path = Path(folder) / 'joy.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            check(session, .4)
 
     def test_motion_pages_and_local_slot_edits(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
@@ -1470,6 +2624,25 @@ class Lifecycle(ObservationCases):
                             write(0.5, None, keys[1]))
                 track, = draft.query(replace(tracks_query, kind=v.MotionTrackKind.ATTACHMENT)).records(v.MotionTrackSummary)
                 self.assertEqual((track.clip, track.target_id, track.key_count), (clip, slot.id, 3))
+                data_query = v.QueryMotionTrackData(clip=clip, tracks=(track.id,), offset=0, limit=2)
+                page = draft.query(data_query)
+                part, = page.records(v.TrackData)
+                self.assertEqual([k.id for k in part.content.keys], keys[:2])
+                self.assertIsNone(part.content.keys[1].placeholder_id)
+                self.assertEqual(page.value["next_offset"], 2)
+                tail = draft.query(replace(data_query, offset=2))
+                last, = tail.records(v.TrackData)
+                self.assertEqual([k.id for k in last.content.keys], keys[2:])
+                self.assertIsNone(tail.value["next_offset"])
+            for invalid, code in [
+                (replace(data_query, tracks=(track.id, track.id)), "DUPLICATE_ID"),
+                (replace(data_query, tracks=(track.id, str(uuid4()))), "MISSING_MOTION_TRACK"),
+                (replace(data_query, limit=0), "RESOURCE_LIMIT"),
+                (replace(data_query, limit=257), "RESOURCE_LIMIT"),
+            ]:
+                with self.assertRaises(zipzi.SdkFailure) as failure:
+                    session.query(invalid)
+                self.assertEqual(failure.exception.code, code)
             with self.assertRaises(zipzi.SdkFailure) as stale:
                 session.query(tracks_query, source=before.source)
             self.assertEqual(stale.exception.code, 'STALE_SOURCE')
@@ -1665,12 +2838,21 @@ class Lifecycle(ObservationCases):
                     command(first), command(write(ik, first.channel, 1, 1)),
                     command(write(ik, first.channel, 0, 1)), command(write(ik, first.channel, 0.75, None)),
                     command(mass), command(damping))
+                root_query = v.QueryFunctionDefinition(definition='rig/' + ik.id)
+                detail = draft.query(root_query).value
+                instance = draft.query(v.QueryFunctionInstance(instance='rig/' + ik.id)).value
+                self.assertEqual(instance['binding']['phase'], 'skeletal')
+                self.assertEqual(detail['session_outputs'], ('pose',))
+                binding = instance['applications'][0]['target']['binding']
+                self.assertEqual(binding['target'], root)
+                self.assertEqual(binding['bones'], ik.bones)
+            self.assertEqual(session.query(root_query).value, detail)
 
             keyed, = records(v.ObjectKind.MOTION, v.MotionClip)
-            stretch = next(track for track in keyed.skeletal.channels.scalars if track.id == first.track_id)
-            self.assertEqual([s.end.value for s in stretch.curve.segments], [0, 0, 1])
-            self.assertTrue(all(s.stepped for s in stretch.curve.segments))
-            sample = v.SampleRequest(input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
+            stretch = next(track for track in keyed.tracks if track.id == first.track_id)
+            self.assertEqual([s.end.value for s in stretch.content.segments], [0, 0, 1])
+            self.assertTrue(all(isinstance(s.curve, v.MotionCurveStepped) for s in stretch.content.segments))
+            sample = v.SampleRequest(function_target=ik.id, input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
                 motions=((clip.id, 0),), physics=True), queries=(v.SpatialQueryBoneConstraints(),))
             with session.samples(sample) as job:
                 job.wait()
@@ -1679,6 +2861,11 @@ class Lifecycle(ObservationCases):
             switches = []
             for frame in frames:
                 row = next(r for r in frame["spatial"][0]["value"] if r["constraint_id"] == ik.id)
+                trace = frame["function_trace"]
+                step, = [s for s in trace["rig"]["solvers"] if s["applied"]["constraint_id"] == ik.id]
+                self.assertEqual(step["applied"], row)
+                self.assertEqual(len(step["before"]), len(ik.bones))
+                self.assertTrue(any(s["kind"] == "rig_constraint" for s in trace["sources"]))
                 switches.append(next(c["value"] for c in row["channels"] if c["channel"] == "stretch"))
             self.assertEqual(switches, [1, 0, 0])
             for key, bad_value in [(mass, 0), (damping, -0.01)]:
@@ -1715,10 +2902,10 @@ class Lifecycle(ObservationCases):
                 job.wait()
             def collection(kind):
                 return session.query(v.QueryCollection(kind=kind, offset=0, limit=16))
-            sequence = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
-                            if slot.members)
             target = str(uuid4())
             original, = collection(v.ObjectKind.MESH).records(v.Mesh)
+            sequence = original.sequence
+            assert sequence is not None
             asset = sequence.frames[1].asset
             self.assertNotEqual(asset, sequence.frames[sequence.setup].asset)
             geometry = v.MeshGeometry(vertex_ids=original.vertex_ids, positions=original.base_positions,
@@ -1737,10 +2924,10 @@ class Lifecycle(ObservationCases):
             # The sequence mesh owns its setup page. Its own frame follows the new UVs.
             with session.draft() as draft:
                 draft.apply(v.CommandPadMeshTexture(mesh=original.id, margins=(2, 0, 0, 0)))
-            updated = next(slot.members[0].sequence for slot in collection(v.ObjectKind.SLOT).records(v.Slot)
-                           if slot.members)
             mesh = next(m for m in collection(v.ObjectKind.MESH).records(v.Mesh) if m.id == original.id)
             self.assertNotEqual(mesh.uvs, original.uvs)
+            updated = mesh.sequence
+            assert updated is not None
             self.assertEqual(updated.frames[sequence.setup].uvs, mesh.uvs)
             self.assertEqual(updated.frames[1], sequence.frames[1])
 
@@ -1754,11 +2941,19 @@ class Lifecycle(ObservationCases):
                 v.ObjectAddress(kind=v.ObjectKind.MOTION, id=sample_clip),))).records(v.MotionClip)
             clip_id = str(uuid4())
             tracks = tuple(replace(motion.tracks[0], id=str(uuid4()),
-                target=v.MotionTrackTargetUnresolved(category="Parameter", runtime_id="missing"),
-                initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=()) for _ in range(2))
+                content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=str(uuid4()), time=0, value=0), segments=())) for _ in range(2))
             with session.draft() as draft:
                 draft.apply(v.CommandCreateMotion(value=replace(motion, id=clip_id, name="Imported motion",
                                                                 track_order=(), tracks=tracks)))
+                draft.apply(*(v.CommandMotion(edit=v.MotionEditSetTrackTarget(
+                    id=t.id, target=v.MotionTrackTargetUnresolved(category="Parameter", runtime_id="missing"),
+                )) for t in tracks))
+            self.assert_rejected(session, 'READ_ONLY_MOTION_TRACK', v.CommandMotionTracks(
+                clip=clip_id, sharing=v.TrackSharing.REJECT, changes=(v.TrackChangeReplaceContent(
+                    track=tracks[0].id, content=replace(tracks[0].content,
+                        initial=replace(tracks[0].content.initial, value=0.5)),
+                ),),
+            ))
             first = session.query(v.QueryAnimationDiagnostics(offset=0, limit=1)).value
             last = session.query(v.QueryAnimationDiagnostics(offset=first['next_offset'], limit=1)).value
             static = {row['object_id']: v.AnimationIssue.from_wire(row) for row in (*first['issues'], *last['issues'])}
@@ -1766,8 +2961,9 @@ class Lifecycle(ObservationCases):
             report = recipes.sample_animation(session, (0.,), motions=((clip_id, 0.),))
             frame = report['frames'][0]['animation']
             self.assertEqual({row['object_id']: v.AnimationIssue.from_wire(row) for row in frame['diagnostics']}, static)
-            self.assertEqual(len(frame['coverage']), 1)
-            self.assertTrue(all(issue.owner_id == clip_id and issue.legacy_coverage == frame['coverage'][0]
+            self.assertNotIn("coverage", frame)
+            self.assertTrue(all(issue.owner_id == clip_id and issue.reference == "missing"
+                                and issue.code == v.AnimationIssueCode.UNRESOLVED_MOTION
                                 for issue in static.values()))
 
     def test_expression_source_scene_roundtrips_through_existing_payload(self):
@@ -1778,9 +2974,9 @@ class Lifecycle(ObservationCases):
             scene = v.MotionClip(
                 id=expression, name='Source pose', duration=0.25, fps=32,
                 looping=False, restricted_beziers=True, track_order=(track,),
-                tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
-                    initial=v.MotionKey(id=key, time=0, value=0.5), segments=(), extensions={},
+                tracks=(v.TrackData(
+                    id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
+                    content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=key, time=0, value=0.5), segments=()), extensions={},
                 ),), events=(), extensions={'VendorLayout': {'row': 2}}, meta_extensions={},
             )
             value = v.ExpressionAsset(
@@ -1804,7 +3000,7 @@ class Lifecycle(ObservationCases):
             assert_payload(session, value, scene)
 
             updated_scene = replace(scene, tracks=(replace(scene.tracks[0],
-                initial=replace(scene.tracks[0].initial, value=0.75)),))
+                content=replace(scene.tracks[0].content, initial=replace(scene.tracks[0].content.initial, value=0.75))),))
             updated = replace(value, extensions={**value.extensions, source_key: updated_scene.to_wire()})
             with session.draft() as draft:
                 draft.apply(v.CommandPutExpression(value=updated))
@@ -1827,13 +3023,13 @@ class Lifecycle(ObservationCases):
             original = v.MotionClip(
                 id=clip, name='Cropped motion', duration=1, fps=30, looping=False,
                 restricted_beziers=True, track_order=(track,), events=(), extensions={},
-                tracks=(v.MotionTrack(
-                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
-                    initial=v.MotionKey(id=start, time=-0.25, value=0),
+                tracks=(v.TrackData(
+                    id=track, binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=parameter), contribution=v.Contribution.ABSOLUTE),
+                    content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=start, time=-0.25, value=0),
                     segments=(v.MotionSegment(
                         end=v.MotionKey(id=end, time=1.5, value=1), curve=v.MotionCurveLinear(),
                         frame_step=v.MotionFrameStepOff(),
-                    ),), extensions={},
+                    ),)), extensions={},
                 ),),
                 meta_extensions={key: {'start': -0.25, 'end': 1.5}},
             )
@@ -1849,7 +3045,7 @@ class Lifecycle(ObservationCases):
                 draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditScaleTime(duration=2)))
             scaled = read()
             self.assertEqual(scaled.meta_extensions[key], {'start': -0.5, 'end': 3})
-            self.assertEqual((scaled.tracks[0].initial.time, scaled.tracks[0].segments[0].end.time), (-0.5, 3))
+            self.assertEqual((scaled.tracks[0].content.initial.time, scaled.tracks[0].content.segments[0].end.time), (-0.5, 3))
             session.undo()
             self.assertEqual(read(), original)
 
@@ -1869,27 +3065,27 @@ class Lifecycle(ObservationCases):
                 return session.query(v.QueryObjects(addresses=(v.ObjectAddress(
                     kind=v.ObjectKind.MOTION, id=clip),))).records(v.MotionClip)[0]
             original = read(source).tracks[0]
-            key = v.MotionKeyRef(track_id=original.id, key_id=original.initial.id)
+            key = v.MotionKeyRef(track_id=original.id, key_id=original.content.initial.id)
             with session.draft() as draft:
                 draft.apply(v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditEasingPreset(
                     keys=(key,), preset=v.MotionEasingPreset.CUBIC_OUT)),
                     v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditFrameStep(
                     keys=(key,), frame_step=v.MotionFrameStepEveryFrames(frames=3))))
             captured = read(source).tracks[0]
-            interval, = captured.segments
+            interval, = captured.content.segments
             clip, track = str(uuid4()), str(uuid4())
             keys = tuple(v.MotionPasteKey(id=str(uuid4()), point=v.MotionPoint(time=k.time, value=k.value),
-                        incoming=incoming) for k, incoming in ((captured.initial, None), (interval.end, interval)))
+                        incoming=incoming) for k, incoming in ((captured.content.initial, None), (interval.end, interval)))
             paste = v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditPasteKeys(
-                track=track, target=captured.target, time_offset=0.5, keys=keys))
+                track=track, target=v.MotionTrackTargetProperty(key=captured.binding.key), time_offset=0.5, keys=keys))
             with session.draft() as draft:
                 draft.apply(v.CommandMotionCurve(clip=source, edit=v.MotionCurveEditMoveKeys(value=(
                     v.MotionKeyMove(key=key, point=v.MotionPoint(time=0, value=0)),))),
                     v.CommandMotion(edit=v.MotionEditCreate(id=clip, name='Copy', registration_id=str(uuid4()),
                         destination=v.MotionContainerRoot())), paste)
             result, = read(clip).tracks
-            self.assertEqual((result.initial.id, result.initial.value, result.initial.time), (keys[0].id, -20, 0.5))
-            end, = result.segments
+            self.assertEqual((result.content.initial.id, result.content.initial.value, result.content.initial.time), (keys[0].id, -20, 0.5))
+            end, = result.content.segments
             self.assertEqual((end.end.id, end.end.time, end.frame_step), (keys[1].id, 1.5, interval.frame_step))
             self.assertEqual(end.curve.preset, interval.curve.preset)
             self.assertAlmostEqual(end.curve.control1.time, interval.curve.control1.time + 0.5)
@@ -1918,7 +3114,7 @@ class Lifecycle(ObservationCases):
             self.assertEqual(rows.intervals[1].error.code, 'NO_OUTGOING_INTERVAL')
             before = session.query(v.QuerySummary())
             draft = session.draft()
-            draft.apply(v.CommandMotion(edit=v.MotionEditDeleteClip(id=clip)))
+            draft.apply(v.CommandMotion(edit=v.MotionEditDeleteClip(clip=clip)))
             impact = v.AnimationDeletionImpact.from_wire(draft.query(v.QueryAnimationDeletionImpact(source=clip)).value)
             self.assertTrue({clip, track, keys[0].id, keys[1].id}.issubset(node.id for node in impact.removed))
             draft.cancel()
@@ -2077,6 +3273,51 @@ class Lifecycle(ObservationCases):
             ))).records(v.Parameter)
             self.assertEqual(parameter_value.default_value, 0)
 
+    def test_linked_curves_survive_save_export_and_local_edit_undo(self):
+        from zipzi.docs import recipes
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory:
+            session = runtime.sessions.create()
+            parameter, _, _ = recipes.create_scene(session)
+            idle = recipes.create_linear_motion(session, parameter)
+            happy = str(uuid4())
+            with session.draft("Duplicate motion") as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditDuplicateClip(
+                    source=idle, id=happy, name="Happy", registration_id=str(uuid4()),
+                    destination=v.MotionContainerRoot())))
+
+            def track(clip_id):
+                address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip_id)
+                clip, = session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)
+                return clip.tracks[0]
+
+            source, target = track(idle).id, track(happy).id
+            with session.draft("Link curves") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditShare(
+                    track=target, source_track=source)))
+            path = Path(directory) / 'linked.zipzi'
+            with session.save(path) as job:
+                self.assertTrue(job.wait(timeout=10)['published'])
+            with session.open(path) as job:
+                job.wait(timeout=10)
+            with session.draft("Shared key") as draft:
+                draft.apply(v.CommandMotionCurve(clip=idle, edit=v.MotionCurveEditInsertKey(
+                    track=source, id=str(uuid4()), time=0.5, value=10)))
+            self.assertEqual(track(happy).content.segments[0].end.value, 10)
+            with session.export(Path(directory) / 'runtime', v.ExportFormat.RUNTIME) as job:
+                receipt = job.wait(timeout=30)['receipt']
+            self.assertTrue(any('shared curves' in note for note in receipt['notices']))
+            with session.draft("Local key") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditMakeIndependent(track=target)),
+                            v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
+                                track=target, id=str(uuid4()), time=0.25, value=5)))
+            self.assertEqual((len(track(idle).content.segments), len(track(happy).content.segments)), (2, 3))
+            session.undo()
+            self.assertEqual((len(track(idle).content.segments), len(track(happy).content.segments)), (2, 2))
+            with session.draft("Shared again") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
+                    track=target, id=str(uuid4()), time=0.25, value=4)))
+            self.assertEqual(track(idle).content.segments[0].end.value, 4)
+
     def test_motion_curve_modes_presets_steps_and_history_roundtrip(self):
         import math
         from zipzi.docs import recipes
@@ -2092,13 +3333,13 @@ class Lifecycle(ObservationCases):
 
             original = read_clip()
             key = v.MotionKeyRef(track_id=original.tracks[0].id,
-                                 key_id=original.tracks[0].initial.id)
+                                 key_id=original.tracks[0].content.initial.id)
             with session.draft("Cubic Out on threes") as draft:
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditEasingPreset(
                     keys=(key,), preset=v.MotionEasingPreset.CUBIC_OUT)))
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditFrameStep(
                     keys=(key,), frame_step=v.MotionFrameStepEveryFrames(frames=3))))
-            curve = read_clip().tracks[0].segments[0]
+            curve = read_clip().tracks[0].content.segments[0]
             self.assertIsInstance(curve.curve, v.MotionCurveBezier)
             self.assertEqual(curve.curve.preset, v.MotionEasingPreset.CUBIC_OUT)
             self.assertEqual(curve.frame_step.frames, 3)
@@ -2113,11 +3354,11 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(read_clip(), original)
             session.redo()
-            self.assertEqual(read_clip().tracks[0].segments[0], curve)
+            self.assertEqual(read_clip().tracks[0].content.segments[0], curve)
             with session.draft("Auto Smooth") as draft:
                 draft.apply(v.CommandMotionCurve(clip=clip_id, edit=v.MotionCurveEditInterpolation(
                     keys=(key,), kind=v.MotionInterpolation.AUTO_SMOOTH)))
-            automatic = read_clip().tracks[0].segments[0]
+            automatic = read_clip().tracks[0].content.segments[0]
             self.assertIsInstance(automatic.curve, v.MotionCurveAutoSmooth)
             self.assertEqual(automatic.frame_step.frames, 3)
             with tempfile.TemporaryDirectory(prefix='zipzi-curves-') as directory:
@@ -2396,7 +3637,7 @@ class Lifecycle(ObservationCases):
                     v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
                         id=bone, name="Hand", length=1, inherit=v.Inherit.NORMAL,
                         setup=v.BoneLocal(x=8, y=4, rotation=90, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
-                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=bone, name="Weapon", placeholder=placeholder)),
+                    v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=bone, name="Weapon", placeholders=(v.Placeholder(id=placeholder, name="Weapon"),), setup_placeholder_id=placeholder)),
                     v.CommandScene(edit=v.SceneEditCreate(id=warp, name="Warp", object=v.SceneCreateWarp(), part_id=part)),
                     v.CommandScene(edit=v.SceneEditCreate(id=existing, name="Shield", object=v.SceneCreateMesh(), part_id=part, parent_id=warp)),
                 )
@@ -2544,6 +3785,7 @@ class Lifecycle(ObservationCases):
             from zipzi.docs.recipes import observation_packets
             packets = observation_packets(payload)
             self.assertEqual(packets[0][0]['source'], source.to_wire())
+            self.assertEqual(packets[0][0]['alpha_mode'], 'premultiplied')
             self.assertTrue(packets[0][1].startswith(b'\x89PNG\r\n\x1a\n'))
             with self.assertRaises(ValueError): observation_packets(payload[:-1])
 
@@ -2703,6 +3945,106 @@ class Lifecycle(ObservationCases):
             reattached.close(discard_modified=True)
             self.assertFalse(runtime.sessions.list())
 
+    def test_patch_mesh_and_rectangle_grid_geometry_y_down_uvs(self):
+        from zipzi.docs import recipes
+
+        geo = recipes.rectangle_grid_geometry((-10.0, -20.0, 30.0, 40.0), columns=2, rows=3)
+        self.assertEqual(len(geo.vertex_ids), 12)
+        self.assertEqual(len(geo.triangles), 12)
+        # Bottom-left has v=1 and top-right has v=0.
+        self.assertEqual((geo.positions[0], geo.uvs[0]), (v.Vec2(x=-10.0, y=-20.0), v.Vec2(x=0.0, y=1.0)))
+        self.assertEqual((geo.positions[-1], geo.uvs[-1]), (v.Vec2(x=30.0, y=40.0), v.Vec2(x=1.0, y=0.0)))
+        with self.assertRaises(ValueError):
+            recipes.rectangle_grid_geometry((0.0, 0.0, 0.0, 1.0))
+        for columns in (0, True, 1.5, 32768):
+            with self.assertRaises(ValueError):
+                recipes.rectangle_grid_geometry((0.0, 0.0, 1.0, 1.0), columns=columns)
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            part_id, asset_id, mesh_id = str(uuid4()), str(uuid4()), str(uuid4())
+            with session.draft('Create and patch mesh') as draft:
+                draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=part_id, runtime_id=part_id, name='Plants',
+                        parent_id='', enabled=True, draw_order=0.0,
+                    )),
+                    v.CommandCreateAsset(id=asset_id, name='leaf'),
+                    v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                        id=mesh_id, name='Leaf', texture_asset_id=asset_id, geometry=geo,
+                    )),
+                )
+            original, = session.query(
+                v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+            ).records(v.Mesh)
+            with session.draft('Patch mesh metadata') as draft:
+                draft.apply(v.CommandPutMesh(value=replace(original, raw_blend_mode=16)))
+                draft.apply(v.CommandPatchMesh(
+                    id=mesh_id,
+                    patch=v.MeshPatch(
+                        name='LeafPatched',
+                        part_id=part_id,
+                        draw_order=12.5,
+                        enabled=False,
+                        double_sided=True,
+                    ),
+                ))
+            mesh, = session.query(
+                v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),))
+            ).records(v.Mesh)
+            self.assertEqual(mesh.name, 'LeafPatched')
+            self.assertEqual(mesh.part_id, part_id)
+            self.assertEqual(mesh.draw_order, 12.5)
+            self.assertFalse(mesh.enabled)
+            self.assertTrue(mesh.double_sided)
+            self.assertEqual(mesh.vertex_ids, geo.vertex_ids)
+            self.assertEqual(mesh.raw_blend_mode, 16)
+            with session.draft('Change blend and subdivide a quad') as draft:
+                draft.apply(v.CommandPatchMesh(id=mesh_id, patch=v.MeshPatch(blend_mode=v.BlendMode.ADDITIVE)))
+                quad_id = str(uuid4())
+                draft.apply(v.CommandCreateMesh(spec=v.MeshCreateSpec(
+                    id=quad_id, name='Quad', texture_asset_id=asset_id,
+                    geometry=recipes.rectangle_grid_geometry((0.0, 0.0, 1.0, 1.0)),
+                )))
+                draft.apply(v.CommandRectangleGrid(mesh=quad_id, columns=2, rows=2))
+            mesh, quad = session.query(v.QueryObjects(addresses=tuple(
+                v.ObjectAddress(kind=v.ObjectKind.MESH, id=key) for key in (mesh_id, quad_id)
+            ))).records(v.Mesh)
+            self.assertIsNone(mesh.raw_blend_mode)
+            self.assertEqual(mesh.blend_mode, v.BlendMode.ADDITIVE)
+            self.assertEqual(len(quad.vertex_ids), 9)
+
+    def test_unpinned_read_retries_transient_stale_source_once(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            stale = session.source
+            with session.draft('Advance revision') as draft:
+                draft.apply(create())
+            # Explicit stale source MUST still fail with STALE_SOURCE.
+            with self.assertRaises(zipzi.SdkFailure) as pinned:
+                session.query(v.QuerySummary(), source=stale)
+            self.assertEqual(pinned.exception.code, 'STALE_SOURCE')
+
+            # Unpinned read (source=None) retries once if a concurrent publication invalidates the first source.
+            original_call = runtime._call
+            calls = {'query': 0}
+
+            def racing_call(operation, *args, **kwargs):
+                if isinstance(operation, v.OperationQuery):
+                    calls['query'] += 1
+                    if calls['query'] == 1:
+                        session.undo()  # Invalidate the captured source before dispatch.
+                return original_call(operation, *args, **kwargs)
+
+            runtime._call = racing_call
+            try:
+                snap = session.query(v.QuerySummary())
+            finally:
+                runtime._call = original_call
+            self.assertEqual(calls['query'], 2)
+            self.assertEqual(snap.source, session.source)
+            self.assertEqual(snap.value['parameters'], 0)
+
     def test_async_mutation_save_open_and_captured_pixels(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory(prefix='zipzi-project-') as directory:
             session=runtime.sessions.create(); draft=session.draft(); id=str(uuid4())
@@ -2712,7 +4054,14 @@ class Lifecycle(ObservationCases):
             draft.apply(v.CommandCreateAsset(id=asset,name='pixel'),v.CommandReplaceImage(id=asset,input=v.ImageInputRgba(width=1,height=1,bytes=(255,0,0,255))))
             draft.publish()
             path=Path(directory)/'native.zipzi'
-            with session.save(path) as job: self.assertTrue(job.wait(timeout=10)['published'])
+            info = session.info()
+            self.assertIsNone(info['document_version'])
+            self.assertFalse(info['upgrade_pending'])
+            with session.save(path) as job:
+                receipt = job.wait(timeout=10)
+                self.assertTrue(receipt['published'])
+                self.assertEqual(receipt['document_version'], info['save_document_version'])
+            self.assertEqual(session.info()['document_version'], info['save_document_version'])
             self.assertFalse(session.info()['dirty'])
             session.undo(); self.assertTrue(session.info()['dirty'])
             session.redo(); self.assertFalse(session.info()['dirty'])
@@ -2741,8 +4090,8 @@ class Lifecycle(ObservationCases):
                 )
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            deform = motion.skeletal.channels.deforms[mesh]
-            sample, = deform.keys
+            deform, = (t for t in motion.tracks if t.binding.key == v.PropertyKeyMeshGeometry(mesh=mesh))
+            sample, = deform.content.keys
             self.assertEqual((deform.id, sample.id), (track, key))
             self.assertEqual(sample.vertex_offsets, (v.MeshVertexOffset(vertex_id=42, offset=offset),))
 
@@ -2796,7 +4145,8 @@ class Lifecycle(ObservationCases):
             self.assertEqual(geometry.skinning, binding)
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            sample, = motion.skeletal.channels.deforms[mesh].keys
+            deform, = (t for t in motion.tracks if t.binding.key == v.PropertyKeyMeshGeometry(mesh=mesh))
+            sample, = deform.content.keys
             self.assertEqual(sample.id, key)
             self.assertEqual(sample.influence_offsets, (v.MeshInfluenceOffset(
                 vertex_id=42, influence_id=82, offset=offset),))
@@ -2828,7 +4178,7 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         id=second_bone, name='Second root', length=1, inherit=v.Inherit.NORMAL,
                         setup=v.BoneLocal(x=8, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0))),
                     v.CommandRig(edit=v.RigEditCreateSlot(
-                        id=slot, bone=bone, name='Control slot', placeholder=placeholder)),
+                        id=slot, bone=bone, name='Control slot', placeholders=(v.Placeholder(id=placeholder, name='Control slot'),), setup_placeholder_id=placeholder)),
                     v.CommandRig(edit=v.RigEditCreateControlShape(
                         id=control, name='Point', slot=slot, shape=shape)),
                     v.CommandRig(edit=v.RigEditSetSkinMapping(
@@ -2870,11 +4220,10 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         time=time, value=offset)))
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
             motion, = session.query(request).records(v.MotionClip)
-            self.assertEqual(motion.tracks, ())
-            channel, = motion.skeletal.channels.scalars
-            self.assertEqual((channel.id, channel.initial_key_id, channel.curve.initial.value), (track, first, 10))
-            segment, = channel.curve.segments
-            self.assertEqual((segment.key_id, segment.end.value), (second, 35))
+            channel, = motion.tracks
+            self.assertEqual((channel.id, channel.content.initial.id, channel.content.initial.value), (track, first, 10))
+            segment, = channel.content.segments
+            self.assertEqual((segment.end.id, segment.end.value), (second, 35))
 
     def test_author_and_reopen_bone_parameter_binding(self):
         with zipzi.local() as runtime, tempfile.TemporaryDirectory() as directory:
@@ -2942,6 +4291,21 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_animation_recovery(self):
+        for drop in ('read_blob_binary','release_job','query'):
+            with self.subTest(drop=drop),connected(drop, ZIPZI_TEST_DROP_RESPONSE_AFTER='1' if drop=='release_job' else '0', ZIPZI_TEST_JOB_COUNT='1') as runtime:
+                s=runtime.sessions.create()
+                with s.open(ROOT/'fixtures/function/scalar/smile-v53.zipzi') as job:job.wait()
+                model=s.model
+                if drop=='query':
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:model.describe()
+                    self.assertEqual(len(zipzi.recover_call(lost.exception).motions),3)
+                    continue
+                pose=model.motions["Blink"].at(range(66))
+                with self.assertRaises(zipzi.OutcomeUnknown) as lost:pose.sample()
+                self.assertEqual(len(zipzi.recover_call(lost.exception)),66)
+                self.assertEqual(len(pose.sample()),66)
+
     def test_preflight_recovers_typed_report_after_lost_blob_reply(self):
         with connected('read_blob_binary', ZIPZI_TEST_JOB_COUNT='1') as runtime:
             session = runtime.sessions.create()
@@ -2987,7 +4351,7 @@ class Recovery(unittest.TestCase):
         scope = {}
         exec(installed_example('animation.md', 'keyed-triangle'), scope)
         with connected('read_blob_binary', ZIPZI_TEST_DROP_RESPONSE_AFTER='1',
-                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch.object(recipes, 'CHUNK', 128):
+                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch('zipzi._kernel._BLOB_CHUNK_BYTES', 128):
             session = runtime.sessions.create()
             clip, bone = scope['keyed_triangle'](session)
             selection = v.BoneSelection(ids=(bone,))

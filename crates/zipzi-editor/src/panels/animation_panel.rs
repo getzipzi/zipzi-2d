@@ -1,6 +1,6 @@
 //! Animation resources, physics authoring and presented-frame inspectors.
 pub(crate) use crate::properties::expression_info;
-mod physics_list;
+pub(crate) mod browser;
 mod pose;
 mod resources;
 use crate::{EditorView, t};
@@ -12,17 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use zipzi_editor_core::PanelKind;
-
-#[derive(Default)]
-struct AnimationMotionsPanel {
-    list: resources::ResourceList,
-}
-
-#[derive(Default)]
-struct AnimationExpressionsPanel {
-    list: resources::ResourceList,
-}
+use zipzi_editor_core::{AssetKind, PanelKind};
 
 #[derive(Default)]
 struct PosePanel {
@@ -31,59 +21,17 @@ struct PosePanel {
     scroll: UniformListScrollHandle,
 }
 
-enum AnimationPanelContent {
-    Motions(AnimationMotionsPanel),
-    Expressions(AnimationExpressionsPanel),
-    Physics(ScrollHandle),
-    Pose(PosePanel),
+#[derive(Default)]
+struct AnimationPanelContent {
+    browse: browser::Browse,
+    pose: PosePanel,
 }
-
 impl AnimationPanelContent {
-    fn for_kind(kind: PanelKind) -> Self {
-        match kind {
-            PanelKind::AnimationMotions => Self::Motions(Default::default()),
-            PanelKind::AnimationExpressions => Self::Expressions(Default::default()),
-            PanelKind::AnimationPhysics => Self::Physics(ScrollHandle::new()),
-            PanelKind::AnimationPose => Self::Pose(Default::default()),
-            _ => unreachable!("Animation panel kind required"),
-        }
-    }
-
-    fn resources(&self) -> &resources::ResourceList {
-        match self {
-            Self::Motions(panel) => &panel.list,
-            Self::Expressions(panel) => &panel.list,
-            _ => unreachable!("Animation resources panel required"),
-        }
-    }
-
-    fn resources_mut(&mut self) -> &mut resources::ResourceList {
-        match self {
-            Self::Motions(panel) => &mut panel.list,
-            Self::Expressions(panel) => &mut panel.list,
-            _ => unreachable!("Animation resources panel required"),
-        }
-    }
-
-    fn physics_scroll(&self) -> &ScrollHandle {
-        let Self::Physics(scroll) = self else {
-            unreachable!("Physics panel required")
-        };
-        scroll
-    }
-
     fn pose(&self) -> &PosePanel {
-        let Self::Pose(panel) = self else {
-            unreachable!("Pose panel required")
-        };
-        panel
+        &self.pose
     }
-
     fn pose_mut(&mut self) -> &mut PosePanel {
-        let Self::Pose(panel) = self else {
-            unreachable!("Pose panel required")
-        };
-        panel
+        &mut self.pose
     }
 }
 
@@ -92,6 +40,9 @@ pub struct AnimationPanel {
     kind: PanelKind,
     focus: FocusHandle,
     _observe: Subscription,
+    search: Entity<gpui_kit::component::input::InputState>,
+    search_placeholder: String,
+    _search: Subscription,
     content: AnimationPanelContent,
     sorting: Entity<crate::panels::sorting::SortState>,
     location: Option<(zipzi_editor_core::DocumentId, zipzi_editor_core::ObjectRef)>,
@@ -101,8 +52,14 @@ impl AnimationPanel {
         &mut self,
         document: zipzi_editor_core::DocumentId,
         object: &zipzi_editor_core::ObjectRef,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.kind == PanelKind::Assets {
+            if !self.search.read(cx).value().is_empty() {
+                self.search.update(cx, |s, cx| s.set_value("", window, cx));
+            }
+        }
         self.location = Some((document, object.clone()));
         cx.notify();
     }
@@ -116,9 +73,30 @@ impl AnimationPanel {
             let focus = cx.focus_handle();
             let sorting =
                 crate::panels::sorting::SortState::new(owner.clone(), focus.clone(), window, cx);
+            let search_placeholder = t!("editor.asset_search").into_owned();
+            let search = cx.new(|cx| {
+                gpui_kit::component::input::InputState::new(window, cx)
+                    .clean_on_escape()
+                    .placeholder(search_placeholder.clone())
+            });
             Self {
                 sorting,
-                content: AnimationPanelContent::for_kind(kind),
+                content: Default::default(),
+                search: search.clone(),
+                search_placeholder,
+                _search: cx.subscribe_in(&search, window, |this: &mut Self, _, event, w, cx| {
+                    use gpui_kit::component::input::InputEvent;
+                    match event {
+                        InputEvent::Change => {
+                            this.content.browse.reset_page();
+                            cx.notify();
+                        }
+                        // Enter leaves the query intact and gives arrow keys to the
+                        // visible list. Opening a row is a separate list action.
+                        InputEvent::PressEnter { .. } => w.focus(&this.focus, cx),
+                        _ => {}
+                    }
+                }),
                 location: None,
                 _observe: crate::invalidation::EditorInvalidation::observe(&owner, kind, cx),
                 owner,
@@ -144,22 +122,71 @@ impl BasePanel for AnimationPanel {
 }
 impl Panel for AnimationPanel {
     fn inner_padding(&self, _: &App) -> bool {
-        !matches!(
-            self.kind,
-            PanelKind::AnimationMotions
-                | PanelKind::AnimationExpressions
-                | PanelKind::AnimationPhysics
-                | PanelKind::AnimationPose
-        )
+        false
     }
-
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         t!(self.kind.label()).into_owned()
     }
 }
 impl crate::docking::header::PanelHeader for AnimationPanel {
+    fn title_action(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        (self.kind == PanelKind::Assets).then(|| self.create_button(window, cx))
+    }
+
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.render_header_toolbar(window, cx)
+        if self.kind == PanelKind::AnimationPose {
+            return self.pose_toolbar(window, cx);
+        }
+        use crate::panels::toolbar::{PanelToolbar, PanelToolbarSearch};
+        let placeholder = t!("editor.asset_search");
+        if self.search_placeholder != placeholder {
+            self.search_placeholder = placeholder.to_string();
+            self.search.update(cx, |search, cx| {
+                search.set_placeholder(placeholder.clone(), window, cx)
+            });
+        }
+        div()
+            .w_full()
+            .min_w_0()
+            // Editor property bindings take priority over the toolkit's
+            // text-input actions. Handle both paths for remapped keyboards.
+            .capture_action(
+                cx.listener(|this, action: &crate::actions::RunCommand, w, cx| {
+                    use zipzi_editor_core::CommandId;
+                    if !this.search.focus_handle(cx).is_focused(w) {
+                        return;
+                    }
+                    match action.id {
+                        CommandId::CommitProperty => w.focus(&this.focus, cx),
+                        CommandId::CancelProperty => this.cancel_search(w, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                }),
+            )
+            .capture_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Escape, w, cx| {
+                    this.cancel_search(w, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                PanelToolbar::new("workbench-assets-tools")
+                    .trailing_control(self.current_button(cx))
+                    .control(self.type_filter(cx))
+                    .search(
+                        PanelToolbarSearch::new(&self.search)
+                            .id("assets-search")
+                            .label(placeholder)
+                            .reset_action(
+                                "assets-clear",
+                                t!("editor.tree_clear"),
+                                self.filtered() || !self.search.read(cx).value().is_empty(),
+                                cx.listener(|this, _, w, cx| this.choose_section(None, w, cx)),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
@@ -178,12 +205,10 @@ impl Render for AnimationPanel {
 
 impl AnimationPanel {
     fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        match &self.content {
-            AnimationPanelContent::Pose(_) => self.render_pose_list(window, cx),
-            AnimationPanelContent::Physics(_) => self.render_physics_list(window, cx),
-            AnimationPanelContent::Motions(_) | AnimationPanelContent::Expressions(_) => {
-                self.render_resources(window, cx)
-            }
+        if self.kind == PanelKind::AnimationPose {
+            self.render_pose_list(window, cx)
+        } else {
+            self.browser(window, cx)
         }
     }
 }

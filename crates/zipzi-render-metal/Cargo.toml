@@ -18,3 +18,6 @@ thiserror = { workspace = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 metal = "0.33"
 zipzi-render-shaders = { workspace = true, features = ["msl"] }
+
+[dev-dependencies]
+zipzi-render = { workspace = true, features = ["test-support"] }

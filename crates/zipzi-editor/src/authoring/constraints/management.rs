@@ -4,6 +4,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     menu::DropdownMenu,
 };
+use zipzi_contract::document::NumericBinding;
 use zipzi_sdk::RigEdit;
 
 pub(crate) struct OrderPreview {
@@ -187,7 +188,9 @@ impl EditorView {
         for clip in model.motion_order().iter().filter_map(|m| model.motion(m)) {
             for track in clip.all_tracks().filter(|t| t.targets_constraint(id)) {
                 let label = match track {
-                    zipzi_core::document::MotionTrackView::Scalar(t) => format!("{:?}", t.channel),
+                    zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Rig(t)) => {
+                        format!("{:?}", t.channel)
+                    }
                     _ => t!("skeletal.reset_keys").into_owned(),
                 };
                 refs.push(format!(
@@ -289,13 +292,15 @@ pub(crate) fn tree_links(
             let (role, target) = if object.kind == ObjectKind::Bone && c.bones.contains(&object.id)
             {
                 ("skeletal.driven_by", false)
+            } else if matches!(&c.kind,ConstraintKind::Function{inputs,..} if inputs.values().any(|s| matches!(s,SolverSource::LocalRotation{bone} if bone==&object.id))){
+                ("skeletal.source_for",true)
             } else if c.target == object.id {
                 (
                     match solver {
                         Solver::Transform => "skeletal.source_for",
                         Solver::Ik => "skeletal.ik_target_for",
                         Solver::Path => "skeletal.path_target_for",
-                        Solver::Physics => return None,
+                        Solver::Physics | Solver::Slider | Solver::Function=> return None,
                     },
                     true,
                 )

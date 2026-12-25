@@ -30,6 +30,33 @@ def workflow(runtime: zipzi.Runtime) -> None:
         job.close()
     assert_type(session.save(Path('/tmp/test.zipzi')).wait()['published'], bool)
     assert_type(session.info()['dirty'], bool)
+    assert_type(session.info()['document_version'], int | None)
+    assert_type(session.info()['save_document_version'], int)
+    assert_type(session.info()['upgrade_pending'], bool)
+    assert_type(session.save().wait()['document_version'], int)
     assert_type(session.query(v.QuerySummary()).value['parameters'], int)
     assert_type(session.query(v.QueryParameterRuntimeId(runtime_id='value')).value, None)
     assert_type(session.query(v.QueryMetadata()), zipzi.Snapshot[zipzi.results.Metadata])
+
+
+def animation(session: zipzi.Session) -> None:
+    from zipzi import animation as a
+
+    model = session.model
+    assert_type(model, a.Model)
+    head = model.bones['Head']
+    assert_type(head, a.Bone)
+    motion = model.motions['Blink']
+    assert_type(motion.tracks.by_id('id').keys.at_frame(0), a.Key)
+    assert_type(motion.tracks.by_id("id").data(), v.TrackData)
+    assert_type(motion.track_data(motion.tracks), tuple[v.TrackData, ...])
+    assert_type(motion.calls.by_path(('eye',)).clock.keys.at_frame(0), a.ClockKey)
+    assert_type(motion.at(1).sample(bones=[head]), tuple[a.Frame, ...])
+    assert_type(motion.at(1).only().explain(head), tuple[a.Trace, ...])
+    edit = model.edit()
+    shot = edit.motion('Test', fps=30, end_frame=90)
+    assert_type(shot.parameter(model.parameters['X'], {0: 1}), a.TrackRef)
+    mesh = model.meshes['Eye']
+    key = motion.tracks.by_id('eye').keys.at_frame(0)
+    assert_type(key.sequence, v.SequenceKey)
+    assert_type(motion.presets.for_sequence(mesh), a.Application)

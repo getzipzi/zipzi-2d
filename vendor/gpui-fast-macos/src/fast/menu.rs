@@ -119,3 +119,81 @@ fn with_callback<S, C: ?Sized, R>(
 #[cfg(test)]
 #[path = "menu_tests.rs"]
 mod tests;
+
+/// One change to an item created by GPUI. AppKit can insert other items
+/// anywhere, so slots refer to our creation order, not NSMenu indices.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct MenuPatch {
+    pub slot: usize,
+    pub title: Option<String>,
+    pub checked: Option<bool>,
+    pub enabled: Option<bool>,
+}
+
+pub(crate) fn menu_patches(old: &[gpui::OwnedMenu], new: &[gpui::Menu]) -> Option<Vec<MenuPatch>> {
+    fn visit(
+        old: &gpui::OwnedMenu,
+        new: &gpui::Menu,
+        slot: &mut usize,
+        patches: &mut Vec<MenuPatch>,
+    ) -> Option<()> {
+        use gpui::{MenuItem as New, OwnedMenuItem::*};
+        if old.name != new.name || old.items.len() != new.items.len() {
+            return None;
+        }
+        for (before, after) in old.items.iter().zip(&new.items) {
+            let mut patch = MenuPatch::default();
+            match (before, after) {
+                (Separator, New::Separator) => (),
+                (SystemMenu(a), New::SystemMenu(b))
+                    if a.name == b.name && a.menu_type == b.menu_type =>
+                {
+                    ()
+                }
+                (Submenu(a), New::Submenu(b)) => {
+                    visit(a, b, slot, patches)?;
+                    patch.enabled = (a.disabled != b.disabled).then_some(!b.disabled);
+                }
+                (
+                    Action {
+                        name,
+                        action,
+                        os_action,
+                        checked,
+                        disabled,
+                    },
+                    New::Action {
+                        name: title,
+                        action: next,
+                        os_action: os,
+                        checked: check,
+                        disabled: off,
+                    },
+                ) if os_action == os && action.partial_eq(next.as_ref()) => {
+                    patch.title = (name.as_str() != title.as_ref()).then(|| title.to_string());
+                    patch.checked = (checked != check).then_some(*check);
+                    patch.enabled = (disabled != off).then_some(!off);
+                }
+                _ => return None,
+            }
+            if patch != MenuPatch::default() {
+                patch.slot = *slot;
+                patches.push(patch);
+            }
+            *slot += 1;
+        }
+        Some(())
+    }
+    if old.len() != new.len() {
+        return None;
+    }
+    let mut patches = Vec::new();
+    let mut slot = 0;
+    for (a, b) in old.iter().zip(new) {
+        if a.disabled != b.disabled {
+            return None;
+        }
+        visit(a, b, &mut slot, &mut patches)?;
+    }
+    Some(patches)
+}

@@ -723,9 +723,13 @@ class SampleInputClip(SampleInput):
     """Sample one authored clip on its editing baseline without playback activation or fades.
     Fractional frames are supported. Looping clips wrap at duration + 1/fps and
     hold their last pose during the tail. One-shot clips hold their final pose.
+
+    Fields:
+    selection: Optional input filter. Requires clip_selection_v1.
     """
     _variant = 'clip'
     clip: str
+    selection: common.ClipSelection | None = None
     unit: motion.MotionTimeUnit
     times: tuple[float, ...]
 
@@ -761,9 +765,14 @@ class SampleInputAnimation(SampleInput):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SampleRequest(Value):
     """SampleRequest contract value.
+
+    Fields:
+    function_target: Include the ordered writes affecting this object on the final replay
+    step of each Animation frame or the direct Clip solve (clip_trace_v1).
     """
     _type = 'SampleRequest'
     input: SampleInput
+    function_target: str | None = None
     queries: tuple[SpatialQuery, ...] = field(default_factory=lambda: _default(SampleRequest, 'queries'))
     quality: bool = field(default_factory=lambda: _default(SampleRequest, 'quality'))
     skin_weights: SampleSkinWeights | None = None

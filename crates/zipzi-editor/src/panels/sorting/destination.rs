@@ -300,9 +300,6 @@ impl FormDialogView for MoveDestinationPicker {
                         cx,
                     )?;
                 }
-                SortPlan::Business(plan) => {
-                    state.editor.execute_business(self.document, &plan)?;
-                }
                 SortPlan::Palette(plan) => {
                     let result = state.editor.execute_palette_move(self.document, &plan)?;
                     if let Some(object) = self.sources.last().cloned() {
@@ -322,7 +319,7 @@ impl FormDialogView for MoveDestinationPicker {
                     let result = state
                         .editor
                         .execute_animation_library(self.document, &plan)?;
-                    if (result.receipt.kind != zipzi_sdk::PublicationKind::Unchanged) {
+                    if result.receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
                         state.reveal_moved_object(
                             self.document,
                             self.sources[0].clone(),

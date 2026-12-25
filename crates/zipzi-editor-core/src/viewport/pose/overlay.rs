@@ -19,6 +19,10 @@ impl PoseDrag {
             ),
             out,
         );
+        out.feedback.pose_handle_label = Some((
+            drag.as_ref().map_or(self.press, BoneDrag::cursor_point),
+            handle.gesture(),
+        ));
         Some(*handle)
     }
 }
@@ -41,7 +45,10 @@ impl Editor {
         let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
-            if !states.state(&bone.object).visible() || (!show_bones && !selected) {
+            if !self.viewport_contains(identity.binding, &bone.object)
+                || !states.state(&bone.object).visible()
+                || (!show_bones && !selected)
+            {
                 continue;
             }
             let hover = hovered.filter(|hit| hit.object == bone.object);
@@ -69,6 +76,12 @@ impl Editor {
                     drag.bone_cursor(bone, transform, out);
                 } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
                     handle.hint(angle, out);
+                    if let Some(point) = self
+                        .viewport_presentation(identity.binding.viewport)
+                        .and_then(|v| v.animation_pointer)
+                    {
+                        out.feedback.pose_handle_label = Some((point, handle.gesture()));
+                    }
                 }
             }
         }
@@ -90,14 +103,27 @@ impl Editor {
             return;
         };
         let scope = document.property_scope(&bone.object);
+        let view = document.parameter_timeline();
         bone.transform_overlay(
             frame.transform,
             &frame.geometry.skeleton,
             document,
-            |_| self.check_modeling_handle_context(document, &scope, frame.version.binding),
+            self.modeling_handle_access(
+                document,
+                &bone.object,
+                &scope,
+                view.as_ref(),
+                frame.version.binding,
+            ),
             out,
         );
         let label = match scope {
+            _ if self.edit_target() == EditTarget::Character
+                && !matches!(scope, PropertyScope::BoneKeyform { .. }) =>
+            {
+                view.map(|v| format!("{} = {}", v.context.axis.name, v.cursor))
+                    .unwrap_or_default()
+            }
             PropertyScope::Object => {
                 if let Some(position) = bone.length_handle(
                     frame.transform,
@@ -113,26 +139,22 @@ impl Editor {
                 model
                     .scene_binding(&binding)
                     .and_then(|b| {
-                        b.track
-                            .samples()
-                            .enumerate()
-                            .find(|(i, _)| b.track.sample_ids(*i) == samples.as_slice())
-                            .map(|(_, s)| {
-                                b.axes
-                                    .iter()
-                                    .filter(|axis| !axis.parameter_id.is_empty())
-                                    .zip(s.keys)
-                                    .map(|(axis, value)| {
-                                        let name = model
-                                            .parameter(&axis.parameter_id)
-                                            .map_or(axis.parameter_id.as_str(), |param| {
-                                                param.name.as_str()
-                                            });
-                                        format!("{name} = {value}")
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            })
+                        let layout = zipzi_core::function::GridLayout::new(&b.axes);
+                        let slot = layout.scene_slot(&samples, &b.track)?;
+                        Some(
+                            layout
+                                .coordinates(slot)?
+                                .map(|(axis, sample)| {
+                                    let name = model
+                                        .parameter(&axis.parameter_id)
+                                        .map_or(axis.parameter_id.as_str(), |param| {
+                                            param.name.as_str()
+                                        });
+                                    format!("{name} = {}", sample.value)
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        )
                     })
                     .unwrap_or_else(|| "Parameter keyform".into())
             }
@@ -164,6 +186,7 @@ impl Editor {
             )
         {
             handle.hint(handle.cursor_angle(bone, frame.transform, point), out);
+            out.feedback.pose_handle_label = Some((point, handle.gesture()));
             if let Some(label) = &mut out.feedback.pose_label {
                 label.push_str(" · ");
                 label.push_str(handle.label());

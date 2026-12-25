@@ -35,7 +35,7 @@ impl Default for ProtocolLimits {
             reconnect_grace: Duration::from_secs(30),
             result_ttl: Duration::from_secs(300),
             results_per_client: 1024,
-            result_bytes_per_client: 8 << 20,
+            result_bytes_per_client: 16 << 20,
             result_bytes_total: 64 << 20,
         }
     }
@@ -189,9 +189,18 @@ impl Protocol {
             "batch_mesh_binding",
             "fk_pose_keys",
             "editor_sdk_authoring",
-            "editor_mesh_generate",
             "editor_mesh_generate_job",
             "sourced_queries",
+            "function_inspection",
+            "function_values",
+            "function_properties",
+            "function_table_readers",
+            "function_bone_channels",
+            "mesh_property_keys",
+            "function_slot_color",
+            "parameter_steps",
+            "function_expressions",
+            "function_solver",
             "isolated_drafts",
             "sessions",
             "jobs",
@@ -202,12 +211,15 @@ impl Protocol {
             "request_recovery",
             "binary_blobs",
             "spatial_samples",
+            "clip_selection_v1",
+            "clip_trace_v1",
             "animation_samples",
             "clip_samples",
             "motion_track_queries",
             "slot_attachment_keys",
             "project_export",
             "spine_export_preflight_v1",
+            "spine_export_baking_v1",
         ];
         if cfg!(feature = "gpu-observation") {
             out.push("gpu_observation");
@@ -478,15 +490,19 @@ impl Protocol {
                 &destination,
                 overwrite
             )?),
-            PreflightExport { source, format } => {
-                json!(rt.request_preflight_export(client, source, format)?)
+            PreflightExport {
+                source,
+                format,
+                bake,
+            } => {
+                json!(rt.request_preflight_export(client, source, format, bake)?)
             }
             Export {
                 source,
                 path,
                 format,
-                allow_loss,
-            } => json!(rt.request_export(client, source, &path, format, allow_loss)?),
+                bake,
+            } => json!(rt.request_export(client, source, &path, format, bake)?),
             CreateBlob { length } => json!(rt.create_blob(client, length)?),
             SealBlob { blob } => json!(rt.seal_blob(client, blob)?),
             ReleaseBlob { blob } => {
@@ -597,6 +613,17 @@ impl Protocol {
                 let io = rt.project_io().clone();
                 json!(rt.request_save(client, expected, &io, TaskBudget::default())?)
             }
+            SaveUpgradeCopy { expected, path } => {
+                let io = rt.project_io().clone().for_upgrade_copy();
+                json!(rt.request_save_as(
+                    client,
+                    expected,
+                    &io,
+                    &path,
+                    None,
+                    TaskBudget::default()
+                )?)
+            }
             SaveAs {
                 expected,
                 path,
@@ -636,7 +663,6 @@ impl Protocol {
                 }
                 Value::Null
             }
-            EditorMeshGenerate { input } => json!(mesh_generation::generate(input)?),
             EditorMeshGenerateJob { input } => json!(rt.request_mesh_generation(client, input)?),
             OpenProjects { paths } => {
                 self.project_queue
@@ -663,7 +689,7 @@ impl Protocol {
                     "INVALID_REQUEST",
                     "Request recovery requires an authenticated connection",
                 )
-                .into())
+                .into());
             }
         })
     }

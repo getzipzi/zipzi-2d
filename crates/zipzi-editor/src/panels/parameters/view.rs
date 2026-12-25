@@ -2,6 +2,7 @@
 use super::track::parameter_pad_track;
 use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LinkedRole {
@@ -14,6 +15,7 @@ pub(super) struct LinkedPadState {
     pub(super) role: LinkedRole,
     pub(super) top_parameter: ParameterValue,
     pub(super) bottom_parameter: ParameterValue,
+    pub(super) points: Arc<[zipzi_editor_core::ParameterGridPoint]>,
     pub(super) top_visual: ParameterVisual,
     pub(super) bottom_visual: ParameterVisual,
     pub(super) top_slider: Entity<SliderState>,
@@ -33,15 +35,14 @@ pub(super) struct ParameterRowView {
     pub(super) panel: WeakEntity<ParametersPanel>,
     pub(super) document_id: Option<DocumentId>,
     pub(super) parameter: ParameterValue,
+    pub(super) applied: Option<f32>,
+    pub(super) isolated: bool,
     pub(super) visual: ParameterVisual,
     pub(super) slider: Entity<SliderState>,
     pub(super) input: Entity<InputState>,
     pub(super) number_input: Entity<SlideNumberInput>,
     pub(super) disabled: bool,
     pub(super) motion: Option<MotionRowState>,
-    pub(super) summary: String,
-    pub(super) directly_related: bool,
-    pub(super) indirectly_related: bool,
     pub(super) selected: bool,
     pub(super) cursor: bool,
     pub(super) depth: usize,
@@ -56,7 +57,9 @@ impl Render for ParameterRowView {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameter_row_render");
         let parameter = &self.parameter;
         let slider = &self.slider;
-        let disabled = self.disabled || self.motion.as_ref().is_some_and(|m| m.value_disabled);
+        let disabled = self.disabled
+            || self.isolated
+            || self.motion.as_ref().is_some_and(|m| m.value_disabled);
         let document_id = self.document_id;
         let value = match slider.read(cx).value() {
             SliderValue::Single(value) => value,
@@ -73,10 +76,37 @@ impl Render for ParameterRowView {
         let parameter_id = parameter.id.clone();
         let focus_parameter_id = parameter_id.clone();
         let focus_panel = self.panel.clone();
-        let tooltip = format!(
-            "{} {}\n{} – {}",
-            parameter.name, self.summary, parameter.minimum, parameter.maximum
+        let mut tooltip = format!(
+            "{} · {} {} · {} {}\n{} – {}\n{}",
+            parameter.name,
+            t!("editor.direct_bindings"),
+            self.visual.direct_count,
+            t!("editor.indirect_influences"),
+            self.visual.indirect_count,
+            parameter.minimum,
+            parameter.maximum,
+            t!("timeline.open_axis")
         );
+        if self.visual.directly_related {
+            tooltip.push_str(&format!("\n{}", t!("parameter.direct_selection")));
+        }
+        if self.visual.indirect_source.is_some() {
+            tooltip.push_str(&format!("\n{}", t!("parameter.indirect_selection")));
+        }
+        if self.visual.directly_related
+            && self.visual.function_sources.is_empty()
+            && !self.visual.keys.iter().any(|k| k.selected)
+        {
+            tooltip.push_str(&format!("\n{}", t!("parameter.direct_no_samples")));
+        }
+        if let Some(result) = self.applied {
+            tooltip.push_str(&format!(
+                "\n{}   {} → {}",
+                t!("timeline.control_applied"),
+                format!("{:.*}", parameter.decimal_places, value),
+                format!("{:.*}", parameter.decimal_places, result)
+            ));
+        }
         div()
             .id(SharedString::from(format!("parameter-row-{parameter_id}")))
             .test_support()
@@ -150,15 +180,27 @@ impl Render for ParameterRowView {
                         )
                     })
                     .test_support()
+                    .aria_label(tooltip.clone())
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |event, window, cx| {
+                        if event.click_count() == 2
+                            && let Some(id) = document_id
+                        {
+                            let owner = focus_panel.upgrade().map(|p| p.read(cx).owner.clone());
+                            if let Some(owner) = owner {
+                                let _ = owner.update(cx, |owner, cx| {
+                                    owner.show_parameter_axis(id, &focus_parameter_id, window, cx)
+                                });
+                            }
+                            return;
+                        }
                         let _ = focus_panel.update(cx, |panel, cx| {
                             if let Some(id) = document_id {
                                 panel.focus_parameter(id, &focus_parameter_id, window, cx);
                             }
                         });
                     })
-                    .text_color(if self.directly_related {
+                    .text_color(if self.visual.directly_related {
                         theme.primary
                     } else {
                         theme.foreground
@@ -173,7 +215,27 @@ impl Render for ParameterRowView {
                             .text_ellipsis()
                             .child(parameter.name.clone()),
                     )
-                    .when(self.indirectly_related, |name| {
+                    .when_some(self.applied, |name, result| {
+                        name.child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "parameter-applied-{parameter_id}"
+                                )))
+                                .test_support()
+                                .flex_shrink_0()
+                                .text_color(theme.primary)
+                                .child(format!("→ {:.*}", parameter.decimal_places, result)),
+                        )
+                    })
+                    .when(self.visual.repeat, |name| {
+                        name.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(theme.muted_foreground)
+                                .child("↻"),
+                        )
+                    })
+                    .when(self.visual.indirect_source.is_some(), |name| {
                         name.child(
                             crate::ui::compact::header_button(
                                 Button::new(SharedString::from(format!(
@@ -228,8 +290,10 @@ impl Render for ParameterRowView {
                                             return;
                                         }
                                         let channel =
-                                            zipzi_editor_core::TimelineChannelId::Parameter(
-                                                this.parameter.id.clone(),
+                                            zipzi_editor_core::TimelineChannelId::Property(
+                                                StateProperty::Parameter {
+                                                    parameter: this.parameter.id.clone(),
+                                                },
                                             );
                                         let result = owner
                                             .editor

@@ -194,17 +194,15 @@ impl Model<'_> {
                 };
                 let payload = cost
                     .payload_bytes
-                    .checked_add(plan.cost().payload_bytes)
+                    .checked_add(plan.cost.payload_bytes)
                     .ok_or_else(|| {
                         Status::error("AUTHORING_CAPACITY_OVERFLOW", "Deletion grids")
                     })?;
                 *cost = limits.check_conversion(
-                    cost.sample_combinations
-                        .max(plan.cost().sample_combinations),
+                    cost.sample_combinations.max(plan.cost.sample_combinations),
                     payload,
                 )?;
-                affected.extend(plan.report().affected.as_slice().iter().cloned());
-                candidate.install_grid_changes(plan)?;
+                affected.extend(candidate.install_grid_changes(plan)?.report.affected);
             }
         }
         for host in disabled {

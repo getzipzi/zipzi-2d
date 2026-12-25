@@ -1,41 +1,7 @@
 //! Animation presentation, navigation and object selection.
 use super::*;
-pub struct AnimationViewport {
-    pub(crate) surface: Entity<ViewportSurface>,
-    _observe: Subscription,
-    header: Option<zoom_bar::HeaderState>,
-}
-impl AnimationViewport {
-    pub fn new(
-        owner: WeakEntity<EditorView>,
-        viewport: zipzi_editor_core::ViewportId,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        let surface = ViewportSurface::new(
-            owner,
-            viewport,
-            zipzi_editor_core::ViewportKind::Animation,
-            toolbar::ToolbarRegistry::animation(),
-            window,
-            cx,
-        );
-        surface.update(cx, |surface, _| {
-            surface.object_menu = Some(ViewportSurface::object_menu)
-        });
-        cx.new(|cx| Self {
-            _observe: cx.observe_in(&surface, window, |this: &mut Self, surface, window, cx| {
-                let next = ViewportSurface::header_state(&surface, window, cx);
-                if this.header != next {
-                    this.header = next;
-                    cx.notify();
-                }
-            }),
-            header: None,
-            surface,
-        })
-    }
-    pub(super) fn content(
+impl ViewportSurface {
+    pub(super) fn animation_content(
         owner: &EditorView,
         viewport: zipzi_editor_core::ViewportId,
     ) -> SurfaceContent {
@@ -52,13 +18,16 @@ impl AnimationViewport {
                 })
             }),
         );
-        content.hand_tool = false;
         if let Some(frame) = frame {
             content.overlay = owner.editor.animation_object_overlay(frame.state.viewport);
+            if frame.state.geometry.is_none() {
+                content.overlay.origin_crosshair =
+                    Some(frame.state.transform.to_viewport(Default::default()));
+            }
         }
         if owner.editor.cursor_physics_active() {
             content.controls = Some(Self::cursor_preview_hint);
-        } else if owner.editor.active_tool() == ToolId::BoneWeights {
+        } else if owner.editor.active_tool().uses_brush() {
             content.controls = Some(modeling_toolbar::render_secondary);
         }
         content
@@ -112,10 +81,6 @@ impl ViewportSurface {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if window.has_active_dialog(cx) {
-            self.cancel(cx);
-            return;
-        }
         let hover_changed = self
             .owner
             .clone()
@@ -126,13 +91,14 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
-                use zipzi_editor_core::ViewportInteractionKind::{
-                    AnimationSelection, AnimationWeights, Pose,
-                };
+                use zipzi_editor_core::ViewportInteractionKind::AnimationSelection;
                 let weights = owner.editor.active_tool() == ToolId::BoneWeights;
                 let selecting = self
                     .interaction
                     .is_some_and(|t| t.kind == AnimationSelection);
+                let pose = self
+                    .interaction
+                    .is_some_and(|t| t.kind == zipzi_editor_core::ViewportInteractionKind::Pose);
                 let continuing = matches!(
                     input,
                     CanvasInput::Move {
@@ -140,90 +106,80 @@ impl ViewportSurface {
                         ..
                     }
                 ) && self.interaction.is_some()
-                    && owner.editor.timeline_edit().is_some();
-                let result = match input {
-                    CanvasInput::BrushResizeDown { point } if weights => {
-                        owner.editor.begin_brush_size_gesture(binding, point)
+                    && (pose || owner.editor.timeline_edit().is_some());
+                let mut pressed = None;
+                if matches!(input, CanvasInput::Down { .. }) {
+                    let Some(id) = owner
+                        .animation_frame_for(self.viewport)
+                        .map(|f| f.state.viewport)
+                    else {
+                        return false;
+                    };
+                    if owner.editor.animation_object_frame(id).is_none() {
+                        return false;
                     }
-                    CanvasInput::Down {
-                        point,
-                        shift,
-                        alt,
-                        primary,
-                    } => {
-                        let Some(id) = owner
-                            .animation_frame_for(self.viewport)
-                            .map(|f| f.state.viewport)
-                        else {
-                            return false;
-                        };
-                        if owner.editor.animation_object_frame(id).is_none() {
-                            return false;
-                        }
-                        self.navigation.wheel_zoom = None;
-                        owner.clear_edit_error(cx);
-                        owner
-                            .editor
-                            .begin_canvas_gesture(binding, point, shift, alt, primary)
-                    }
-                    input if self.interaction.is_some_and(|t| t.kind == AnimationWeights) => {
-                        let token = self.interaction.unwrap();
-                        if matches!(input, CanvasInput::Move { .. } | CanvasInput::Up { .. }) {
-                            let modifiers = window.modifiers();
-                            owner.editor.update_canvas_gesture_with_modifiers(
-                                token,
-                                input,
-                                modifiers.shift,
-                                modifiers.alt,
-                            )
-                        } else {
-                            owner.editor.update_canvas_gesture(token, input)
-                        }
-                    }
-                    CanvasInput::ModifiersChanged { shift, alt } if weights => {
-                        let _ = owner
-                            .editor
-                            .update_canvas_modifiers(binding, shift, alt, false);
-                        if let Some(bar) = &self.brush_bar {
-                            App::notify(cx, bar.entity_id());
-                        }
-                        return true;
-                    }
-                    input
-                        if self
-                            .interaction
-                            .is_some_and(|t| matches!(t.kind, Pose | AnimationSelection)) =>
+                    if !weights
+                        && owner.editor.timeline_edit().is_none()
+                        && let Some(a) = owner.editor.animation()
+                        && !a.playing
+                        && a.error.is_none()
+                        && a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
                     {
-                        owner
-                            .editor
-                            .update_canvas_gesture(self.interaction.unwrap(), input)
+                        pressed = Some((
+                            a.selection.clone(),
+                            a.preview_generation,
+                            owner.editor.inspection_context_token(),
+                        ));
                     }
-                    CanvasInput::Move {
-                        left_down: false, ..
-                    }
-                    | CanvasInput::Leave => {
-                        let point = match input {
-                            CanvasInput::Move { point, .. } => Some(point),
-                            _ => None,
-                        };
-                        if weights {
-                            let _ = owner.editor.hover_canvas(binding, point);
+                    owner.clear_edit_error(cx);
+                }
+                let Some(result) =
+                    self.dispatch_canvas_gesture(owner, binding, input, window.modifiers())
+                else {
+                    match input {
+                        CanvasInput::ModifiersChanged { shift, alt } if weights => {
+                            let _ = owner
+                                .editor
+                                .update_canvas_modifiers(binding, shift, alt, false);
+                            if let Some(bar) = &self.brush_bar {
+                                App::notify(cx, bar.entity_id());
+                            }
                             return true;
                         }
-                        let changed = owner.editor.hover_animation_object(binding, point);
-                        if changed {
-                            crate::workspace::status_bar::StatusBar::sync(
-                                &owner.feedback.bar,
-                                owner,
-                                cx,
-                            );
+                        CanvasInput::Move {
+                            left_down: false, ..
                         }
-                        return changed;
+                        | CanvasInput::Leave => {
+                            let point = match input {
+                                CanvasInput::Move { point, .. } => Some(point),
+                                _ => None,
+                            };
+                            if weights {
+                                let _ = owner.editor.hover_canvas(binding, point);
+                                return true;
+                            }
+                            let changed = owner.editor.hover_animation_object(binding, point);
+                            if changed {
+                                crate::workspace::status_bar::StatusBar::sync(
+                                    &owner.feedback.bar,
+                                    owner,
+                                    cx,
+                                );
+                            }
+                            return changed;
+                        }
+                        _ => return false,
                     }
-                    _ => return false,
                 };
                 match result {
                     Ok(update) => {
+                        #[cfg(target_os = "macos")]
+                        if matches!(input, CanvasInput::Up { .. })
+                            && update.model_changed
+                            && let Some(layer) = &owner.presentation.layer_probe
+                        {
+                            layer.finish_drag(self.interaction, window, cx);
+                        }
                         self.interaction = update.capture;
                         if weights {
                             if let Some(bar) = &self.brush_bar {
@@ -246,10 +202,47 @@ impl ViewportSurface {
                             // for release before refreshing the document panels.
                             return true;
                         }
+                        // An already selected pose only needs capture listeners
+                        // and the local cursor until a value actually changes.
+                        if let Some((selection, generation, inspection)) = pressed
+                            && update.capture.is_some_and(|t| {
+                                t.kind == zipzi_editor_core::ViewportInteractionKind::Pose
+                            })
+                            && !update.model_changed
+                            && inspection == owner.editor.inspection_context_token()
+                            && owner.editor.animation().is_some_and(|a| {
+                                a.selection == selection && a.preview_generation == generation
+                            })
+                        {
+                            crate::workspace::status_bar::StatusBar::sync(
+                                &owner.feedback.bar,
+                                owner,
+                                cx,
+                            );
+                            return true;
+                        }
                         if matches!(input, CanvasInput::Down { .. })
-                            || selecting && matches!(input, CanvasInput::Up { .. })
+                            || (selecting || pose && !update.model_changed)
+                                && matches!(input, CanvasInput::Up { .. })
                         {
                             owner.reveal_canvas_selection(window, cx);
+                        }
+                        if pose
+                            && matches!(input, CanvasInput::Up { .. })
+                            && update.model_changed
+                            && update.capture.is_none()
+                            && EditorView::direct_commit_enabled()
+                            && owner.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
+                            && owner.editor.timeline_edit().is_none()
+                            && owner.editor.animation().is_some_and(|a| {
+                                !a.playing
+                                    && a.error.is_none()
+                                    && a.preview_mode
+                                        == zipzi_editor_core::AnimationPreviewMode::Editing
+                            })
+                        {
+                            owner.redraw_after_edit(frame_trace::current_input(), true, cx);
+                            return false;
                         }
                         if continuing
                             && update.capture.is_some()
@@ -273,4 +266,3 @@ impl ViewportSurface {
         }
     }
 }
-viewport_panel!(AnimationViewport, "dock.animation_viewport", 204.);

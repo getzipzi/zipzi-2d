@@ -35,7 +35,6 @@ pub(super) enum ImportKind {
     Spine,
     Model3,
     Psd,
-    Cubism,
 }
 
 impl ImportKind {
@@ -44,7 +43,6 @@ impl ImportKind {
             Self::Model3 => LoadRequest::Model3(path),
             Self::Spine => LoadRequest::Spine(path),
             Self::Psd => LoadRequest::Psd(path),
-            Self::Cubism => LoadRequest::Cubism(path),
         }
     }
 }
@@ -65,8 +63,6 @@ fn dropped_file_request(path: &Path) -> Option<DroppedFile> {
         ImportKind::Spine
     } else if extension.eq_ignore_ascii_case("psd") {
         ImportKind::Psd
-    } else if extension.eq_ignore_ascii_case("cmo3") || extension.eq_ignore_ascii_case("can3") {
-        ImportKind::Cubism
     } else if extension.eq_ignore_ascii_case("moc3") {
         ImportKind::Model3
     } else {
@@ -254,11 +250,30 @@ impl EditorView {
         }
     }
 
+    pub(super) fn save_upgrade_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal || self.editor.is_busy() {
+            return;
+        }
+        if let Some(id) = self.editor.active_id() {
+            self.choose_save_path(id, true, false, true, window, cx);
+        }
+    }
     fn save_document(
         &mut self,
         id: DocumentId,
         save_as: bool,
         close_after: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choose_save_path(id, save_as, close_after, false, window, cx);
+    }
+    fn choose_save_path(
+        &mut self,
+        id: DocumentId,
+        save_as: bool,
+        close_after: bool,
+        upgrade_copy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -282,11 +297,20 @@ impl EditorView {
             .map(PathBuf::from)
             .or_else(|| zipzi_editor_core::platform_paths::user_home().ok())
             .unwrap_or_else(|| std::env::current_dir().expect("file dialog initial directory"));
+        let suffix = if upgrade_copy {
+            format!("-v{}", zipzi_project::codec::CURRENT_DOCUMENT_VERSION)
+        } else {
+            self.editor
+                .pending_project_upgrade(id)
+                .map(|(_, v)| format!("-v{v}"))
+                .unwrap_or_default()
+        };
         let suggested = format!(
-            "{}.zipzi",
+            "{}{}.zipzi",
             summary
                 .title
-                .unwrap_or_else(|| t!("project.untitled").into_owned())
+                .unwrap_or_else(|| t!("project.untitled").into_owned()),
+            suffix
         );
         let picker = cx.prompt_for_new_path_with_extension(&directory, Some(&suggested), "zipzi");
         self.editor.pause_animation();
@@ -329,7 +353,13 @@ impl EditorView {
                             .is_some_and(|current| {
                                 std::fs::canonicalize(&path).as_ref().ok() == Some(current)
                             });
-                        if same_project {
+                        if upgrade_copy {
+                            if same_project || hash.is_some() {
+                                this.set_edit_error(t!("project.new_copy_path").into_owned(), cx);
+                            } else {
+                                this.save_to_with_baseline(id, path, false, None, true, window, cx);
+                            }
+                        } else if same_project {
                             this.save_to(id, path, close_after, window, cx);
                         } else if changed && hash.is_some() {
                             this.confirm_normalized_save(
@@ -346,6 +376,7 @@ impl EditorView {
                                 path,
                                 close_after,
                                 hash.as_ref(),
+                                false,
                                 window,
                                 cx,
                             );
@@ -389,7 +420,15 @@ impl EditorView {
             let _ = this.update_in(cx, |this, window, cx| {
                 modal.finish(this);
                 if choice == Some(1) {
-                    this.save_to_with_baseline(id, path, close_after, Some(&baseline), window, cx);
+                    this.save_to_with_baseline(
+                        id,
+                        path,
+                        close_after,
+                        Some(&baseline),
+                        false,
+                        window,
+                        cx,
+                    );
                 } else {
                     this.editor.cancel_exit();
                     cx.notify();
@@ -406,7 +445,39 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.save_to_with_baseline(id, path, close_after, None, window, cx);
+        let Some((from, to)) = self.editor.pending_project_upgrade(id) else {
+            self.save_to_with_baseline(id, path, close_after, None, false, window, cx);
+            return;
+        };
+        let confirmation = window.prompt(
+            PromptLevel::Warning,
+            &t!("project.upgrade", from = from, to = to),
+            Some(&t!("project.upgrade_help")),
+            &[
+                PromptButton::Cancel(t!("project.cancel").into()),
+                PromptButton::Ok(t!("project.save_copy").into()),
+                PromptButton::Other(t!("project.upgrade_replace").into()),
+            ],
+            cx,
+        );
+        let modal = self.begin_native_modal(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = confirmation.await.ok();
+            let _ = this.update_in(cx, |this, window, cx| {
+                modal.finish(this);
+                match choice {
+                    Some(1) => this.save_document(id, true, close_after, window, cx),
+                    Some(2) => {
+                        this.save_to_with_baseline(id, path, close_after, None, false, window, cx)
+                    }
+                    _ => {
+                        this.editor.cancel_exit();
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn save_to_with_baseline(
@@ -415,14 +486,19 @@ impl EditorView {
         path: PathBuf,
         close_after: bool,
         target_fingerprint: Option<&zipzi_contract::authoring::ProjectFingerprint>,
+        upgrade_copy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prepared = match target_fingerprint {
-            Some(hash) => self
-                .editor
-                .prepare_save_replacing(id, &path, close_after, hash),
-            None => self.editor.prepare_save(id, &path, close_after),
+        let prepared = if upgrade_copy {
+            self.editor.prepare_upgrade_copy(id, &path)
+        } else {
+            match target_fingerprint {
+                Some(hash) => self
+                    .editor
+                    .prepare_save_replacing(id, &path, close_after, hash),
+                None => self.editor.prepare_save(id, &path, close_after),
+            }
         };
         let task = match prepared {
             Ok(task) => task,
@@ -919,10 +995,9 @@ impl EditorView {
     fn execute_load(&mut self, request: LoadRequest, window: &mut Window, cx: &mut Context<Self>) {
         let (source, importing) = match &request {
             LoadRequest::Open(path) => (path.clone(), false),
-            LoadRequest::Spine(path)
-            | LoadRequest::Model3(path)
-            | LoadRequest::Psd(path)
-            | LoadRequest::Cubism(path) => (path.clone(), true),
+            LoadRequest::Spine(path) | LoadRequest::Model3(path) | LoadRequest::Psd(path) => {
+                (path.clone(), true)
+            }
         };
         let task = match self
             .editor

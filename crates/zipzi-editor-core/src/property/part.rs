@@ -152,11 +152,8 @@ fn slot(
         let binding = binding
             .filter(|b| b.id == *binding_id)
             .ok_or_else(|| anyhow::anyhow!("Part binding changed"))?;
-        let slot = (0..binding.track.len())
-            .find(|&i| {
-                let ids = binding.track.sample_ids(i);
-                ids.len() == samples.len() && ids.iter().all(|id| samples.contains(id))
-            })
+        let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+            .scene_slot(samples, &binding.track)
             .ok_or_else(|| anyhow::anyhow!("Keyform no longer exists"))?;
         return Ok((slot, Some(binding.track.len())));
     }

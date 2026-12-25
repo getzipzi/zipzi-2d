@@ -219,7 +219,7 @@ impl Editor {
             roots(&scene, members)
         };
         ensure!(!objects.is_empty(), "Select an editable canvas object");
-        let mut edits = ControlEdit::prepare_targets(
+        let (mut edits, sampled) = ControlEdit::prepare_targets(
             document,
             &scene,
             &objects,
@@ -235,7 +235,7 @@ impl Editor {
                 .map(|(c, w)| (c.id, *w))
                 .collect();
         }
-        document.begin_control_edit(&edits)?;
+        document.begin_sampled_control_edit(&edits, sampled)?;
         let change = if local {
             ControlChange::Translate(delta)
         } else {

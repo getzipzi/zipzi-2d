@@ -103,12 +103,29 @@ impl ExpressionPreview {
             return Err(AnimationError::InvalidTime);
         }
         let time = self.snapshot.time + dt;
+        if self.stage.has_links() {
+            let mut stage = self.stage.clone();
+            let mut parameters = self.base.clone();
+            stage.evaluate(&self.document, time, &mut parameters, None)?;
+            self.snapshot = RuntimeSnapshot {
+                time,
+                parameters,
+                active_expressions: stage.active_ids(),
+            };
+            self.stage = stage;
+        } else {
+            self.advance_in_place(time)?;
+        }
+        Ok(&self.snapshot)
+    }
+
+    fn advance_in_place(&mut self, time: f32) -> Result<(), AnimationError> {
         self.snapshot.parameters.clone_from(&self.base);
         self.stage
-            .evaluate(&self.document, time, &mut self.snapshot.parameters);
+            .evaluate(&self.document, time, &mut self.snapshot.parameters, None)?;
         self.snapshot.time = time;
         self.snapshot.active_expressions = self.stage.active_ids();
-        Ok(&self.snapshot)
+        Ok(())
     }
 
     /// Replay at 60 Hz, with a final short step. The schedule and base inputs
@@ -117,11 +134,18 @@ impl ExpressionPreview {
     /// `InvalidTime`; time * 60 above one million returns `SeekLimit` before reset.
     /// This standalone preview has no checkpoint cache.
     pub fn seek(&mut self, time: f32) -> Result<&RuntimeSnapshot, AnimationError> {
-        let steps = crate::replay::ReplaySteps::new(time)?;
-        self.reset();
-        for next in steps {
-            self.advance((next - self.snapshot.time).max(0.0))?;
-        }
+        let steps = crate::replay::steps(time)?;
+        let mut candidate = self.clone();
+        candidate.reset();
+        zipzi_eval::executor::replay(
+            &mut candidate,
+            steps,
+            0,
+            |_, _| (),
+            |c, u| c.advance_in_place(u.time as f32),
+            |_, _, _| Ok(()),
+        )?;
+        *self = candidate;
         Ok(&self.snapshot)
     }
 

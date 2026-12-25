@@ -29,7 +29,7 @@ def local(*, observation_texture_rgba_bytes: int | None=None) -> Runtime:
 
 Create an owned native host, optionally setting its observation texture budget in bytes.
 
-The default base RGBA budget is 64 MiB. Closing the host releases its sessions without saving.
+The default base RGBA budget is 512 MiB. Closing the host releases its sessions without saving.
 
 Related: [zipzi.Runtime](runtime.md#zipzi-runtime)
 
@@ -153,16 +153,19 @@ def generate_mesh(self, width: int, height: int, *, alpha: bytes=b'', stage: Lit
     ...
 ```
 
-Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
+Generate Y-up positions from the bottom left and normalized Y-down UVs from the top left.
 
 Edges and full take one top-down alpha byte per pixel. Interior fills an
 existing contour supplied as geometry. The soft_alpha preset keeps faint
 artwork and closes small gaps. Explicit settings override preset defaults.
+Set settings["spine_compatible"] to True to cover enclosed holes while
+tracing and require a single boundary per island. Interior preserves
+authored contours and rejects existing holes with this setting.
 Explicit edge_mode and fill_algorithm
 override their entries in settings. Use the PSD layer recipe in docs/guide.md
 to preview the result in its authored coordinates and publish a remesh.
 If a reply is lost, recover_call() resumes the operation and returns its geometry.
-Requires the editor_mesh_generate host capability.
+Requires the editor_mesh_generate_job host capability.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 
@@ -307,6 +310,22 @@ Read the current publication identity; expected= guards later edits.
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
 
+<a id="zipzi-session-model"></a>
+
+### zipzi.Session.model
+
+```python
+@property
+def model(self) -> Model:
+    ...
+```
+
+Capture a read-only animation model for discovery, editing and sampling.
+
+Inventory motions before keys. Refresh after publication. [Workflow](../guide.md)
+
+Related: [zipzi.animation.Model](animation.md#zipzi-animation-model)
+
 <a id="zipzi-session-source"></a>
 
 ### zipzi.Session.source
@@ -349,7 +368,13 @@ def query(self, query: v.QueryCollectionCapabilities, *, source: v.QuerySource |
 def query(self, query: v.QuerySummary, *, source: v.QuerySource | None=None) -> Snapshot[r.Summary]:
     ...
 @overload
-def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryCollection, *, source: v.QuerySource | None=None) -> Snapshot[r.Collection]:
+def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryMotionTrackData | v.QueryCollection, *, source: v.QuerySource | None=None) -> Snapshot[r.Collection]:
+    ...
+@overload
+def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryFunctionProperties | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures, *, source: v.QuerySource | None=None) -> Snapshot[Mapping[str, object]]:
+    ...
+@overload
+def query(self, query: v.QueryFunctionTableReaders | v.QueryFunctionSources | v.QueryParameterExportDiagnostics, *, source: v.QuerySource | None=None) -> Snapshot[tuple[Mapping[str, object], ...]]:
     ...
 @overload
 def query(self, query: v.QueryMeshPlacement, *, source: v.QuerySource | None=None) -> Snapshot[r.MeshPlacement]:
@@ -362,12 +387,6 @@ def query(self, query: v.QueryParameterRuntimeId, *, source: v.QuerySource | Non
     ...
 @overload
 def query(self, query: v.QueryBlendEditTarget, *, source: v.QuerySource | None=None) -> Snapshot[Mapping[str, object] | None]:
-    ...
-@overload
-def query(self, query: v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures, *, source: v.QuerySource | None=None) -> Snapshot[Mapping[str, object]]:
-    ...
-@overload
-def query(self, query: v.QueryParameterExportDiagnostics, *, source: v.QuerySource | None=None) -> Snapshot[tuple[Mapping[str, object], ...]]:
     ...
 @overload
 def query(self, query: v.QueryAnimationDiagnostics, *, source: v.QuerySource | None=None) -> Snapshot[r.AnimationDiagnostics]:
@@ -393,9 +412,10 @@ Read a typed response without changing content or history.
 Object and collection queries support snapshot.records(values.Mesh) for typed
 payloads. Summary returns counts; capabilities returns permission reasons.
 Metadata returns document roots for read/modify/write using from_wire.
-Pass the original source for dependent reads and subsequent pages.
+Pass the original source for dependent reads and subsequent pages. When source
+is omitted, a transient STALE_SOURCE from a concurrent publication retries once.
 
-Related: [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement), [zipzi.results.MeshRemeshSource](results.md#zipzi-results-meshremeshsource), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics)
+Related: [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement), [zipzi.results.MeshRemeshSource](results.md#zipzi-results-meshremeshsource), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall), [zipzi.values.QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog), [zipzi.values.QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections), [zipzi.values.QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols), [zipzi.values.QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition), [zipzi.values.QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance), [zipzi.values.QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances), [zipzi.values.QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations), [zipzi.values.QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties), [zipzi.values.QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples), [zipzi.values.QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan), [zipzi.values.QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources), [zipzi.values.QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics)
 
 <a id="zipzi-session-undo"></a>
 
@@ -422,6 +442,21 @@ def redo(self, *, expected: v.Version | None=None) -> WireMap:
 Restore next history content; each publication advances the revision.
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
+
+<a id="zipzi-session-save_upgrade_copy"></a>
+
+### zipzi.Session.save_upgrade_copy
+
+```python
+def save_upgrade_copy(self, path: Path) -> Job[r.SaveReceipt]:
+    ...
+```
+
+Save a current-format project at a new absolute host path and switch to the copy.
+
+The original file and undo history remain intact. An existing target is rejected.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.results.SaveReceipt](results.md#zipzi-results-savereceipt)
 
 <a id="zipzi-session-save"></a>
 
@@ -468,7 +503,7 @@ def import_project(self, path: Path, format: v.ImportFormat, *, expected: v.Vers
     ...
 ```
 
-Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
+Import PSD, Model3 or Spine from an absolute host path as an owned Job.
 
 Replaces content and resets history. The result includes resource diagnostics.
 
@@ -502,7 +537,9 @@ def observe(self, input: v.SampleInput, view: v.ObservationView, *, source: v.Qu
 Render frozen input into a Job blob; requires gpu_observation capability.
 
 Each packet is a 4-byte big-endian JSON-header length, header, then png_bytes
-PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
+PNG bytes. The PNG stores premultiplied RGBA (header alpha_mode).
+Decode with zipzi.docs.recipes.observation_packets and use
+zipzi.inspection.straight_rgba(packet) before compositing or writing PSD layers.
 For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
 the decoded (header, png) pair for zipzi.inspection.pick_bones.
 
@@ -565,7 +602,7 @@ Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-co
 ### zipzi.Session.preflight_export
 
 ```python
-def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | None=None) -> Job[v.ExportPreflightReport]:
+def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | None=None, bake: bool=False) -> Job[v.ExportPreflightReport]:
     ...
 ```
 
@@ -573,6 +610,7 @@ Check a frozen published or Draft source for editable Spine export.
 
 wait() returns all staged diagnostics, including blockers. No destination or
 GPU is required. The full report is also available via job.blob().
+Pass the same source and bake flag to export. The default is strict.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.ExportPreflightReport](values-operations.md#zipzi-values-exportpreflightreport), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -581,14 +619,16 @@ Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-o
 ### zipzi.Session.export
 
 ```python
-def export(self, path: Path, format: v.ExportFormat, *, allow_loss: bool=False, source: v.QuerySource | None=None) -> Job[WireMap]:
+def export(self, path: Path, format: v.ExportFormat, *, source: v.QuerySource | None=None, bake: bool=False) -> Job[WireMap]:
     ...
 ```
 
 Export captured content to an absolute host path as an owned Job.
 
+Spine uses strict export by default. Set bake=True to sample continuous
+curves and unsupported rigs. Final-pose baking can flatten the hierarchy
+and retain only the default skin. The native document stays unchanged.
 Check the receipt for publication, durability and format-loss notices.
-allow_loss explicitly permits lossy conversions.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -709,6 +749,22 @@ def state(self) -> Literal['ready', 'working', 'ended']:
 
 Local lifecycle: ready, working during apply_async, or ended after publication/failure.
 
+<a id="zipzi-draft-model"></a>
+
+### zipzi.Draft.model
+
+```python
+@property
+def model(self) -> Model:
+    ...
+```
+
+Capture a read-only animation model for discovery, editing and sampling.
+
+Resolve IDs again after each Draft write. [Workflow](../diagnostics.md)
+
+Related: [zipzi.animation.Model](animation.md#zipzi-animation-model)
+
 <a id="zipzi-draft-source"></a>
 
 ### zipzi.Draft.source
@@ -795,7 +851,13 @@ def query(self, query: v.QueryCollectionCapabilities) -> Snapshot[r.CollectionCa
 def query(self, query: v.QuerySummary) -> Snapshot[r.Summary]:
     ...
 @overload
-def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryCollection) -> Snapshot[r.Collection]:
+def query(self, query: v.QueryMeshSummaries | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys | v.QueryMotionTrackData | v.QueryCollection) -> Snapshot[r.Collection]:
+    ...
+@overload
+def query(self, query: v.QueryFunctionCatalog | v.QueryFunctionDefinition | v.QueryFunctionInstances | v.QueryFunctionInstance | v.QueryFunctionLocations | v.QueryFunctionCall | v.QueryFunctionConnections | v.QueryFunctionSourcePlan | v.QueryFunctionSamples | v.QueryFunctionControls | v.QueryFunctionProperties | v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures) -> Snapshot[Mapping[str, object]]:
+    ...
+@overload
+def query(self, query: v.QueryFunctionTableReaders | v.QueryFunctionSources | v.QueryParameterExportDiagnostics) -> Snapshot[tuple[Mapping[str, object], ...]]:
     ...
 @overload
 def query(self, query: v.QueryMeshPlacement) -> Snapshot[r.MeshPlacement]:
@@ -808,12 +870,6 @@ def query(self, query: v.QueryParameterRuntimeId) -> Snapshot[None]:
     ...
 @overload
 def query(self, query: v.QueryBlendEditTarget) -> Snapshot[Mapping[str, object] | None]:
-    ...
-@overload
-def query(self, query: v.QueryMeshDeformSample | v.QueryMotionRangeEvents | v.QueryWarpGridMetrics | v.QueryMotionIntervals | v.QueryParameterInfluences | v.QueryBoneReparentDependencies | v.QueryAnimationDeletionImpact | v.QueryObservationTextures) -> Snapshot[Mapping[str, object]]:
-    ...
-@overload
-def query(self, query: v.QueryParameterExportDiagnostics) -> Snapshot[tuple[Mapping[str, object], ...]]:
     ...
 @overload
 def query(self, query: v.QueryAnimationDiagnostics) -> Snapshot[r.AnimationDiagnostics]:
@@ -839,7 +895,7 @@ Read this candidate at its current sequence without publishing.
 Returns the same typed shapes as Session.query; records(Type) decodes payloads.
 Formal Session reads continue to see published content.
 
-Related: [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement), [zipzi.results.MeshRemeshSource](results.md#zipzi-results-meshremeshsource), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics)
+Related: [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement), [zipzi.results.MeshRemeshSource](results.md#zipzi-results-meshremeshsource), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall), [zipzi.values.QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog), [zipzi.values.QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections), [zipzi.values.QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols), [zipzi.values.QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition), [zipzi.values.QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance), [zipzi.values.QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances), [zipzi.values.QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations), [zipzi.values.QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties), [zipzi.values.QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples), [zipzi.values.QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan), [zipzi.values.QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources), [zipzi.values.QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics)
 
 <a id="zipzi-draft-publish"></a>
 
@@ -1004,11 +1060,13 @@ Verify the complete upload and make it immutable; return its length.
 ### zipzi.Blob.read
 
 ```python
-def read(self, offset: int, length: int) -> bytes:
+def read(self, offset: int=0, length: int | None=None) -> bytes:
     ...
 ```
 
-Read length bytes from offset; request chunks of at most 1 MiB.
+Read up to length bytes from offset, or all remaining bytes if omitted.
+
+Reads stop at EOF. Larger reads use recoverable chunks of at most 1 MiB.
 
 <a id="zipzi-blob-close"></a>
 

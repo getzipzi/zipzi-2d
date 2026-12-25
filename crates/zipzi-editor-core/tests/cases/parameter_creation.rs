@@ -6,7 +6,8 @@ use zipzi_core::{
     document::{CdiParameterEntry, CdiParameterGroup, DisplayInfo, DisplayInfoOrigin},
 };
 use zipzi_editor_core::{
-    Document, EditorCommand, NewParameter, ObjectKind, ObjectRef, ParameterCreateError as Error,
+    Document, EditorCommand, ObjectKind, ObjectRef, ParameterDraft,
+    ParameterValidationError as Error,
 };
 
 fn uuid() -> String {
@@ -17,7 +18,7 @@ fn uuid() -> String {
 fn new_parameter_is_one_history_entry_with_stable_identity_and_exact_persistence()
 -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    let id = document.create_parameter(NewParameter {
+    let id = document.create_parameter(ParameterDraft {
         name: "  新参数  ".into(),
         runtime_id: "  ParamExact  ".into(),
         default_value: 0.375,
@@ -40,18 +41,44 @@ fn new_parameter_is_one_history_entry_with_stable_identity_and_exact_persistence
         ParameterKind::BlendShape
     );
     assert!(document.parameter_visuals()[&id].repeat);
+    let created = document.skeletal_document();
+    let (input, driver) = created.character_input(&id).unwrap();
+    assert_eq!(input.id, id);
+    assert_eq!(input.name, "新参数");
+    assert!(matches!(
+        input.domain,
+        zipzi_core::function::Domain::Control(zipzi_core::function::ControlDomain {
+            default_value: 0.375,
+            decimal_places: 4,
+            repeat: true,
+            ..
+        })
+    ));
+    assert!(matches!(
+        driver,
+        zipzi_core::function::Driver::Control {
+            runtime_id,
+            classification: ParameterKind::BlendShape
+        } if runtime_id == "ParamExact"
+    ));
     document.undo()?;
     assert!(document.parameters().is_empty());
+    assert!(document.skeletal_document().character_input(&id).is_none());
     assert!(document.context().parameter_focus.is_none());
     assert!(document.context().inspected.is_none());
     document.redo()?;
     assert_eq!(document.parameters()[0], parameter);
+    assert_eq!(
+        document.skeletal_document().character_input(&id),
+        Some((input, driver))
+    );
     let destination = tempfile::tempdir()?;
     let saved = document.save(&destination.path().join("parameter.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
     assert_eq!(reopened.parameters()[0], parameter);
-    let mut session = crate::support::open_fixture(&saved.path)?;
+    let session = crate::support::open_fixture(&saved.path)?;
     let model = session.snapshot().document();
+    assert_eq!(model.character_input(&id), Some((input, driver)));
     assert_eq!(model.parameter(&id).unwrap().runtime_id, "ParamExact");
     assert!(
         matches!(&model.display_info().parameters.as_ref().unwrap()[0], CdiParameterEntry::Resolved { parameter_id, group_id: None, .. } if parameter_id == &id)
@@ -67,7 +94,7 @@ fn creation_preserves_target_active_binding_and_other_preview_values() -> anyhow
     document.open_binding(binding.clone())?;
     document.set_preview_parameter(&old, 0.7)?;
     let selection = document.context().selections.clone();
-    let id = document.create_parameter(NewParameter::default())?;
+    let id = document.create_parameter(ParameterDraft::default())?;
     assert_eq!(document.context().selections, selection);
     assert_eq!(document.context().active_binding, Some(binding));
     assert_eq!(
@@ -82,62 +109,62 @@ fn creation_preserves_target_active_binding_and_other_preview_values() -> anyhow
 #[test]
 fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
-    document.create_parameter(NewParameter::default())?;
+    document.create_parameter(ParameterDraft::default())?;
     document.undo()?;
     let history = document.history_lengths();
     let index = document.object_index();
     let invalid = [
         (
-            NewParameter {
+            ParameterDraft {
                 name: "  ".into(),
                 ..Default::default()
             },
             Error::NameRequired,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 runtime_id: " ".into(),
                 ..Default::default()
             },
             Error::IdRequired,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: f32::NAN,
                 ..Default::default()
             },
             Error::MinimumInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 maximum: f32::INFINITY,
                 ..Default::default()
             },
             Error::MaximumInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 default_value: f32::NEG_INFINITY,
                 ..Default::default()
             },
             Error::DefaultInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: 1.,
                 ..Default::default()
             },
             Error::RangeInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: 2.,
                 ..Default::default()
             },
             Error::RangeInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 minimum: -f32::MAX,
                 maximum: f32::MAX,
                 ..Default::default()
@@ -145,21 +172,21 @@ fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::R
             Error::RangeOverflow,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 default_value: 2.,
                 ..Default::default()
             },
             Error::DefaultOutOfRange,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 decimal_places: 10,
                 ..Default::default()
             },
             Error::PrecisionInvalid,
         ),
         (
-            NewParameter {
+            ParameterDraft {
                 group_id: Some(uuid()),
                 ..Default::default()
             },
@@ -180,14 +207,14 @@ fn invalid_creation_preserves_content_history_redo_and_projection() -> anyhow::R
         assert!(Arc::ptr_eq(&index, &document.object_index()));
     }
     document.redo()?;
-    let duplicate = NewParameter::default();
+    let duplicate = ParameterDraft::default();
     assert_eq!(
         document.validate_new_parameter(&duplicate),
         Err(Error::DuplicateId)
     );
     assert_eq!(document.suggested_parameter_id(), "ParamNew2");
     for value in [-1., 1.] {
-        document.create_parameter(NewParameter {
+        document.create_parameter(ParameterDraft {
             runtime_id: document.suggested_parameter_id(),
             default_value: value,
             ..Default::default()
@@ -238,21 +265,18 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
         ..Default::default()
     };
     crate::support::publish_fixture(&mut session, "fixture", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: existing.clone(),
-                runtime_id: "ParamNew".into(),
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: existing.clone(),
+            runtime_id: "ParamNew".into(),
+            ..Default::default()
+        })?;
         edit.replace_display_info(info.clone())
     })?;
     let receipt = crate::support::save_fixture(&mut session, &source.path().join("fixture.zipzi"))?;
     let mut document = Document::open(&receipt.path)?;
     assert_eq!(document.suggested_parameter_id(), "ParamNew3");
     assert_eq!(
-        document.validate_new_parameter(&NewParameter {
+        document.validate_new_parameter(&ParameterDraft {
             runtime_id: "ParamNew2".into(),
             ..Default::default()
         }),
@@ -265,7 +289,7 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
     );
     assert_eq!(document.parameters()[0].group_id.as_ref(), Some(&parent));
     let history = document.history_lengths();
-    let id = document.create_parameter(NewParameter {
+    let id = document.create_parameter(ParameterDraft {
         runtime_id: "ParamNew3".into(),
         group_id: Some(child.clone()),
         ..Default::default()
@@ -318,7 +342,7 @@ fn creation_command_rejects_stale_document_and_busy_target() -> anyhow::Result<(
         editor
             .execute_for(
                 first,
-                EditorCommand::CreateParameter(NewParameter::default())
+                EditorCommand::CreateParameter(ParameterDraft::default())
             )
             .is_err()
     );
@@ -330,7 +354,7 @@ fn creation_command_rejects_stale_document_and_busy_target() -> anyhow::Result<(
         editor
             .execute_for(
                 first,
-                EditorCommand::CreateParameter(NewParameter::default())
+                EditorCommand::CreateParameter(ParameterDraft::default())
             )
             .is_err()
     );

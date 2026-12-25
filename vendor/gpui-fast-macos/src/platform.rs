@@ -166,6 +166,12 @@ unsafe fn build_classes() {
 
 pub struct MacPlatform(Mutex<MacPlatformState>, MainThreadMarker);
 
+struct InstalledMenu {
+    bar: Retained<NSMenu>,
+    items: Vec<Retained<NSMenuItem>>,
+    version: gpui::KeymapVersion,
+}
+
 pub(crate) struct MacPlatformState {
     background_executor: BackgroundExecutor,
     foreground_executor: ForegroundExecutor,
@@ -193,6 +199,7 @@ pub(crate) struct MacPlatformState {
     finish_launching: Option<Box<dyn FnOnce()>>,
     dock_menu: Option<Retained<NSMenu>>,
     menus: Option<Vec<OwnedMenu>>,
+    installed_menu: Option<InstalledMenu>,
     keyboard_mapper: Rc<MacKeyboardMapper>,
     /// Mirrors `[NSCursor setHiddenUntilMouseMoves:]` state, which AppKit doesn't expose.
     cursor_visible: Arc<AtomicBool>,
@@ -264,6 +271,7 @@ impl MacPlatform {
             on_system_wake: None,
             system_power_observers_registered: false,
             menus: None,
+            installed_menu: None,
             keyboard_mapper,
             cursor_visible: Arc::new(AtomicBool::new(true)),
             custom_cursors: Default::default(),
@@ -277,6 +285,7 @@ impl MacPlatform {
         menus: &Vec<Menu>,
         delegate: *mut AnyObject,
         actions: &mut Vec<Box<dyn Action>>,
+        installed: &mut Vec<Retained<NSMenuItem>>,
         keymap: &Keymap,
     ) -> Retained<NSMenu> {
         unsafe {
@@ -290,7 +299,13 @@ impl MacPlatform {
                 let _: () = msg_send![&menu, setDelegate: delegate];
 
                 for item_config in &menu_config.items {
-                    menu.addItem(&self.create_menu_item(item_config, delegate, actions, keymap));
+                    menu.addItem(&self.create_menu_item(
+                        item_config,
+                        delegate,
+                        actions,
+                        installed,
+                        keymap,
+                    ));
                 }
 
                 let menu_item = NSMenuItem::new(self.1);
@@ -319,7 +334,13 @@ impl MacPlatform {
             let dock_menu = NSMenu::new(self.1);
             let _: () = msg_send![&dock_menu, setDelegate: delegate];
             for item_config in menu_items {
-                dock_menu.addItem(&self.create_menu_item(&item_config, delegate, actions, keymap));
+                dock_menu.addItem(&self.create_menu_item(
+                    &item_config,
+                    delegate,
+                    actions,
+                    &mut Vec::new(),
+                    keymap,
+                ));
             }
 
             dock_menu
@@ -331,12 +352,13 @@ impl MacPlatform {
         item: &MenuItem,
         delegate: *mut AnyObject,
         actions: &mut Vec<Box<dyn Action>>,
+        installed: &mut Vec<Retained<NSMenuItem>>,
         keymap: &Keymap,
     ) -> Retained<NSMenuItem> {
         static DEFAULT_CONTEXT: OnceLock<Vec<KeyContext>> = OnceLock::new();
 
         unsafe {
-            match item {
+            let native = match item {
                 MenuItem::Separator => NSMenuItem::separatorItem(self.1),
                 MenuItem::Action {
                     name,
@@ -450,7 +472,9 @@ impl MacPlatform {
                     let submenu = NSMenu::new(self.1);
                     let _: () = msg_send![&submenu, setDelegate: delegate];
                     for item in items {
-                        submenu.addItem(&self.create_menu_item(item, delegate, actions, keymap));
+                        submenu.addItem(
+                            &self.create_menu_item(item, delegate, actions, installed, keymap),
+                        );
                     }
                     item.setSubmenu(Some(&submenu));
                     item.setEnabled(!disabled);
@@ -473,7 +497,9 @@ impl MacPlatform {
 
                     item
                 }
-            }
+            };
+            installed.push(native.clone());
+            native
         }
     }
 
@@ -1201,14 +1227,65 @@ impl Platform for MacPlatform {
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
         unsafe {
             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-            let mut state = self.0.lock();
-            let actions = &mut state.menu_actions;
-            let delegate: *mut AnyObject = msg_send![app, delegate];
-            let menu = self.create_menu_bar(&menus, delegate, actions, keymap);
-            drop(state);
-            let _: () = msg_send![app, setMainMenu: &*menu];
+            let current: *mut NSMenu = msg_send![app, mainMenu];
+            let changes = {
+                let state = self.0.lock();
+                state.installed_menu.as_ref().and_then(|installed| {
+                    if installed.version != keymap.version()
+                        || Retained::as_ptr(&installed.bar) != current
+                    {
+                        return None;
+                    }
+                    crate::fast::menu::menu_patches(state.menus.as_deref()?, &menus)?
+                        .into_iter()
+                        .map(|patch| Some((installed.items.get(patch.slot)?.clone(), patch)))
+                        .collect::<Option<Vec<_>>>()
+                })
+            };
+            // AppKit can synchronously call our validation delegate. Never
+            // hold the platform mutex while mutating an installed item.
+            if let Some(changes) = changes {
+                gpui::frame_trace::emit(
+                    gpui::frame_trace::next_id(),
+                    "native_menu_delta",
+                    &[("changes", changes.len() as u64)],
+                );
+                for (item, patch) in changes {
+                    if let Some(name) = patch.title {
+                        item.setTitle(&NSString::from_str(&name));
+                    }
+                    if let Some(enabled) = patch.enabled {
+                        item.setEnabled(enabled);
+                    }
+                    if let Some(checked) = patch.checked {
+                        item.setState(if checked {
+                            NSControlStateValueOn
+                        } else {
+                            objc2_app_kit::NSControlStateValueOff
+                        });
+                    }
+                }
+            } else {
+                gpui::frame_trace::emit(gpui::frame_trace::next_id(), "native_menu_rebuild", &[]);
+                let delegate: *mut AnyObject = msg_send![app, delegate];
+                let mut items = Vec::new();
+                let bar = self.create_menu_bar(
+                    &menus,
+                    delegate,
+                    &mut self.0.lock().menu_actions,
+                    &mut items,
+                    keymap,
+                );
+                let _: () = msg_send![app, setMainMenu: &*bar];
+                let previous = self.0.lock().installed_menu.replace(InstalledMenu {
+                    bar,
+                    items,
+                    version: keymap.version(),
+                });
+                drop(previous);
+            }
         }
-        self.0.lock().menus = Some(menus.into_iter().map(|menu| menu.owned()).collect());
+        self.0.lock().menus = Some(menus.into_iter().map(Menu::owned).collect());
     }
 
     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {

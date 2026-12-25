@@ -516,8 +516,11 @@ fn bound_generation_migrates_keyforms_blends_and_glue_atomically() -> anyhow::Re
         .document()
         .binding_for_mesh(&id(902))
         .unwrap();
-    assert!(binding.keyforms.iter().all(|f| f.positions.len() == 25));
-    assert_eq!(binding.keyforms[1].positions[12], Vec2::new(138., 133.));
+    assert!(binding.columns.position_rows().all(|p| p.len() == 25));
+    assert_eq!(
+        binding.columns.positions(1).unwrap()[12],
+        Vec2::new(138., 133.)
+    );
     let DeltaKeyforms::Mesh(forms) = &session
         .snapshot()
         .document()
@@ -679,9 +682,9 @@ fn alpha_preview_maps_source_pixels_and_survives_regeneration_history_and_save()
     // The opaque L is in the upper left. The low-alpha island is excluded.
     for (p, uv) in geometry.positions.iter().zip(&geometry.uvs) {
         assert!((p.x - (24. + 208. * uv.x)).abs() < 0.001);
-        assert!((p.y - (24. + 208. * uv.y)).abs() < 0.001);
+        assert!((p.y - (24. + 208. * (1. - uv.y))).abs() < 0.001);
         assert!(uv.x >= 8. / 96. - 1e-6 && uv.x <= 66. / 96. + 1e-6);
-        assert!(uv.y >= 1. - 42. / 64. - 1e-6 && uv.y <= 1. - 6. / 64. + 1e-6);
+        assert!(uv.y >= 6. / 64. - 1e-6 && uv.y <= 42. / 64. + 1e-6);
     }
     for face in &geometry.triangles {
         let [a, b, c] = face.map(|id| {
@@ -1424,7 +1427,7 @@ fn manual_mesh_source_padding_preserves_texels_and_allows_outline_outside_origin
     assert!((extended.base_positions[0].x - outside.x).abs() < 1e-4);
     assert!((extended.base_positions[0].y - outside.y).abs() < 1e-4);
     assert!(extended.uvs[0].x * (image.width as f32) < 4.);
-    assert!(extended.uvs[0].y * (image.height as f32) < 4.);
+    assert!((1. - extended.uvs[0].y) * (image.height as f32) < 4.);
     assert!(
         extended
             .uvs
@@ -2072,7 +2075,7 @@ fn manual_mesh_other_intents_exit_without_blocking_selection_or_properties() -> 
         EditorCommand::SelectObjects(vec![mesh(), ObjectRef::new(ObjectKind::Part, id(903))]),
         EditorCommand::SelectCanvasObjects(vec![]),
         EditorCommand::Navigate(ObjectRef::new(ObjectKind::Part, id(903))),
-        EditorCommand::CreateParameter(NewParameter::default()),
+        EditorCommand::CreateParameter(ParameterDraft::default()),
         EditorCommand::SetObjectProperty {
             object: mesh(),
             field: "name".into(),
@@ -2326,14 +2329,14 @@ fn manual_mesh_uv_plane_keeps_non_square_pixels_and_restores_model_camera() -> a
         g.vertices[0].1,
         ModelPoint {
             x: 0.1 * t.texture.width as f32,
-            y: 0.1 * t.texture.height as f32
+            y: 0.9 * t.texture.height as f32
         }
     );
     assert_ne!(t.texture.width, t.texture.height);
     assert_eq!(preview.scene.viewport_frame.drawables.len(), 1);
     assert_eq!(
         preview.scene.viewport_frame.drawables[0].uvs[0],
-        Vec2::new(0., 0.)
+        Vec2::new(0., 1.)
     );
     assert_ne!(editor.viewport_view(binding).unwrap(), original);
     editor.dispatch(editor.command(CommandId::ManualSourceView))?;
@@ -2402,7 +2405,13 @@ fn manual_mesh_mixed_generation_preserves_glue_and_rejects_rebuild() -> anyhow::
         model.binding(&id(6)).unwrap().axes
     );
     assert_eq!(
-        model.binding(&id(6)).unwrap().keyforms[0].positions.len(),
+        model
+            .binding(&id(6))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()
+            .len(),
         model.mesh(&id(2)).unwrap().vertex_ids.len()
     );
     doc.undo()?;
@@ -2421,7 +2430,7 @@ fn manual_mesh_secondary_viewport_shows_model_and_cannot_own_uv_candidate() -> a
     let mut editor = crate::support::editor_from_document(doc);
     support::attach_viewports(&mut editor);
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     let metrics = ViewportMetrics {
         width: 640.,
         height: 480.,
@@ -2629,8 +2638,9 @@ fn manual_mesh_alpha_rebuild_transfers_bound_shapes_and_enforces_domain() -> any
             .document()
             .binding_for_mesh(&object.id)
             .unwrap()
-            .keyforms[1]
-            .positions
+            .columns
+            .positions(1)
+            .unwrap()
             .len(),
         count
     );
@@ -2757,7 +2767,7 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
             .mesh(&mesh().id)
             .unwrap()
             .clone();
-        assert!((dragged.uvs[0].x - 0.2).hypot(dragged.uvs[0].y - 0.2) < 1e-4);
+        assert!((dragged.uvs[0].x - 0.2).hypot(dragged.uvs[0].y - 0.8) < 1e-4);
         assert_eq!(
             editor.document().unwrap().history_lengths(),
             (history.0 + 1, 0)
@@ -2775,7 +2785,7 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
             .unwrap()
             .clone();
         assert_eq!(inserted.vertex_ids.len(), 5, "{:?}", editor.canvas_notice());
-        let expected_uv = Vec2::new(0.84, 0.34);
+        let expected_uv = Vec2::new(0.84, 0.66);
         assert!(
             (inserted.uvs[4].x - expected_uv.x).hypot(inserted.uvs[4].y - expected_uv.y) < 2e-4
         );
@@ -2943,18 +2953,10 @@ fn manual_mesh_model_glue_point_drag_inverts_mixed_pose_from_one_frozen_source()
             before.binding(&id(6)).unwrap().axes,
             after.binding(&id(6)).unwrap().axes
         );
-        for (a, b) in before
-            .binding(&id(6))
-            .unwrap()
-            .keyforms
-            .iter()
-            .zip(&after.binding(&id(6)).unwrap().keyforms)
-        {
-            assert_eq!(
-                (&a.keys, &a.samples, a.appearance, a.draw_order),
-                (&b.keys, &b.samples, b.appearance, b.draw_order)
-            );
-        }
+        let a = &before.binding(&id(6)).unwrap().columns;
+        let b = &after.binding(&id(6)).unwrap().columns;
+        assert_eq!(a.components, b.components);
+        assert_eq!(a.order, b.order);
         assert_eq!(
             editor.document().unwrap().history_lengths(),
             (history.0 + 1, 0)
@@ -2973,15 +2975,10 @@ fn manual_mesh_model_glue_point_drag_inverts_mixed_pose_from_one_frozen_source()
     }
     assert_eq!(final_models[0].mesh(&id(2)), final_models[1].mesh(&id(2)));
     // Each independently installed fixture owns fresh sample identities.
-    for (a, b) in final_models[0]
-        .binding(&id(6))
-        .unwrap()
-        .keyforms
-        .iter()
-        .zip(&final_models[1].binding(&id(6)).unwrap().keyforms)
-    {
-        assert_eq!(a.positions, b.positions);
-    }
+    assert_eq!(
+        final_models[0].binding(&id(6)).unwrap().columns,
+        final_models[1].binding(&id(6)).unwrap().columns
+    );
     for n in [12, 22] {
         let DeltaKeyforms::Mesh(a) = &final_models[0].blend_binding(&id(n)).unwrap().keyforms
         else {
@@ -3024,7 +3021,13 @@ fn manual_mesh_model_insertion_maps_displayed_pose_back_to_uv() -> anyhow::Resul
         assert_eq!(before.glue(&id(n)), after.glue(&id(n)));
     }
     assert_eq!(
-        after.binding(&id(6)).unwrap().keyforms[1].positions.len(),
+        after
+            .binding(&id(6))
+            .unwrap()
+            .columns
+            .positions(1)
+            .unwrap()
+            .len(),
         6
     );
     for n in [12, 22] {

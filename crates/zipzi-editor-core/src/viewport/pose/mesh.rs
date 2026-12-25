@@ -4,7 +4,10 @@ use super::*;
 use crate::control_edit::ControlSpace;
 use crate::tools::region::SelectionOperation;
 use std::{collections::HashMap, sync::Arc};
-use zipzi_core::{Vec2, skeleton::BoneWorld};
+use zipzi_core::{
+    Vec2,
+    skeleton::{BoneWorld, MeshSkinning},
+};
 
 pub(super) struct MeshDrag {
     pub(super) hit: ComponentRef,
@@ -16,16 +19,32 @@ pub(super) struct MeshDrag {
     mapping: Vec<Mapping>,
 }
 
+struct ParentPoint {
+    input: Vec2,
+    space: Arc<ControlSpace>,
+}
+
+impl ParentPoint {
+    fn displaced(&self, delta: ModelVector) -> Result<Vec2> {
+        let origin = self.space.to_model(self.input);
+        self.space.from_model(
+            ModelPoint {
+                x: origin.x + delta.x,
+                y: origin.y + delta.y,
+            },
+            self.input,
+        )
+    }
+}
+
 enum Mapping {
-    Local {
-        start: Vec2,
-        space: Arc<ControlSpace>,
-    },
+    Local(ParentPoint),
     Weighted {
         start: Vec2,
         world: BoneWorld,
         weight: f32,
         influence: u32,
+        post_skin: Option<(ParentPoint, Arc<MeshSkinning>)>,
     },
 }
 
@@ -165,24 +184,59 @@ impl MeshDrag {
         }
         let mut poses = HashMap::new();
         let mut skin_vertices = HashMap::new();
-        if self.vertices.len() > 1 {
-            let projection = editor
-                .timeline_baseline_projection()
-                .ok_or_else(|| anyhow!("Select a motion"))?;
-            let clip = model
-                .motion(&projection.clip_id)
-                .ok_or_else(|| anyhow!("Motion no longer exists"))?;
-            for object in self.keys.keys() {
-                let id = object.id.as_str();
+        let mut inputs = HashMap::new();
+        let mut channels = None;
+        let projection = editor
+            .timeline_baseline_projection()
+            .ok_or_else(|| anyhow!("Select a motion"))?;
+        let clip = model
+            .motion(&projection.clip_id)
+            .ok_or_else(|| anyhow!("Motion no longer exists"))?;
+        for object in self.keys.keys() {
+            let id = object.id.as_str();
+            let mesh = model
+                .mesh(id)
+                .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
+            if (mesh.skinning.is_none() || mesh.parent_id.is_some())
+                && let std::collections::hash_map::Entry::Vacant(entry) =
+                    spaces.entry(mesh.parent())
+            {
+                entry.insert(Arc::new(ControlSpace::new(
+                    document,
+                    &self.scene,
+                    mesh.parent(),
+                )?));
+            }
+            if mesh.skinning.is_some() && mesh.parent_id.is_some() {
+                // The inverse must start on the same branch of the posed Warp,
+                // including offsets on influences other than the one being edited.
+                if channels.is_none() {
+                    channels = Some(zipzi_animation::skeletal::sample_mesh_deform_channels(
+                        &model, clip, time,
+                    )?);
+                }
+                let points =
+                    crate::mesh_edit::parent_input(&model, mesh, &self.scene, channels.as_ref())?;
+                inputs.insert(
+                    id,
+                    mesh.vertex_ids
+                        .iter()
+                        .copied()
+                        .zip(points)
+                        .collect::<HashMap<_, _>>(),
+                );
+            }
+            if self.vertices.len() > 1 {
                 poses.insert(
                     id,
                     zipzi_animation::MeshDeformPose::sample(&model, clip, id, time)?,
                 );
-                if let Some(skin) = model.mesh(id).and_then(|mesh| mesh.skinning.as_ref()) {
+                if let Some(skin) = &mesh.skinning {
                     skin_vertices.insert(id, skin.vertices_by_id());
                 }
             }
         }
+        let mut mappings = Vec::with_capacity(self.vertices.len());
         for c in &self.vertices {
             let mesh_id = &c.object.id;
             ensure!(
@@ -221,36 +275,36 @@ impl MeshDrag {
                     .ok_or_else(|| anyhow!("Vertex has no bone influence"))?;
                 let bind = &i.bind;
                 ensure!(bind.weight > 0., "Choose a nonzero bone influence");
-                let world = *self
-                    .scene
-                    .skeleton
-                    .worlds
+                let skeleton = &self.scene.skeleton;
+                let world = *skeleton
+                    .skin_worlds
                     .get(&bind.bone_id)
+                    .or_else(|| skeleton.worlds.get(&bind.bone_id))
                     .ok_or_else(|| anyhow!("Bone is unavailable at the write frame"))?;
                 Mapping::Weighted {
                     start: position(Some(i.id))?,
                     influence: i.id,
                     world,
                     weight: bind.weight,
+                    post_skin: inputs.get(mesh_id.as_str()).map(|points| {
+                        (
+                            ParentPoint {
+                                input: points[&c.id],
+                                space: spaces[mesh.parent()].clone(),
+                            },
+                            skin.clone(),
+                        )
+                    }),
                 }
             } else {
-                let space = match spaces.entry(mesh.parent()) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
-                    std::collections::hash_map::Entry::Vacant(entry) => entry
-                        .insert(Arc::new(ControlSpace::new(
-                            document,
-                            &self.scene,
-                            mesh.parent(),
-                        )?))
-                        .clone(),
-                };
-                Mapping::Local {
-                    start: position(None)?,
-                    space,
-                }
+                Mapping::Local(ParentPoint {
+                    input: position(None)?,
+                    space: spaces[mesh.parent()].clone(),
+                })
             };
-            self.mapping.push(mapping);
+            mappings.push(mapping);
         }
+        self.mapping = mappings;
         Ok(())
     }
 
@@ -285,27 +339,27 @@ impl MeshDrag {
         let mut writes = Vec::with_capacity(self.vertices.len());
         for ((c, mapping), delta) in self.vertices.iter().zip(&self.mapping).zip(deltas) {
             let (next, influence) = match mapping {
-                Mapping::Local { start, space } => {
-                    let origin = space.to_model(*start);
-                    (
-                        space.from_model(
-                            ModelPoint {
-                                x: origin.x + delta.x,
-                                y: origin.y + delta.y,
-                            },
-                            *start,
-                        )?,
-                        None,
-                    )
-                }
+                Mapping::Local(parent) => (parent.displaced(delta)?, None),
                 Mapping::Weighted {
                     start,
                     world,
                     weight,
                     influence,
+                    post_skin,
                 } => {
+                    // Undo the live parent first, then restore the frozen bind
+                    // frame before mapping the displacement into this bone.
+                    let displacement = if let Some((parent, skin)) = post_skin {
+                        let p = parent.displaced(delta)?;
+                        skin.model_delta([
+                            f64::from(p.x) - f64::from(parent.input.x),
+                            f64::from(p.y) - f64::from(parent.input.y),
+                        ])
+                    } else {
+                        [delta.x.into(), delta.y.into()]
+                    };
                     let [x, y] = world
-                        .inverse_vector([delta.x.into(), delta.y.into()])
+                        .inverse_vector(displacement)
                         .ok_or_else(|| anyhow!("The bone transform is singular"))?;
                     (
                         Vec2::new(start.x + x as f32 / weight, start.y + y as f32 / weight),

@@ -8,7 +8,7 @@ Generated from the Rust authoring contract and public Python declarations. Edit 
 
 Read installed files with `importlib.resources.files('zipzi').joinpath('docs/reference/index.md').read_text(encoding='utf-8')`. For focused interactive help, use `zipzi.describe('Session.query').format()`.
 
-[Bones, slots and skins](../rig.md) · [Skinning and vertex weights](../skinning.md) · [Edit, sample and render a bone clip](../animation.md)
+[Bones, slots and skins](../rig.md) · [Skinning and vertex weights](../skinning.md) · [Edit, sample and render a bone clip](../animation.md) · [Slot animation](../frame-animation.md)
 
 ## Pages
 
@@ -16,6 +16,7 @@ Read installed files with `importlib.resources.files('zipzi').joinpath('docs/ref
 - [Failures and recovery](errors.md)
 - [Response shapes](results.md)
 - [Inspection helpers](inspection.md)
+- [Animation authoring](animation.md)
 - [Shared value methods](value-codec.md)
 - [Values: bindings](values-bindings.md)
 - [Values: blend_shapes](values-blend_shapes.md)
@@ -52,6 +53,7 @@ Read installed files with `importlib.resources.files('zipzi').joinpath('docs/ref
 - `zipzi.values`: domain pages above; each type is also available from its domain module.
 - [zipzi.results](results.md)
 - [zipzi.inspection](inspection.md)
+- [zipzi.animation](animation.md)
 - [zipzi.ApiDescription](runtime.md#zipzi-apidescription)
 - [zipzi.describe](runtime.md#zipzi-describe)
 - [zipzi.Command](values-commands.md#zipzi-values-command)

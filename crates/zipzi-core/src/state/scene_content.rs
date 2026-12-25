@@ -43,7 +43,6 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<SceneContentOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             if let SceneContentEdit::MeshVertices {
                 mesh_id,
@@ -57,12 +56,11 @@ impl DocumentBuilder {
                     Some(limits),
                     control,
                 )?;
-                result = Some(SceneContentOutcome {
+                return Ok(SceneContentOutcome {
                     affected: vec![mesh_id],
                     report: SceneContentReport::default(),
                     work,
                 });
-                return Ok(());
             }
             if matches!(
                 &edit,
@@ -72,22 +70,84 @@ impl DocumentBuilder {
             ) {
                 this.validate_attachment_layouts()?;
             }
-            let changes = this
+            let resize = match &edit {
+                SceneContentEdit::ResizeWarp {
+                    transform_id,
+                    rows,
+                    columns,
+                    ..
+                } => Some((transform_id.clone(), *rows, *columns)),
+                _ => None,
+            };
+            let mut changes = this
                 .content
                 .model()
                 .plan_scene_content_with_control(edit, limits, control)?;
-            result = Some(SceneContentOutcome {
-                affected: changes.domain.affected.clone(),
-                report: changes.report.clone(),
-                work: changes.cost,
-            });
+            let mut motions = Vec::new();
+            if let Some((transform_id, rows, columns)) = &resize {
+                let model = this.content.model();
+                if let Some(old) = model.get_transform(transform_id).and_then(|t| t.warp()) {
+                    if (*rows, *columns) != (old.rows, old.columns)
+                        && (1..=64).contains(rows)
+                        && (1..=64).contains(columns)
+                    {
+                        for clip in model
+                            .motion_order()
+                            .iter()
+                            .filter_map(|id| model.get_motion(id))
+                        {
+                            let Some(track) = clip
+                                .skeletal
+                                .as_ref()
+                                .and_then(|s| s.channels.warps.get(transform_id))
+                            else {
+                                continue;
+                            };
+                            this.authoring_unlocked(&clip.id)?;
+                            this.authoring_unlocked(&track.id)?;
+                            for k in &track.keys {
+                                this.authoring_unlocked(&k.id)?;
+                            }
+                            let mut clip = clip.clone();
+                            let channels =
+                                Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+                            for key in &mut channels.warps.get_mut(transform_id).unwrap().keys {
+                                control.check()?;
+                                if key.offsets.len() != old.points.len() {
+                                    return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", &key.id));
+                                }
+                                key.offsets =
+                                    crate::model_validation::scene_content::warp::resample(
+                                        &key.offsets,
+                                        old,
+                                        *rows,
+                                        *columns,
+                                        control,
+                                    )?
+                                    .into();
+                                key.rows = *rows;
+                                key.columns = *columns;
+                            }
+                            motions.push(clip);
+                        }
+                    }
+                }
+            }
             this.install_scene_delta(changes.domain.delta)?;
+            for clip in motions {
+                changes.domain.affected.push(clip.id.clone());
+                this.replace_authored_motion(clip)?;
+            }
             if let Some(topology) = changes.topology {
                 this.install_mesh_topology(topology)?;
             }
-            control.check()
-        })?;
-        Ok(result.unwrap())
+            control.check()?;
+            Ok(SceneContentOutcome {
+                affected: changes.domain.affected,
+                report: changes.report,
+                work: changes.cost,
+            })
+        })
     }
 
     fn update_base_vertices(
@@ -134,10 +194,8 @@ impl DocumentBuilder {
         let mut seen = HashSet::new();
         let mut patches = Vec::new();
         let mut displacements = HashMap::new();
-        let slot_sequence = self
-            .slot_member(id)
-            .and_then(|(slot, member)| member.sequence().map(|sequence| (slot, sequence)));
-        let linked_positions = old.skinning.is_some() || slot_sequence.is_some();
+        let frames = old.sequence.as_ref();
+        let linked_positions = old.skinning.is_some() || frames.is_some();
         for (i, mut patch) in updates.enumerate() {
             if i % 256 == 0 {
                 control.checkpoint()?;
@@ -203,7 +261,7 @@ impl DocumentBuilder {
             }
         }
         let mut sequence = None;
-        if let Some((slot, source)) = slot_sequence.filter(|_| !displacements.is_empty()) {
+        if let Some(source) = frames.filter(|_| !displacements.is_empty()) {
             let explicit = source
                 .frames
                 .iter()
@@ -211,10 +269,7 @@ impl DocumentBuilder {
                 .count();
             if explicit != 0 {
                 if let Some(limits) = limits {
-                    work = limits.check_conversion(
-                        explicit,
-                        work.payload_bytes.saturating_add(cost::slot_payload(slot)),
-                    )?;
+                    work = limits.check_conversion(explicit, work.payload_bytes)?;
                 }
                 control.checkpoint()?;
                 let mut updated = source.clone();
@@ -256,7 +311,7 @@ impl DocumentBuilder {
                         .get(&influence.bind.bone_id)
                         .ok_or_else(|| Status::error("MISSING_BONE", &influence.bind.bone_id))?;
                     let local = world
-                        .inverse_vector(delta)
+                        .inverse_vector(old.skinning.as_ref().unwrap().model_delta(delta))
                         .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", id))?;
                     translate(&mut influence.bind.local, local);
                 }
@@ -271,10 +326,10 @@ impl DocumentBuilder {
             }
         }
         control.check()?;
-        self.replace_mesh(mesh)?;
-        if let Some(sequence) = sequence {
-            self.replace_member_sequence(id, sequence)?;
+        if sequence.is_some() {
+            mesh.sequence = sequence;
         }
+        self.replace_mesh(mesh)?;
         control.check()?;
         Ok(work)
     }
@@ -295,16 +350,13 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<SceneContentOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             let model = this.content.model();
             if model.scene_content_value(owner, target)? != expected {
                 return Err(Status::error("STALE_FIELD", owner));
             }
             let edit = model.scene_content_patch(owner, target, value)?;
-            result = Some(this.edit_scene_content(edit, limits, control)?);
-            Ok(())
-        })?;
-        Ok(result.unwrap())
+            this.edit_scene_content(edit, limits, control)
+        })
     }
 }

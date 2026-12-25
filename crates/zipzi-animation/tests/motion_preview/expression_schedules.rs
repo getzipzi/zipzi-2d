@@ -167,3 +167,188 @@ fn immediate_expression_transitions_replace_the_queue_and_invalidate_cached_fade
         .unwrap();
     assert_eq!(preview.advance(0.).unwrap().parameters[PARAM], 0.);
 }
+
+#[test]
+fn shared_expression_call_samples_pre_queue_inputs_and_each_activation_clock() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/properties/happy-v53.zipzi");
+    let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+        .load(&path, || true)
+        .unwrap();
+    let doc = &loaded.document;
+    let expression = "60000000-0000-4000-8000-000000000010";
+    let id = |name| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let (smile, eye, cheek) = (id("Smile"), id("EyeOpen"), id("Cheek"));
+    let mut runtime = MotionPreview::new(doc);
+    let mut solo = zipzi_animation::ExpressionPreview::new(doc);
+    for (id, v) in [(&smile, 0.8), (&eye, 1.), (&cheek, 0.)] {
+        runtime.set_base_parameter(id, v).unwrap();
+        solo.set_base_parameter(id, v).unwrap();
+    }
+    runtime.schedule_expression(expression, 0.).unwrap();
+    solo.schedule_expression(expression, 0.).unwrap();
+    for (t, x, y) in [
+        (0., 1., 0.),
+        (0.5, 0.8, 0.4),
+        (1., 0.6, 0.8),
+        (2., 0.6, 0.8),
+        (0.5, 0.8, 0.4),
+    ] {
+        let s = runtime.seek(t).unwrap().clone();
+        let z = solo.seek(t).unwrap();
+        for (id, v) in [(&eye, x), (&cheek, y)] {
+            assert!(
+                (s.parameters[id] - v).abs() < 1e-6,
+                "{t} {id} {}",
+                s.parameters[id]
+            );
+            assert!((z.parameters[id] - v).abs() < 1e-6);
+        }
+        let trace = runtime.seek_with_trace(t, &eye, |_, _| true).unwrap();
+        assert_eq!(runtime.snapshot(), &s);
+        assert!(trace.sources.iter().any(|row| row.owner == expression
+            && row.path.first().is_some_and(|v| v == "face")
+            && row.inputs.contains(&smile)));
+    }
+    runtime.set_seek_cache_budget(0);
+    runtime
+        .replace_expression_schedule([(expression, 0.25), (expression, 0.5), (expression, 0.5)])
+        .unwrap();
+    assert_eq!(runtime.seek(0.).unwrap().parameters[&eye], 1.);
+    assert!(runtime.seek_with_progress(3., |_, _| false).is_err());
+    for t in [0.5, 0.75, 0.5] {
+        let before = runtime.seek(t).unwrap().clone();
+        let trace = runtime.seek_with_trace(t, &cheek, |_, _| true).unwrap();
+        assert_eq!(runtime.snapshot(), &before);
+        let rows = trace
+            .contributions
+            .iter()
+            .filter(|c| trace.sources[c.source].owner == expression)
+            .collect::<Vec<_>>();
+        if t == 0.5 {
+            assert_eq!(rows.len(), 3);
+            for (i, row) in rows.iter().enumerate() {
+                assert_eq!(row.activation, Some(i));
+                let elapsed = if i == 0 { 0.25 } else { 0. };
+                assert_eq!(row.elapsed, Some(elapsed));
+                assert!((row.value.unwrap() - 0.8 * elapsed).abs() < 1e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn linked_expression_failure_preserves_frame_queue_and_motion_history() {
+    use zipzi_core::function::{FunctionEdit::*, *};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function/properties/happy-v53.zipzi");
+    let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+        .load(&path, || true)
+        .unwrap();
+    let id = |i| format!("60000000-0000-4000-8000-{i:012}");
+    let mut b = loaded.document.builder();
+    let arg = |port: &str, value| FunctionArgument {
+        port: port.into(),
+        value,
+    };
+    let val = |unit, value| FunctionValue::Constant { unit, value };
+    // A valid graph whose range collapses when the second activation starts.
+    // The expression and its new definition belong to one authoring batch.
+    b.edit_function_batch(vec![
+        CreateComposite {
+            id: "dynamic".into(),
+            name: "Dynamic".into(),
+            inputs: vec![Input {
+                id: "t".into(),
+                name: "Time".into(),
+                domain: Domain::Value {
+                    unit: Unit::Seconds,
+                },
+            }],
+        },
+        AddScalarOp {
+            owner: "dynamic".into(),
+            id: "map".into(),
+            function: "dynamic-map".into(),
+            operation: ScalarOp::Remap {
+                input: Unit::Seconds,
+                unit: Unit::Control,
+            },
+            arguments: vec![
+                arg("x", val(Unit::Seconds, 0.1)),
+                arg("from", val(Unit::Seconds, 0.)),
+                arg("to", FunctionValue::Input { input: "t".into() }),
+                arg("start", val(Unit::Control, 0.)),
+                arg("end", val(Unit::Control, 1.)),
+            ],
+        },
+        ExportOutput {
+            owner: "dynamic".into(),
+            id: "mapped".into(),
+            call: "map".into(),
+            output: "value".into(),
+        },
+        BindExpression {
+            expression: id(20),
+            call: ExpressionCall {
+                id: "face".into(),
+                function: "dynamic".into(),
+                arguments: [("t".into(), ExpressionInput::Elapsed)].into(),
+                outputs: [(id(22), "mapped".into())].into(),
+            },
+        },
+    ])
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let key = |name| doc.parameter_by_runtime_id(name).unwrap().id.clone();
+    let eye = key("EyeOpen");
+    let mut motion = MotionPreview::new(&doc);
+    let mut solo = zipzi_animation::ExpressionPreview::new(&doc);
+    macro_rules! check {
+        ($preview:ident) => {{
+            $preview.set_base_parameter(&key("Smile"), 0.8).unwrap();
+            $preview.set_base_parameter(&eye, 1.).unwrap();
+            $preview.schedule_expression(&id(10), 0.).unwrap();
+            $preview.schedule_expression(&id(20), 1.).unwrap();
+            let before = $preview.advance(0.5).unwrap().clone();
+            assert_eq!(before.parameters[&eye], 0.8);
+            assert!(matches!(
+                $preview.advance(0.5),
+                Err(zipzi_animation::AnimationError::Evaluation(_))
+            ));
+            assert_eq!($preview.snapshot(), &before);
+            assert!($preview.seek(1.).is_err());
+            assert_eq!($preview.snapshot(), &before);
+            let retry = $preview.advance(0.25).unwrap().clone();
+            assert!((retry.parameters[&eye] - 0.7).abs() < 1e-6);
+        }};
+    }
+    let mut appended = MotionPreview::new(&doc);
+    appended.schedule_expression(&id(10), 0.).unwrap();
+    appended.seek(0.501).unwrap();
+    assert!(appended.schedule_expression("unknown", 1.).is_err());
+    appended.schedule_expression(&id(20), 1.).unwrap();
+    assert!(appended.advance_to_with_progress(1., |_, _| true).is_err());
+    assert_eq!(appended.snapshot().time, 0.501);
+    let continued = appended
+        .advance_to_with_progress(0.75, |_, _| true)
+        .unwrap()
+        .clone();
+    assert_eq!(appended.seek(0.75).unwrap(), &continued);
+    check!(solo);
+    check!(motion);
+    for time in [0.5, 0.501] {
+        let before = motion.seek(time).unwrap().clone();
+        let operation = motion.operation().clone();
+        let cache = motion.seek_cache_stats();
+        assert!(motion.advance_to_with_progress(1., |_, _| true).is_err());
+        assert_eq!(motion.snapshot(), &before);
+        assert_eq!(motion.operation(), &operation);
+        assert_eq!(motion.seek_cache_stats(), cache);
+        let retry = motion
+            .advance_to_with_progress(0.75, |_, _| true)
+            .unwrap()
+            .clone();
+        assert_eq!(motion.seek(0.75).unwrap(), &retry);
+    }
+}

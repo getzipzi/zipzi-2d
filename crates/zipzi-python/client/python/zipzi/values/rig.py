@@ -9,7 +9,7 @@ from .._value_codec import Value, default as _default
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AttachmentSequence(Value):
-    """Ordered image frames available to a mesh slot member.
+    """Ordered images on an independent mesh or a mesh in a slot.
 
     Fields:
     setup: Zero-based frame index selected in the setup pose.
@@ -26,9 +26,11 @@ class Bone(Value):
     Fields:
     id: Stable bone ID used by children, slots, constraints and skinning influences.
     name: Display name of the bone.
-    parent_id: Parent bone ID in the same Part. Omit for a root bone.
+    parent_id: Parent bone ID in any Part. Omit for a root bone.
     length: Setup length from the origin to the tip along local positive X, in model units.
     inherit: Selects which components of the parent transform affect the bone axes.
+    motion_space: Frozen model-space parent for skinning only. Constraints keep the live parent.
+    surface_anchor: Optional independent surface driver on a root bone.
     setup: Local transform before parameter bindings, motion and constraints are evaluated.
     """
     _type = 'Bone'
@@ -37,6 +39,8 @@ class Bone(Value):
     parent_id: str | None = None
     length: float
     inherit: Inherit
+    motion_space: motion.MotionSpace | None = None
+    surface_anchor: common.SurfaceAnchor | None = None
     setup: BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -132,15 +136,15 @@ class ConstraintChannel(StrEnum):
     """
     MIX = 'mix'
     SOFTNESS = 'softness'
-    BEND_POSITIVE = 'bendPositive'
+    BEND_POSITIVE = 'bend_positive'
     STRETCH = 'stretch'
     COMPRESS = 'compress'
-    MIX_ROTATE = 'mixRotate'
-    MIX_X = 'mixX'
-    MIX_Y = 'mixY'
-    MIX_SCALE_X = 'mixScaleX'
-    MIX_SCALE_Y = 'mixScaleY'
-    MIX_SHEAR_Y = 'mixShearY'
+    MIX_ROTATE = 'mix_rotate'
+    MIX_X = 'mix_x'
+    MIX_Y = 'mix_y'
+    MIX_SCALE_X = 'mix_scale_x'
+    MIX_SCALE_Y = 'mix_scale_y'
+    MIX_SHEAR_Y = 'mix_shear_y'
     POSITION = 'position'
     SPACING = 'spacing'
     INERTIA = 'inertia'
@@ -149,6 +153,7 @@ class ConstraintChannel(StrEnum):
     MASS = 'mass'
     WIND = 'wind'
     GRAVITY = 'gravity'
+    TIME = 'time'
 
 class ConstraintKind(Value):
     """Solver and settings used by a skeletal constraint.
@@ -210,6 +215,34 @@ class ConstraintKindTransform(ConstraintKind):
     clamp: bool
     offsets: tuple[float, ...]
     mappings: tuple[TransformMapping, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindSlider(ConstraintKind):
+    """Sample the motion identified by the constraint target exactly once.
+
+    Fields:
+    source: Manual time channel or mapping from the current bone pose.
+    looping: Wrap the sampled time at the source motion duration.
+    additive: Add the difference from setup to the incoming bone pose.
+    """
+    _variant = 'Slider'
+    source: common.SliderSource
+    looping: bool
+    additive: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindFunction(ConstraintKind):
+    """A stateless library call at this position in the constraint list.
+
+    Fields:
+    inputs: Inputs keyed by the library's formal port ID.
+    outputs: In driven bone order. No two outputs may write the same bone.
+    after: Optional required predecessor. None reads the current pose anywhere in the list.
+    """
+    _variant = 'Function'
+    inputs: Mapping[str, common.SolverSource]
+    outputs: tuple[scene.RotationOutput, ...]
+    after: str | None = None
 
 class ControlKind(Value):
     """Geometry and evaluation settings for a non-drawing slot member.
@@ -343,11 +376,11 @@ class RigConstraint(Value):
     Fields:
     id: Stable constraint ID used by skins and motion channels.
     name: Display name of the constraint.
-    target: Slot ID for a path constraint, or bone ID for other solvers.
+    target: Library ID for Function, motion ID for Slider, slot ID for Path, otherwise a bone ID.
     bones: Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     kind: Solver and its geometric or physical settings.
     globals: Physics channels that accept untargeted animation timelines on Spine import.
-    setup: Initial scalar values keyed by constraint channel name.
+    setup: Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names.
     skin_required: Enable the solver only when a selected skin activates this constraint.
     legacy_spine_42: Preserve Spine 4.2 applied-local recovery for a world transform constraint.
     """
@@ -369,19 +402,21 @@ class RigEdit(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditCreateSlot(RigEdit):
-    """Create a slot on a bone with one placeholder selected in setup.
+    """Create a slot with named choices and an optional setup selection.
 
     Fields:
     id: Stable ID to assign to the new record.
     bone: ID of the bone that owns the new slot.
     name: Display name for this record.
-    placeholder: New ID for the slot’s initial placeholder.
+    placeholders: Named choices available to skins and animation.
+    setup_placeholder_id: Select one of the supplied IDs, or None to start hidden.
     """
     _variant = 'create_slot'
     id: str
     bone: str
     name: str
-    placeholder: str
+    placeholders: tuple[Placeholder, ...]
+    setup_placeholder_id: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditCreatePlaceholder(RigEdit):
@@ -456,6 +491,21 @@ class RigEditSetSlotDrawOrder(RigEdit):
     _variant = 'set_slot_draw_order'
     slot: str
     value: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditMoveDrawing(RigEdit):
+    """Place a slot or independent mesh immediately before or after another
+    slot or independent mesh in the same setup drawing group.
+
+    Fields:
+    id: Slot or independent mesh ID to move.
+    anchor: Slot or independent mesh ID used as the reference.
+    after: True draws above the anchor, false below it.
+    """
+    _variant = 'move_drawing'
+    id: str
+    anchor: str
+    after: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditSetSlotOrder(RigEdit):
@@ -682,7 +732,7 @@ class ScaleYMode(StrEnum):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SequenceFrame(Value):
-    """Image and vertex data for one frame of a slot member’s image sequence.
+    """Image and vertex data for one frame of a mesh sequence.
 
     Fields:
     asset: ID of the image asset for this frame.
@@ -802,14 +852,12 @@ class SlotMemberMesh(SlotMember):
     mesh_id: Stable ID of the referenced mesh.
     name: Display name for the slot member.
     region: Marks a region attachment represented by mesh geometry.
-    sequence: Optional image sequence with per-frame texture coordinates.
     timeline_source: Member ID whose deformation timeline this member shares.
     """
     _variant = 'Mesh'
     mesh_id: str
     name: str
     region: bool = field(default_factory=lambda: _default(SlotMemberMesh, 'region'))
-    sequence: AttachmentSequence | None = None
     timeline_source: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -858,6 +906,7 @@ class TransformProperty(StrEnum):
 
 from . import common as common
 from . import meshes as meshes
+from . import motion as motion
 from . import organization as organization
 from . import scene as scene
 
@@ -865,18 +914,18 @@ __all__ = [
     'AttachmentSequence', 'Bone', 'BoneDependencyReport', 'BoneDisplay',
     'BoneLocal', 'BoneRecord', 'BoneSegmentSpec', 'ConstraintChannel',
     'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
-    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
-    'PathRotation', 'PathSpacing', 'PhysicsConfig', 'Placeholder',
-    'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
-    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDarkColor',
-    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
-    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
-    'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape',
-    'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
-    'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode',
-    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
-    'TransformProperty',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'ControlKind',
+    'ControlKindPoint', 'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping',
+    'ControlShape', 'Inherit', 'PathRotation', 'PathSpacing',
+    'PhysicsConfig', 'Placeholder', 'RigConstraint', 'RigEdit',
+    'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder',
+    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditMoveDrawing',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
+    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame',
+    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
+    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
+    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
 ]

@@ -2,7 +2,7 @@ use zipzi_animation::{sample_motion_curve, CompiledCurve};
 use zipzi_core::{state::DocumentState, Canvas, Vec2};
 fn decode_motion3(
     source: &str,
-) -> Result<zipzi_core::document::MotionClip, Box<dyn std::error::Error>> {
+) -> Result<zipzi_core::document::MotionClipView, Box<dyn std::error::Error>> {
     let document = DocumentState::new(
         "00000000-0000-4000-8000-000000000001",
         Canvas::new(100.0, 100.0, Vec2::default(), 10.0).into(),

@@ -1,5 +1,5 @@
 use super::{Harness, setup};
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::TestAppContext;
 use std::time::Duration;
 
 fn advance(cx: &mut TestAppContext, seconds: u64) {
@@ -108,15 +108,14 @@ fn status_tasks_show_concurrent_rows_and_keep_recent_results(cx: &mut TestAppCon
         bar.read_with(cx, |bar, _| bar.displayed_message().unwrap().0.to_owned()),
         "Editing"
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-task-count").is_some());
         assert!(window.try_find("app-status-task-ring").is_some());
         window.click("app-status-tasks", cx);
-    })
-    .unwrap();
+    });
     advance(cx, 2);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -173,6 +172,5 @@ fn status_tasks_show_concurrent_rows_and_keep_recent_results(cx: &mut TestAppCon
         window.render_frame(cx);
         assert!(window.try_find("status-task-list").is_none());
         assert!(window.try_find("app-status-tasks").is_none());
-    })
-    .unwrap();
+    });
 }

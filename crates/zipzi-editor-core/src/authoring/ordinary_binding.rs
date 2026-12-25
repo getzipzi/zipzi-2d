@@ -122,6 +122,8 @@ impl Document {
         action: ParameterKeyformAction,
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
+        ensure!(!self.linked_preview(), "Switch to shape editing first");
+        self.ensure_editable(&self.context().selections)?;
         let source = self.session.capture_authoring();
         let document = source.captured.snapshot.document();
         let parameter = document
@@ -131,7 +133,7 @@ impl Document {
             parameter.kind == zipzi_core::ParameterKind::Normal,
             "Only normal parameters support ordinary keyforms"
         );
-        let targets: Vec<_> = self
+        let mut targets: Vec<_> = self
             .context()
             .selections
             .iter()
@@ -145,6 +147,25 @@ impl Document {
             .collect();
         ensure!(!targets.is_empty(), "Select an editable object first");
 
+        let mut cells = Vec::new();
+        if action == ParameterKeyformAction::AddCurrent
+            && let Some(view) = self.keyform_grid_selection(parameter_id)
+        {
+            // A selected grid owns the entire coordinate, including its fixed axes.
+            // Only targets outside the grid need ordinary binding creation.
+            let grids: std::collections::HashSet<_> = view
+                .selected_rows
+                .iter()
+                .map(|&index| view.rows[index].target.id.as_str())
+                .collect();
+            targets.retain(|id| !grids.contains(id.as_str()));
+            cells = view.selected_cell_edits()?;
+            for cell in &cells {
+                self.ensure_editable(&[cell.row.binding_ref()])?;
+            }
+        }
+
+        let value = self.keyform_coordinate(document, parameter)?;
         let mut edit = source.begin_draft(match action {
             ParameterKeyformAction::AddCurrent => "Add parameter keyform",
             ParameterKeyformAction::DeleteCurrent => "Delete parameter keyform",
@@ -154,22 +175,22 @@ impl Document {
             }
             ParameterKeyformAction::DeleteAll => "Delete all parameter keyforms",
         })?;
-        let value = self
-            .session
-            .preview_values()
-            .get(parameter_id)
-            .copied()
-            .unwrap_or(parameter.default_value)
-            .clamp(parameter.minimum, parameter.maximum);
         let changed = edit.apply(|candidate| {
-            Ok(candidate.edit_parameter_keyforms(
-                &targets,
-                parameter_id,
-                value,
-                action,
-                Default::default(),
-                &Default::default(),
-            )?)
+            for cell in &cells {
+                cell.apply(candidate, None)?;
+            }
+            if targets.is_empty() {
+                return Ok(cells.len());
+            }
+            Ok(cells.len()
+                + candidate.edit_parameter_keyforms(
+                    &targets,
+                    parameter_id,
+                    value,
+                    action,
+                    Default::default(),
+                    &Default::default(),
+                )?)
         })?;
         ensure!(
             changed > 0,
@@ -183,43 +204,17 @@ impl Document {
     }
 
     fn ordinary_part_keyform(&self, binding: &ObjectRef) -> Result<zipzi_core::PartKeyform> {
-        let model_read_guard_46 = self.model();
-        let b = model_read_guard_46
+        let model = self.model();
+        let binding = model
             .scene_binding(&binding.id)
             .ok_or_else(|| anyhow::anyhow!("Expected Part binding"))?;
-        let zipzi_core::SceneTrack::Part { keyforms, .. } = &b.track else {
+        let zipzi_core::SceneTrack::Part { keyforms, .. } = &binding.track else {
             anyhow::bail!("Expected Part binding")
         };
-        let parameters = self.parameters();
-        let active: Vec<_> = b
-            .axes
-            .iter()
-            .filter(|a| !a.parameter_id.is_empty())
-            .collect();
-        ensure!(!active.is_empty(), "Select a stored keyform first");
-        keyforms
-            .iter()
-            .find(|f| {
-                f.keys.len() == active.len()
-                    && active.iter().zip(&f.keys).all(|(a, k)| {
-                        parameters.iter().any(|p| {
-                            if p.id != a.parameter_id {
-                                return false;
-                            }
-                            let model_read_guard_47 = self.model();
-                            let parameter = model_read_guard_47.parameter(&p.id).unwrap();
-                            let value = if parameter.repeat {
-                                let range = p.maximum - p.minimum;
-                                p.minimum + (p.value - p.minimum).rem_euclid(range)
-                            } else {
-                                p.value
-                            };
-                            (value - k).abs() < 1e-6
-                        })
-                    })
-            })
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("Select a stored keyform first"))
+        let values = self.property_parameter_values(&model)?;
+        let slot = zipzi_core::evaluation::stored_keyform_slot(&*model, &values, &binding.axes)
+            .ok_or_else(|| anyhow::anyhow!("Select a stored keyform first"))?;
+        Ok(keyforms[slot].clone())
     }
     pub fn ordinary_part_draw_order(&self, binding: &ObjectRef) -> Result<f32> {
         Ok(self.ordinary_part_keyform(binding)?.draw_order)
@@ -333,6 +328,18 @@ impl Document {
                     } else {
                         BindingGridTarget::Scene(target.id.clone())
                     },
+                }
+            }
+            A::DeleteSample(sample)
+                if matches!(target.kind, ObjectKind::Mesh | ObjectKind::Deformer)
+                    && existing.as_ref().is_some_and(|b| {
+                        b.axes.iter().all(|a| a.samples.len() == 1)
+                            && b.axes.iter().any(|a| a.samples[0].id == sample.id)
+                    }) =>
+            {
+                selection = target.clone();
+                BindingGridEdit::Delete {
+                    owner: binding.id.clone(),
                 }
             }
             A::Delete(_) => {

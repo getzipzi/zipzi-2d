@@ -19,17 +19,38 @@ impl MotionWorkspace<'_, '_> {
             .source
             .get_motion_track(destination_track)
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", destination_track))?;
+        let destination_function = self
+            .source
+            .motion_curves(&destination_clip.id)
+            .and_then(|curves| curves.get(destination_track))
+            .map(|usage| usage.call.function_id.as_str());
         let mut moving = vec![];
         let mut internal = BTreeMap::new();
         let mut remap = BTreeMap::new();
         for id in ids {
-            let (_, _, key) = self
+            let (_, track, mut key) = self
                 .source
                 .get_motion_key(id)
                 .ok_or_else(|| Status::error("MISSING_MOTION_KEY", id))?;
+            // Moving between two calls of the same curve is a retime.
+            // Edit the destination alias once and let publication propagate
+            // that change, preserving every call's local key identity.
+            if !copy && track.id != destination_track {
+                if let Some((function, index)) = self.source.curve_key_slot(id) {
+                    if Some(function) == destination_function {
+                        compatible(track, dest)?;
+                        sources.push(id.clone());
+                        key = if index == 0 {
+                            &dest.initial
+                        } else {
+                            &dest.segments[index - 1].end
+                        };
+                    }
+                }
+            }
             if remap
                 .insert(
-                    id.clone(),
+                    key.id.clone(),
                     if copy {
                         uuid::Uuid::new_v4().to_string()
                     } else {
@@ -55,24 +76,7 @@ impl MotionWorkspace<'_, '_> {
                 if selected.is_empty() {
                     continue;
                 }
-                let compatible = match (&t.target, &dest.target) {
-                    (MotionTrackTarget::Parameter { .. }, MotionTrackTarget::Parameter { .. })
-                    | (
-                        MotionTrackTarget::PartOpacity { .. },
-                        MotionTrackTarget::PartOpacity { .. },
-                    ) => true,
-                    (
-                        MotionTrackTarget::Model { runtime_id: from },
-                        MotionTrackTarget::Model { runtime_id: to },
-                    ) => from == to,
-                    _ => false,
-                };
-                if !compatible {
-                    return Err(Status::error(
-                        "INCOMPATIBLE_MOTION_TARGET",
-                        "Configure compatible source and destination tracks",
-                    ));
-                }
+                compatible(t, dest)?;
                 sources.push(t.id.clone());
                 sources.extend(selected.iter().map(|k| k.id.clone()));
                 for k in selected {
@@ -166,4 +170,40 @@ impl MotionWorkspace<'_, '_> {
         keys.sort_by(|a, b| a.time.total_cmp(&b.time));
         rebuild_key_connections(t, keys, &internal)
     }
+}
+
+fn compatible(t: &MotionTrack, dest: &MotionTrack) -> Result<(), Status> {
+    let compatible = match (&t.target, &dest.target) {
+        (MotionTrackTarget::Property { key: a }, MotionTrackTarget::Property { key: b }) => {
+            use crate::function::PropertyKey as K;
+            match (a, b) {
+                (K::Parameter { .. }, K::Parameter { .. })
+                | (K::PartOpacity { .. }, K::PartOpacity { .. })
+                | (K::ModelOpacity, K::ModelOpacity) => true,
+                (K::PartOrder { .. }, K::PartOrder { .. })
+                | (K::GlueIntensity { .. }, K::GlueIntensity { .. }) => true,
+                (K::Rotation { channel: a, .. }, K::Rotation { channel: b, .. }) => a == b,
+                (
+                    K::DeformerAppearance { channel: a, .. },
+                    K::DeformerAppearance { channel: b, .. },
+                )
+                | (K::MeshAppearance { channel: a, .. }, K::MeshAppearance { channel: b, .. }) => {
+                    a == b
+                }
+                _ => false,
+            }
+        }
+        (
+            MotionTrackTarget::Model { runtime_id: from },
+            MotionTrackTarget::Model { runtime_id: to },
+        ) => from == to,
+        _ => false,
+    };
+    if !compatible {
+        return Err(Status::error(
+            "INCOMPATIBLE_MOTION_TARGET",
+            "Configure compatible source and destination tracks",
+        ));
+    }
+    Ok(())
 }

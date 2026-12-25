@@ -40,6 +40,21 @@ impl Document {
         if receipt.kind == zipzi_sdk::PublicationKind::Unchanged {
             return;
         }
+        let revision = receipt.version.revision;
+        let (seen, choices) = self.hierarchy_revisions;
+        let writes = &receipt.writes;
+        let motion_only = receipt.kind != zipzi_sdk::PublicationKind::Replace
+            && seen.checked_add(1) == Some(revision)
+            && !writes.setup_changed()
+            && !writes.root_changed(RootDomain::EditorState)
+            && writes.changed_content_roots().next().is_none()
+            && writes.changed_orders().next().is_none()
+            && !writes.records().is_empty()
+            && writes
+                .records()
+                .iter()
+                .all(|r| r.domain == RecordDomain::Motion && r.change == RecordChange::Replaced);
+        self.hierarchy_revisions = (revision, if motion_only { choices } else { revision });
         self.pristine_blank = None;
         let after = self.session.document();
         let cached = if before.is_none() && receipt.content == after.content_id() {
@@ -50,12 +65,15 @@ impl Document {
         let effect = DocumentEffect::from_publication(receipt, before.or(cached.as_ref()), &after);
         self.record_document_effect(effect);
         if receipt.kind == zipzi_sdk::PublicationKind::Replace {
+            self.clear_parameter_preview();
             self.object_clipboard = Default::default();
             self.animation_catalog.get_mut().unwrap().take();
             self.after_history(true);
             return;
         }
-        let writes = &receipt.writes;
+        if writes.root_changed(RootDomain::Functions) {
+            self.tabs.refresh_definition_inputs(&after);
+        }
         if writes.only_editor_state_changed() {
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();
@@ -101,6 +119,7 @@ impl Document {
         let animation_revision = self.animation_input_revision;
         self.restore_paste_selection(receipt, before);
         self.after_history(false);
+        self.reconcile_parameter_preview_rows();
         if !writes.animation_inputs_changed() {
             self.animation_input_revision = animation_revision;
         }
@@ -125,7 +144,7 @@ pub(in crate::document) fn keeps_hierarchy_trees(
                 .is_some_and(|(old, new)| {
                     old.name == new.name && old.setup_placeholder_id == new.setup_placeholder_id
                 }),
-            RecordDomain::Binding => true,
+            RecordDomain::Binding | RecordDomain::Motion => true,
             _ => false,
         })
 }
@@ -253,41 +272,17 @@ pub(in crate::document) fn refresh_index(
                     .binding(id)
                     .zip(after.binding(id))
                     .is_some_and(|(old, new)| {
-                        let preserve = old.mesh_id == new.mesh_id
-                            && old.axes == new.axes
-                            && old.keyforms.len() == new.keyforms.len()
-                            && old
-                                .keyforms
-                                .iter()
-                                .zip(&new.keyforms)
-                                .all(|(a, b)| a.keys == b.keys && a.samples == b.samples);
-                        if preserve
-                            && old
-                                .keyforms
-                                .iter()
-                                .zip(&new.keyforms)
-                                .any(|(a, b)| a.draw_order != b.draw_order)
-                        {
+                        let preserve = old.mesh_id == new.mesh_id && old.axes == new.axes;
+                        if preserve && old.columns.order != new.columns.order {
                             index.refresh_draw_groups(after);
                         }
                         preserve
                     })
             }
-            RecordDomain::Transform => {
-                before
-                    .transform(id)
-                    .zip(after.transform(id))
-                    .is_some_and(|(old, new)| {
-                        old.part_id == new.part_id
-                            && old.parent_id == new.parent_id
-                            && old.kind() == new.kind()
-                            && index.set_presentation(
-                                &ObjectRef::new(ObjectKind::Deformer, id),
-                                &new.name,
-                                Some(new.enabled),
-                            )
-                    })
-            }
+            RecordDomain::Transform => before
+                .transform(id)
+                .zip(after.transform(id))
+                .is_some_and(|(old, new)| index.refresh_transform_fields(old, new)),
             RecordDomain::Offscreen => {
                 before
                     .offscreen(id)

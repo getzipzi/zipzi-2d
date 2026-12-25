@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_core::state::{DocumentBuilder, WriteSet};
+use zipzi_core::state::{DocumentBuilder, PreviewWrites, WriteSet};
 use zipzi_project::ResourceView;
 
 /// Isolated, non-cloneable candidate. Hosts own its client/lifecycle authorization.
@@ -9,6 +9,7 @@ pub struct Draft {
     baseline: Snapshot,
     workspace: Option<(DocumentBuilder, ResourceView)>,
     snapshot: std::sync::OnceLock<Snapshot>,
+    installed_writes: Option<PreviewWrites>,
 }
 
 /// An independently prepared preview. Only its exact originating candidate can
@@ -19,6 +20,7 @@ pub struct PreparedPreview {
     builder: DocumentBuilder,
     resources: ResourceView,
     snapshot: Snapshot,
+    writes: PreviewWrites,
 }
 impl PreparedPreview {
     pub fn source(&self) -> DraftSource {
@@ -59,6 +61,7 @@ impl Draft {
             workspace: Some((snapshot.document().builder(), snapshot.resources().clone())),
             snapshot: std::sync::OnceLock::from(snapshot.clone()),
             baseline: snapshot,
+            installed_writes: None,
         }
     }
     pub fn source(&self) -> DraftSource {
@@ -120,6 +123,7 @@ impl Draft {
         self.workspace = Some((builder, resources));
         self.source = next;
         self.snapshot.take();
+        self.installed_writes = None;
         Ok(value)
     }
     pub fn cancel(mut self) {
@@ -174,11 +178,13 @@ impl Draft {
         } else {
             self.snapshot.get().unwrap_or(&self.baseline)
         };
-        let snapshot = pairing.derive_candidate(builder.preview()?, &resources)?;
+        let (state, writes) = builder.preview_with_writes(self.installed_writes.as_ref())?;
+        let snapshot = pairing.derive_candidate(state, &resources)?;
         Ok((
             PreparedPreview {
                 source: expected,
                 builder,
+                writes,
                 resources,
                 snapshot,
             },
@@ -198,6 +204,7 @@ impl Draft {
             .ok_or_else(|| error("VERSION_OVERFLOW", "Candidate sequence exhausted"))?;
         self.workspace = Some((prepared.builder, prepared.resources));
         self.snapshot = std::sync::OnceLock::from(prepared.snapshot);
+        self.installed_writes = Some(prepared.writes);
         self.source = source;
         Ok(source)
     }
@@ -207,6 +214,14 @@ impl Draft {
             .workspace
             .take()
             .ok_or_else(|| error("DRAFT_ENDED", "Draft has ended"))?;
+        if let Some(writes) = self.installed_writes {
+            return Ok(PreparedChange {
+                source: self.source,
+                snapshot: self.snapshot.into_inner().expect("installed preview"),
+                writes: writes.into_writes(),
+                description: description.into(),
+            });
+        }
         let frozen = builder.freeze()?;
         Ok(PreparedChange {
             source: self.source,

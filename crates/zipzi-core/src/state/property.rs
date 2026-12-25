@@ -20,16 +20,17 @@ impl DocumentBuilder {
                             .filter(|v| v.mesh_id == id)
                             .cloned()
                             .ok_or_else(|| missing(&binding))?;
-                        let form = value
-                            .keyforms
-                            .iter_mut()
-                            .find(|f| {
-                                f.samples.len() == samples.len()
-                                    && f.samples.iter().all(|id| samples.contains(id))
-                            })
-                            .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", &binding))?;
-                        form.appearance = appearance;
-                        form.draw_order = draw_order;
+                        let slot =
+                            crate::function::GridLayout::new(&value.axes).ordered_slot(&samples)?;
+                        if slot >= value.columns.len() {
+                            return Err(Status::error("INVALID_KEY_COMBINATION", &binding));
+                        }
+                        value.columns.set_appearance(slot, appearance);
+                        if let Some(z) = &mut value.columns.order {
+                            if z[slot] != draw_order {
+                                Arc::make_mut(z)[slot] = draw_order;
+                            }
+                        }
                         b.replace_binding(value)
                     } else {
                         let mut value = b.mesh(&id).cloned().ok_or_else(|| missing(&id))?;

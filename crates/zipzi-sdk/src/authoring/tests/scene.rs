@@ -93,19 +93,18 @@ fn topology_edit_updates_all_shapes_and_invalid_delete_aborts() {
                 parameter_id: id(2),
                 keys: vec![0., 1.],
             }],
-            keyforms: [0., 1.]
+            columns: [0., 1.]
                 .into_iter()
-                .map(|v| MeshKeyformSpec {
-                    keys: vec![v],
-                    positions: mesh()
-                        .base_positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + v * 10., p.y))
-                        .collect(),
-                    opacity: None,
-                    multiply: None,
-                    screen: None,
-                    draw_order: None,
+                .map(|v| {
+                    (
+                        mesh()
+                            .base_positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + v * 10., p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })?;
@@ -142,7 +141,7 @@ fn topology_edit_updates_all_shapes_and_invalid_delete_aborts() {
     let doc = s.snapshot().document();
     assert_eq!(doc.mesh(&id(4)).unwrap().vertex_ids, [1, 2, 4, 3]);
     assert_eq!(
-        doc.binding(&id(20)).unwrap().keyforms[1].positions[2],
+        doc.binding(&id(20)).unwrap().columns.positions(1).unwrap()[2],
         Vec2::new(10.5, 0.5)
     );
     let initial = s.snapshot().clone();
@@ -309,19 +308,18 @@ fn grouping_preserves_animated_mesh_shapes_for_rotation_and_warp() {
                     parameter_id: id(2),
                     keys: vec![0., 1.],
                 }],
-                keyforms: [0., 1.]
+                columns: [0., 1.]
                     .into_iter()
-                    .map(|v| MeshKeyformSpec {
-                        keys: vec![v],
-                        positions: mesh()
-                            .base_positions
-                            .iter()
-                            .map(|p| Vec2::new(p.x + 5. * v, p.y + 3. * v))
-                            .collect(),
-                        opacity: None,
-                        multiply: None,
-                        screen: None,
-                        draw_order: None,
+                    .map(|v| {
+                        (
+                            mesh()
+                                .base_positions
+                                .iter()
+                                .map(|p| Vec2::new(p.x + 5. * v, p.y + 3. * v))
+                                .collect(),
+                            Default::default(),
+                            None,
+                        )
                     })
                     .collect(),
             })?;

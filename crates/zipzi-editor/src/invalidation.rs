@@ -7,6 +7,7 @@ use zipzi_editor_core::{DocumentId, EditingContextToken, ObjectRef, PanelKind};
 enum Change {
     Document,
     Selection,
+    ParameterRows,
     Structure,
     ObjectNames,
     TreeState,
@@ -24,6 +25,8 @@ enum Change {
 pub(super) struct InvalidationState {
     revisions: Option<Revisions>,
     selection: Vec<ObjectRef>,
+    parameter_rows: Vec<zipzi_editor_core::ParameterRowId>,
+    parameter_filter: zipzi_editor_core::ParameterRowFilter,
     inspected: Option<ObjectRef>,
     focus: Option<ObjectRef>,
     binding: Option<ObjectRef>,
@@ -38,6 +41,7 @@ struct Revisions {
     workspace: u64,
     model: Option<u64>,
     tree: Option<u64>,
+    tree_editable: bool,
     properties: Option<u64>,
     pose: Option<u64>,
     inspection: Option<zipzi_editor_core::InspectionContextToken>,
@@ -119,13 +123,13 @@ impl EditorInvalidation {
             }) => {
                 return match panel {
                     PartsTree | Deformers | BoneTree | DrawOrder => true,
-                    Constraints => locking,
+                    Constraints | FunctionEditor | Parameters => locking,
                     Properties => inspector_changed,
                     _ => false,
                 };
             }
             Some(ScopedChange::MotionCandidate) => {
-                return matches!(panel, Properties | AnimationTimeline);
+                return matches!(panel, Properties | FunctionEditor);
             }
             Some(ScopedChange::AnimationFrame {
                 parameters,
@@ -136,8 +140,8 @@ impl EditorInvalidation {
                 return match panel {
                     DrawOrder | AnimationPose => true,
                     Parameters => parameters,
-                    AnimationExpressions => expressions,
-                    AnimationTimeline => timeline,
+                    Assets => expressions,
+                    FunctionEditor => timeline,
                     Properties => inspector,
                     _ => false,
                 };
@@ -151,16 +155,26 @@ impl EditorInvalidation {
         {
             return true;
         }
+        if self.includes(ParameterRows) && panel == Parameters {
+            return true;
+        }
         if self.includes(ObjectNames) && !panel.is_viewport() {
             return true;
         }
-        if self.includes(ExpressionPreview) && panel == AnimationExpressions {
+        if self.includes(ExpressionPreview) && panel == Assets {
             return true;
         }
         if self.includes(TreeState)
             && matches!(
                 panel,
-                PartsTree | Deformers | BoneTree | Constraints | DrawOrder | Properties
+                PartsTree
+                    | Deformers
+                    | BoneTree
+                    | Constraints
+                    | DrawOrder
+                    | Properties
+                    | FunctionEditor
+                    | Parameters
             )
         {
             return true;
@@ -168,10 +182,8 @@ impl EditorInvalidation {
         if self.includes(MotionChannels)
             && matches!(
                 panel,
-                AnimationMotions
-                    | AnimationTimeline
-                    | AnimationExpressions
-                    | AnimationPhysics
+                Assets
+                    | FunctionEditor
                     | AnimationPose
                     | Pose
                     | Relations
@@ -184,9 +196,8 @@ impl EditorInvalidation {
         }
         match panel {
             PartsTree | Deformers | BoneTree | Skins | Constraints | Relations | BlendShapes
-            | Glue | Pose | Resources | AnimationMotions | AnimationExpressions
-            | AnimationPhysics => self.includes(PropertyValues),
-            Properties | DrawOrder | Parameters | Keyforms | AnimationTimeline | AnimationPose
+            | Glue | Pose | Resources | Assets => self.includes(PropertyValues),
+            Properties | DrawOrder | Parameters | Keyforms | FunctionEditor | AnimationPose
             | ModelingViewport | AnimationViewport => {
                 self.includes(PropertyValues)
                     || self.includes(PosePreview)
@@ -220,8 +231,7 @@ impl EditorInvalidation {
         let panel = cx.weak_entity();
         let window = window.window_handle();
         App::subscribe(cx, &owner.upgrade().unwrap(), move |_, event: &Self, cx| {
-            let close_timeline =
-                kind == PanelKind::AnimationTimeline && event.hidden.contains(kind);
+            let close_timeline = kind == PanelKind::FunctionEditor && event.hidden.contains(kind);
             if !event.refreshes(kind) && !close_timeline {
                 return;
             }
@@ -273,6 +283,7 @@ impl EditorView {
             workspace: self.editor.workspace_revision(),
             model: document.map(|doc| doc.model_generation()),
             tree: self.editor.tree_revision(),
+            tree_editable: self.editor.can_edit_tree_state(),
             properties: document.map(|doc| doc.properties_revision()),
             pose: document.map(|doc| doc.preview_revision()),
             inspection: self.editor.inspection_context_token(),
@@ -323,6 +334,10 @@ impl EditorView {
             for (changed, change) in [
                 (previous.document != next.document, Change::Document),
                 (
+                    previous.tree_editable != next.tree_editable,
+                    Change::TreeState,
+                ),
+                (
                     previous.editing != next.editing || previous.workspace != next.workspace,
                     Change::Workspace,
                 ),
@@ -371,10 +386,17 @@ impl EditorView {
             state.binding = binding.cloned();
             event.insert(Change::Selection);
         }
+        let (rows, filter) = self.editor.parameter_row_scope();
+        if state.parameter_rows != rows || state.parameter_filter != filter {
+            state.parameter_rows.clear();
+            state.parameter_rows.extend_from_slice(rows);
+            state.parameter_filter = filter;
+            event.insert(Change::ParameterRows);
+        }
         state.revisions = Some(next);
         if event.changes != 0
             || event.revealed != PanelSet::default()
-            || event.hidden.contains(PanelKind::AnimationTimeline)
+            || event.hidden.contains(PanelKind::FunctionEditor)
         {
             cx.emit(event);
         }

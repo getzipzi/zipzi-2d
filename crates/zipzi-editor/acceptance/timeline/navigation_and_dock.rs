@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use zipzi_editor_core::{AnimationPreviewMode, PanelKind, TimelineDisplayMode, WorkspaceKind};
+use zipzi_editor_core::{AnimationPreviewMode, LayoutTemplate, PanelKind, TimelineDisplayMode};
 
 pub(crate) fn canvas_navigation(h: &mut Harness, samples: usize) -> anyhow::Result<Value> {
     select(h, "TimelineNatural")?;
@@ -146,24 +146,29 @@ pub(crate) fn canvas_dock_resize(
     })?;
     let mut report = serde_json::Map::new();
     for (name, workspace, properties) in [
-        ("modeling", WorkspaceKind::Modeling, false),
-        ("animation_properties", WorkspaceKind::Animation, true),
+        ("modeling", LayoutTemplate::Modeling, false),
+        ("animation_properties", LayoutTemplate::Animation, true),
     ] {
         update(h, |v, w, cx| {
+            let id = v.editor.active_id().unwrap();
+            let target = v.editor.edit_target();
             v.switch_workspace(workspace, w, cx);
-            if workspace == WorkspaceKind::Animation {
+            assert_eq!(v.editor.edit_target(), target);
+            if workspace == LayoutTemplate::Animation {
+                v.editor.resume_function(id).unwrap();
                 v.dock
                     .as_ref()
                     .unwrap()
                     .show(PanelKind::Properties, None, w, cx);
             } else {
+                v.editor.enter_setup(id).unwrap();
                 v.editor
                     .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
                     .unwrap();
             }
             v.redraw(cx);
         })?;
-        if workspace == WorkspaceKind::Animation {
+        if workspace == LayoutTemplate::Animation {
             drain(h)?;
         } else {
             h.capture()?;
@@ -222,7 +227,7 @@ pub(crate) fn canvas_dock_resize(
             dispatch.push(elapsed(start));
             pump(h)?;
             draw.push(elapsed(start));
-            if workspace == WorkspaceKind::Animation {
+            if workspace == LayoutTemplate::Animation {
                 drain(h)?;
             } else {
                 let deadline = Instant::now() + Duration::from_secs(10);

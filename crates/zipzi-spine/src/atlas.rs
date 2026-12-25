@@ -131,8 +131,8 @@ fn region(
     }
     let l = x as f32 / pw as f32;
     let r = (x + rw) as f32 / pw as f32;
-    let t = 1. - y as f32 / ph as f32;
-    let b = 1. - (y + rh) as f32 / ph as f32;
+    let t = y as f32 / ph as f32;
+    let b = (y + rh) as f32 / ph as f32;
     let mut uvs = [
         Vec2::new(l, b),
         Vec2::new(r, b),

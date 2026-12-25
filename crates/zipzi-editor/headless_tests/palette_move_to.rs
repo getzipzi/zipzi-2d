@@ -1,7 +1,7 @@
 use super::{Harness, document_fixture, setup_with_document};
 use gpui_kit::component::WindowExt;
 use gpui_kit::{
-    AppContext as _, Modifiers, MouseButton, TestAppContext,
+    Modifiers, MouseButton, TestAppContext,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
@@ -17,12 +17,11 @@ fn settle(cx: &mut TestAppContext) {
 }
 fn open(h: &Harness, row: String, cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(row, ClickOptions::new().with_button(MouseButton::Right), cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let index = (0..24usize)
             .find(|index| {
                 window
@@ -31,36 +30,31 @@ fn open(h: &Harness, row: String, cx: &mut TestAppContext) {
                     .is_some_and(|item| item.label() == Some("Move to…"))
             })
             .expect("Move to menu");
-        window.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+        super::click_popup_item(window, index, cx);
+    });
     settle(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.has_active_dialog(cx));
         assert!(window.find("move-destination-picker").visible());
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
-    })
-    .unwrap();
+    });
 }
 fn choose(h: &Harness, path: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.within("move-destination-select").click("input", cx);
         window.press("cmd-a", cx);
         window.input(path, cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     settle(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window.has_active_dialog(cx),
             "Selecting a target must not submit the dialog"
         )
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -84,7 +78,7 @@ fn tree_move_to_submits_captured_multiselection_atomically_and_reveals_destinati
         .map(|layer| ObjectRef::new(ObjectKind::Mesh, &layer.id))
         .collect();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", meshes[0].id), cx);
         window.click_with_modifiers(
             format!("parts-item-Mesh:{}", meshes[1].id),
@@ -94,17 +88,15 @@ fn tree_move_to_submits_captured_multiselection_atomically_and_reveals_destinati
             },
             cx,
         );
-    })
-    .unwrap();
+    });
     let inspected = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().context().inspected.clone()
     });
     open(&h, format!("parts-item-Mesh:{}", meshes[0].id), cx);
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -121,7 +113,7 @@ fn tree_move_to_submits_captured_multiselection_atomically_and_reveals_destinati
         assert_eq!(doc.context().selections, meshes);
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(!window.has_active_dialog(cx));
         assert!(
             window
@@ -138,8 +130,7 @@ fn tree_move_to_submits_captured_multiselection_atomically_and_reveals_destinati
                 inspected
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -151,10 +142,7 @@ fn parameter_move_to_uses_clicked_row_and_reveals_empty_folder_without_changing_
     let h = setup_with_document(cx, document, assets);
     open(&h, format!("parameter-name-{}", id(1)), cx);
     choose(&h, "Expressions", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("move-destination-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("move-destination-submit", cx));
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -162,10 +150,9 @@ fn parameter_move_to_uses_clicked_row_and_reveals_empty_folder_without_changing_
         assert_eq!(doc.context().inspected.as_ref().unwrap().id, id(5));
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.find(format!("parameter-name-{}", id(1))).visible())
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -177,7 +164,7 @@ fn cycle_and_locked_destination_remain_disabled_and_cancel_keeps_history(cx: &mu
     let h = setup_with_document(cx, document, assets);
     open(&h, format!("parts-item-Part:{}", id(101)), cx);
     choose(&h, "Face / Eyes", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -187,10 +174,9 @@ fn cycle_and_locked_destination_remain_disabled_and_cancel_keeps_history(cx: &mu
                 .unwrap()
                 .contains("descendant")
         );
-    })
-    .unwrap();
+    });
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -201,8 +187,7 @@ fn cycle_and_locked_destination_remain_disabled_and_cancel_keeps_history(cx: &mu
                 .contains("Unlock")
         );
         window.click("move-destination-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
@@ -215,18 +200,15 @@ fn picker_rejects_changed_document_even_after_a_target_was_validated(cx: &mut Te
     let h = setup_with_document(cx, document, assets);
     open(&h, format!("parts-item-Part:{}", id(103)), cx);
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::SetObjectsLocked {
-                objects: vec![ObjectRef::new(ObjectKind::Part, id(102))],
-                locked: true,
-            });
-            view.complete_edit(result, cx);
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::SetObjectsLocked {
+            objects: vec![ObjectRef::new(ObjectKind::Part, id(102))],
+            locked: true,
         });
-    })
-    .unwrap();
+        view.complete_edit(result, cx);
+    });
     settle(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -237,8 +219,7 @@ fn picker_rejects_changed_document_even_after_a_target_was_validated(cx: &mut Te
                 .contains("context changed")
         );
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -253,10 +234,7 @@ fn folder_move_to_root_preserves_members_and_noop_keeps_history(cx: &mut TestApp
     let h = setup_with_document(cx, document, assets);
     open(&h, format!("parameter-group-{}", id(102)), cx);
     choose(&h, "Root collection", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("move-destination-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("move-destination-submit", cx));
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -266,7 +244,7 @@ fn folder_move_to_root_preserves_members_and_noop_keeps_history(cx: &mut TestApp
     });
     open(&h, format!("parameter-group-{}", id(102)), cx);
     choose(&h, "Root collection", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -277,8 +255,7 @@ fn folder_move_to_root_preserves_members_and_noop_keeps_history(cx: &mut TestApp
                 .contains("Already")
         );
         window.click("move-destination-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
@@ -293,20 +270,16 @@ fn filtered_move_reveals_new_ancestor_path_and_keeps_query_and_inspection(cx: &m
         .navigate(ObjectRef::new(ObjectKind::Part, id(101)))
         .unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("Face", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     open(&h, format!("parts-item-Mesh:{object}"), cx);
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("move-destination-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("move-destination-submit", cx));
     settle(cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(window.find("parts-tree-search").value(), Some("Face"));
         assert!(
             window
@@ -316,8 +289,7 @@ fn filtered_move_reveals_new_ancestor_path_and_keeps_query_and_inspection(cx: &m
         assert!(window.find(format!("parts-item-Mesh:{object}")).visible());
         assert!(window.find("tree-moved-item").visible());
         assert!(window.try_find("tree-created-item").is_none());
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -346,7 +318,7 @@ fn locked_member_rejects_the_entire_captured_selection(cx: &mut TestAppContext) 
         .unwrap();
     let before = document.part_tree();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", meshes[0].id), cx);
         window.click_with_modifiers(
             format!("parts-item-Mesh:{}", meshes[1].id),
@@ -356,11 +328,10 @@ fn locked_member_rejects_the_entire_captured_selection(cx: &mut TestAppContext) 
             },
             cx,
         );
-    })
-    .unwrap();
+    });
     open(&h, format!("parts-item-Mesh:{}", meshes[0].id), cx);
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -371,8 +342,7 @@ fn locked_member_rejects_the_entire_captured_selection(cx: &mut TestAppContext) 
                 .contains("Unlock")
         );
         window.click("move-destination-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -386,14 +356,14 @@ fn locked_member_rejects_the_entire_captured_selection(cx: &mut TestAppContext) 
 fn cancelling_noop_picker_preserves_an_existing_redo_branch(cx: &mut TestAppContext) {
     let (mut document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     document
-        .create_parameter(zipzi_editor_core::NewParameter::default())
+        .create_parameter(zipzi_editor_core::ParameterDraft::default())
         .unwrap();
     document.undo().unwrap();
     assert_eq!(document.history_lengths(), (0, 1));
     let h = setup_with_document(cx, document, assets);
     open(&h, format!("parameter-group-{}", id(104)), cx);
     choose(&h, "Root collection", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("move-destination-submit", cx);
         assert!(window.has_active_dialog(cx));
         assert!(
@@ -404,8 +374,7 @@ fn cancelling_noop_picker_preserves_an_existing_redo_branch(cx: &mut TestAppCont
                 .contains("Already")
         );
         window.click("move-destination-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 1))
@@ -417,7 +386,7 @@ fn configurable_move_to_command_uses_the_focused_tree_row(cx: &mut TestAppContex
     let (document, assets) = document_fixture::sample_document_with_parts().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.global::<crate::settings::Settings>()
             .store
             .write(
@@ -434,14 +403,10 @@ fn configurable_move_to_command_uses_the_focused_tree_row(cx: &mut TestAppContex
         crate::keybindings::reload(cx);
         window.click(format!("parts-item-Part:{}", id(103)), cx);
         window.press("alt-m", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     choose(&h, "Body", cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("move-destination-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("move-destination-submit", cx));
     settle(cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();

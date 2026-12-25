@@ -1,5 +1,5 @@
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext as _, InputEvent as _, ScrollDelta, ScrollEvent, TestAppContext, point};
+use gpui_kit::{InputEvent as _, ScrollDelta, ScrollEvent, TestAppContext, point};
 
 pub(super) fn advance_zoom(
     harness: &super::super::Harness,
@@ -8,11 +8,10 @@ pub(super) fn advance_zoom(
 ) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(milliseconds));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.simulate_next_frame(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
 }
 
 pub(super) fn wheel(
@@ -21,7 +20,7 @@ pub(super) fn wheel(
     position: gpui_kit::Point<gpui_kit::Pixels>,
     lines: f32,
 ) {
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             ScrollEvent {
                 position,
@@ -31,8 +30,7 @@ pub(super) fn wheel(
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
 }
 
 pub(super) fn navigation_view(
@@ -43,24 +41,23 @@ pub(super) fn navigation_view(
 }
 
 pub(super) fn select_first_vertex(harness: &super::super::Harness, cx: &mut TestAppContext) {
-    cx.update_window(harness.window, |_, window, cx| {
-        let p = harness.view.read(cx).editor.overlay().vertices[0].position;
+    harness.in_window(cx, |window, cx| {
+        let p = harness.editor(cx).overlay().vertices[0].position;
         window.click_at(
             "canvas-body",
             point(gpui_kit::px(p.x), gpui_kit::px(p.y)),
             cx,
         );
         window.render_frame(cx);
-        assert!(!harness.view.read(cx).editor.canvas_components().is_empty());
-    })
-    .unwrap();
+        assert!(!harness.editor(cx).canvas_components().is_empty());
+    });
 }
 
 pub(in crate::headless_tests) fn present_canvas(
     harness: &super::super::Harness,
     cx: &mut TestAppContext,
 ) {
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
 
@@ -77,8 +74,7 @@ pub(in crate::headless_tests) fn present_canvas(
             cx.notify();
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
 }
 
 pub(in crate::headless_tests) fn present_motion(
@@ -109,7 +105,7 @@ pub(in crate::headless_tests) fn present_motion(
                 viewport,
                 snapshot: content.snapshot,
                 drawing_model: content.model,
-                drawable_frame: content.scene.runtime_frame.clone(),
+                drawable_frame: Some(content.scene.runtime_frame.clone()),
                 transform,
                 geometry: content.geometry,
             }),

@@ -130,6 +130,39 @@ fn diagnostic_offscreen_enabled() -> bool {
         && std::env::var("GPUI_TRACE_OFFSCREEN").is_ok_and(|value| value == "1")
 }
 
+/// A one-shot receipt for a window drawable that actually sampled this
+/// texture. Retain the resource until the caller is done to exclude address
+/// reuse. A discarded drawable leaves the receipt pending for a later draw.
+#[cfg(target_os = "macos")]
+pub struct SurfacePresentation {
+    texture: metal::Texture,
+    shown: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(target_os = "macos")]
+static WATCHES: std::sync::OnceLock<std::sync::Mutex<Vec<std::sync::Weak<SurfacePresentation>>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(target_os = "macos")]
+impl SurfacePresentation {
+    /// Register before painting the surface. Drop the returned handle to
+    /// stop observing. No observer collection exists until the first use.
+    pub fn watch(texture: &metal::Texture) -> Arc<Self> {
+        let receipt = Arc::new(Self {
+            texture: texture.clone(),
+            shown: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut watches = WATCHES.get_or_init(Default::default).lock().unwrap();
+        watches.retain(|weak| weak.strong_count() != 0);
+        watches.push(Arc::downgrade(&receipt));
+        receipt
+    }
+
+    pub fn presented(&self) -> bool {
+        self.shown.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 pub struct MetalRenderer {
     pub(crate) device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub(crate) layer: Option<Retained<CAMetalLayer>>,
@@ -137,6 +170,8 @@ pub struct MetalRenderer {
     pub(crate) is_unified_memory: bool,
     presents_with_transaction: bool,
     active_trace: u64,
+    #[cfg(target_os = "macos")]
+    surface_receipts: Vec<Arc<SurfacePresentation>>,
     #[cfg(target_os = "macos")]
     paced_surface: Option<usize>,
     #[cfg(target_os = "macos")]
@@ -449,6 +484,8 @@ impl MetalRenderer {
             presents_with_transaction: false,
             active_trace: 0,
             #[cfg(target_os = "macos")]
+            surface_receipts: Vec::new(),
+            #[cfg(target_os = "macos")]
             paced_surface: None,
             #[cfg(target_os = "macos")]
             canvas_deadline: None,
@@ -631,6 +668,8 @@ impl MetalRenderer {
         // Rounded clips are nested scenes. Trace surfaces at their actual
         // Metal draw, including the ones absent from the top-level scene.
         self.active_trace = trace_id;
+        #[cfg(target_os = "macos")]
+        self.surface_receipts.clear();
         let encoded = if self.diagnostic_offscreen {
             self.encode_offscreen_probe(scene, &texture, viewport_size, trace_id)
         } else {
@@ -669,7 +708,9 @@ impl MetalRenderer {
             .filter(|_| self.paced_surface.is_some())
             .map(|deadline| (deadline, self.canvas_feedback.clone()));
         #[cfg(target_os = "macos")]
-        let observing = feedback.is_some();
+        let receipts = mem::take(&mut self.surface_receipts);
+        #[cfg(target_os = "macos")]
+        let observing = feedback.is_some() || !receipts.is_empty();
         #[cfg(not(target_os = "macos"))]
         let observing = false;
         if trace_id != 0 || observing {
@@ -686,6 +727,12 @@ impl MetalRenderer {
                     );
                 }
                 if time > 0. {
+                    #[cfg(target_os = "macos")]
+                    for receipt in &receipts {
+                        receipt
+                            .shown
+                            .store(true, std::sync::atomic::Ordering::Release);
+                    }
                     gpui::frame_trace::emit_at(trace_id, "presented", presented, &[]);
                 } else {
                     gpui::frame_trace::emit(trace_id, "present_dropped", &[]);
@@ -1519,12 +1566,25 @@ impl MetalRenderer {
                         DevicePixels(texture.width() as i32),
                         DevicePixels(texture.height() as i32),
                     );
-                    let paced = matches!(
-                        &surface.source,
-                        gpui::SurfaceSource::PacedMetalTexture(_)
-                    );
+                    let paced =
+                        matches!(&surface.source, gpui::SurfaceSource::PacedMetalTexture(_));
                     if paced {
                         self.paced_surface = Some(texture.as_ptr() as usize);
+                    }
+                    #[cfg(target_os = "macos")]
+                    if let Some(watches) = WATCHES.get() {
+                        watches.lock().unwrap().retain(|weak| {
+                            let Some(receipt) = weak.upgrade() else {
+                                return false;
+                            };
+                            if receipt.presented() {
+                                return false;
+                            }
+                            if receipt.texture.as_ptr() == texture.as_ptr() {
+                                self.surface_receipts.push(receipt);
+                            }
+                            true
+                        });
                     }
                     let trace_id = self.active_trace;
                     if trace_id != 0 {

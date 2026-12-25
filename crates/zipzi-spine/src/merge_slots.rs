@@ -2,7 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use zipzi_core::{
-    document::MotionClip,
+    document::MotionClipView,
     skeleton::{Skeleton, SlotMember},
     state::DocumentBuilder,
     Status,
@@ -11,7 +11,7 @@ use zipzi_core::{
 pub(super) fn merge(
     draft: &mut DocumentBuilder,
     rig: &mut Skeleton,
-    motions: &mut [MotionClip],
+    motions: &mut [MotionClipView],
 ) -> Result<(), Status> {
     if rig.members().any(|member| {
         member.control().is_some_and(|shape| {
@@ -69,7 +69,6 @@ pub(super) fn merge(
     for slot in &rig.slots {
         let [SlotMember::Mesh {
             mesh_id,
-            sequence: None,
             timeline_source: None,
             ..
         }] = slot.members.as_slice()
@@ -81,6 +80,9 @@ pub(super) fn merge(
         };
         if required.contains(slot.id.as_str())
             || required.contains(mesh_id.as_str())
+            // Sequence ownership moved from SlotMember to Mesh. Preserve
+            // the slot even for a setup-only sequence without a track.
+            || draft.mesh(mesh_id).is_some_and(|mesh| mesh.sequence.is_some())
             || skin_bones.contains(slot.bone_id.as_str())
             || slot.dark_color.is_some_and(|dark| dark != [0.; 3])
             || !setup_entries.contains(&(slot.id.as_str(), setup.as_str(), mesh_id.as_str()))

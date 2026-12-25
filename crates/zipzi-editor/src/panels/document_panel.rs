@@ -49,11 +49,11 @@ enum DocumentPanelContent {
 }
 
 impl DocumentPanelContent {
-    fn new(kind: PanelKind) -> Self {
+    fn new(kind: PanelKind, window: &mut Window, cx: &mut Context<DocumentPanel>) -> Self {
         match kind {
             PanelKind::Keyforms => Self::Keyforms(Default::default()),
             PanelKind::DrawOrder => Self::DrawOrder(Default::default()),
-            PanelKind::Relations => Self::Relations(Default::default()),
+            PanelKind::Relations => Self::Relations(RelationsPanel::new(window, cx)),
             PanelKind::Skins | PanelKind::Constraints => Self::Skeletal(Default::default()),
             _ => Self::Objects,
         }
@@ -133,7 +133,7 @@ impl DocumentPanel {
             }),
             owner,
             kind,
-            content: DocumentPanelContent::new(kind),
+            content: DocumentPanelContent::new(kind, window, cx),
             row_sequence: 0,
             selectable_rows: vec![],
             location: None,
@@ -413,6 +413,7 @@ impl Panel for DocumentPanel {
 impl crate::docking::header::PanelHeader for DocumentPanel {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.kind {
+            PanelKind::DrawOrder => self.drawing_toolbar(cx),
             PanelKind::Skins => self.skins_toolbar(window, cx),
             PanelKind::Constraints => self.constraints_toolbar(window, cx),
             PanelKind::Resources => self.texture_toolbar(window, cx),
@@ -465,7 +466,8 @@ impl Render for DocumentPanel {
             }
         }
         let context = doc.context().clone();
-        let modeling = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling;
+        let modeling =
+            state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling);
         let disabled = state.modal || state.editor.is_busy();
         let mut body = div()
             .id(SharedString::from(format!("{}-body", self.kind.name())))
@@ -511,11 +513,11 @@ impl Render for DocumentPanel {
                     .evaluated_frame()
                     .map(|frame| (doc.skeletal_document(), frame))
             } else {
-                state.animation_frame().map(|frame| {
-                    (
+                state.animation_frame().and_then(|frame| {
+                    Some((
                         frame.state.drawing_model.clone(),
-                        frame.state.drawable_frame.clone(),
-                    )
+                        frame.state.drawable_frame.clone()?,
+                    ))
                 })
             };
             if let Some((model, frame)) = pose {
@@ -525,11 +527,7 @@ impl Render for DocumentPanel {
                     &frame,
                     &index,
                     document,
-                    if modeling {
-                        context.selection.as_ref()
-                    } else {
-                        state.editor.workspace_selection().first()
-                    },
+                    Self::drawing_selection(&state.editor),
                     modeling,
                     disabled || dialog,
                     cx,

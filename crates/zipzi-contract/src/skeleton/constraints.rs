@@ -56,8 +56,47 @@ pub enum ConstraintChannel {
     Wind,
     /// Vertical force on the simulated bone.
     Gravity,
+    /// Target motion time in seconds for a manual Slider.
+    Time,
 }
 impl ConstraintChannel {
+    /// Path modes can override the default length unit with a fraction.
+    pub fn input_unit(self) -> crate::function::Unit {
+        use crate::function::Unit;
+        match self {
+            Self::Time => Unit::Seconds,
+            Self::Mix
+            | Self::MixX
+            | Self::MixY
+            | Self::MixRotate
+            | Self::MixScaleX
+            | Self::MixScaleY
+            | Self::MixShearY
+            | Self::Stretch
+            | Self::Compress
+            | Self::BendPositive => Unit::Weight,
+            Self::Position | Self::Spacing | Self::Softness => Unit::Distance,
+            Self::Inertia
+            | Self::Strength
+            | Self::Damping
+            | Self::Mass
+            | Self::Wind
+            | Self::Gravity => Unit::Control,
+        }
+    }
+
+    pub fn simulation_input(self) -> bool {
+        matches!(
+            self,
+            Self::Inertia
+                | Self::Strength
+                | Self::Damping
+                | Self::Mass
+                | Self::Wind
+                | Self::Gravity
+        )
+    }
+
     pub fn is_discrete(self) -> bool {
         matches!(self, Self::BendPositive | Self::Stretch | Self::Compress)
     }
@@ -158,6 +197,78 @@ pub struct TransformMapping {
     /// Other endpoint of the output interval when clamping is enabled.
     pub max: f32,
 }
+/// Determines the sampled time at the Slider's position in constraint order.
+/// Mapping coefficients keep file precision through signed loop reduction.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub enum SliderSource {
+    /// Use the setup time or the active Time timeline.
+    Manual,
+    /// Read the current pose after preceding constraints.
+    Bone {
+        /// Source bone identity in the containing skeleton.
+        bone: String,
+        /// Transform component used to compute the motion time.
+        property: TransformProperty,
+        /// Read local coordinates when true and world coordinates otherwise.
+        local: bool,
+        /// Origin in source property units.
+        from: f64,
+        /// Offset in target seconds.
+        to: f64,
+        /// Seconds per unit of source property.
+        scale: f64,
+        /// Optional editor extent. The runtime uses the scale.
+        max: Option<f64>,
+    },
+}
+/// Read the pose as it exists when this step is reached.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SolverSource {
+    LocalRotation {
+        bone: String,
+    },
+    Parameter {
+        parameter: String,
+    },
+    Constant {
+        unit: crate::function::Unit,
+        value: f32,
+    },
+}
+
+/// A local rotation offset applied to the corresponding driven bone.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct RotationOutput {
+    pub port: String,
+    pub weight: f32,
+}
+
 /// Solver and settings used by a skeletal constraint.
 #[derive(
     Clone,
@@ -205,6 +316,24 @@ pub enum ConstraintKind {
         /// Component mappings applied to each driven bone in list order.
         mappings: Vec<TransformMapping>,
     },
+    /// Sample the motion identified by the constraint target exactly once.
+    Slider {
+        /// Manual time channel or mapping from the current bone pose.
+        source: SliderSource,
+        /// Wrap the sampled time at the source motion duration.
+        looping: bool,
+        /// Add the difference from setup to the incoming bone pose.
+        additive: bool,
+    },
+    /// A stateless library call at this position in the constraint list.
+    Function {
+        /// Inputs keyed by the library's formal port ID.
+        inputs: BTreeMap<String, SolverSource>,
+        /// In driven bone order. No two outputs may write the same bone.
+        outputs: Vec<RotationOutput>,
+        /// Optional required predecessor. None reads the current pose anywhere in the list.
+        after: Option<String>,
+    },
 }
 /// An ordered set of bones driven by one skeletal solver.
 #[derive(
@@ -221,7 +350,7 @@ pub struct RigConstraint {
     pub id: String,
     /// Display name of the constraint.
     pub name: String,
-    /// Slot ID for a path constraint, or bone ID for other solvers.
+    /// Library ID for Function, motion ID for Slider, slot ID for Path, otherwise a bone ID.
     pub target: String,
     /// Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     pub bones: Vec<String>,
@@ -230,7 +359,7 @@ pub struct RigConstraint {
     /// Physics channels that accept untargeted animation timelines on Spine import.
     #[serde(default)]
     pub globals: Vec<ConstraintChannel>,
-    /// Initial scalar values keyed by constraint channel name.
+    /// Initial scalar values keyed by ConstraintChannel. Python uses snake_case channel names.
     pub setup: BTreeMap<ConstraintChannel, f32>,
     /// Enable the solver only when a selected skin activates this constraint.
     pub skin_required: bool,
@@ -250,6 +379,13 @@ impl RigConstraint {
             }
         };
         match &self.kind {
+            ConstraintKind::Function { .. } => {}
+            ConstraintKind::Slider { source, .. } => {
+                if matches!(source, SliderSource::Manual) {
+                    add(C::Time, 0.);
+                }
+                add(C::Mix, 0.);
+            }
             ConstraintKind::Ik { .. } => {
                 add(C::Mix, 1.);
                 if self.bones.len() == 2 {

@@ -18,204 +18,196 @@ fn shared_table_rebase_preserves_every_target_family_and_offscreen_neutral_slots
         Vec2::new(1., 1.),
     ];
     let bezier = WarpBezier::from_lattice(1, 1, true, &lattice);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: part.clone(),
+    s.edit("targets", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: part.clone(),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: warp.clone(),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points: lattice.clone(),
+                    bezier: Some(bezier.clone()),
+                }),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: rotation.clone(),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_glue(
+            e,
+            Glue {
+                id: glue.clone(),
+                runtime_id: "glue".into(),
+                name: "glue".into(),
+                mesh_a_id: MESH_ID.into(),
+                mesh_b_id: MESH_ID.into(),
+                pairs: vec![],
+                intensity: 0.5,
+                binding: None,
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(1805),
+            axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+            track: SceneTrack::Part {
+                target_id: part.clone().into(),
+                keyforms: vec![
+                    PartKeyform {
+                        keys: vec![0.],
+                        draw_order: 0.,
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: warp.clone(),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points: lattice.clone(),
-                            bezier: Some(bezier.clone()),
-                        }),
+                    },
+                    PartKeyform {
+                        keys: vec![1.],
+                        draw_order: 2.,
                         ..Default::default()
                     },
-                )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: rotation.clone(),
+                ],
+            },
+        })?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: offscreen.clone(),
+                runtime_id: "offscreen".into(),
+                part_id: part.clone(),
+                part_keyform_indices: vec![-1, 0],
+                keyforms: vec![OffscreenKeyform {
+                    opacity: 0.5,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(1806),
+            axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+            track: SceneTrack::Warp {
+                target_id: warp.clone().into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|v| WarpKeyform {
+                        keys: vec![v],
+                        positions: lattice
+                            .iter()
+                            .map(|p| Vec2::new(p.x + v * 0.1, p.y))
+                            .collect(),
+                        bezier: Some(bezier.clone()),
                         ..Default::default()
-                    },
-                )?;
-                crate::support::insert_glue(
-                    e,
-                    Glue {
-                        id: glue.clone(),
-                        runtime_id: "glue".into(),
-                        name: "glue".into(),
-                        mesh_a_id: MESH_ID.into(),
-                        mesh_b_id: MESH_ID.into(),
-                        pairs: vec![],
-                        intensity: 0.5,
-                        binding: None,
-                    },
-                )?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(1805),
-                    axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                    track: SceneTrack::Part {
-                        target_id: part.clone().into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                keys: vec![0.],
-                                draw_order: 0.,
-                                ..Default::default()
-                            },
-                            PartKeyform {
-                                keys: vec![1.],
-                                draw_order: 2.,
-                                ..Default::default()
-                            },
-                        ],
-                    },
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: offscreen.clone(),
-                        runtime_id: "offscreen".into(),
-                        part_id: part.clone(),
-                        part_keyform_indices: vec![-1, 0],
-                        keyforms: vec![OffscreenKeyform {
-                            opacity: 0.5,
+                    })
+                    .collect(),
+            },
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(1807),
+            axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: rotation.clone().into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|v| RotationKeyform {
+                        keys: vec![v],
+                        rotation: RotationPose {
+                            angle: v * 5.,
                             ..Default::default()
-                        }],
+                        },
                         ..Default::default()
+                    })
+                    .collect(),
+            },
+        })?;
+        for (n, target, kind) in [
+            (1810, warp.clone(), BlendShapeTargetKind::Warp),
+            (1811, rotation.clone(), BlendShapeTargetKind::Rotation),
+            (1812, part.clone(), BlendShapeTargetKind::Part),
+            (1813, glue.clone(), BlendShapeTargetKind::Glue),
+            (1814, offscreen.clone(), BlendShapeTargetKind::Offscreen),
+        ] {
+            let keys = [-1., 0., 1.];
+            let keyforms = match kind {
+                BlendShapeTargetKind::Warp => DeltaKeyforms::Warp(
+                    keys.into_iter()
+                        .map(|v| DeltaWarpKeyform {
+                            points: vec![Vec2::new(v * 0.2, v * 0.1); 4],
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+                BlendShapeTargetKind::Rotation => DeltaKeyforms::Rotation(
+                    keys.into_iter()
+                        .map(|v| DeltaRotationKeyform {
+                            origin: Some(Vec2::new(v * 0.1, v * 0.2)),
+                            angle: Some(v * 10.),
+                            scale: Some(v * 0.1),
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+                BlendShapeTargetKind::Part => DeltaKeyforms::Part(
+                    keys.into_iter()
+                        .map(|v| DeltaPartKeyform {
+                            draw_order: v * 4.,
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+                BlendShapeTargetKind::Glue => DeltaKeyforms::Glue(
+                    keys.into_iter()
+                        .map(|v| DeltaGlueKeyform {
+                            intensity: v * 0.1,
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+                BlendShapeTargetKind::Offscreen => DeltaKeyforms::Offscreen(
+                    keys.into_iter()
+                        .map(|v| DeltaOffscreenKeyform {
+                            opacity: v * 0.1,
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+                _ => unreachable!(),
+            };
+            {
+                let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
+                    id: id(n),
+                    target_id: target,
+                    target_kind: kind,
+                    key_table_id: table.clone(),
+                    constraint_ids: vec![],
+                    keyforms,
+                };
+                e.edit_blend_shape(
+                    zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                        id: binding.id.clone(),
+                        target_id: binding.target_id.clone(),
+                        target_kind: binding.target_kind,
+                        key_table_id: binding.key_table_id.clone(),
                     },
+                    Default::default(),
+                    &Default::default(),
                 )?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(1806),
-                    axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                    track: SceneTrack::Warp {
-                        target_id: warp.clone().into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| WarpKeyform {
-                                keys: vec![v],
-                                positions: lattice
-                                    .iter()
-                                    .map(|p| Vec2::new(p.x + v * 0.1, p.y))
-                                    .collect(),
-                                bezier: Some(bezier.clone()),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(1807),
-                    axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                    track: SceneTrack::Rotation {
-                        target_id: rotation.clone().into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| RotationKeyform {
-                                keys: vec![v],
-                                rotation: RotationPose {
-                                    angle: v * 5.,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })?;
-                for (n, target, kind) in [
-                    (1810, warp.clone(), BlendShapeTargetKind::Warp),
-                    (1811, rotation.clone(), BlendShapeTargetKind::Rotation),
-                    (1812, part.clone(), BlendShapeTargetKind::Part),
-                    (1813, glue.clone(), BlendShapeTargetKind::Glue),
-                    (1814, offscreen.clone(), BlendShapeTargetKind::Offscreen),
-                ] {
-                    let keys = [-1., 0., 1.];
-                    let keyforms = match kind {
-                        BlendShapeTargetKind::Warp => DeltaKeyforms::Warp(
-                            keys.into_iter()
-                                .map(|v| DeltaWarpKeyform {
-                                    points: vec![Vec2::new(v * 0.2, v * 0.1); 4],
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        BlendShapeTargetKind::Rotation => DeltaKeyforms::Rotation(
-                            keys.into_iter()
-                                .map(|v| DeltaRotationKeyform {
-                                    origin: Some(Vec2::new(v * 0.1, v * 0.2)),
-                                    angle: Some(v * 10.),
-                                    scale: Some(v * 0.1),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        BlendShapeTargetKind::Part => DeltaKeyforms::Part(
-                            keys.into_iter()
-                                .map(|v| DeltaPartKeyform {
-                                    draw_order: v * 4.,
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        BlendShapeTargetKind::Glue => DeltaKeyforms::Glue(
-                            keys.into_iter()
-                                .map(|v| DeltaGlueKeyform {
-                                    intensity: v * 0.1,
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        BlendShapeTargetKind::Offscreen => DeltaKeyforms::Offscreen(
-                            keys.into_iter()
-                                .map(|v| DeltaOffscreenKeyform {
-                                    opacity: v * 0.1,
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                        _ => unreachable!(),
-                    };
-                    {
-                        let binding = BlendShapeBinding {
-                            id: id(n),
-                            target_id: target,
-                            target_kind: kind,
-                            key_table_id: table.clone(),
-                            constraint_ids: vec![],
-                            keyforms,
-                        };
-                        e.edit_blend_shape(
-                            zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                                id: binding.id.clone(),
-                                target_id: binding.target_id.clone(),
-                                target_kind: binding.target_kind,
-                                key_table_id: binding.key_table_id.clone(),
-                            },
-                            Default::default(),
-                            &Default::default(),
-                        )?;
-                        e.replace_blend_binding(binding)
-                    }?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("targets")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                e.replace_blend_binding(binding)
+            }?;
+        }
+        Ok(())
+    })
     .unwrap();
     let before: Vec<_> = (0..=20)
         .map(|i| frame(&s, 0.37, i as f32 / 10. - 1.))
@@ -281,16 +273,8 @@ fn shared_mesh_rebase_keeps_colors_opacity_and_draw_order_and_honors_child_locks
                 f.screen = Some([v * 0.002; 3]);
             }
         }
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_blend_binding(binding))
-                .and_then(|value| {
-                    let prepared = draft.prepare("appearance deltas")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("appearance deltas", |e| e.replace_blend_binding(binding))
+            .unwrap();
     }
     let table = s
         .snapshot()
@@ -323,16 +307,8 @@ fn shared_mesh_rebase_keeps_colors_opacity_and_draw_order_and_honors_child_locks
                 ..Default::default()
             },
         );
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(flags))
-                .and_then(|value| {
-                    let prepared = draft.prepare("lock child")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("lock child", |e| e.replace_editor_state(flags))
+            .unwrap();
         let version = s.version();
         assert_eq!(
             crate::support::binding(&s, intent.clone())
@@ -390,16 +366,8 @@ fn zero_offset_rebase_still_rejects_changed_optional_color_selection() {
         }
         f[2].multiply = Some([0.1; 3]);
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(b))
-            .and_then(|value| {
-                let prepared = draft.prepare("optional channels")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("optional channels", |e| e.replace_blend_binding(b))
+        .unwrap();
     let t = s.snapshot().document().blend_key_table(&id(1701)).unwrap();
     let intent = E::Blend(B::Table {
         id: t.id.clone(),

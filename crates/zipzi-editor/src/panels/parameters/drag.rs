@@ -2,7 +2,7 @@
 use super::{track, view::LinkedRole, *};
 use crate::frame_input::{FrameInput, Offer};
 use std::{cell::Cell, rc::Rc};
-use zipzi_editor_core::{PanelKind, ParameterPreviewInput};
+use zipzi_editor_core::PanelKind;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DragToken {
@@ -13,7 +13,7 @@ struct DragToken {
 
 #[derive(Clone, Copy)]
 enum DragRows {
-    Track(usize),
+    Track(usize, TrackPress),
     Pad {
         top: usize,
         bottom: usize,
@@ -21,23 +21,26 @@ enum DragRows {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum TrackPress {
+    Thumb,
+    Bar,
+    Key(f32),
+}
+
 impl DragRows {
     fn indices(self) -> impl Iterator<Item = usize> {
         let (first, second) = match self {
-            Self::Track(row) => (row, None),
+            Self::Track(row, _) => (row, None),
             Self::Pad { top, bottom, .. } => (top, Some(bottom)),
         };
         std::iter::once(first).chain(second)
     }
 }
 
-enum DragSource {
-    Modeling(ParameterPreviewInput),
-    Motion(zipzi_editor_core::TimelineCandidateIdentity),
-}
-
 struct Drag {
-    source: DragSource,
+    source: ControllerGesture,
+    bindings: Bindings<2>,
     slider: Entity<SliderState>,
     bounds: Bounds<Pixels>,
     ui_scale: f32,
@@ -45,12 +48,46 @@ struct Drag {
     press: Point<Pixels>,
     sequence: u64,
     rejected: bool,
+    grabbed_thumb: bool,
+}
+
+impl Drag {
+    fn values_at(&self, position: Point<Pixels>, cx: &App) -> Option<ParameterBatch> {
+        let channels = match self.rows {
+            // A stored key is already expressed in the target domain.
+            DragRows::Track(_, TrackPress::Key(value)) if position.x == self.press.x => {
+                let [(id, _)] = self.source.original().entries() else {
+                    return None;
+                };
+                return ParameterBatch::exact(vec![(id.clone(), value)]);
+            }
+            DragRows::Track(..) => {
+                let t = (position.x - self.bounds.left()) / self.bounds.size.width;
+                [Some(t), None]
+            }
+            DragRows::Pad { role, .. } => {
+                let (u, v) =
+                    track::pad_fractions(track::pad_full_bounds(self.bounds, role), position, cx);
+                [Some(u), Some(v)]
+            }
+        };
+        let sample = ControllerSample::fractions(channels)?;
+        if self.grabbed_thumb {
+            self.bindings.edit_preserving(
+                sample,
+                self.source.original(),
+                [position.x == self.press.x, position.y == self.press.y],
+            )
+        } else {
+            self.bindings.edit(sample)
+        }
+    }
 }
 
 struct Target {
     sequence: u64,
     trace: u64,
-    values: Vec<(String, f32)>,
+    values: ParameterBatch,
 }
 
 #[derive(Default)]
@@ -66,8 +103,8 @@ pub(super) struct ParameterDragState {
 impl ParameterDragState {
     pub(super) fn motion_row(&self) -> Option<usize> {
         let drag = self.active.as_ref()?;
-        match (&drag.source, drag.rows) {
-            (DragSource::Motion(_), DragRows::Track(row)) => Some(row),
+        match (drag.source.is_motion(), drag.rows) {
+            (true, DragRows::Track(row, _)) => Some(row),
             _ => None,
         }
     }
@@ -142,7 +179,7 @@ impl ParametersPanel {
                         && (!editor.editing_input_active() || editor.motion_head_editable()),
                     CaptureCancelKey::Escape,
                     move |window, cx| {
-                        let (document, draft) = panel
+                        let draft = panel
                             .update(cx, |panel, cx| {
                                 (panel.drag.owner.get() == Some(token))
                                     .then(|| panel.take_parameter_drag(window, cx))
@@ -151,7 +188,7 @@ impl ParametersPanel {
                             .ok()
                             .flatten()?;
                         Some(Box::new(move |owner| {
-                            owner.editor.cancel_timeline_edit_for(document, draft);
+                            let _ = draft.end(&mut owner.editor, false);
                         }))
                     },
                 ))
@@ -164,7 +201,7 @@ impl ParametersPanel {
         document: DocumentId,
         slider: &Entity<SliderState>,
         position: Point<Pixels>,
-        move_thumb: bool,
+        press: TrackPress,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -178,9 +215,9 @@ impl ParametersPanel {
         self.begin_parameter_drag(
             document,
             slider,
-            DragRows::Track(row),
+            DragRows::Track(row, press),
             position,
-            move_thumb,
+            !matches!(press, TrackPress::Thumb),
             window,
             cx,
         );
@@ -255,56 +292,50 @@ impl ParametersPanel {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let focused = self
-            .rows
-            .iter()
-            .find(|row| row.controls.as_ref().is_some_and(|c| &c.slider == slider))
-            .unwrap()
-            .parameter
-            .id
-            .clone();
+        let focused = usize::from(matches!(
+            rows,
+            DragRows::Pad {
+                role: LinkedRole::Bottom,
+                ..
+            }
+        ));
+        // Capture the same parameter domains and UUID order as the visible rows.
+        let endpoints = match rows {
+            DragRows::Track(..) => Endpoints::Quantized,
+            DragRows::Pad { .. } => Endpoints::Pinned,
+        };
+        let Ok(bindings) = Bindings::new(
+            rows.indices()
+                .enumerate()
+                .map(|(channel, index)| {
+                    Binding::linear(channel, &self.rows[index].parameter, endpoints)
+                })
+                .collect(),
+        ) else {
+            return;
+        };
         let source = owner.update(cx, |owner, cx| {
             if !owner.prepare_property_inputs(document, window, cx) {
                 return None;
             }
-            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
-                let channel = zipzi_editor_core::TimelineChannelId::Parameter(focused.clone());
-                let result = (|| {
-                    anyhow::ensure!(
-                        owner.editor.motion_head_editable(),
-                        "Pause in Motion only preview to edit values"
-                    );
-                    owner.editor.motion_field_command(&channel, None)?;
-                    owner.editor.inspect_animation_resource(
-                        document,
-                        zipzi_editor_core::ObjectRef::new(
-                            zipzi_editor_core::ObjectKind::Parameter,
-                            focused,
-                        ),
-                    )?;
-                    owner
-                        .editor
-                        .begin_timeline_edit(document, "Edit motion parameter")
-                })();
-                return match result {
-                    Ok(token) => {
+            let ids = rows
+                .indices()
+                .map(|i| self.rows[i].parameter.id.as_str())
+                .collect::<Vec<_>>();
+            match ControllerGesture::begin(&mut owner.editor, document, &ids, focused) {
+                Ok(gesture) => {
+                    if gesture.is_motion() {
                         owner.redraw(cx);
-                        Some(DragSource::Motion(token))
+                    } else {
+                        owner.complete_preview_edit(Ok(()), cx);
                     }
-                    Err(error) => {
-                        owner.set_edit_error(error.to_string(), cx);
-                        None
-                    }
-                };
+                    Some(gesture)
+                }
+                Err(error) => {
+                    owner.set_edit_error(error.to_string(), cx);
+                    None
+                }
             }
-            let result = owner
-                .editor
-                .execute_for(document, EditorCommand::FocusParameter(focused));
-            let ok = result.is_ok();
-            owner.complete_preview_edit(result, cx);
-            ok.then(|| owner.editor.parameter_preview_input())
-                .flatten()
-                .map(DragSource::Modeling)
         });
         let Some(source) = source else {
             return;
@@ -318,6 +349,7 @@ impl ParametersPanel {
         }));
         self.drag.active = Some(Drag {
             source,
+            bindings,
             slider: slider.clone(),
             bounds,
             ui_scale: crate::ui::compact::scale(cx),
@@ -325,6 +357,7 @@ impl ParametersPanel {
             press: position,
             sequence: 0,
             rejected: false,
+            grabbed_thumb: !move_thumb,
         });
         if move_thumb && let Some(target) = self.parameter_target(position, cx) {
             self.apply_drag_target(target, window, cx);
@@ -346,16 +379,7 @@ impl ParametersPanel {
                     .dock
                     .as_ref()
                     .is_some_and(|dock| dock.displayed(PanelKind::Parameters, cx))
-                    && match &drag.source {
-                        DragSource::Modeling(source) => source.valid(&owner.editor),
-                        DragSource::Motion(token) => {
-                            owner.editor.motion_head_editable()
-                                && owner
-                                    .editor
-                                    .timeline_edit()
-                                    .is_some_and(|e| e.identity.edit == token.edit)
-                        }
-                    }
+                    && drag.source.valid(&owner.editor)
             })
     }
 
@@ -435,45 +459,35 @@ impl ParametersPanel {
         self.end_parameter_drag(false, window, cx)
     }
     fn end_parameter_drag(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((doc, token)) = self.take_parameter_drag(window, cx) else {
+        let Some(edit) = self.take_parameter_drag(window, cx) else {
             return;
         };
         let _ = self.owner.update(cx, |owner, cx| {
-            if owner.editor.active_id() != Some(doc)
-                || !owner
-                    .editor
-                    .timeline_edit()
-                    .is_some_and(|e| e.identity.edit == token.edit)
-            {
-                return;
-            }
-            let result = if commit {
-                owner.editor.finish_timeline_edit(doc, token)
-            } else {
-                owner.editor.cancel_timeline_edit_for(doc, token);
-                Ok(())
-            };
+            let result = edit.end(&mut owner.editor, commit);
             owner.complete_edit(result, cx);
         });
+    }
+
+    pub(crate) fn take_number_edit(&mut self, cx: &mut Context<Self>) -> Option<ControllerGesture> {
+        let state = self.number_edit.take()?;
+        state.source.update(cx, |input, cx| input.reset_drag(cx));
+        state.edit
     }
 
     pub(crate) fn take_parameter_drag(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(DocumentId, zipzi_editor_core::TimelineCandidateIdentity)> {
+    ) -> Option<ControllerGesture> {
         self.drag.frame.invalidate();
-        let token = self.drag.owner.take()?;
+        self.drag.owner.take()?;
         let drag = self.drag.active.take()?;
         for index in drag.rows.indices() {
             let row = &mut self.rows[index];
             row.desired = None;
             row.sync_value_display(false, window, cx);
         }
-        match drag.source {
-            DragSource::Motion(draft) => Some((token.document, draft)),
-            DragSource::Modeling(_) => None,
-        }
+        drag.source.is_motion().then_some(drag.source)
     }
 
     fn parameter_target(&mut self, position: Point<Pixels>, cx: &App) -> Option<Target> {
@@ -481,39 +495,16 @@ impl ParametersPanel {
             return None;
         }
         let drag = self.drag.active.as_mut()?;
-        let values = match drag.rows {
-            DragRows::Track(index) => {
-                let parameter = &self.rows[index].parameter;
-                let fraction =
-                    ((position.x - drag.bounds.left()) / drag.bounds.size.width).clamp(0., 1.);
-                let raw = parameter.minimum + (parameter.maximum - parameter.minimum) * fraction;
-                let step = track::parameter_step(parameter);
-                let value =
-                    ((raw / step).round() * step).clamp(parameter.minimum, parameter.maximum);
-                vec![(parameter.id.clone(), value)]
-            }
-            DragRows::Pad { top, bottom, role } => {
-                let top = &self.rows[top].parameter;
-                let bottom = &self.rows[bottom].parameter;
-                let (x, y) = track::pad_values_at_position(
-                    top,
-                    bottom,
-                    track::pad_full_bounds(drag.bounds, role),
-                    position,
-                    cx,
-                );
-                vec![(top.id.clone(), x), (bottom.id.clone(), y)]
-            }
-        };
-        if values.iter().any(|(_, value)| !value.is_finite()) {
-            return None;
-        }
+        let values = drag.values_at(position, cx)?;
         drag.sequence += 1;
         let trace = frame_trace::current_input();
         frame_trace::emit(
             trace,
             "parameter_target",
-            &[("sequence", drag.sequence), ("axes", values.len() as u64)],
+            &[
+                ("sequence", drag.sequence),
+                ("axes", values.entries().len() as u64),
+            ],
         );
         Some(Target {
             sequence: drag.sequence,
@@ -524,7 +515,7 @@ impl ParametersPanel {
 
     fn show_drag_target(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
         let drag = self.drag.active.as_ref().unwrap();
-        for (index, (_, value)) in drag.rows.indices().zip(&target.values) {
+        for (index, (_, value)) in drag.rows.indices().zip(target.values.entries()) {
             let row = &mut self.rows[index];
             row.desired = Some((target.sequence, *value));
             row.sync_value_display(false, window, cx);
@@ -538,7 +529,7 @@ impl ParametersPanel {
             .unwrap()
             .rows
             .indices()
-            .zip(&target.values)
+            .zip(target.values.entries())
             .any(|(index, (_, value))| self.rows[index].parameter.value != *value)
     }
 
@@ -559,26 +550,18 @@ impl ParametersPanel {
                         "parameter_setter_begin",
                         &[
                             ("sequence", target.sequence),
-                            ("axes", target.values.len() as u64),
+                            ("axes", target.values.entries().len() as u64),
                         ],
                     );
-                    if let DragSource::Motion(token) = &mut drag.source {
-                        let (id, value) = &target.values[0];
-                        let channel = zipzi_editor_core::TimelineChannelId::Parameter(id.clone());
-                        let result = owner
-                            .editor
-                            .motion_field_command(&channel, Some(*value))
-                            .and_then(|command| {
-                                owner.editor.update_timeline_edit(
-                                    self.document_id.unwrap(),
-                                    *token,
-                                    command,
-                                )
-                            });
+                    let result = crate::benchmark::parameter_overlay::capture(5, || {
+                        drag.source.update(&mut owner.editor, &target.values)
+                    });
+                    if drag.source.is_motion() {
                         return Some(match result {
-                            Ok(next) => {
-                                *token = next;
-                                owner.refresh_motion_candidate(trace, cx);
+                            Ok(changed) => {
+                                if changed {
+                                    owner.refresh_motion_candidate(trace, cx);
+                                }
                                 true
                             }
                             Err(error) => {
@@ -587,14 +570,6 @@ impl ParametersPanel {
                             }
                         });
                     }
-                    let DragSource::Modeling(source) = &mut drag.source else {
-                        unreachable!()
-                    };
-                    let result = crate::benchmark::parameter_overlay::capture(5, || {
-                        owner
-                            .editor
-                            .apply_parameter_preview_input(source, target.values.clone())
-                    });
                     frame_trace::emit(
                         trace,
                         "parameter_setter_end",
@@ -604,10 +579,7 @@ impl ParametersPanel {
                         )],
                     );
                     match result {
-                        Ok(false) => {
-                            owner.redraw(cx);
-                            None
-                        }
+                        Ok(false) => Some(true),
                         result => {
                             let applied = result.is_ok();
                             owner.complete_preview_edit_for_input(result.map(|_| ()), trace, cx);
@@ -630,7 +602,7 @@ impl ParametersPanel {
             return;
         };
         drag.rejected = !applied;
-        for (index, (_, value)) in rows.indices().zip(target.values) {
+        for (index, (_, value)) in rows.indices().zip(target.values.into_values()) {
             let row = &mut self.rows[index];
             if applied {
                 row.parameter.value = value;
@@ -642,6 +614,9 @@ impl ParametersPanel {
                 row.desired = None;
             }
             row.sync_value_display(false, window, cx);
+        }
+        if changed && applied && !self.animation {
+            self.sync_linked_values(cx);
         }
     }
 }

@@ -89,17 +89,8 @@ pub(crate) fn authored(
         let SceneTrack::Warp { keyforms, .. } = &b.track else {
             return None;
         };
-        let form = keyforms.iter().find(|f| {
-            b.axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .zip(&f.keys)
-                .all(|(a, k)| {
-                    parameters
-                        .get(a.parameter_id.as_str())
-                        .is_some_and(|value| (value - k).abs() < 1e-6)
-                })
-        })?;
+        let slot = zipzi_core::evaluation::stored_keyform_slot(model, parameters, &b.axes)?;
+        let form = &keyforms[slot];
         (&form.bezier, &form.positions)
     } else {
         (&warp.bezier, &warp.points)

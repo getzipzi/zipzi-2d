@@ -4,6 +4,7 @@ mod influences;
 mod locking;
 mod management;
 mod rows;
+pub(super) use rows::object_row_icon;
 mod selection;
 mod state_sweep;
 mod visibility;
@@ -30,7 +31,7 @@ use std::{
 };
 use zipzi_editor_core::{DocumentId, HierarchyKind, TreeNode, TreeNodeKind};
 
-fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
+fn bone_icon(name: Option<&str>, color: Hsla, rem: Pixels) -> AnyElement {
     use zipzi_editor_render::bone_icons::{self, ARTWORK_SIZE, MASK_SIZE};
     const TREE_ICON_ARTWORK: Rems = Rems(0.875);
     const TREE_OUTLINE_OPACITY: f32 = 0.40;
@@ -38,7 +39,7 @@ fn bone_icon(name: Option<&str>, color: Hsla, window: &Window) -> AnyElement {
         .and_then(bone_icons::get)
         .or_else(|| bone_icons::get("bone"))
         .expect("default bone icon");
-    let scale = TREE_ICON_ARTWORK.to_pixels(window.rem_size()).as_f32() / ARTWORK_SIZE;
+    let scale = TREE_ICON_ARTWORK.to_pixels(rem).as_f32() / ARTWORK_SIZE;
     let Some(mesh) = glyph.mesh(scale) else {
         return Icon::default()
             .data(glyph.svg())
@@ -317,6 +318,7 @@ impl HierarchyTreePanel {
                 Skeletal(K::Bone),
                 Skeletal(K::Slot),
                 Mesh,
+                WarpDeformer,
                 Skeletal(K::Placeholder),
                 Skeletal(K::ControlShape),
             ],
@@ -484,6 +486,32 @@ impl HierarchyTreePanel {
         }
     }
 
+    fn focus_target(&self, cx: &App) -> Option<(DocumentId, zipzi_editor_core::ObjectRef)> {
+        use zipzi_editor_core::ObjectKind as K;
+        let owner = self.owner.upgrade()?;
+        let editor = &owner.read(cx).editor;
+        let supported = |o: &zipzi_editor_core::ObjectRef| match o.kind {
+            K::Mesh | K::Bone => true,
+            K::Part => self.kind == HierarchyKind::Part,
+            K::Deformer => self.kind != HierarchyKind::Bone,
+            K::Slot | K::Placeholder | K::ControlShape => self.kind == HierarchyKind::Bone,
+            _ => false,
+        };
+        let target = editor
+            .workspace_selection()
+            .iter()
+            .rev()
+            .find(|o| supported(o))
+            .cloned()
+            .or_else(|| {
+                editor
+                    .timeline_highlighted_objects()
+                    .into_iter()
+                    .find(supported)
+            })?;
+        Some((editor.active_id()?, target))
+    }
+
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let prefix = self.prefix();
         let object_types = self.object_types();
@@ -598,6 +626,23 @@ impl HierarchyTreePanel {
                                 })
                         }))
                 }),
+            )
+            .trailing_control(
+                super::toolbar::focus_button(
+                    SharedString::from(format!("{prefix}-tree-current")),
+                    t!("editor.show_selected_object"),
+                    self.focus_target(cx).is_none(),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some((document, object)) = this.focus_target(cx)
+                        && this.document_id == Some(document)
+                    {
+                        if this.view.filter.is_active() {
+                            this.clear_filter(window, cx);
+                        }
+                        this.request_location(document, object, RevealKind::Located, cx);
+                    }
+                })),
             )
             .search(
                 PanelToolbarSearch::new(&self.search)
@@ -810,6 +855,7 @@ impl Render for HierarchyTreePanel {
             document: target,
             selections,
             disabled,
+            state_disabled: !owner.read(cx).editor.can_edit_tree_state(),
             filtered,
             query: self.view.filter.query(),
         };

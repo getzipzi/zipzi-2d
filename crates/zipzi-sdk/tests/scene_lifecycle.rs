@@ -17,17 +17,7 @@ fn id() -> String {
     )
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 
 #[test]
@@ -129,25 +119,16 @@ fn create(
 }
 fn part(s: &mut AuthoringSession, parent: Option<&str>) -> String {
     let id = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id.clone(),
-                        parent_id: parent.unwrap_or("").into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Part", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id.clone(),
+                parent_id: parent.unwrap_or("").into(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     id
 }
@@ -194,23 +175,14 @@ fn triangle(
         part_id,
         parent,
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut value = e.read_document().unwrap().mesh(&m).unwrap().clone();
-                value.vertex_ids = vec![0, 1, 2];
-                value.base_positions =
-                    vec![Vec2::new(x, 0.), Vec2::new(x + 1., 0.), Vec2::new(x, 1.)];
-                value.uvs = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
-                value.triangles = vec![[0, 1, 2]];
-                e.replace_mesh(value)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Geometry")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Geometry", |e| {
+        let mut value = e.read_document().unwrap().mesh(&m).unwrap().clone();
+        value.vertex_ids = vec![0, 1, 2];
+        value.base_positions = vec![Vec2::new(x, 0.), Vec2::new(x + 1., 0.), Vec2::new(x, 1.)];
+        value.uvs = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+        value.triangles = vec![[0, 1, 2]];
+        e.replace_mesh(value)
+    })
     .unwrap();
     m
 }
@@ -223,16 +195,7 @@ fn lock(s: &mut AuthoringSession, id: &str, locked: bool) {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock", |e| e.replace_editor_state(state)).unwrap();
 }
 #[test]
 fn drawing_root_and_legacy_glue_order_respect_member_locks() {
@@ -295,25 +258,17 @@ fn drawing_root_and_legacy_glue_order_respect_member_locks() {
     order.glues = vec![b.clone(), a.clone()];
     let version = s.version();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.edit_scene(
-                        E::Move {
-                            ids: vec![a],
-                            destination: C::Glues,
-                            before: None,
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Reorder locked Glue")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Reorder locked Glue", |e| {
+            e.edit_scene(
+                E::Move {
+                    ids: vec![a],
+                    destination: C::Glues,
+                    before: None,
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        })
         .unwrap_err()
         .code
         .as_str(),
@@ -401,25 +356,17 @@ fn untextured_geometry_is_evaluable_and_glue_uses_geometry_availability() {
         None,
         None,
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
-                glue.pairs.push(GlueVertexPair {
-                    vertex_a: Some(0),
-                    vertex_b: Some(0),
-                    weight_a: 0.5,
-                    weight_b: 0.5,
-                    ..Default::default()
-                });
-                e.replace_glue(glue)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Pair")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Pair", |e| {
+        let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
+        glue.pairs.push(GlueVertexPair {
+            vertex_a: Some(0),
+            vertex_b: Some(0),
+            weight_a: 0.5,
+            weight_b: 0.5,
+            ..Default::default()
+        });
+        e.replace_glue(glue)
+    })
     .unwrap();
     let projection = s.snapshot().document().scene_projection();
     assert!(projection.drawing.is_empty());
@@ -518,12 +465,6 @@ fn imported_unresolved_scene_targets_are_distinct_from_unconfigured_and_strict_e
     });
     assert_eq!(plan.unwrap_err().code.as_str(), "MISSING_ASSET");
     assert_eq!(s.version(), version);
-    assert!(zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &Default::default()
-    )
-    .is_err());
     let reopened = crate::support::roundtrip(s.snapshot());
     let reopened = reopened.document();
     assert_eq!(
@@ -554,29 +495,21 @@ fn glue_management_reorder_preserves_execution_and_redo() {
         None,
         None,
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for (id, wa, wb) in [(&g, 1., 0.), (&h, 0., 1.)] {
-                    let mut glue = e.read_document().unwrap().glue(id).unwrap().clone();
-                    glue.intensity = 0.5;
-                    glue.pairs = vec![GlueVertexPair {
-                        vertex_a: Some(0),
-                        vertex_b: Some(0),
-                        weight_a: wa,
-                        weight_b: wb,
-                        ..Default::default()
-                    }];
-                    e.replace_glue(glue)?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Distinct glue effects")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Distinct glue effects", |e| {
+        for (id, wa, wb) in [(&g, 1., 0.), (&h, 0., 1.)] {
+            let mut glue = e.read_document().unwrap().glue(id).unwrap().clone();
+            glue.intensity = 0.5;
+            glue.pairs = vec![GlueVertexPair {
+                vertex_a: Some(0),
+                vertex_b: Some(0),
+                weight_a: wa,
+                weight_b: wb,
+                ..Default::default()
+            }];
+            e.replace_glue(glue)?;
+        }
+        Ok(())
+    })
     .unwrap();
     let before = crate::support::frame(s.snapshot(), &Default::default()).unwrap();
     let eval = s.snapshot().content_id();
@@ -745,68 +678,56 @@ fn copy_remaps_internal_masks_glue_and_owned_axis_sample_identities() {
     );
     let parameter = id();
     let binding = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: parameter.clone(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_binding(MeshBinding {
-                    id: binding.clone(),
-                    mesh_id: a.clone(),
-                    axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
-                    keyforms: vec![
-                        MeshKeyform {
-                            keys: vec![-1.],
-                            positions: e
-                                .read_document()
-                                .unwrap()
-                                .mesh(&a)
-                                .unwrap()
-                                .base_positions
-                                .clone(),
-                            ..Default::default()
-                        },
-                        MeshKeyform {
-                            keys: vec![1.],
-                            positions: e
-                                .read_document()
-                                .unwrap()
-                                .mesh(&a)
-                                .unwrap()
-                                .base_positions
-                                .clone(),
-                            ..Default::default()
-                        },
-                    ],
-                })?;
-                let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
-                glue.binding = Some(GlueBinding {
-                    axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
-                    keyforms: vec![
-                        GlueKeyform {
-                            samples: vec![],
-                            intensity: 0.,
-                        },
-                        GlueKeyform {
-                            samples: vec![],
-                            intensity: 1.,
-                        },
-                    ],
-                });
-                e.replace_glue(glue)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Bindings")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Bindings", |e| {
+        e.create_parameter(Parameter {
+            id: parameter.clone(),
+            ..Default::default()
+        })?;
+        e.create_binding(MeshBinding {
+            id: binding.clone(),
+            mesh_id: a.clone(),
+            axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
+            columns: vec![
+                (
+                    e.read_document()
+                        .unwrap()
+                        .mesh(&a)
+                        .unwrap()
+                        .base_positions
+                        .clone(),
+                    Default::default(),
+                    None,
+                ),
+                (
+                    e.read_document()
+                        .unwrap()
+                        .mesh(&a)
+                        .unwrap()
+                        .base_positions
+                        .clone(),
+                    Default::default(),
+                    None,
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        })?;
+        let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
+        glue.binding = Some(GlueBinding {
+            axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
+            keyforms: vec![
+                GlueKeyform {
+                    samples: vec![],
+                    intensity: 0.,
+                },
+                GlueKeyform {
+                    samples: vec![],
+                    intensity: 1.,
+                },
+            ],
+        });
+        e.replace_glue(glue)
+    })
     .unwrap();
     let old = s.snapshot().document().binding(&binding).unwrap().clone();
     let p = crate::support::prepared(&s, |candidate_commands| {
@@ -840,10 +761,7 @@ fn copy_remaps_internal_masks_glue_and_owned_axis_sample_identities() {
     let copy = s.snapshot().document().binding(&ids[&binding]).unwrap();
     assert_eq!(copy.axes[0].parameter_id, parameter);
     assert_eq!(copy.axes[0].id, ids[&old.axes[0].id]);
-    assert_eq!(
-        copy.keyforms[0].samples[0],
-        ids[&old.keyforms[0].samples[0]]
-    );
+    assert_eq!(copy.axes[0].samples[0].id, ids[&old.axes[0].samples[0].id]);
     assert!(s.snapshot().document().builder().freeze().is_ok());
 }
 #[test]
@@ -1030,42 +948,30 @@ fn offscreen_transfer_requires_explicit_mapping_and_keeps_its_identity() {
     let a = part(&mut s, None);
     let b = part(&mut s, None);
     let parameter = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: parameter.clone(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                for (owner, keys) in [(&a, vec![-1., 1.]), (&b, vec![-1., 0., 1.])] {
-                    e.create_scene_binding(SceneBinding {
-                        id: id(),
-                        axes: vec![BindingAxis::new(parameter.clone(), keys.clone())],
-                        track: SceneTrack::Part {
-                            target_id: owner.clone().into(),
-                            keyforms: keys
-                                .into_iter()
-                                .map(|key| PartKeyform {
-                                    keys: vec![key],
-                                    draw_order: key,
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        },
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Driven Parts")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Driven Parts", |e| {
+        e.create_parameter(Parameter {
+            id: parameter.clone(),
+            ..Default::default()
+        })?;
+        for (owner, keys) in [(&a, vec![-1., 1.]), (&b, vec![-1., 0., 1.])] {
+            e.create_scene_binding(SceneBinding {
+                id: id(),
+                axes: vec![BindingAxis::new(parameter.clone(), keys.clone())],
+                track: SceneTrack::Part {
+                    target_id: owner.clone().into(),
+                    keyforms: keys
+                        .into_iter()
+                        .map(|key| PartKeyform {
+                            keys: vec![key],
+                            draw_order: key,
+                            ..Default::default()
+                        })
+                        .collect(),
+                },
+            })?;
+        }
+        Ok(())
+    })
     .unwrap();
     let os = create(&mut s, New::Offscreen, Some(&a), None);
     patch(
@@ -1470,25 +1376,17 @@ fn endpoint_changes_validate_existing_pairs_or_explicitly_clear_them() {
         None,
         None,
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
-                glue.pairs = vec![GlueVertexPair {
-                    vertex_a: Some(0),
-                    vertex_b: Some(0),
-                    weight_a: 1.,
-                    weight_b: 1.,
-                    ..Default::default()
-                }];
-                e.replace_glue(glue)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Pair")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Pair", |e| {
+        let mut glue = e.read_document().unwrap().glue(&g).unwrap().clone();
+        glue.pairs = vec![GlueVertexPair {
+            vertex_a: Some(0),
+            vertex_b: Some(0),
+            weight_a: 1.,
+            weight_b: 1.,
+            ..Default::default()
+        }];
+        e.replace_glue(glue)
+    })
     .unwrap();
     let original = s.snapshot().document().glue(&g).unwrap().clone();
     let expected = s
@@ -1572,37 +1470,30 @@ fn failed_scene_batches_and_reduced_copy_budgets_are_atomic() {
     let mesh = triangle(&mut s, None, None, None, 0.);
     let version = s.version();
     let new = id();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_scene(
-                    E::Create {
-                        id: new.clone(),
-                        name: "".into(),
-                        object: New::Rotation { origin: None },
-                        part_id: None,
-                        parent_id: None,
-                        before: None,
-                        deformation_before: None,
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )?;
-                e.edit_scene(
-                    E::Reparent {
-                        edit: ReparentEdit::keep_local(vec![new.clone()], new),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Bad scene batch")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Bad scene batch", |e| {
+            e.edit_scene(
+                E::Create {
+                    id: new.clone(),
+                    name: "".into(),
+                    object: New::Rotation { origin: None },
+                    part_id: None,
+                    parent_id: None,
+                    before: None,
+                    deformation_before: None,
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.edit_scene(
+                E::Reparent {
+                    edit: ReparentEdit::keep_local(vec![new.clone()], new),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .is_err());
     assert_eq!(s.version(), version);
     assert_eq!(
         crate::support::prepared(&s, |c| c.edit_scene(

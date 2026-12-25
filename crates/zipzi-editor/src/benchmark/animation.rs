@@ -6,6 +6,10 @@ pub(super) async fn run(
     cx: &mut AsyncWindowContext,
     config: &Config,
 ) -> anyhow::Result<()> {
+    #[cfg(feature = "test-support")]
+    if let Ok(kind) = std::env::var("ZIPZI_BENCH_FUNCTION") {
+        return properties::function::run(view, cx, config, &kind).await;
+    }
     let drag = std::env::var("ZIPZI_BENCH_ANIMATION_DRAG").ok();
     ensure!(
         !drag
@@ -26,6 +30,7 @@ pub(super) async fn run(
         )),
         "invalid animation drag workload"
     );
+    let editing_motion = std::env::var("ZIPZI_BENCH_EDITING_MOTION").ok();
     let baseline = view.update_in(cx, |view, window, cx| -> anyhow::Result<_> {
         view.run_command(zipzi_editor_core::CommandId::AnimationWorkspace, window, cx);
         let resource = view
@@ -37,23 +42,38 @@ pub(super) async fn run(
             .iter()
             .find(|m| {
                 m.playable()
-                    && m.looping
+                    && editing_motion
+                        .as_ref()
+                        .map_or(m.looping, |name| m.name == *name)
                     && std::env::var("ZIPZI_BENCH_TIMELINE_VARIANT").map_or(true, |variant| {
                         m.group.as_deref() == Some(format!("Timeline{variant}").as_str())
                     })
             })
             .cloned()
-            .context("native benchmark needs a looping motion")?;
+            .context("no matching playable motion for the native benchmark")?;
         view.editor
             .select_motion(view.editor.active_id().unwrap(), resource.selection)?;
         view.editor.set_animation_preview_mode(
             view.editor.active_id().unwrap(),
-            if drag.is_some() {
+            if drag.is_some() || editing_motion.is_some() {
                 zipzi_editor_core::AnimationPreviewMode::Editing
             } else {
                 zipzi_editor_core::AnimationPreviewMode::Result
             },
         )?;
+        if let Some(visible) = config.regular_deformers {
+            for binding in view.editor.visible_viewport_bindings() {
+                if binding.kind == zipzi_editor_core::ViewportKind::Animation {
+                    for kind in [
+                        zipzi_editor_core::ControlKind::Warp,
+                        zipzi_editor_core::ControlKind::Rotation,
+                    ] {
+                        view.editor
+                            .set_regular_deformers_visible(binding, kind, visible);
+                    }
+                }
+            }
+        }
         view.redraw(cx);
         Ok((
             view.editor.document().unwrap().history_lengths(),
@@ -85,6 +105,10 @@ pub(super) async fn run(
         view.run_command(zipzi_editor_core::CommandId::PlayPause, window, cx)
     })?;
     executor.timer(Duration::from_millis(500)).await;
+    #[cfg(feature = "test-support")]
+    if std::env::var("ZIPZI_BENCH_PLAYBACK_SWITCH").as_deref() == Ok("1") {
+        inspect_and_resume(view, cx).await?;
+    }
     let marker = frame_trace::next_id();
     frame_trace::emit(marker, "animation_workload", &[("model", 0), ("phase", 1)]);
     let deadline =
@@ -125,6 +149,98 @@ pub(super) async fn run(
     Ok(())
 }
 
+/// Exercise the displayed frame (including picking) before measuring steady playback.
+/// The benchmark requires an unselected, compact-capable motion.
+#[cfg(feature = "test-support")]
+async fn inspect_and_resume(
+    view: &WeakEntity<EditorView>,
+    cx: &mut AsyncWindowContext,
+) -> anyhow::Result<()> {
+    use zipzi_editor_core::{AnimationEvaluator, CommandId, ControlKind, ViewportPoint};
+    let executor = cx.background_executor().clone();
+    let mut last = None;
+    for phase in 0..4 {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            executor.timer(Duration::from_millis(10)).await;
+            let ready = view.update_in(cx, |v, _, _| {
+                v.animation_frame().is_some_and(|f| {
+                    let inspect = phase == 1 || phase == 2;
+                    f.state.geometry.is_some() == inspect
+                        && (phase == 2 || last != Some(f.state.identity.time))
+                        && (phase != 2
+                            || (f.state.identity.time == v.editor.animation().unwrap().time
+                                && v.editor.animation_object_frame(f.state.viewport).is_some()))
+                })
+            })?;
+            if ready {
+                break;
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "capture switch stalled in phase {phase}"
+            );
+        }
+        last = Some(view.update_in(cx, |v, window, cx| -> anyhow::Result<_> {
+            let state = v.animation_frame().unwrap().state.clone();
+            let time = state.identity.time;
+            let id = state.viewport;
+            let point = |x, y| ViewportPoint {
+                x: id.metrics.width * x,
+                y: id.metrics.height * y,
+            };
+            if phase == 2 {
+                let frame = v
+                    .editor
+                    .animation_object_frame(id)
+                    .context("no picking frame")?;
+                let picked = (1..32).any(|y| {
+                    (1..32).any(|x| {
+                        !v.editor
+                            .animation_object_candidates(
+                                &frame,
+                                point(x as f32 / 32., y as f32 / 32.),
+                            )
+                            .is_empty()
+                    })
+                });
+                ensure!(picked, "no pickable objects after pause");
+                // Request the same frozen input for the independent reference.
+                // A displayed time is normally coalesced by the transport.
+                v.editor.invalidate_animation_requests();
+                let request = v
+                    .editor
+                    .animation_request()
+                    .context("missing paused request")?;
+                let reference = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+                ensure!(
+                    state.snapshot == reference.snapshot,
+                    "paused controls differ"
+                );
+                ensure!(
+                    state.drawable_frame.as_ref() == Some(&reference.scene.runtime_frame),
+                    "paused geometry differs"
+                );
+            }
+            if phase == 0 || phase == 2 {
+                let show = phase == 0;
+                v.editor
+                    .hover_animation_object(id.binding, show.then(|| point(0.5, 0.5)));
+                for kind in [ControlKind::Warp, ControlKind::Rotation] {
+                    v.editor
+                        .set_regular_deformers_visible(id.binding, kind, show);
+                }
+            }
+            if phase == 1 || phase == 2 {
+                v.run_command(CommandId::PlayPause, window, cx);
+            }
+            v.request_playback_frame(cx);
+            Ok(time)
+        })??);
+    }
+    Ok(())
+}
+
 /// Visible-window counterpart of the existing headless Timeline navigation
 /// probes. Uses the same production pointer handlers, without screenshot waits.
 #[cfg(feature = "test-support")]
@@ -143,25 +259,31 @@ async fn run_timeline_navigation(
             .editor
             .timeline_projection()
             .context("Timeline projection missing")?;
-        let chosen = projection
-            .channels
-            .iter()
-            .filter(|c| c.editable)
-            .find_map(|channel| {
-                let track = projection.tracks.get(channel.tracks.last()?)?;
-                let key = track
-                    .keys
+        let chosen = if kind == "timeline_key" {
+            Some(
+                projection
+                    .channels
                     .iter()
-                    .find(|k| k.time > 0.)
-                    .or_else(|| track.keys.first())?;
-                Some((
-                    channel.runtime_id.clone(),
-                    channel.id.clone(),
-                    track.id.clone(),
-                    key.clone(),
-                ))
-            })
-            .context("no editable Timeline key")?;
+                    .filter(|c| c.editable)
+                    .find_map(|channel| {
+                        let track = projection.tracks.get(channel.tracks.last()?)?;
+                        let key = track
+                            .keys
+                            .iter()
+                            .find(|k| k.time > 0.)
+                            .or_else(|| track.keys.first())?;
+                        Some((
+                            channel.runtime_id.clone(),
+                            channel.id.clone(),
+                            track.id.clone(),
+                            key.clone(),
+                        ))
+                    })
+                    .context("no editable Timeline key")?,
+            )
+        } else {
+            None
+        };
         v.editor.update_timeline_view(doc, |state| {
             state.scroll = 0.;
             state.mode = if kind == "timeline_key" {
@@ -169,7 +291,7 @@ async fn run_timeline_navigation(
             } else {
                 TimelineDisplayMode::Overview
             };
-            if kind == "timeline_key" {
+            if let Some(chosen) = &chosen {
                 state.search = chosen.0.clone();
                 state.channels = [
                     TimelineRowId::Track(chosen.2.clone()),
@@ -183,11 +305,11 @@ async fn run_timeline_navigation(
                 state.snap = false;
             }
         })?;
-        if kind == "timeline_key" {
+        if let Some(chosen) = &chosen {
             v.editor.seek_timeline(doc, chosen.3.time as f32)?;
         }
         v.redraw(cx);
-        Ok(chosen.3.reference)
+        Ok(chosen.map(|c| c.3.reference))
     })??;
     let executor = cx.background_executor().clone();
     executor.timer(Duration::from_millis(600)).await;
@@ -207,14 +329,14 @@ async fn run_timeline_navigation(
                 .unwrap()
                 .motion_definition(&projection.clip_id)
                 .context("missing motion definition")?;
-            if kind == "timeline_key" {
+            if let Some(key) = &key {
                 ensure!(
                     v.dock
                         .as_ref()
                         .unwrap()
                         .timeline
                         .read(cx)
-                        .key_position(&key)
+                        .key_position(key)
                         .is_some(),
                     "Timeline key is not visible"
                 );
@@ -225,14 +347,9 @@ async fn run_timeline_navigation(
                 original,
             ))
         })??;
-    let origin = if kind == "timeline_key" {
+    let origin = if let Some(key) = &key {
         view.update_in(cx, |v, _, cx| {
-            v.dock
-                .as_ref()
-                .unwrap()
-                .timeline
-                .read(cx)
-                .key_position(&key)
+            v.dock.as_ref().unwrap().timeline.read(cx).key_position(key)
         })?
         .unwrap()
     } else {

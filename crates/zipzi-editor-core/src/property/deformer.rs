@@ -278,11 +278,8 @@ pub(crate) fn keyform<'a>(
         .binding_for_scene(id)
         .filter(|b| b.id == *binding)
         .ok_or_else(|| anyhow::anyhow!("Deformer binding changed"))?;
-    let slot = (0..binding.track.len())
-        .find(|&i| {
-            let ids = binding.track.sample_ids(i);
-            ids.len() == samples.len() && ids.iter().all(|id| samples.contains(id))
-        })
+    let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+        .scene_slot(samples, &binding.track)
         .ok_or_else(|| anyhow::anyhow!("Keyform no longer exists"))?;
     Ok(Some((binding, slot)))
 }

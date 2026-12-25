@@ -67,6 +67,20 @@ pub struct Runtime {
     #[cfg(feature = "gpu-observation")]
     clip_bounds: render_export::ClipBoundsCache,
 }
+/// Keep one sixteenth of RAM for allocations outside the shared budget.
+pub(crate) fn system_headroom() -> impl FnMut() -> usize + Send {
+    let mut system = sysinfo::System::new();
+    move || {
+        system.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
+        let total = system.total_memory();
+        // On macOS the available counter also includes active pages.
+        let available = system
+            .available_memory()
+            .min(total.saturating_sub(system.used_memory()));
+        usize::try_from(available.saturating_sub(total / 16)).unwrap_or(usize::MAX)
+    }
+}
+
 impl Default for Runtime {
     fn default() -> Self {
         Self::new(RuntimeLimits::default())
@@ -74,20 +88,16 @@ impl Default for Runtime {
 }
 impl Runtime {
     pub fn new(limits: RuntimeLimits) -> Self {
-        let budget = ImageMemoryBudget::new(limits.task_bytes);
+        Self::with_system_headroom(limits, system_headroom())
+    }
+
+    /// Apply the host's available headroom and the configured ceiling together.
+    pub fn with_system_headroom(
+        limits: RuntimeLimits,
+        headroom: impl FnMut() -> usize + Send + 'static,
+    ) -> Self {
+        let budget = ImageMemoryBudget::with_system_headroom(headroom);
         budget.bind_host_budget(0, limits.task_bytes);
-        Self::with_budget(limits, budget)
-    }
-
-    /// Use the host's current system headroom for image and task admission.
-    pub fn with_system_headroom(headroom: impl FnMut() -> usize + Send + 'static) -> Self {
-        Self::with_budget(
-            RuntimeLimits::default(),
-            ImageMemoryBudget::with_system_headroom(headroom),
-        )
-    }
-
-    fn with_budget(limits: RuntimeLimits, budget: ImageMemoryBudget) -> Self {
         let resources = zipzi_project::ResourceStore::new(budget.clone());
         let project_io = ProjectIo::new(
             std::env::temp_dir().join("zipzi-projects"),

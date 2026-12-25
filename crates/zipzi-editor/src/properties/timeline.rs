@@ -4,6 +4,7 @@ use super::*;
 use crate::curve_authoring as curves;
 use zipzi_contract::kernel_commands::MotionInterpolation;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     Inspection, InspectionSource, TimelineChannelId, TimelineCommand, TimelineKeyRef,
     TimelineMixed, TimelineRowId,
@@ -45,6 +46,10 @@ pub(crate) const MESH_X: PropertySpec =
     field("mesh_local_x", PropertyType::Float).timeline_preview();
 pub(crate) const MESH_Y: PropertySpec =
     field("mesh_local_y", PropertyType::Float).timeline_preview();
+pub(crate) const LOCAL_VALUE: PropertySpec =
+    field("independent_value", PropertyType::Float).timeline_preview();
+pub(crate) const CURVE_SOURCE: PropertySpec = field("curve_source", PropertyType::Text);
+const INDEPENDENT: &str = "independent";
 pub(crate) const INTERPOLATION: PropertySpec = field("interpolation", PropertyType::Text);
 pub(crate) const PRESET: PropertySpec = field("easing_preset", PropertyType::Text);
 pub(crate) const FRAME_STEP: PropertySpec = field("frame_step", PropertyType::Double)
@@ -71,7 +76,9 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
     };
     let mesh_target = |mesh: &str, key: Option<TimelineKeyRef>| {
         let projection = editor.timeline_baseline_projection()?;
-        projection.channel(&TimelineChannelId::MeshDeform(mesh.into()))?;
+        projection.channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh: mesh.into(),
+        }))?;
         let (vertex, influence) = editor.mesh_deform_target(mesh, key.as_ref())?;
         let animation = editor.animation()?;
         let time = (!animation.playing && key.is_none()).then_some(animation.edit_time.to_bits());
@@ -100,7 +107,8 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         if let [key] = keys.as_slice()
             && let Some(projection) = editor.timeline_baseline_projection()
             && let Some(track) = projection.tracks.get(&key.track_id)
-            && let TimelineChannelId::MeshDeform(mesh) = &track.channel
+            && let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) =
+                &track.channel
         {
             return mesh_target(mesh, Some(key.clone()));
         }
@@ -110,7 +118,10 @@ pub(super) fn target(editor: &Editor, inspection: &Inspection) -> Option<Timelin
         return Some(TimelineTarget::Events(events.clone()));
     }
     if channels.len() == 1 && channels[0] != TimelineRowId::Events {
-        if let TimelineRowId::Channel(TimelineChannelId::MeshDeform(mesh)) = &channels[0] {
+        if let TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh,
+        })) = &channels[0]
+        {
             return mesh_target(mesh, None);
         }
         return Some(TimelineTarget::Channel {
@@ -146,6 +157,27 @@ fn presets<const RESTRICTED_ONLY: bool>(_: &Document) -> Vec<Choice> {
 
 impl TimelineTarget {
     pub(crate) fn choices(&self, document: &Document, id: PropertyKey) -> Option<Vec<Choice>> {
+        if id == CURVE_SOURCE.key {
+            let Self::Keys(keys) = self else { return None };
+            let [key] = keys.as_slice() else { return None };
+            let state = document.skeletal_document();
+            let mut choices = vec![Choice {
+                value: INDEPENDENT.to_owned(),
+                label: t!("timeline.independent_curve").into(),
+            }];
+            for id in state.motion_order() {
+                let motion = state.motion_source(id)?;
+                for (index, usage) in motion.tracks.standard().enumerate() {
+                    if usage.call.id != key.track_id {
+                        choices.push(Choice {
+                            value: usage.call.id.clone(),
+                            label: format!("{} · #{}", motion.name, index + 1).into(),
+                        });
+                    }
+                }
+            }
+            return Some(choices);
+        }
         let Self::MeshDeform { mesh, vertex, .. } = self else {
             return None;
         };
@@ -214,7 +246,9 @@ impl TimelineTarget {
                 ..
             } => {
                 let editable = projection
-                    .channel(&TimelineChannelId::MeshDeform(mesh.clone()))
+                    .channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    }))
                     .is_some_and(|channel| channel.editable);
                 if let Some(key) = key.as_ref().and_then(|key| projection.key(key)) {
                     let mut time =
@@ -256,6 +290,14 @@ impl TimelineTarget {
                     time.readonly = !key.time_editable;
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
                     let track = &projection.tracks[&key.reference.track_id];
+                    if track.curve().is_some() {
+                        let mut source = CURVE_SOURCE;
+                        source.readonly = !track.editable;
+                        let mut field =
+                            FieldSpec::new(source, "timeline.curve_source", FieldEditor::Select);
+                        field.searchable = true;
+                        fields.push(field);
+                    }
                     let skeletal = track.bone_curve().is_some();
                     if track.curve().is_some() || skeletal {
                         let mut value = VALUE;
@@ -267,14 +309,36 @@ impl TimelineTarget {
                             value = value.range(min.into(), max.into(), 0.001);
                         }
                         fields.push(FieldSpec::new(value, "timeline.value", FieldEditor::Number));
+                        if track.curve().is_some()
+                            && editor
+                                .document()
+                                .unwrap()
+                                .skeletal_document()
+                                .motion_curve_peer(&key.reference.track_id)
+                                .is_some()
+                        {
+                            let mut local = LOCAL_VALUE;
+                            local.readonly = value.readonly;
+                            if let Some((min, max)) = projection
+                                .channel(&track.channel)
+                                .and_then(|c| c.input_range())
+                            {
+                                local = local.range(min.into(), max.into(), 0.001);
+                            }
+                            fields.push(FieldSpec::new(
+                                local,
+                                "timeline.independent_value",
+                                FieldEditor::Number,
+                            ));
+                        }
                     }
                 }
                 let settings = projection.curve_settings(keys, false);
                 use zipzi_sdk::MotionIntervalCapabilities as C;
                 let choices: fn(&Document) -> Vec<Choice> = match settings.capabilities {
                     C::Curve => |_| interpolations(|kind| C::Curve.supports_interpolation(kind)),
-                    C::BoneBezier => {
-                        |_| interpolations(|kind| C::BoneBezier.supports_interpolation(kind))
+                    C::ManualBezier => {
+                        |_| interpolations(|kind| C::ManualBezier.supports_interpolation(kind))
                     }
                     C::LinearStepped => {
                         |_| interpolations(|kind| C::LinearStepped.supports_interpolation(kind))
@@ -315,7 +379,10 @@ impl TimelineTarget {
                     {
                         let end = &track.keys[index + 1].reference;
                         if let Some(handles) = projection.display_handles(end) {
-                            let bone = matches!(track.channel, TimelineChannelId::Bone { .. });
+                            let bone = matches!(
+                                track.channel,
+                                TimelineChannelId::Property(StateProperty::Bone { .. })
+                            );
                             for (mut spec, label, horizontal) in [
                                 (C1_TIME, "timeline.control1_time", true),
                                 (
@@ -457,6 +524,18 @@ impl TimelineTarget {
                 );
                 if keys.len() == 1 {
                     let key = projection.key(&keys[0]).unwrap();
+                    let track = &key.reference.track_id;
+                    if projection.tracks[track].curve().is_some() {
+                        let state = editor.document().unwrap().skeletal_document();
+                        let source = state.motion_curve_peer(track).unwrap_or(INDEPENDENT);
+                        values.insert(CURVE_SOURCE.key, PropertyValue::Text(source.into()));
+                        if source != INDEPENDENT {
+                            values.insert(
+                                LOCAL_VALUE.key,
+                                PropertyValue::Float(projection.key_input_value(key)?),
+                            );
+                        }
+                    }
                     values.insert(TIME.key, PropertyValue::Float(key.time as f32));
                     values.insert(
                         VALUE.key,
@@ -597,6 +676,29 @@ impl TimelineTarget {
                     .and_then(PropertyValue::number)
                     .map(|v| v as f32),
             )?,
+            Self::Keys(keys) if id == LOCAL_VALUE.key => {
+                let key = &keys[0];
+                TimelineCommand::WriteSelection(vec![
+                    TimelineCommand::CurveSource {
+                        track: key.track_id.clone(),
+                        source_track: None,
+                    },
+                    TimelineCommand::SetKey {
+                        key: key.clone(),
+                        time: projection.key(key).unwrap().time,
+                        value: value.number().unwrap() as f32,
+                    },
+                ])
+            }
+            Self::Keys(keys) if id == CURVE_SOURCE.key => {
+                let PropertyValue::Text(source) = value else {
+                    anyhow::bail!("Choose a curve source")
+                };
+                TimelineCommand::CurveSource {
+                    track: keys[0].track_id.clone(),
+                    source_track: (source != INDEPENDENT).then(|| source.clone()),
+                }
+            }
             Self::Keys(keys) if id == INTERPOLATION.key => {
                 let PropertyValue::Text(kind) = value else {
                     anyhow::bail!("Invalid interpolation")
@@ -783,7 +885,11 @@ impl TimelineTarget {
                 let projection = self.projection(editor);
                 let name = projection
                     .as_ref()
-                    .and_then(|p| p.channel(&TimelineChannelId::MeshDeform(mesh.clone())))
+                    .and_then(|p| {
+                        p.channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+                            mesh: mesh.clone(),
+                        }))
+                    })
                     .map(|c| c.name.clone())
                     .unwrap_or_else(|| t!("timeline.mesh_deforms").into_owned());
                 if let Some((p, key)) = projection.as_ref().zip(key.as_ref())
@@ -887,9 +993,8 @@ pub(crate) fn selected_constraint(
         _ => return None,
     };
     match id {
-        TimelineChannelId::Constraint { id, .. } | TimelineChannelId::PhysicsReset(id) => {
-            Some(id.clone())
-        }
+        TimelineChannelId::Property(StateProperty::Constraint { constraint: id, .. })
+        | TimelineChannelId::PhysicsReset(id) => Some(id.clone()),
         _ => None,
     }
 }
@@ -902,6 +1007,31 @@ pub(crate) fn details(target: &InspectorTarget, editor: &Editor) -> Vec<DetailRo
     if let TimelineTarget::Keys(keys) = selection
         && let Some(projection) = selection.projection(editor)
     {
+        if let [key] = keys.as_slice()
+            && let Some(document) = editor.document()
+        {
+            let state = document.skeletal_document();
+            if state.motion_curve_peer(&key.track_id).is_some()
+                && let Some(usage) = state
+                    .motion_source(&projection.clip_id)
+                    .and_then(|motion| motion.tracks.get(&key.track_id))
+            {
+                let mut affected = Vec::new();
+                for id in state.motion_order() {
+                    let motion = state.motion_source(id).unwrap();
+                    for (index, other) in motion.tracks.standard().enumerate() {
+                        if other.call.function_id == usage.call.function_id {
+                            affected.push(format!("{} · #{}", motion.name, index + 1));
+                        }
+                    }
+                }
+                rows.push(DetailRow::field(
+                    "property-curve-users",
+                    t!("timeline.curve_users"),
+                    affected.join(", "),
+                ));
+            }
+        }
         let settings = projection.curve_settings(keys, false);
         rows.push(DetailRow::Hint(curves::settings_hint(&settings).into()));
         if settings.restricted_conversion_locked {

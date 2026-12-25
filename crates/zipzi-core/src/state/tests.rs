@@ -291,3 +291,45 @@ fn frozen_state_is_send_and_sync() {
     check::<DocumentState>();
     check::<FrozenDocument>();
 }
+
+#[test]
+fn preparing_and_sampling_a_scene_grid_does_not_materialize_the_authoring_track() {
+    let mut builder = empty().builder();
+    builder.create_parameter(parameter(A)).unwrap();
+    builder
+        .create_transform(Transform {
+            id: B.into(),
+            runtime_id: B.into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let id = "00000000-0000-0000-0000-000000000004";
+    builder
+        .create_scene_binding(SceneBinding {
+            id: id.into(),
+            axes: vec![BindingAxis::new(A, vec![0., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: B.to_owned().into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|value| RotationKeyform {
+                        keys: vec![value],
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+        .unwrap();
+    let state = builder.freeze().unwrap().state;
+    let FunctionRecord::Published { view, .. } = state.content.scene_bindings.get(id).unwrap()
+    else {
+        panic!("scene authoring input survived publication");
+    };
+    state.prepared_evaluation().unwrap();
+    let status =
+        crate::evaluation::evaluate_frame(&state, &Default::default(), &mut Default::default());
+    assert!(status.is_ok(), "{status:?}");
+    assert!(view.get().is_none());
+    assert_eq!(state.scene_binding(id).unwrap().axes[0].keys, [0., 1.]);
+    assert!(view.get().is_some());
+}

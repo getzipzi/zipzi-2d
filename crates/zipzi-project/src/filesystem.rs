@@ -90,6 +90,27 @@ pub fn is_os_metadata_file(entry: &fs::DirEntry) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Publish encoded bytes by staging and atomically replacing the destination.
+pub fn publish_export_bytes(bytes: &[u8], destination: &Path) -> Result<Publication, Status> {
+    reject_symlink(destination)?;
+    let destination = local_path(destination)?;
+    let parent = destination
+        .parent()
+        .filter(|_| destination.file_name().is_some())
+        .ok_or_else(|| {
+            Status::error("INVALID_DESTINATION", "Output cannot be a filesystem root")
+        })?;
+    let stage = Stage::new(parent)?;
+    let staged = stage.0.join("export");
+    NativeFileSystem
+        .write_new(&staged, bytes)
+        .map_err(io_error)?;
+    NativeFileSystem
+        .rename(&staged, &destination)
+        .map_err(io_error)?;
+    Ok(Publication::finish(&NativeFileSystem, parent))
+}
+
 pub(crate) fn io_error(error: io::Error) -> Status {
     Status::error("PROJECT_IO", error.to_string())
 }

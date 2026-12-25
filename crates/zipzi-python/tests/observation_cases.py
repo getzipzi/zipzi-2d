@@ -141,6 +141,42 @@ class ObservationCases:
                 places=5,
             )
 
+    def test_transform_function_uses_current_target_and_mix(self):
+        import json
+        from zipzi.docs.recipes import read_all
+
+        with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
+            path = Path(folder).resolve() / "copy.json"
+            path.write_text(
+                """{
+                "skeleton":{"spine":"4.3.26","images":"."},
+                "bones":[{"name":"root"},{"name":"source","parent":"root","x":12},{"name":"copy","parent":"root","x":2}],
+                "constraints":[{"type":"transform","name":"Follow","source":"source","bones":["copy"],
+                "mixX":0.5,"properties":{"x":{"to":{"x":{}}}}}]
+                }""",
+                encoding="utf-8",
+            )
+            session = runtime.sessions.create()
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            (constraint,) = session.query(
+                v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=10)
+            ).records(v.RigConstraint)
+            (row,) = session.query(v.QueryFunctionSources(object=constraint.bones[0])).value
+            self.assertEqual(row["owner"], constraint.id)
+            request = v.SampleRequest(
+                input=v.SampleInputAnimation(times=(0.,), motions=(), physics=False),
+                function_target=constraint.id,
+            )
+            with session.samples(request) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frame, = json.loads(read_all(blob))["frames"]
+            step, = frame["function_trace"]["rig"]["solvers"]
+            self.assertEqual(step["target"]["world"]["origin"][0], 12)
+            self.assertEqual(step["before"][0]["world"]["origin"][0], 2)
+            self.assertEqual(step["after"][0]["world"]["origin"][0], 7)
+
     def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
         with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
             path = Path(folder).resolve() / "arm.json"
@@ -550,7 +586,7 @@ class ObservationCases:
         with self.factory() as runtime:
             session = runtime.sessions.create()
             parameter, mesh, _ = create_scene(session)
-            part, bone, other = (str(uuid4()) for _ in range(3))
+            part, other_part, bone, other = (str(uuid4()) for _ in range(4))
             local = v.BoneLocal(
                 x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0
             )
@@ -593,6 +629,10 @@ class ObservationCases:
                 )
             with session.draft("Bind triangle") as draft:
                 draft.apply(
+                    v.CommandCreatePart(value=v.Part(
+                        id=other_part, runtime_id=other_part, name="Other",
+                        parent_id="", enabled=True, draw_order=0,
+                    )),
                     v.CommandCreatePart(
                         value=v.Part(
                             id=part,
@@ -605,7 +645,7 @@ class ObservationCases:
                     ),
                     *(
                         v.CommandCreateBone(
-                            part_id=v.PartId(value=part),
+                            part_id=v.PartId(value=part if b == bone else other_part),
                             bone=v.Bone(
                                 id=b,
                                 name=b,
@@ -754,7 +794,7 @@ class ObservationCases:
                 with session.draft("Hide the weighted Slot attachment") as draft:
                     slot, placeholder, skin = (str(uuid4()) for _ in range(3))
                     edits = (
-                        v.RigEditCreateSlot(id=slot, bone=bone, name="Attachment", placeholder=placeholder),
+                        v.RigEditCreateSlot(id=slot, bone=bone, name="Attachment", placeholders=(v.Placeholder(id=placeholder, name="Attachment"),), setup_placeholder_id=placeholder),
                         v.RigEditCreateSkin(id=skin, name="Default"),
                         v.RigEditSetSkinMapping(skin=skin, slot=slot, placeholder=placeholder,
                                                 target=v.SkinMappingTargetMesh(value=mesh)),
@@ -762,13 +802,16 @@ class ObservationCases:
                     )
                     draft.apply(*(v.CommandRig(edit=edit) for edit in edits))
                     clip = str(uuid4())
-                    attachment = v.AttachmentTrack(
-                        slot=slot,
-                        id=str(uuid4()),
-                        keys=(
+                    attachment = v.TrackData(
+                        binding=v.TrackBindingProperty(
+                            key=v.PropertyKeySelection(member=v.StepTargetAttachment(slot=slot)),
+                            contribution=v.Contribution.SELECTION,
+                        ),
+                        id=str(uuid4()), extensions={},
+                        content=v.TrackContentAttachment(keys=(
                             v.AttachmentKey(id=str(uuid4()), time=0, placeholder_id=placeholder),
                             v.AttachmentKey(id=str(uuid4()), time=0.5, placeholder_id=None),
-                        ),
+                        )),
                     )
                     draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
                         id=clip, name="Switch attachment", registration_id=str(uuid4()),
@@ -778,12 +821,8 @@ class ObservationCases:
                     (motion,) = session.query(
                         v.QueryObjects(addresses=(address,)), source=v.QuerySourceDraft(value=draft.source)
                     ).records(v.MotionClip)
-                    skeletal = v.SkeletalMotion(
-                        binding_name=motion.name,
-                        channels=v.SkeletalChannels(scalars=(), attachments=(attachment,)),
-                    )
                     draft.apply(v.CommandPutMotion(value=replace(
-                        motion, duration=1, looping=False, fade_in=0, fade_out=0, skeletal=skeletal
+                        motion, duration=1, looping=False, fade_in=0, fade_out=0, skeletal_binding=motion.name, tracks=(attachment,)
                     )))
                     candidate = v.QuerySourceDraft(value=draft.source)
                     from zipzi.inspection import compare_geometry, geometry_samples, scan_interval
@@ -1230,6 +1269,7 @@ class ObservationCases:
                 with session.samples(
                     v.SampleRequest(
                         input=pose,
+                        function_target=spring.bone.id,
                         bones=selection,
                         skin_weights=weights,
                         queries=(v.SpatialQueryBoneConstraints(),),
@@ -1247,6 +1287,15 @@ class ObservationCases:
             )
             frames = sample(pose)
             solutions = [f["spatial"][0]["value"] for f in frames]
+            for frame, rows, y in zip(frames, solutions, (0, 5)):
+                path, spring_call = frame["function_trace"]["rig"]["solvers"]
+                self.assertEqual(spring_call["applied"], rows[1])
+                state, = frame["function_trace"]["states"]
+                self.assertEqual(state["slots"], [rows[1]["constraint_id"]])
+                self.assertGreater(state["spring"]["integrations"], 0)
+                self.assertEqual(path["applied"], rows[0])
+                self.assertEqual(len(path["path"]), 6)
+                self.assertTrue(all(p[1] == y for p in path["path"]))
             self.assertEqual(
                 [[c["kind"] for c in rows] for rows in solutions],
                 [["path", "physics"], ["path", "physics"]],
@@ -1267,6 +1316,8 @@ class ObservationCases:
             self.assertAlmostEqual(abs(origins[1][1] - origins[0][1]), 5)
             (replay,) = sample(replace(pose, times=(0.7,)))
             self.assertEqual(replay["bones"], frames[-1]["bones"])
+            self.assertEqual(replay["function_trace"]["states"][0]["spring"],
+                             frames[-1]["function_trace"]["states"][0]["spring"])
             (disabled,) = sample(replace(pose, times=(0.7,), physics=False))
             self.assertEqual(
                 [c["kind"] for c in disabled["spatial"][0]["value"]], ["path"]
@@ -1475,15 +1526,12 @@ class ObservationCases:
                                     parameter_id=parameter, keys=(0, 1)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(
-                                    keys=(key,),
-                                    positions=tuple(
-                                        replace(p, x=p.x + 0.5 * key)
-                                        for p in authored.base_positions
-                                    ),
-                                )
-                                for key in (0, 1)
+                            columns=v.MeshSamples(
+                                positions=tuple(
+                                    tuple(replace(p, x=p.x + 0.5 * key) for p in authored.base_positions)
+                                    for key in (0, 1)
+                                ),
+                                components=(None,) * 7,
                             ),
                         )
                     ),
@@ -1637,9 +1685,8 @@ class ObservationCases:
                                     parameter_id=parameter, keys=(0, 1, 2)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(keys=(float(i),), positions=points)
-                                for i, points in enumerate([base, flipped, base])
+                            columns=v.MeshSamples(
+                                positions=(base, flipped, base), components=(None,) * 7,
                             ),
                         )
                     )
@@ -1749,20 +1796,12 @@ class ObservationCases:
                                     parameter_id=param, keys=(-1, 0, 1)
                                 ),
                             ),
-                            keyforms=tuple(
-                                v.MeshKeyformSpec(
-                                    keys=(key,),
-                                    opacity=opacity,
-                                    positions=tuple(
-                                        replace(p, x=p.x + shift)
-                                        for p in mesh.base_positions
-                                    ),
-                                )
-                                for key, opacity, shift in (
-                                    (-1, 0, 0),
-                                    (0, 1, 0),
-                                    (1, 1, 2),
-                                )
+                            columns=v.MeshSamples(
+                                positions=tuple(
+                                    tuple(replace(p, x=p.x + shift) for p in mesh.base_positions)
+                                    for shift in (0, 0, 2)
+                                ),
+                                components=((0., 1., 1.),) + (None,) * 6,
                             ),
                         )
                     ),

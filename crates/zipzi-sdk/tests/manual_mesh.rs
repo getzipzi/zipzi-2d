@@ -601,42 +601,33 @@ fn session() -> AuthoringSession {
         )
         .unwrap(),
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_mesh({
-                    let mut value = Mesh {
-                        id: id(2),
-                        vertex_ids: vec![10, 20, 30, 40],
-                        base_positions: vec![
-                            Vec2::new(0., 0.),
-                            Vec2::new(-2., 0.),
-                            Vec2::new(-2., 2.),
-                            Vec2::new(0., 2.),
-                        ],
-                        uvs: vec![
-                            Vec2::new(0., 0.),
-                            Vec2::new(1., 0.),
-                            Vec2::new(1., 1.),
-                            Vec2::new(0., 1.),
-                        ],
-                        triangles: vec![[10, 20, 30], [10, 30, 40]],
-                        meshing: Some(MeshMeshing {
-                            boundary: vec![10, 20, 30, 40],
-                            constraints: vec![],
-                        }),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("mesh")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("mesh", |e| {
+        crate::support::insert_fixture_mesh(
+            e,
+            Mesh {
+                id: id(2),
+                vertex_ids: vec![10, 20, 30, 40],
+                base_positions: vec![
+                    Vec2::new(0., 0.),
+                    Vec2::new(-2., 0.),
+                    Vec2::new(-2., 2.),
+                    Vec2::new(0., 2.),
+                ],
+                uvs: vec![
+                    Vec2::new(0., 0.),
+                    Vec2::new(1., 0.),
+                    Vec2::new(1., 1.),
+                    Vec2::new(0., 1.),
+                ],
+                triangles: vec![[10, 20, 30], [10, 30, 40]],
+                meshing: Some(MeshMeshing {
+                    boundary: vec![10, 20, 30, 40],
+                    constraints: vec![],
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     s.take_events();
     s
@@ -693,18 +684,10 @@ fn mesh_edits_preserve_or_reject_structure_atomically() {
         .cloned()
         .unwrap()
         .meshing;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.set_vertex_positions(&id(2), &[(10, Vec2::new(100., 100.))])?;
-                e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("renamed").into())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("pose and label")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("pose and label", |e| {
+        e.set_vertex_positions(&id(2), &[(10, Vec2::new(100., 100.))])?;
+        e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("renamed").into())
+    })
     .unwrap();
     assert_eq!(
         s.snapshot()
@@ -721,16 +704,9 @@ fn mesh_edits_preserve_or_reject_structure_atomically() {
     let history = s.history_state();
     let mut clear = before.clone();
     clear.meshing = None;
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_mesh(clear))
-            .and_then(|value| {
-                let prepared = draft.prepare("accidental clear")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("accidental clear", |e| e.replace_mesh(clear))
+        .is_err());
     for operation in [
         SceneContentEdit::MeshVertices {
             mesh_id: id(2),
@@ -751,18 +727,11 @@ fn mesh_edits_preserve_or_reject_structure_atomically() {
             policy: VertexDeletePolicy::RemoveDependentContent,
         },
     ] {
-        assert!({
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.edit_scene_content(operation, Default::default(), &Default::default())
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("invalid raw edit")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(s
+            .edit("invalid raw edit", |e| {
+                e.edit_scene_content(operation, Default::default(), &Default::default())
+            })
+            .is_err());
         assert_eq!(
             s.snapshot().document().mesh(&id(2)).cloned().unwrap(),
             before
@@ -770,24 +739,16 @@ fn mesh_edits_preserve_or_reject_structure_atomically() {
         assert_eq!(s.version(), version);
         assert_eq!(s.history_state(), history);
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_scene_content(
-                    SceneContentEdit::ReorderMeshVertices {
-                        mesh_id: id(2),
-                        order: vec![40, 20, 10, 30],
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("reorder")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("reorder", |e| {
+        e.edit_scene_content(
+            SceneContentEdit::ReorderMeshVertices {
+                mesh_id: id(2),
+                order: vec![40, 20, 10, 30],
+            },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     assert_eq!(
         s.snapshot()
@@ -854,16 +815,7 @@ fn candidate_snapshots_keep_structure_and_failed_creation_has_no_history() {
     let version = s.version();
     mesh.id = id(3);
     mesh.triangles.clear();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.create_mesh(mesh))
-            .and_then(|value| {
-                let prepared = draft.prepare("invalid create")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("invalid create", |e| e.create_mesh(mesh)).is_err());
     assert_eq!(s.version(), version);
 }
 
@@ -1032,16 +984,7 @@ fn mixed() -> AuthoringSession {
         )
         .unwrap(),
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), dependencies::install)
-            .and_then(|value| {
-                let prepared = draft.prepare("mixed fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("mixed fixture", dependencies::install).unwrap();
     s
 }
 #[test]
@@ -1092,10 +1035,10 @@ fn transfer_mixed_shapes_parent_glues_and_identity_in_one_history_step() {
     let old = before.binding(&id(6)).unwrap();
     let new = after.binding(&id(6)).unwrap();
     assert_eq!(old.axes, new.axes);
-    for (a, b) in old.keyforms.iter().zip(&new.keyforms) {
-        check(&a.positions, &b.positions);
-        assert_eq!(a.samples, b.samples);
-        assert_eq!(a.appearance, b.appearance);
+    assert_eq!(old.columns.components, new.columns.components);
+    assert_eq!(old.columns.order, new.columns.order);
+    for (a, b) in old.columns.position_rows().zip(new.columns.position_rows()) {
+        check(a, b);
     }
     for n in [12, 22] {
         let old = before.blend_binding(&id(n)).unwrap();
@@ -1198,15 +1141,11 @@ fn transfer_outline_extension_extrapolates_every_shape_from_the_same_boundary_tr
             &old_mesh.base_positions,
             &after.mesh(&id(2)).unwrap().base_positions,
         );
-        for (a, b) in before
-            .binding(&id(6))
-            .unwrap()
-            .keyforms
-            .iter()
-            .zip(&after.binding(&id(6)).unwrap().keyforms)
-        {
-            check(&a.positions, &b.positions);
-            assert_eq!(a.samples, b.samples);
+        let a = before.binding(&id(6)).unwrap();
+        let b = after.binding(&id(6)).unwrap();
+        assert_eq!(a.axes, b.axes);
+        for (a, b) in a.columns.position_rows().zip(b.columns.position_rows()) {
+            check(a, b);
         }
         for n in [12, 22] {
             let (DeltaKeyforms::Mesh(a), DeltaKeyforms::Mesh(b)) = (
@@ -1409,26 +1348,18 @@ fn transfer_glue_deletion_and_outside_image_are_operation_rejections() {
         prepare_manual(&e, &id(2), ManualMeshOperation::DeleteEdge { a: 10, b: 30 }).unwrap_err();
     assert_eq!(err.code.as_str(), "GLUE_VERTEX_REFERENCED");
     let b = e.document().unwrap().binding(&id(6)).unwrap();
-    assert_eq!(b.keyforms[1].positions.len(), 4);
+    assert_eq!(b.columns.positions(1).unwrap().len(), 4);
 }
 #[test]
 fn transfer_locked_equal_dependencies_are_reads_but_resampling_requires_write_access() {
     let id = dependencies::id;
     let mut s = mixed();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut state = e.read_document().unwrap().editor_state().clone();
-                state.objects.entry(id(6)).or_default().locked = true;
-                state.objects.entry(id(30)).or_default().locked = true;
-                e.replace_editor_state(state)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("lock dependencies")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("lock dependencies", |e| {
+        let mut state = e.read_document().unwrap().editor_state().clone();
+        state.objects.entry(id(6)).or_default().locked = true;
+        state.objects.entry(id(30)).or_default().locked = true;
+        e.replace_editor_state(state)
+    })
     .unwrap();
     let mut e = s.begin_draft();
     apply_manual(
@@ -1502,16 +1433,8 @@ fn transfer_workspace_shares_unrelated_records_and_honors_conversion_budget() {
         unrelated.base_positions.push(Vec2::default());
         unrelated.uvs.push(Vec2::default());
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.create_mesh(unrelated))
-            .and_then(|value| {
-                let prepared = draft.prepare("unrelated content")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("unrelated content", |e| e.create_mesh(unrelated))
+        .unwrap();
     let original = s.snapshot().clone();
     let limits = ConversionLimits {
         max_workspace_bytes: 1024 * 1024,
@@ -1646,26 +1569,18 @@ fn transfer_affine_parent_subdivision_preserves_sampled_uv_position_field() {
     let id = dependencies::id;
     let mut s = mixed();
     let before = s.read_snapshot();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_manual_mesh(
-                    &id(2),
-                    ManualMeshOperation::InsertVertex {
-                        id: 200,
-                        uv: Vec2::new(0.35, 0.25),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("subdivide")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("subdivide", |e| {
+        e.edit_manual_mesh(
+            &id(2),
+            ManualMeshOperation::InsertVertex {
+                id: 200,
+                uv: Vec2::new(0.35, 0.25),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     // Independent evaluation comparison uses the same UV coordinates, never
     // array slots across different topologies. Glue has zero influence here.
@@ -1714,43 +1629,35 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
     use zipzi_core::{Transform, TransformData, WarpTransform};
     let id = dependencies::id;
     let mut s = mixed();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(50),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points: vec![
-                                Vec2::new(0., 0.),
-                                Vec2::new(4., 0.),
-                                Vec2::new(0., 4.),
-                                Vec2::new(6., 7.),
-                            ],
-                            bezier: None,
-                        }),
-                        ..Default::default()
-                    },
-                )?;
-                let mut rotation = e
-                    .read_document()
-                    .unwrap()
-                    .transform(&id(3))
-                    .unwrap()
-                    .clone();
-                rotation.parent_id = zipzi_core::SpaceParentId::transform(id(50));
-                e.replace_transform(rotation)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp ancestor")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp ancestor", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(50),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(4., 0.),
+                        Vec2::new(0., 4.),
+                        Vec2::new(6., 7.),
+                    ],
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )?;
+        let mut rotation = e
+            .read_document()
+            .unwrap()
+            .transform(&id(3))
+            .unwrap()
+            .clone();
+        rotation.parent_id = zipzi_core::SpaceParentId::transform(id(50));
+        e.replace_transform(rotation)
+    })
     .unwrap();
     let e = s.begin_draft();
     let plan = prepare_manual(
@@ -1779,17 +1686,9 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
 fn transfer_drag_net_noop_and_cancel_preserve_redo() {
     let id = dependencies::id;
     let mut s = mixed();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("later").into())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("later")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("later", |e| {
+        e.rename(zipzi_sdk::NameTarget::Mesh(&id(2)), ("later").into())
+    })
     .unwrap();
     s.undo(s.version()).unwrap();
     let before = s.history_state();
@@ -1829,44 +1728,28 @@ fn transfer_drag_net_noop_and_cancel_preserve_redo() {
 fn transfer_collapsed_base_still_samples_valid_uv_domain() {
     let id = dependencies::id;
     let mut s = mixed();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let ids = e.read_document()?.mesh(&id(2)).unwrap().vertex_ids.clone();
-                e.set_vertex_positions(
-                    &id(2),
-                    &ids.iter()
-                        .map(|id| (*id, Vec2::default()))
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("collapsed base")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("collapsed base", |e| {
+        let ids = e.read_document()?.mesh(&id(2)).unwrap().vertex_ids.clone();
+        e.set_vertex_positions(
+            &id(2),
+            &ids.iter()
+                .map(|id| (*id, Vec2::default()))
+                .collect::<Vec<_>>(),
+        )
+    })
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_manual_mesh(
-                    &id(2),
-                    ManualMeshOperation::InsertVertex {
-                        id: 200,
-                        uv: Vec2::new(0.35, 0.25),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("UV insertion")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("UV insertion", |e| {
+        e.edit_manual_mesh(
+            &id(2),
+            ManualMeshOperation::InsertVertex {
+                id: 200,
+                uv: Vec2::new(0.35, 0.25),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     assert_eq!(
         s.snapshot()
@@ -1885,74 +1768,54 @@ fn transfer_edited_shapes_roundtrip_through_external_export() {
     let mut s = mixed();
     let texture =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/asymmetric-2x2.png");
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_image(
-                    e,
-                    crate::support::image_fixture(&id(80), "Texture", &texture)?,
-                )?;
-                e.edit_scene(
-                    SceneEdit::Delete {
-                        ids: vec![id(32)],
-                        scope: Default::default(),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )?; // External acceptance uses fully configured pairs.
-                for n in [2, 4] {
-                    let mut m = e.read_document().unwrap().mesh(&id(n)).unwrap().clone();
-                    m.texture_asset_id = id(80).into();
-                    e.replace_mesh(m)?;
-                }
-                e.edit_manual_mesh(
-                    &id(2),
-                    ManualMeshOperation::InsertVertex {
-                        id: 200,
-                        uv: Vec2::new(0.35, 0.25),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("configure export")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("configure export", |e| {
+        crate::support::insert_image(
+            e,
+            crate::support::image_fixture(&id(80), "Texture", &texture)?,
+        )?;
+        e.edit_scene(
+            SceneEdit::Delete {
+                ids: vec![id(32)],
+                scope: Default::default(),
+            },
+            Default::default(),
+            &Default::default(),
+        )?; // External acceptance uses fully configured pairs.
+        for n in [2, 4] {
+            let mut m = e.read_document().unwrap().mesh(&id(n)).unwrap().clone();
+            m.texture_asset_id = id(80).into();
+            e.replace_mesh(m)?;
+        }
+        e.edit_manual_mesh(
+            &id(2),
+            ManualMeshOperation::InsertVertex {
+                id: 200,
+                uv: Vec2::new(0.35, 0.25),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     let before = s.read_snapshot();
-    let artifact = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &Default::default(),
+    let root = tempfile::tempdir().unwrap();
+    let output = root.path().join("runtime");
+    zipzi_project::TransferSnapshot::new(
+        s.snapshot().document().clone(),
+        s.snapshot().resources().clone(),
+        vec![],
     )
+    .unwrap()
+    .publish(zipzi_project::TransferFormat::Runtime, &output)
     .unwrap();
-    assert_eq!(&artifact.bytes[..4], b"CAFF");
-    assert!(!artifact.report.has_loss());
     assert_eq!(s.snapshot().content_id(), before.snapshot.content_id());
-    let root = std::env::temp_dir().join(format!("zipzi-manual-export-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("model.cmo3");
-    std::fs::write(&path, artifact.bytes).unwrap();
-    let mut imported = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(&id(90), (ModelSetup::default()).into()).unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
-    let loaded = zipzi_project::ProjectImporter::default()
-        .import_cubism_authoring(&path)
-        .unwrap();
-    imported
-        .replace(
-            imported.version(),
-            zipzi_sdk::Snapshot::new(loaded.document, loaded.resources).unwrap(),
-        )
-        .unwrap();
+    let (result, loaded, _) =
+        zipzi_project::ProjectImporter::default().import_model3(&output.join("model.model3.json"));
+    assert!(result.status.is_ok(), "{}", result.status);
+    let loaded = loaded.unwrap();
+    let imported =
+        AuthoringSession::new(zipzi_sdk::Snapshot::new(loaded.document, loaded.resources).unwrap());
     assert_eq!(imported.snapshot().document().mesh_order().len(), 2);
     for parameter in [0., 0.5, 1.] {
         let values: zipzi_core::PreviewValues = [(id(5), parameter), (id(10), 0.3), (id(20), 0.7)]
@@ -1989,26 +1852,17 @@ fn transfer_edited_shapes_roundtrip_through_external_export() {
             }
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn transfer_equal_locked_glue_keeps_runtime_and_pair_id_reservations() {
     let id = dependencies::id;
     let mut s = mixed();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut state = e.read_document().unwrap().editor_state().clone();
-                state.objects.entry(id(32)).or_default().locked = true;
-                e.replace_editor_state(state)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("lock carried Glue")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("lock carried Glue", |e| {
+        let mut state = e.read_document().unwrap().editor_state().clone();
+        state.objects.entry(id(32)).or_default().locked = true;
+        e.replace_editor_state(state)
+    })
     .unwrap();
     let before = s.read_snapshot();
     let (outcome, prepared) = crate::support::prepared(&s, |c| {

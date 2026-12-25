@@ -65,6 +65,36 @@ pub fn skeletal_records_from_import(
 pub(super) type BindWorldCache =
     Arc<std::sync::OnceLock<Result<HashMap<String, BoneWorld>, Status>>>;
 
+/// Carry the old mapping from physical to skinning space across a parent change.
+pub(super) fn rebase_motion_space(
+    bone: &mut Bone,
+    old_parent: BoneWorld,
+    new_parent: BoneWorld,
+) -> Result<(), Status> {
+    let Some(space) = &mut bone.motion_space else {
+        return Ok(());
+    };
+    let neutral = BoneWorld::skin_reference(space.neutral);
+    let invalid = || Status::error("BONE_SETUP_NOT_PRESERVED", &bone.id);
+    let [x, y] = neutral.point(
+        old_parent
+            .authoring_point(new_parent.origin)
+            .ok_or_else(invalid)?,
+    );
+    let [a, b] = neutral.vector(
+        old_parent
+            .inverse_vector(new_parent.x_axis)
+            .ok_or_else(invalid)?,
+    );
+    let [c, d] = neutral.vector(
+        old_parent
+            .inverse_vector(new_parent.y_axis)
+            .ok_or_else(invalid)?,
+    );
+    space.neutral = [x, y, a, b, c, d];
+    BoneWorld::validate_skin_reference(space.neutral, &bone.id).map_err(|_| invalid())
+}
+
 impl DocumentBuilder {
     /// Unconstrained bind transforms depend only on the current bone records.
     pub fn bone_bind_worlds(&self) -> Result<&HashMap<String, BoneWorld>, Status> {
@@ -80,6 +110,9 @@ impl DocumentBuilder {
                     .collect();
                 let tree = BoneTree::prepare(&bones)?;
                 let worlds = tree.evaluate(tree.setup())?;
+                let mut palette = Vec::new();
+                tree.skin_worlds(&worlds, tree.setup(), &mut palette);
+                let worlds = if palette.is_empty() { worlds } else { palette };
                 Ok(bones.into_iter().map(|bone| bone.id).zip(worlds).collect())
             })
             .as_ref()
@@ -101,7 +134,11 @@ impl Content {
             let mut view = Skeleton {
                 default_skin_id: self.skin_settings.default_skin_id.clone(),
                 setup_skins: self.skin_settings.setup_skins.clone(),
-                constraints: self.skeletal_constraints.ordered().cloned().collect(),
+                constraints: self
+                    .skeletal_constraints
+                    .ordered()
+                    .map(|r| (**r).clone())
+                    .collect(),
                 ..Default::default()
             };
             for record in self.bones.ordered() {
@@ -130,6 +167,34 @@ impl Content {
 }
 
 impl DocumentState {
+    /// Static skeletal records in document order, excluding animated channels.
+    pub fn skeletal_records(&self) -> SkeletalRecords {
+        let skin_settings = self.skin_settings();
+        SkeletalRecords {
+            bones: self
+                .bone_order()
+                .iter()
+                .map(|id| self.bone_record(id).unwrap().clone())
+                .collect(),
+            slots: self
+                .slot_order()
+                .iter()
+                .map(|id| self.slot(id).unwrap().clone())
+                .collect(),
+            skins: self
+                .skin_order()
+                .iter()
+                .map(|id| self.skin_record(id).unwrap().clone())
+                .collect(),
+            skeletal_constraints: self
+                .skeletal_constraint_order()
+                .iter()
+                .map(|id| self.skeletal_constraint(id).unwrap().clone())
+                .collect(),
+            skin_settings: (*skin_settings != Default::default()).then(|| skin_settings.clone()),
+        }
+    }
+
     pub fn bone_order(&self) -> &[String] {
         self.content.bones.order()
     }
@@ -250,14 +315,8 @@ impl DocumentBuilder {
             }
             this.check_new_id(&bone.id)?;
             if let Some(parent) = &bone.parent_id {
-                let owner = this
-                    .content
-                    .bones
-                    .get(parent)
+                this.bone(parent)
                     .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                if owner.part_id != part {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", &bone.id));
-                }
                 this.authoring_unlocked(parent)?;
             }
             this.put_bone_record(BoneRecord {
@@ -293,7 +352,10 @@ impl DocumentBuilder {
                 None => old.display.clone(),
             };
             let rgb = |display: Option<&BoneDisplay>| {
-                display.and_then(|display| display.color).unwrap_or(BoneDisplay::DEFAULT_RGBA) >> 8
+                display
+                    .and_then(|display| display.color)
+                    .unwrap_or(BoneDisplay::DEFAULT_RGBA)
+                    >> 8
             };
             // Preserve the legacy color write when an existing caller supplies a new RGB.
             // Changes to opacity or icon settings keep the project's explicit hue.
@@ -331,14 +393,8 @@ impl DocumentBuilder {
                 return Ok(());
             }
             if let Some(parent) = &parent {
-                let target = this
-                    .content
-                    .bones
-                    .get(parent)
+                this.bone(parent)
                     .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                if target.part_id != record.part_id {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-                }
                 this.authoring_unlocked(parent)?;
             }
             let baseline = this.preview()?;
@@ -393,6 +449,13 @@ impl DocumentBuilder {
         record.bone.setup = bind[index]
             .setup_under(new_parent, record.bone.inherit, record.bone.setup)
             .ok_or_else(cannot_preserve)?;
+        if record.bone.motion_space.is_some() {
+            rebase_motion_space(
+                &mut record.bone,
+                bind[tree.parent(index).ok_or_else(cannot_preserve)?],
+                new_parent.ok_or_else(cannot_preserve)?,
+            )?;
+        }
         // The old sibling rank only applies under the previous parent.
         for projection in [
             crate::document::HierarchyProjection::Bone,
@@ -425,9 +488,17 @@ impl DocumentBuilder {
                 .all(|(&old, &new)| new.matches_authoring_pose(old))
         };
         if !matches(&bind, &candidate_bind)
+            || !matches(prepared.skin_bind(), candidate.skin_bind())
             || !matches(prepared.setup_worlds(), candidate.setup_worlds())
         {
             return Err(cannot_preserve());
+        }
+        if tree.has_motion_spaces() {
+            let before = prepared.pose_with_paths(Default::default())?;
+            let after = candidate.pose_with_paths(Default::default())?;
+            if !matches(&before.skin_worlds, &after.skin_worlds) {
+                return Err(cannot_preserve());
+            }
         }
         Ok(())
     }
@@ -465,6 +536,8 @@ impl DocumentBuilder {
                         && old.display == new.display
                         && old.bone.id == new.bone.id
                         && old.bone.name == new.bone.name
+                        && old.bone.surface_anchor == new.bone.surface_anchor
+                        && old.bone.motion_space == new.bone.motion_space
                         && old.bone.inherit == new.bone.inherit
                         && old.bone.parent_id == new.bone.parent_id
                 })
@@ -497,6 +570,8 @@ impl DocumentBuilder {
                     && old.skin_required == new.skin_required
                     && old.bone.setup == new.bone.setup
                     && old.bone.length == new.bone.length
+                    && old.bone.surface_anchor == new.bone.surface_anchor
+                    && old.bone.motion_space == new.bone.motion_space
                     && old.bone.inherit == new.bone.inherit
                     && old.bone.parent_id == new.bone.parent_id
             })

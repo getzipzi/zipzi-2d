@@ -28,6 +28,10 @@ pub struct PhysicsPreviewInput {
 
 impl PhysicsPreviewInput {
     pub fn schedule(&self, preview: &mut zipzi_animation::MotionPreview) -> Result<()> {
+        if self.cursor {
+            preview.schedule_cursor_input(&self.parameter, self.time, self.value)?;
+            return Ok(());
+        }
         match self.value {
             Some(value) => preview.schedule_parameter_input(&self.parameter, self.time, value)?,
             None => preview.release_parameter_input(&self.parameter, self.time)?,
@@ -37,8 +41,40 @@ impl PhysicsPreviewInput {
 }
 
 impl Editor {
+    pub fn supports_physics_preview(&self) -> bool {
+        matches!(
+            self.edit_target(),
+            EditTarget::Setup
+                | EditTarget::Motion
+                | EditTarget::Result
+                | EditTarget::ChooseFunction
+        )
+    }
+
+    pub(crate) fn ensure_physics_preview_target(&self, document: DocumentId) -> Result<()> {
+        ensure!(
+            self.supports_physics_preview(),
+            "Physics preview target changed"
+        );
+        self.ensure_preview_session(document)
+    }
+
+    fn ensure_preview_session(&self, document: DocumentId) -> Result<()> {
+        ensure!(
+            self.active_id() == Some(document) && !self.is_busy() && !self.exiting(),
+            "Physics preview session changed"
+        );
+        Ok(())
+    }
+
     pub fn set_physics_manual(&mut self, document: DocumentId, manual: bool) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        // Loading a different motion can temporarily leave the old tab without
+        // a source. Stopping its preview must still work for the same document.
+        if manual {
+            self.ensure_physics_preview_target(document)?;
+        } else {
+            self.ensure_preview_session(document)?;
+        }
         if self.animation().unwrap().physics_preview.manual == manual {
             if self.cursor_physics_active() {
                 self.cancel_cursor_preview_drag();
@@ -57,10 +93,11 @@ impl Editor {
         if !manual && !animation.preview_effects().is_enabled() {
             self.apply_animation_preview_mode(AnimationPreviewMode::Editing)?;
         }
+        self.refresh_viewport_bindings();
         Ok(())
     }
     pub fn set_physics_bypass(&mut self, document: DocumentId, bypass: bool) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         if animation.physics_preview.bypass != bypass {
             animation.physics_preview.bypass = bypass;
@@ -74,7 +111,7 @@ impl Editor {
         parameter: &str,
         value: f32,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         ensure!(value.is_finite(), "Invalid physics input");
         let model = self.document().unwrap();
         let p = model.parameter_draft(parameter)?;
@@ -100,7 +137,7 @@ impl Editor {
         Ok(())
     }
     pub fn reset_physics_inputs(&mut self, document: DocumentId) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         self.cancel_cursor_preview_drag();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         ensure!(
@@ -119,7 +156,7 @@ impl Editor {
         Ok(())
     }
     pub fn stabilize_physics_preview(&mut self, document: DocumentId) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let session = self.active_session_mut().unwrap();
         let animation = &mut session.animation.playback;
         ensure!(
@@ -141,7 +178,7 @@ impl Editor {
             cursor.rebase_clock(time);
         }
         animation.time = 0.;
-        animation.sample_cursor_preview(&session.document);
+        animation.sample_cursor_preview();
         animation.rebuild();
         Ok(())
     }
@@ -165,6 +202,7 @@ impl AnimationSession {
         self.physics_preview.inputs.clear();
         self.physics_preview.baseline.clear();
         self.physics_preview.stabilized = false;
+        self.clip_preview = None;
         self.physics_preview.manual = manual;
         self.rebuild();
         self.playing = manual;
@@ -173,18 +211,18 @@ impl AnimationSession {
 
 impl PhysicsPreviewSettings {
     pub fn last_input(&self, parameter: &str) -> Option<&PhysicsPreviewInput> {
-        self.inputs
-            .reverse()
-            .find(|input| input.parameter == parameter)
+        self.inputs.latest(parameter)
+    }
+
+    pub fn manual_value(&self, parameter: &str, default: f32) -> f32 {
+        self.last_input(parameter)
+            .map(|input| input.value.unwrap_or(default))
+            .or_else(|| self.baseline.get(parameter).copied())
+            .unwrap_or(default)
     }
 
     fn push_input(&mut self, parameter: &str, time: f32, value: f32, default: f32) -> bool {
-        let current = self
-            .last_input(parameter)
-            .map(|input| input.value.unwrap_or(default))
-            .or_else(|| self.baseline.get(parameter).copied())
-            .unwrap_or(default);
-        if current == value {
+        if self.manual_value(parameter, default) == value {
             return false;
         }
         // Append even at the same clock time so the evaluator can keep its history.

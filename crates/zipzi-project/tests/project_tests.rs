@@ -2,6 +2,8 @@
 mod atlas_import;
 #[path = "project_tests/helpers.rs"]
 mod helpers;
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 #[path = "project_tests/manual_mesh.rs"]
 mod manual_mesh;
 #[path = "project_tests/packaging_export.rs"]

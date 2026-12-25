@@ -10,6 +10,7 @@ Import from `zipzi.values.expressions` or `zipzi.values`; both expose the same c
 
 - [zipzi.values.ExpressionAsset](values-expressions.md#zipzi-values-expressionasset)
 - [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend)
+- [zipzi.values.ExpressionCall](values-expressions.md#zipzi-values-expressioncall)
 - [zipzi.values.ExpressionEdit](values-expressions.md#zipzi-values-expressionedit)
 - [zipzi.values.ExpressionEditCreate](values-expressions.md#zipzi-values-expressioneditcreate)
 - [zipzi.values.ExpressionEditCreateEntry](values-expressions.md#zipzi-values-expressioneditcreateentry)
@@ -22,6 +23,11 @@ Import from `zipzi.values.expressions` or `zipzi.values`; both expose the same c
 - [zipzi.values.ExpressionEditReorder](values-expressions.md#zipzi-values-expressioneditreorder)
 - [zipzi.values.ExpressionEntry](values-expressions.md#zipzi-values-expressionentry)
 - [zipzi.values.ExpressionEntryFields](values-expressions.md#zipzi-values-expressionentryfields)
+- [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput)
+- [zipzi.values.ExpressionInputParameter](values-expressions.md#zipzi-values-expressioninputparameter)
+- [zipzi.values.ExpressionInputElapsed](values-expressions.md#zipzi-values-expressioninputelapsed)
+- [zipzi.values.ExpressionInputConstant](values-expressions.md#zipzi-values-expressioninputconstant)
+- [zipzi.values.ExpressionInputCurve](values-expressions.md#zipzi-values-expressioninputcurve)
 - [zipzi.values.ExpressionTarget](values-expressions.md#zipzi-values-expressiontarget)
 - [zipzi.values.ExpressionTargetUnspecified](values-expressions.md#zipzi-values-expressiontargetunspecified)
 - [zipzi.values.ExpressionTargetResolved](values-expressions.md#zipzi-values-expressiontargetresolved)
@@ -66,6 +72,25 @@ How an expression entry contributes to its target parameter.
 | `ADD` | `'add'` | Add the entry value as a parameter contribution. |
 | `MULTIPLY` | `'multiply'` | Multiply using the entry value as a factor. |
 | `OVERWRITE` | `'overwrite'` | Contribute the entry value as an overwrite target. |
+
+<a id="zipzi-values-expressioncall"></a>
+
+## zipzi.values.ExpressionCall
+
+```python
+class ExpressionCall(Value)
+```
+
+ExpressionCall contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `arguments` | `Mapping[str, ExpressionInput]` | Required | Function port to activation-local driver. |
+| `outputs` | `Mapping[str, str]` | Required | Existing expression entry ID to library output ID. |
+
+Related: [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput)
 
 <a id="zipzi-values-expressionedit"></a>
 
@@ -273,6 +298,82 @@ Typed target, value and blend replacement for an expression entry.
 | `blend` | `ExpressionBlend \| None` | `null` (`None`) | Optional expression blend mode; None uses the native Add default. |
 
 Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.ExpressionTarget](values-expressions.md#zipzi-values-expressiontarget)
+
+<a id="zipzi-values-expressioninput"></a>
+
+## zipzi.values.ExpressionInput
+
+```python
+class ExpressionInput(Value)
+```
+
+Arguments are read once per activation from the pre-expression snapshot.
+
+Variants: [ExpressionInputParameter](values-expressions.md#zipzi-values-expressioninputparameter), [ExpressionInputElapsed](values-expressions.md#zipzi-values-expressioninputelapsed), [ExpressionInputConstant](values-expressions.md#zipzi-values-expressioninputconstant), [ExpressionInputCurve](values-expressions.md#zipzi-values-expressioninputcurve)
+
+<a id="zipzi-values-expressioninputparameter"></a>
+
+## zipzi.values.ExpressionInputParameter
+
+```python
+class ExpressionInputParameter(ExpressionInput)
+```
+
+Parameter variant of ExpressionInput.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+
+Related: [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput)
+
+<a id="zipzi-values-expressioninputelapsed"></a>
+
+## zipzi.values.ExpressionInputElapsed
+
+```python
+class ExpressionInputElapsed(ExpressionInput)
+```
+
+Elapsed variant of ExpressionInput.
+
+Related: [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput)
+
+<a id="zipzi-values-expressioninputconstant"></a>
+
+## zipzi.values.ExpressionInputConstant
+
+```python
+class ExpressionInputConstant(ExpressionInput)
+```
+
+Constant variant of ExpressionInput.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-expressioninputcurve"></a>
+
+## zipzi.values.ExpressionInputCurve
+
+```python
+class ExpressionInputCurve(ExpressionInput)
+```
+
+Curve variant of ExpressionInput.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required |  |
+| `fps` | `float` | Required |  |
+| `initial` | `float` | Required |  |
+| `segments` | `tuple[motion.MotionSegment, ...]` | Required |  |
+
+Related: [zipzi.values.ExpressionInput](values-expressions.md#zipzi-values-expressioninput), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 
 <a id="zipzi-values-expressiontarget"></a>
 

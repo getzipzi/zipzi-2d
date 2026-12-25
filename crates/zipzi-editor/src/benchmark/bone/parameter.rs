@@ -83,7 +83,7 @@ fn prepare_parameter_bound(
     drop(model);
     let runtime_id = "ParamBenchBonePose".to_owned();
     view.editor.execute(EditorCommand::CreateParameter(
-        zipzi_editor_core::NewParameter {
+        zipzi_editor_core::ParameterDraft {
             name: "Bench Bone Pose".into(),
             runtime_id: runtime_id.clone(),
             minimum: -1.0,
@@ -105,11 +105,16 @@ fn prepare_parameter_bound(
     let bound_count = bind_bones.len();
     view.editor
         .execute(EditorCommand::SelectObjects(bind_bones))?;
-    view.editor
-        .execute(EditorCommand::EditSelectedParameterKeyforms {
-            parameter_id: parameter_id.clone(),
-            action: zipzi_editor_core::ParameterKeyformAction::AddEndpointsAndMidpoint,
-        })?;
+    let document = view.editor.active_id().unwrap();
+    view.editor.open_character_axis(document, &parameter_id)?;
+    let doc = view.editor.document().unwrap();
+    let plan = doc.plan_parameter_sampling(
+        doc.parameter_timeline().unwrap().source(),
+        &doc.context().selections,
+        zipzi_editor_core::SamplingAction::Three,
+    )?;
+    view.editor.execute_parameter_sampling(document, &plan)?;
+    view.editor.enter_setup(document)?;
     view.editor
         .execute(EditorCommand::SelectObject(object.clone()))?;
     for (param_val, rot_delta) in [(-1.0f32, -15.0f32), (1.0f32, 15.0f32)] {
@@ -131,6 +136,7 @@ fn prepare_parameter_bound(
         .execute(EditorCommand::FocusParameter(parameter_id.clone()))?;
     view.editor
         .execute(EditorCommand::SelectObject(object.clone()))?;
+    view.editor.open_character_axis(document, &parameter_id)?;
     let PropertyScope::BoneKeyform {
         binding: binding_id,
         samples,

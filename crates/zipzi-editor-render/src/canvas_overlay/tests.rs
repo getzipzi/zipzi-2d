@@ -583,7 +583,7 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
             let list = draw(&bone);
             let (center, body) = list.primitives.split_last().unwrap();
             assert_eq!(center.kind(), PrimitiveKind::Marker);
-            assert_eq!(center.color, rgb_color(BONE_HANDLE, opacity));
+            assert_eq!(center.color, rgb_color(SETUP_HANDLE, opacity));
             assert_eq!(&center.geometry[..2], &pt(bone.origin));
             assert_eq!(body[0].color, accent);
             assert_eq!(
@@ -855,8 +855,8 @@ fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
         .iter()
         .filter(|prim| {
             prim.kind() == PrimitiveKind::Marker
-                && (prim.color == rgb_color(BONE_HANDLE, 1.)
-                    || prim.border == rgb_color(BONE_HANDLE, 1.))
+                && (prim.color == rgb_color(SETUP_HANDLE, 1.)
+                    || prim.border == rgb_color(SETUP_HANDLE, 1.))
         })
         .collect();
     assert_eq!(red.len(), 2);
@@ -892,7 +892,7 @@ fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
         .filter(|p| p.kind() == PrimitiveKind::Capsule)
         .map(|p| p.color)
         .collect();
-    assert_eq!(grips, [rgb_color(BONE_HANDLE, 1.), restricted, restricted]);
+    assert_eq!(grips, [rgb_color(SETUP_HANDLE, 1.), restricted, restricted]);
 
     let mut cache = CanvasOverlayCache::default();
     let mut prepare = |overlay: &OverlaySnapshot| {

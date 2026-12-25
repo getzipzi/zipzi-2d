@@ -22,15 +22,14 @@ fn main() -> Result<()> {
     ensure!(samples >= 2, "need >=2 samples");
     let load = if path.to_string_lossy().ends_with(".model3.json") {
         LoadRequest::Model3(path.clone())
-    } else if path.extension().is_some_and(|s| s == "cmo3") {
-        LoadRequest::Cubism(path.clone())
     } else {
         LoadRequest::Open(path.clone())
     };
     let (document, _) = load.load()?;
     let mut editor = Editor::from_document(document);
+    editor.enter_setup(editor.active_id().unwrap())?;
     let viewport = ViewportId::new();
-    editor.register_primary_viewport(viewport, ViewportKind::Modeling)?;
+    editor.register_primary_viewport(viewport, editor.workspace())?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1100.,
         height: 740.,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::model_validation::motion_authoring::renew_motion_ids;
+use zipzi_contract::document::NumericBinding;
 
 impl ObjectClipboard {
     pub(super) fn copy_tracks(
@@ -23,20 +24,28 @@ impl ObjectClipboard {
             {
                 return Err(Status::error("MOTION_TRACK_DURATION", &dest.name));
             }
-            if let MotionTrackView::Curve(t) = track {
+            if let MotionTrackView::Numeric(NumericBinding::Motion(t)) = track {
                 if source.restricted_beziers != dest.restricted_beziers {
                     return Err(Status::error("MOTION_CURVE_MODE", &dest.name));
                 }
                 match &t.target {
-                    MotionTrackTarget::Parameter { parameter_id }
-                        if builder.parameter(parameter_id).is_none() =>
-                    {
+                    MotionTrackTarget::Property {
+                        key:
+                            crate::function::PropertyKey::Parameter {
+                                parameter: parameter_id,
+                            },
+                    } if builder.parameter(parameter_id).is_none() => {
                         return Err(Status::error("MISSING_PARAMETER", parameter_id))
                     }
-                    MotionTrackTarget::PartOpacity { part_id }
-                        if builder.part(part_id).is_none() =>
-                    {
+                    MotionTrackTarget::Property {
+                        key: crate::function::PropertyKey::PartOpacity { part: part_id },
+                    } if builder.part(part_id).is_none() => {
                         return Err(Status::error("MISSING_PART", part_id))
+                    }
+                    MotionTrackTarget::Property {
+                        key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+                    } if builder.mesh(mesh_id).is_none() => {
+                        return Err(Status::error("MISSING_MESH", mesh_id))
                     }
                     MotionTrackTarget::Unresolved { .. } => {
                         return Err(Status::error("INCOMPATIBLE_PASTE_TARGET", &t.id))
@@ -73,6 +82,7 @@ impl ObjectClipboard {
             channels
                 .sequences
                 .retain(|_, t| wanted.contains(t.id.as_str()));
+            channels.warps.retain(|_, t| wanted.contains(t.id.as_str()));
             channels
                 .deforms
                 .retain(|_, t| wanted.contains(t.id.as_str()));
@@ -99,14 +109,14 @@ impl ObjectClipboard {
                 .into_iter()
                 .zip(fragment.child_ids().map(str::to_owned)),
         );
+        let order: Vec<_> = dest
+            .all_tracks()
+            .chain(fragment.all_tracks())
+            .map(|t| t.id().to_owned())
+            .collect();
         if !dest.track_order.is_empty() || !fragment.track_order.is_empty() {
-            if dest.track_order.is_empty() {
-                dest.track_order = dest.tracks.iter().map(|t| t.id.clone()).collect();
-            }
-            if fragment.track_order.is_empty() {
-                fragment.track_order = fragment.tracks.iter().map(|t| t.id.clone()).collect();
-            }
-            dest.track_order.extend(fragment.track_order);
+            dest.track_order = dest.display_track_ids();
+            dest.track_order.extend(fragment.display_track_ids());
         }
         dest.tracks.extend(fragment.tracks);
         if let Some(s) = fragment.skeletal {
@@ -142,11 +152,12 @@ impl ObjectClipboard {
                         }
                     )*}
                 }
-                append_tracks!(physics_resets, sequences, deforms, source_deforms);
+                append_tracks!(physics_resets, sequences, warps, deforms, source_deforms);
             } else {
                 dest.skeletal = Some(s);
             }
         }
+        dest.set_execution_order(order.into_iter());
         builder.replace_authored_motion(dest)
     }
 }

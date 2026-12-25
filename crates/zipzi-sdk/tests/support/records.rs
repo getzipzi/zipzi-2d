@@ -92,3 +92,23 @@ pub fn insert_glue(c: &mut Commands<'_>, mut glue: Glue) -> Result<(), Status> {
     }
     c.replace_glue(glue)
 }
+
+pub fn insert_fixture_mesh(
+    commands: &mut Commands<'_>,
+    mut mesh: zipzi_core::Mesh,
+) -> Result<(), Status> {
+    if mesh.runtime_id.is_empty() {
+        mesh.runtime_id = mesh.id.clone();
+    }
+    commands.create_mesh(mesh)
+}
+
+pub fn insert_fixture_part(
+    commands: &mut Commands<'_>,
+    mut part: zipzi_core::Part,
+) -> Result<(), Status> {
+    if part.runtime_id.is_empty() {
+        part.runtime_id = part.id.clone();
+    }
+    commands.create_part(part)
+}

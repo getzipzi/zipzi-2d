@@ -34,6 +34,9 @@ pub struct ObjectIndex {
     structure: Arc<ObjectStructure>,
     masks: Arc<masks::MaskRelations>,
     combined_parameters: Option<CombinedParameterRows>,
+    // Library names/registrations stay in the main index. Each clip owns
+    // its local track, key and event slots and both directions of its edges.
+    motions: Arc<Vec<(String, Arc<ObjectIndex>)>>,
 }
 
 /// The combined-parameter objects and edges occupy the tail of the tables.
@@ -78,7 +81,8 @@ impl ObjectIndex {
     }
 
     fn shares_storage(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.structure, &other.structure)
+        Arc::ptr_eq(&self.motions, &other.motions)
+            && Arc::ptr_eq(&self.structure, &other.structure)
             && Arc::ptr_eq(&self.masks, &other.masks)
             && self.objects.shares_rows(&other.objects)
             && self.relations.shares_rows(&other.relations)
@@ -96,6 +100,13 @@ impl ObjectIndex {
     }
 
     pub fn get(&self, r: &ObjectRef) -> Option<&ObjectInfo> {
+        if matches!(
+            r.kind,
+            ObjectKind::MotionKey | ObjectKind::MotionTrack | ObjectKind::MotionEvent
+        ) && let Some(rows) = self.motion_owner(r)
+        {
+            return Some(&rows.objects[rows.structure.slots[r]]);
+        }
         self.structure
             .slots
             .get(r)
@@ -112,8 +123,19 @@ impl ObjectIndex {
             .get(r)
             .map(|&i| &self.bindings[i])
     }
+    pub(crate) fn model_relations(&self) -> impl Iterator<Item = &Relation> {
+        self.relations.iter()
+    }
+
     pub fn relations(&self) -> impl Iterator<Item = &Relation> {
-        self.relations.iter().chain(&self.masks.edges)
+        self.relations
+            .iter()
+            .chain(
+                self.motions
+                    .iter()
+                    .flat_map(|(_, rows)| rows.relations.iter()),
+            )
+            .chain(&self.masks.edges)
     }
     pub(crate) fn tree_objects(&self) -> impl Iterator<Item = &ObjectInfo> {
         self.structure
@@ -131,6 +153,14 @@ impl ObjectIndex {
             .combined_parameters
             .as_ref()
             .and_then(|rows| Some((rows.relation_start, rows.structure.outgoing.get(r)?)));
+        let clips = if matches!(r.kind, ObjectKind::Motion | ObjectKind::MotionTrack) {
+            self.motions.as_slice()
+        } else {
+            &[]
+        };
+        let motion = clips
+            .iter()
+            .filter_map(|(_, rows)| Some((&rows.relations, rows.structure.outgoing.get(r)?)));
         self.structure
             .outgoing
             .get(r)
@@ -140,6 +170,7 @@ impl ObjectIndex {
             .chain(combined.into_iter().flat_map(move |(start, slots)| {
                 slots.iter().map(move |&i| &self.relations[start + i])
             }))
+            .chain(motion.flat_map(|(table, slots)| slots.iter().map(move |&i| &table[i])))
             .chain(self.masks.outgoing(r))
     }
     pub fn incoming(&self, r: &ObjectRef) -> impl Iterator<Item = &Relation> {
@@ -147,6 +178,10 @@ impl ObjectIndex {
             .combined_parameters
             .as_ref()
             .and_then(|rows| Some((rows.relation_start, rows.structure.incoming.get(r)?)));
+        let clips = self.motions.as_slice();
+        let motion = clips
+            .iter()
+            .filter_map(|(_, rows)| Some((&rows.relations, rows.structure.incoming.get(r)?)));
         self.structure
             .incoming
             .get(r)
@@ -156,8 +191,17 @@ impl ObjectIndex {
             .chain(combined.into_iter().flat_map(move |(start, slots)| {
                 slots.iter().map(move |&i| &self.relations[start + i])
             }))
+            .chain(motion.flat_map(|(table, slots)| slots.iter().map(move |&i| &table[i])))
             .chain(self.masks.incoming(r))
     }
+    /// Direct weighted geometry only. Zero-weight bindings are reference edges.
+    pub fn skinning_targets(&self, bone: &ObjectRef) -> impl Iterator<Item = &ObjectRef> {
+        self.incoming(bone)
+            .filter(|edge| edge.kind == RelationKind::Skinning)
+            .map(|edge| &edge.source)
+            .filter(|source| matches!(source.kind, ObjectKind::Mesh | ObjectKind::Deformer))
+    }
+
     pub fn name<'a>(&'a self, r: &'a ObjectRef) -> &'a str {
         self.get(r).map_or(&r.id, |i| &i.name)
     }

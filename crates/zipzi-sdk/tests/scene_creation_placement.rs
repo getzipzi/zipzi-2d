@@ -14,38 +14,19 @@ fn id() -> String {
     )
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 fn part(s: &mut AuthoringSession) -> String {
     let id = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id.clone(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Part", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id.clone(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     id
 }
@@ -74,21 +55,13 @@ fn create(
     parent: Option<&str>,
 ) -> String {
     let id = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_scene(
-                    intent(&id, object, part, parent, None, None),
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Create")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Create", |e| {
+        e.edit_scene(
+            intent(&id, object, part, parent, None, None),
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     id
 }
@@ -191,21 +164,13 @@ fn every_deformable_default_supports_typed_root_placement_via_direct_edits() {
         New::Rotation { origin: None },
     ] {
         let new = id();
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.edit_scene(
-                        intent(&new, object, None, None, None, Some(&anchor)),
-                        Default::default(),
-                        &Default::default(),
-                    )
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Create before")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Create before", |e| {
+            e.edit_scene(
+                intent(&new, object, None, None, None, Some(&anchor)),
+                Default::default(),
+                &Default::default(),
+            )
+        })
         .unwrap();
         let order = members(&s, C::Deformation { parent_id: None });
         let at = order.iter().position(|id| id == &anchor).unwrap();
@@ -294,16 +259,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
                 ..Default::default()
             },
         );
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(state))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Lock")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Lock", |e| e.replace_editor_state(state)).unwrap();
         let history = s.history_state();
         let error = crate::support::prepared(&s, |candidate_commands| {
             candidate_commands.edit_scene(
@@ -327,41 +283,34 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
     let new = id();
     let history = s.history_state();
     let version = s.version();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_scene(
-                    intent(
-                        &new,
-                        New::Rotation { origin: None },
-                        Some(&q),
-                        Some(&parent),
-                        None,
-                        None,
-                    ),
-                    Default::default(),
-                    &Default::default(),
-                )?;
-                e.edit_scene(
-                    intent(
-                        &id(),
-                        New::Rotation { origin: None },
-                        Some(&q),
-                        Some(&parent),
-                        None,
-                        Some(&p),
-                    ),
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Atomic")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Atomic", |e| {
+            e.edit_scene(
+                intent(
+                    &new,
+                    New::Rotation { origin: None },
+                    Some(&q),
+                    Some(&parent),
+                    None,
+                    None,
+                ),
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.edit_scene(
+                intent(
+                    &id(),
+                    New::Rotation { origin: None },
+                    Some(&q),
+                    Some(&parent),
+                    None,
+                    Some(&p),
+                ),
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .is_err());
     assert!(s.snapshot().document().transform(&new).is_none());
     assert_eq!(s.history_state(), history);
     assert_eq!(s.version(), version);

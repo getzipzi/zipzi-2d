@@ -243,7 +243,7 @@ impl ControlGesture {
                         }
                     }
                 }
-                let mut edits = ControlEdit::prepare_targets(
+                let (mut edits, sampled) = ControlEdit::prepare_targets(
                     document,
                     &press.scene,
                     &targets,
@@ -266,7 +266,7 @@ impl ControlGesture {
                         target.keep_deformer_children(document)?;
                     }
                 }
-                document.begin_control_edit(&edits)?;
+                document.begin_sampled_control_edit(&edits, sampled)?;
                 edits
             };
             let edit = Some(ActiveEdit {

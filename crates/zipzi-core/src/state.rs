@@ -1,15 +1,30 @@
 //! Immutable persistent model, isolated typed construction and net-write summaries.
+// These queries read the candidate or the published content directly. Keep
+// separate inherent methods so callers need no trait imports or conversions.
+macro_rules! document_reads {
+    ($($method:item)*) => {
+        impl DocumentState { $($method)* }
+        impl DocumentBuilder { $($method)* }
+    };
+}
+
 mod authoring;
 mod capabilities;
+mod properties;
+pub use properties::{PropertyDescriptor, PropertyHost};
+mod character_input;
+pub(crate) use character_input::CharacterInput;
 mod collections;
 mod inspection;
 pub(crate) mod masks;
 mod mesh_placement;
+mod mesh_sequence;
 pub use masks::MaskReference;
 mod property;
 pub use property::PropertyPatch;
 mod document_edit;
 pub use document_edit::DocumentOutcome;
+mod constraint_source;
 pub(crate) mod deletion;
 mod drawing_groups;
 mod rig_records;
@@ -43,11 +58,36 @@ mod bones;
 mod hierarchy;
 pub use hierarchy::HierarchyLayout;
 mod domains;
+mod effect_source;
+mod interactive_source;
+pub use effect_source::Effect;
+mod expression_source;
 mod expressions;
 mod frame_payload;
+mod freeze;
+pub mod function_data;
+mod functions;
+pub use function_data::FunctionData;
+mod weight_sources;
+pub use weight_sources::WeightFunction;
+mod glue_functions;
+mod mesh_functions;
+pub use mesh_functions::MeshFunction;
+mod shape_functions;
+pub(crate) use functions::{FunctionPayload, FunctionRecord};
+pub use shape_functions::{SceneFunction, ShapeFunction};
+mod motion_curves;
+pub use motion_curves::{MotionTrackDraft, MotionTracks, TrackUse};
+mod motion_source;
+mod motion_timelines;
+pub(crate) use motion_timelines::{apply_timeline, bind_channel_curve};
+
 mod motions;
+pub use motion_source::{authoring_motion, project_motion, MotionSource};
 mod physics;
+mod physics_source;
 mod pose;
+mod pose_source;
 mod records;
 mod resources;
 mod validation;
@@ -79,23 +119,32 @@ struct Content {
     id: String,
     setup: ModelSetup,
     assets: Records<AssetRecord>,
-    parameters: Records<Parameter>,
+    // Conservative fast path. Plain projects never scan other motions on a key edit.
+    has_linked_curves: bool,
+    function_wiring: Arc<function_data::FunctionWiring>,
+    // Derived from this snapshot only. No mutable playback state is cached.
+    program: Option<Arc<crate::function::FunctionProgram>>,
+    function_library: Arc<BTreeMap<String, Arc<crate::function::FunctionDef>>>,
+    character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
     transforms: Records<Transform>,
     meshes: Records<Mesh>,
-    bindings: Records<MeshBinding>,
-    scene_bindings: Records<SceneBinding>,
-    blend_key_tables: Records<BlendShapeKeyTable>,
-    blend_constraints: Records<BlendShapeConstraint>,
-    blend_bindings: Records<BlendShapeBinding>,
-    glues: Records<Glue>,
-    offscreens: Records<Offscreen>,
-    expressions: Records<ExpressionAsset>,
-    motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
+    bindings: Records<FunctionRecord<MeshBinding>>,
+    scene_bindings: Records<FunctionRecord<SceneBinding>>,
+    blend_key_tables: Records<FunctionRecord<BlendShapeKeyTable>>,
+    blend_constraints: Records<FunctionRecord<BlendShapeConstraint>>,
+    blend_bindings: Records<FunctionRecord<BlendShapeBinding>>,
+    glues: Records<FunctionRecord<Glue>>,
+    offscreens: Records<FunctionRecord<Offscreen>>,
+    expressions: Records<FunctionRecord<ExpressionAsset>>,
+    motions: Records<
+        FunctionRecord<MotionClipView>,
+        Arc<std::sync::OnceLock<crate::model_validation::motion_authoring::MotionLookup>>,
+    >,
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
     slots: Records<crate::skeleton::Slot, Arc<std::sync::OnceLock<HashMap<String, String>>>>,
     skins: Records<crate::skeleton::SkinRecord>,
-    skeletal_constraints: Records<crate::skeleton::RigConstraint>,
+    skeletal_constraints: Records<FunctionRecord<crate::skeleton::RigConstraint>>,
     skin_settings: Arc<crate::skeleton::SkinSettings>,
     rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Skeleton>>,
     drawing_groups: Records<DrawOrderGroup>,
@@ -103,13 +152,13 @@ struct Content {
     drawing_projection: Arc<std::sync::OnceLock<Option<Vec<DrawOrderGroup>>>>,
     display_info: Arc<DisplayInfo>,
     hierarchy_order: Arc<HierarchyOrder>,
-    editor_state: Arc<EditorState>,
+    editor_state: Arc<FunctionRecord<EditorState>>,
     motion_groups: Arc<Vec<MotionGroup>>,
     motion_roots: Arc<Vec<MotionRegistration>>,
-    pose: Arc<Option<Arc<PoseAsset>>>,
-    physics: Arc<Option<Arc<PhysicsAsset>>>,
+    pose: Arc<FunctionRecord<Option<Arc<PoseAsset>>>>,
+    physics: Arc<FunctionRecord<Option<Arc<PhysicsAsset>>>>,
     missing_attachments: Arc<Vec<String>>,
-    model3_settings: Arc<Model3Settings>,
+    model3_settings: Arc<FunctionRecord<Model3Settings>>,
     package_attachments: Arc<Vec<PackageAttachment>>,
     // A recovery index travels with its content; readers never see a stale map.
     parameter_runtime_ids: Arc<HashMap<String, String>>,
@@ -126,6 +175,28 @@ pub struct DocumentState {
     scene_lock_layout_id: ContentId,
     timeline_input_id: ContentId,
     content: Arc<Content>,
+}
+
+document_reads! {
+    pub fn setup(&self) -> ModelSetup {
+        self.content.setup
+    }
+    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
+        self.content.assets.get(id)
+    }
+    pub fn asset_order(&self) -> &[String] {
+        self.content.assets.order()
+    }
+    /// Borrow the SDK parameter projection for this input.
+    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parameter)
+    }
+    pub fn parameter_order(&self) -> &[String] {
+        self.content.character_inputs.order()
+    }
 }
 
 impl DocumentState {
@@ -156,7 +227,11 @@ impl DocumentState {
                 id,
                 setup,
                 assets: Records::default(),
-                parameters: Records::default(),
+                function_library: Default::default(),
+                has_linked_curves: false,
+                function_wiring: Default::default(),
+                program: None,
+                character_inputs: Records::default(),
                 parameter_runtime_ids: Arc::default(),
                 parts: Records::default(),
                 transforms: Records::default(),
@@ -181,13 +256,13 @@ impl DocumentState {
                 drawing_projection: Arc::default(),
                 display_info: Arc::default(),
                 hierarchy_order: Arc::default(),
-                editor_state: Arc::default(),
+                editor_state: Arc::new(EditorState::default().into()),
                 motion_groups: Arc::default(),
                 motion_roots: Arc::default(),
-                pose: Arc::default(),
-                physics: Arc::default(),
+                pose: Arc::new(None.into()),
+                physics: Arc::new(None.into()),
                 missing_attachments: Arc::default(),
-                model3_settings: Arc::default(),
+                model3_settings: Arc::new(Model3Settings::default().into()),
                 package_attachments: Arc::default(),
             }),
         })
@@ -199,7 +274,7 @@ impl DocumentState {
 
     /// Identity of the inputs to static frame evaluation. Formal content and
     /// query sources continue to use their full, independent identities.
-    pub(crate) fn frame_input_id(&self) -> ContentId {
+    pub fn frame_input_id(&self) -> ContentId {
         self.frame_input_id
     }
     /// Identity of the prepared evaluation, including the setup rig.
@@ -213,23 +288,23 @@ impl DocumentState {
     pub fn id(&self) -> &str {
         &self.content.id
     }
-    pub fn setup(&self) -> ModelSetup {
-        self.content.setup
-    }
-    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
-        self.content.assets.get(id)
-    }
-    pub fn asset_order(&self) -> &[String] {
-        self.content.assets.order()
-    }
-    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content.parameters.get(id)
-    }
-    pub fn parameter_order(&self) -> &[String] {
-        self.content.parameters.order()
+    /// The source declaration on the character function and its instance driver.
+    pub fn character_input(
+        &self,
+        id: &str,
+    ) -> Option<(&crate::function::Input, &crate::function::Driver)> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parts)
     }
     pub fn parameter_by_runtime_id(&self, id: &str) -> Option<&Parameter> {
         self.parameter(self.content.parameter_runtime_ids.get(id)?)
+    }
+    /// PartOpacity and Pose use the parameter with the part's runtime ID
+    /// when present, or the virtual part channel otherwise.
+    pub fn real_parameter_for_part(&self, part_id: &str) -> Option<&Parameter> {
+        self.parameter_by_runtime_id(&self.part(part_id)?.runtime_id)
     }
     /// Effective interactive breath targets. An explicit empty list disables breathing.
     pub fn breath_preview_parameters(&self) -> &[String] {
@@ -289,6 +364,8 @@ enum EvaluationReuse {
 pub struct DocumentBuilder {
     base: DocumentState,
     content: Content,
+    contribution_edits: BTreeMap<String, Option<crate::function::Curve>>,
+    expression_calls: BTreeMap<String, BTreeMap<String, crate::function::ExpressionCall>>,
     touched_assets: BTreeSet<String>,
     touched_parameters: BTreeSet<String>,
     setup_touched: bool,
@@ -296,6 +373,8 @@ pub struct DocumentBuilder {
     roots_touched: BTreeSet<RootDomain>,
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
+    // Graph edits can change the ports before a later cell edit in the same draft.
+    edited_mesh_sources: HashMap<String, Arc<MeshFunction>>,
     validation: CandidateValidation,
     failure: Option<Status>,
 }
@@ -307,11 +386,46 @@ pub struct FrozenDocument {
     pub writes: WriteSet,
 }
 
+/// Net writes for an immutable preview. Retain both endpoints so commit can
+/// account for shared storage without validating or compiling the graph again.
+#[derive(Debug)]
+pub struct PreviewWrites {
+    base: Arc<Content>,
+    candidate: Arc<Content>,
+    writes: WriteSet,
+}
+
+impl PreviewWrites {
+    pub fn into_writes(mut self) -> WriteSet {
+        self.writes.estimated_bytes = cost::estimate(&self.base, &self.candidate, &self.writes);
+        self.writes
+    }
+}
+
+impl WriteSet {
+    fn only_motion_replacement(&self) -> bool {
+        !self.setup
+            && !self.assets_order
+            && !self.parameters_order
+            && self.roots.is_empty()
+            && self.orders.is_empty()
+            && matches!(self.records(), [w] if w.domain == RecordDomain::Motion && w.change == RecordChange::Replaced)
+    }
+}
+
+enum FreezeMode<'a> {
+    Load,
+    Preview(Option<&'a PreviewWrites>),
+    Edit,
+}
+
 impl DocumentBuilder {
     fn new(base: DocumentState) -> Self {
         Self {
             content: (*base.content).clone(),
             base,
+            contribution_edits: BTreeMap::new(),
+            expression_calls: BTreeMap::new(),
             touched_assets: BTreeSet::new(),
             touched_parameters: BTreeSet::new(),
             setup_touched: false,
@@ -319,25 +433,10 @@ impl DocumentBuilder {
             roots_touched: BTreeSet::new(),
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
+            edited_mesh_sources: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
             failure: None,
         }
-    }
-
-    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
-        self.content.assets.get(id)
-    }
-    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content.parameters.get(id)
-    }
-    pub fn asset_order(&self) -> &[String] {
-        self.content.assets.order()
-    }
-    pub fn parameter_order(&self) -> &[String] {
-        self.content.parameters.order()
-    }
-    pub fn setup(&self) -> ModelSetup {
-        self.content.setup
     }
 
     pub(super) fn is_unmodified(&self) -> bool {
@@ -349,10 +448,10 @@ impl DocumentBuilder {
             && self.scene_initializations.is_empty()
     }
 
-    fn write(
+    fn write<T>(
         &mut self,
-        command: impl FnOnce(&mut Self) -> Result<(), Status>,
-    ) -> Result<(), Status> {
+        command: impl FnOnce(&mut Self) -> Result<T, Status>,
+    ) -> Result<T, Status> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }
@@ -446,18 +545,18 @@ impl DocumentBuilder {
     }
 
     fn put_parameter(&mut self, parameter: Parameter) {
-        let old = self.content.parameters.get(&parameter.id);
-        if old.is_none_or(|old| old.runtime_id != parameter.runtime_id) {
+        let old = self.content.character_inputs.get(&parameter.id);
+        if old.is_none_or(|old| old.runtime_id() != parameter.runtime_id) {
             let index = Arc::make_mut(&mut self.content.parameter_runtime_ids);
             if let Some(old) = old {
-                index.remove(&old.runtime_id);
+                index.remove(old.runtime_id());
             }
             index.insert(parameter.runtime_id.clone(), parameter.id.clone());
         }
         self.touched_parameters.insert(parameter.id.clone());
         self.content
-            .parameters
-            .insert(parameter.id.clone(), parameter);
+            .character_inputs
+            .insert(parameter.id.clone(), parameter.into());
     }
 
     pub fn create_parameter(&mut self, mut parameter: Parameter) -> Result<(), Status> {
@@ -474,7 +573,7 @@ impl DocumentBuilder {
 
     pub fn replace_parameter(&mut self, parameter: Parameter) -> Result<(), Status> {
         self.write(|this| {
-            if this.parameter(&parameter.id).is_none() {
+            if this.content.character_inputs.get(&parameter.id).is_none() {
                 return Err(Status::error("MISSING_PARAMETER", &parameter.id));
             }
             this.validate_parameter(&parameter)?;
@@ -486,12 +585,14 @@ impl DocumentBuilder {
     pub fn remove_parameter(&mut self, id: &str) -> Result<(), Status> {
         self.write(|this| {
             let old = this
-                .parameter(id)
+                .content
+                .character_inputs
+                .get(id)
                 .ok_or_else(|| Status::error("MISSING_PARAMETER", id))?;
-            let runtime_id = old.runtime_id.clone();
+            Arc::make_mut(&mut this.content.parameter_runtime_ids).remove(old.runtime_id());
             this.touched_parameters.insert(id.into());
-            this.content.parameters.remove(id);
-            Arc::make_mut(&mut this.content.parameter_runtime_ids).remove(&runtime_id);
+            this.content.character_inputs.remove(id);
+            this.write_function_mix(PropertyHost::Parameter(id), None);
             Ok(())
         })
     }
@@ -499,211 +600,7 @@ impl DocumentBuilder {
     /// Net writes compare only touched records; validation checks the whole graph.
     /// No transaction, saved baseline or legacy Document is needed to freeze.
     pub fn freeze(self) -> Result<FrozenDocument, Status> {
-        self.freeze_inner(true)
-    }
-
-    fn freeze_inner(mut self, estimate_cost: bool) -> Result<FrozenDocument, Status> {
-        #[cfg(feature = "bench-instrumentation")]
-        crate::benchmark::count("core.freeze_candidate", 1);
-        self.validate_candidate()?;
-        let mut writes = WriteSet::default();
-        if self.setup_touched && self.base.content.setup != self.content.setup {
-            writes.setup = true;
-        }
-        writes.assets_order = self.content.assets.finish(
-            &self.base.content.assets,
-            std::mem::take(&mut self.touched_assets),
-            RecordDomain::Asset,
-            &mut writes.records,
-        );
-        writes.parameters_order = self.content.parameters.finish(
-            &self.base.content.parameters,
-            std::mem::take(&mut self.touched_parameters),
-            RecordDomain::Parameter,
-            &mut writes.records,
-        );
-        self.finish_domains(&mut writes);
-        if !Arc::ptr_eq(
-            &self.content.parameter_runtime_ids,
-            &self.base.content.parameter_runtime_ids,
-        ) && self.content.parameter_runtime_ids == self.base.content.parameter_runtime_ids
-        {
-            self.content.parameter_runtime_ids = self.base.content.parameter_runtime_ids.clone();
-        }
-        if estimate_cost {
-            writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
-        }
-        let frame_changed = self.frame_inputs_changed(&writes);
-        writes.animation_inputs_changed = frame_changed || self.animation_inputs_changed(&writes);
-        let state = if writes.is_empty() {
-            self.base
-        } else {
-            let content_id = ContentId::new();
-            let scene_lock_layout_changed = self.scene_lock_layout_changed(&writes);
-            let shared_layout_canvas = matches!(
-                self.validation,
-                CandidateValidation::Validated(
-                    EvaluationReuse::Base | EvaluationReuse::DrawOrder(_)
-                )
-            ) && !self.canvas_labels_changed(&writes);
-            let (share_layout, share_canvas, read_cache) = match self.validation {
-                CandidateValidation::Validated(EvaluationReuse::Base) => {
-                    (true, shared_layout_canvas, self.base.read_cache.clone())
-                }
-                CandidateValidation::Validated(EvaluationReuse::DrawOrder(prepared)) => (
-                    true,
-                    shared_layout_canvas,
-                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared)),
-                ),
-                CandidateValidation::Validated(EvaluationReuse::RigSetup(prepared)) => (
-                    false,
-                    true,
-                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared)),
-                ),
-                CandidateValidation::Validated(EvaluationReuse::Rebuild) => {
-                    (false, false, Arc::default())
-                }
-                CandidateValidation::NeedsValidation => unreachable!("candidate was validated"),
-            };
-            DocumentState {
-                scene_lock_layout_id: if scene_lock_layout_changed {
-                    content_id
-                } else {
-                    self.base.scene_lock_layout_id
-                },
-                canvas_topology_id: if share_canvas {
-                    self.base.canvas_topology_id
-                } else {
-                    content_id
-                },
-                read_cache,
-                content_id,
-                timeline_input_id: if writes.timeline_inputs_changed() {
-                    content_id
-                } else {
-                    self.base.timeline_input_id
-                },
-                frame_input_id: if frame_changed {
-                    content_id
-                } else {
-                    self.base.frame_input_id
-                },
-                evaluation_layout_id: if share_layout {
-                    self.base.evaluation_layout_id
-                } else {
-                    content_id
-                },
-                content: Arc::new(self.content),
-            }
-        };
-        Ok(FrozenDocument { state, writes })
-    }
-
-    // The canvas selection index also stores names, which the evaluator does not use.
-    fn canvas_labels_changed(&self, writes: &WriteSet) -> bool {
-        fn label<'a>(content: &'a Content, record: &RecordWrite) -> Option<&'a str> {
-            let id = &record.id;
-            Some(match record.domain {
-                RecordDomain::Mesh => &content.meshes.get(id)?.name,
-                RecordDomain::Part => &content.parts.get(id)?.name,
-                RecordDomain::Transform => &content.transforms.get(id)?.name,
-                RecordDomain::Offscreen => &content.offscreens.get(id)?.name,
-                RecordDomain::Glue => &content.glues.get(id)?.name,
-                RecordDomain::Bone => &content.bones.get(id)?.bone.name,
-                _ => return None,
-            })
-        }
-        writes
-            .records()
-            .iter()
-            .any(|record| label(&self.base.content, record) != label(&self.content, record))
-    }
-
-    fn frame_inputs_changed(&self, writes: &WriteSet) -> bool {
-        use RecordDomain::{Asset, Expression, Motion};
-        writes.assets_order
-            || writes.parameters_order
-            || writes
-                .orders
-                .iter()
-                .any(|domain| !matches!(domain, Expression | Motion))
-            || writes.root_changed(RootDomain::SkinSettings)
-            || writes.root_changed(RootDomain::DrawOrderGroups)
-            || writes.records.iter().any(|record| match record.domain {
-                Expression => false,
-                Motion => {
-                    self.base
-                        .motion(&record.id)
-                        .and_then(|clip| clip.skeletal.as_ref())
-                        != self
-                            .motion(&record.id)
-                            .and_then(|clip| clip.skeletal.as_ref())
-                }
-                RecordDomain::Bone => !self.bone_presentation_only(&record.id),
-                Asset => {
-                    self.base.asset(&record.id).map(|asset| &asset.content)
-                        != self
-                            .content
-                            .assets
-                            .get(&record.id)
-                            .map(|asset| &asset.content)
-                }
-                _ => true,
-            })
-    }
-
-    fn animation_inputs_changed(&self, writes: &WriteSet) -> bool {
-        if writes.root_changed(RootDomain::Physics)
-            || writes.root_changed(RootDomain::Pose)
-            || (writes.root_changed(RootDomain::EditorState)
-                && self.content.editor_state.breath_preview_parameters
-                    != self.base.editor_state().breath_preview_parameters)
-            || (writes.root_changed(RootDomain::Model3Settings)
-                && crate::document::MOTION_EFFECT_GROUPS.iter().any(|name| {
-                    self.content
-                        .model3_settings
-                        .parameter_group_named(name)
-                        .map(|group| &group.parameters)
-                        != self
-                            .base
-                            .content
-                            .model3_settings
-                            .parameter_group_named(name)
-                            .map(|group| &group.parameters)
-                }))
-            || writes.records.iter().any(|record| {
-                matches!(
-                    record.domain,
-                    RecordDomain::Motion | RecordDomain::Expression
-                ) && record.change != RecordChange::Created
-            })
-        {
-            return true;
-        }
-        if !writes.root_changed(RootDomain::MotionGroups)
-            && !writes.root_changed(RootDomain::MotionRoots)
-        {
-            return false;
-        }
-        fn registrations(content: &Content) -> impl Iterator<Item = &MotionRegistration> {
-            content.motion_roots.iter().chain(
-                content
-                    .motion_groups
-                    .iter()
-                    .flat_map(|group| &group.entries),
-            )
-        }
-        let current: HashMap<_, _> = registrations(&self.content)
-            .map(|entry| (entry.id.as_str(), entry))
-            .collect();
-        registrations(&self.base.content).any(|old| {
-            current.get(old.id.as_str()).is_some_and(|new| {
-                old.clip_id != new.clip_id
-                    || old.fade_in != new.fade_in
-                    || old.fade_out != new.fade_out
-                    || old.sound != new.sound
-            })
-        })
+        self.freeze_inner(FreezeMode::Edit)
     }
 
     /// Normalize in place and validate a completed batch, retaining generated
@@ -737,10 +634,25 @@ impl DocumentBuilder {
         })
     }
 
+    /// Keep the net writes paired with the preview until it is replaced or published.
+    pub fn preview_with_writes(
+        &self,
+        previous: Option<&PreviewWrites>,
+    ) -> Result<(DocumentState, PreviewWrites), Status> {
+        let FrozenDocument { state, writes } =
+            self.clone().freeze_inner(FreezeMode::Preview(previous))?;
+        let pending = PreviewWrites {
+            base: self.base.content.clone(),
+            candidate: state.content.clone(),
+            writes,
+        };
+        Ok((state, pending))
+    }
+
     /// Validate a read-only candidate without consuming the working builder.
     /// Shared roots remain immutable; only touched normalization records detach.
     pub fn preview(&self) -> Result<DocumentState, Status> {
-        Ok(self.clone().freeze_inner(false)?.state)
+        Ok(self.clone().freeze_inner(FreezeMode::Preview(None))?.state)
     }
 }
 

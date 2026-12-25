@@ -8,7 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 use zipzi_editor_core::{
-    AnimationEvaluator, CommandId, EditorCommand, LoadRequest, ObjectKind, ObjectRef, WorkspaceKind,
+    AnimationEvaluator, CommandId, EditorCommand, LayoutTemplate, LoadRequest, ObjectKind,
+    ObjectRef,
 };
 
 fn clock(h: &mut Harness, time: f32) -> anyhow::Result<()> {
@@ -127,9 +128,14 @@ fn model(
     update(&mut h, |view, window, cx| -> anyhow::Result<()> {
         view.editor.finish_load(loaded)?;
         ensure!(
-            view.editor.workspace() == WorkspaceKind::Modeling,
+            view.editor.workspace() == LayoutTemplate::Modeling,
             "import changed workspace"
         );
+        ensure!(
+            view.editor.edit_target() == zipzi_editor_core::EditTarget::ChooseFunction,
+            "import granted Setup access"
+        );
+        view.editor.enter_setup(view.editor.active_id().unwrap())?;
         view.refresh_document(window, cx);
         Ok(())
     })??;
@@ -200,6 +206,11 @@ fn model(
     command(&mut h, CommandId::AnimationWorkspace)?;
     // This suite checks the complete SDK pipeline and replay checkpoints.
     update(&mut h, |view, _, cx| {
+        assert_eq!(
+            view.editor.edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
+        view.editor.resume_function(id).unwrap();
         view.editor
             .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Result)
             .unwrap();
@@ -216,13 +227,24 @@ fn model(
     ensure!(
         runtime
             .scene
-            .viewport_frame
+            .runtime_frame
             .drawables
             .iter()
             .find(|d| d.id == hidden)
             .unwrap()
             .visible,
         "editor hidden leaked into runtime"
+    );
+    ensure!(
+        !runtime
+            .scene
+            .viewport_frame
+            .drawables
+            .iter()
+            .find(|d| d.id == hidden)
+            .unwrap()
+            .visible,
+        "editor visibility was ignored in the animation viewport"
     );
     ensure!(
         runtime.snapshot.parameters[&parameter.id] == parameter.default_value,
@@ -234,6 +256,9 @@ fn model(
         update(&mut h, |view, _, cx| {
             view.editor
                 .select_motion(id, catalog.motions[0].selection.clone())
+                .unwrap();
+            view.editor
+                .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Result)
                 .unwrap();
             view.redraw(cx);
         })?;
@@ -265,6 +290,8 @@ fn model(
             vec![1.125, 0.25, 1.125]
         } {
             let mut request = zipzi_editor_core::AnimationRequest {
+                function: None,
+                editing_expression: None,
                 capture_pose: false,
                 capture_meshes: false,
                 physics: Default::default(),
@@ -311,6 +338,9 @@ fn model(
                 view.editor.set_animation_preview_loop(id, false).unwrap();
                 view.editor
                     .select_motion(id, catalog.motions[1].selection.clone())
+                    .unwrap();
+                view.editor
+                    .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Result)
                     .unwrap();
                 view.editor
                     .select_expression(id, catalog.expressions[0].id.clone())
@@ -404,11 +434,21 @@ fn model(
             .read_with(&h.cx, |view, _| view.editor.animation().unwrap().playing),
         "document resumed itself"
     );
+    let target = h.view.read_with(&h.cx, |view, _| view.editor.edit_target());
     command(&mut h, CommandId::ModelingWorkspace)?;
+    update(&mut h, |view, _, cx| -> anyhow::Result<()> {
+        ensure!(
+            view.editor.edit_target() == target,
+            "layout changed the active target"
+        );
+        view.editor.enter_setup(id)?;
+        view.redraw(cx);
+        Ok(())
+    })??;
     let restored = h.capture()?;
     ensure!(
         h.canvas_image(&restored)? == before_canvas,
-        "return to Modeling changed pixels"
+        "return to Setup changed pixels"
     );
     h.view.read_with(&h.cx, |view, _| {
         assert_eq!(

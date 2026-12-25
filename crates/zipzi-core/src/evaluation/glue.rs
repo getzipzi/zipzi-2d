@@ -1,7 +1,8 @@
 use crate::evaluation::EvaluationModel;
+use crate::function::MixMode;
 
 use crate::geometry::validate_positions;
-use crate::types::{DeltaKeyforms, Status, Vec2};
+use crate::types::{DeltaKeyforms, Status};
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
@@ -21,33 +22,44 @@ pub(super) fn evaluate(
             if !prepared.scene.glue_slots.contains_key(gid) {
                 continue;
             }
-            if let Some(glue) = doc.get_glue(gid) {
-                let mut intensity = if let Some(binding) = glue
+            if let Some(glue) = doc.glue_view(gid) {
+                let mut intensity = if let Some((_, forms)) = glue
                     .binding
-                    .as_ref()
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+                    .filter(|(_, forms)| !forms.is_empty() && state.exclusions.includes_shape(gid))
                 {
                     let selection = &state.selections[prepared.scene_selections[gid]];
                     selection
                         .indices
                         .iter()
                         .zip(&selection.weights)
-                        .map(|(&i, &w)| binding.keyforms[i].intensity * w)
+                        .map(|(&i, &w)| forms[i].intensity * w)
                         .sum()
                 } else {
                     glue.intensity
                 };
 
-                let mut bs_list = doc.iter_active_blend_bindings_for_target(gid).peekable();
+                for change in [
+                    state.scene.get(gid),
+                    state.motion_scene.and_then(|m| m.get(gid)),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    intensity = MixMode::Additive
+                        .apply(intensity, change.intensity, 1.)
+                        .clamp(0., 1.);
+                }
+                let mut bs_list = prepared.deltas(doc, gid).peekable();
                 if bs_list.peek().is_some() {
-                    for bs in bs_list {
-                        if let DeltaKeyforms::Glue(ref forms) = bs.keyforms {
-                            for &(kf_idx, eff_w) in state.blend_selections
-                                [prepared.blend_binding_selections[&bs.id]]
-                                .as_slice()
-                            {
+                    for (_, rows, slot) in bs_list {
+                        if let DeltaKeyforms::Glue(forms) = rows {
+                            for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                                 if kf_idx < forms.len() {
-                                    intensity += forms[kf_idx].intensity * eff_w;
+                                    intensity = MixMode::Additive.apply(
+                                        intensity,
+                                        forms[kf_idx].intensity,
+                                        eff_w,
+                                    );
                                 }
                             }
                         }
@@ -86,35 +98,19 @@ pub(super) fn evaluate(
                         continue;
                     }
 
-                    if slot_a == slot_b {
-                        let p0 = state.frame.drawables[slot_a].positions[idx_a];
-                        let p1 = state.frame.drawables[slot_a].positions[idx_b];
-                        let d = Vec2::new(p1.x - p0.x, p1.y - p0.y);
-                        state.frame.drawables[slot_a].positions[idx_a].x +=
-                            d.x * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_a].y +=
-                            d.y * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_b].x -=
-                            d.x * (intensity * pair.weight_b);
-                        state.frame.drawables[slot_a].positions[idx_b].y -=
-                            d.y * (intensity * pair.weight_b);
-                    } else {
-                        let p0 = state.frame.drawables[slot_a].positions[idx_a];
-                        let p1 = state.frame.drawables[slot_b].positions[idx_b];
-                        let d = Vec2::new(p1.x - p0.x, p1.y - p0.y);
-                        state.frame.drawables[slot_a].positions[idx_a].x +=
-                            d.x * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_a].positions[idx_a].y +=
-                            d.y * (intensity * pair.weight_a);
-                        state.frame.drawables[slot_b].positions[idx_b].x -=
-                            d.x * (intensity * pair.weight_b);
-                        state.frame.drawables[slot_b].positions[idx_b].y -=
-                            d.y * (intensity * pair.weight_b);
-                    }
+                    let (a, b) = zipzi_eval::grid::glue_pair(
+                        state.frame.drawables[slot_a].positions[idx_a],
+                        state.frame.drawables[slot_b].positions[idx_b],
+                        intensity,
+                        pair.weight_a,
+                        pair.weight_b,
+                    );
+                    state.frame.drawables[slot_a].positions[idx_a] = a;
+                    state.frame.drawables[slot_b].positions[idx_b] = b;
                     if let Some(t) = state.vertex_trace.as_deref_mut() {
                         for (mesh, vertex, amount, slot, index) in [
-                            (&glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),
-                            (&glue.mesh_b_id, pair.vertex_b, pair.weight_b, slot_b, idx_b),
+                            (glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),
+                            (glue.mesh_b_id, pair.vertex_b, pair.weight_b, slot_b, idx_b),
                         ] {
                             if let Some(vertex) = vertex.filter(|_| mesh.as_str() == t.mesh_id) {
                                 if let Err(e) = t.glue_step(

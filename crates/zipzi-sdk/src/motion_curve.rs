@@ -1,5 +1,7 @@
 //! Value-only curve algorithms. Commands install the resulting clip through Builder.
 //! No source registry, Session, history or publication state is retained here.
+mod admission;
+pub(crate) use admission::check_track_content;
 mod intervals;
 mod mesh_deform;
 mod paste;
@@ -12,18 +14,19 @@ use zipzi_core::document::MotionCurve;
 use zipzi_core::document::MotionTrackEditing;
 
 use zipzi_animation::{
-    motion_bezier_parameter, motion_bezier_time_is_monotonic, sample_motion_curve_base,
-    CompiledCurve, CompiledSegment,
+    motion_bezier_time_is_monotonic, sample_motion_curve_base, CompiledCurve, CompiledSegment,
 };
+use zipzi_core::curve::editing::{bezier_value_tolerance, is_monotonic, lerp, split, thirds};
 use zipzi_core::document::{
-    supported_model_motion_channel, MotionClip, MotionKey, MotionPoint, MotionSegment, MotionTrack,
-    MotionTrackTarget,
+    supported_model_motion_channel, MotionClipView, MotionKey, MotionPoint, MotionSegment,
+    MotionTrack, MotionTrackTarget,
 };
 use zipzi_core::state::DocumentBuilder;
 
 use crate::Status;
 #[cfg(test)]
 use zipzi_animation::sample_motion_curve;
+use zipzi_contract::kernel_wire::MotionIntervalAction;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
 
 pub use zipzi_contract::kernel_commands::{
@@ -36,7 +39,8 @@ pub use zipzi_contract::kernel_commands::{
 /// come from the caller, so a gesture can reuse its insertion IDs across updates.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CurveWorkspace {
-    clip: MotionClip,
+    clip: MotionClipView,
+    batching: bool,
 }
 
 fn error(code: &str, message: impl AsRef<str>) -> Status {
@@ -50,7 +54,7 @@ fn collision(track_id: &str, first: &str, second: &str) -> Status {
     )
 }
 
-fn validate(document: &DocumentBuilder, clip: &MotionClip) -> Result<(), Status> {
+fn validate(document: &DocumentBuilder, clip: &MotionClipView) -> Result<(), Status> {
     let status = document.validate_motion(clip);
     if status.is_ok() {
         Ok(())
@@ -61,7 +65,7 @@ fn validate(document: &DocumentBuilder, clip: &MotionClip) -> Result<(), Status>
 
 fn editable(track: &MotionTrack) -> Result<(), Status> {
     match &track.target {
-        MotionTrackTarget::Parameter { .. } | MotionTrackTarget::PartOpacity { .. } => Ok(()),
+        MotionTrackTarget::Property { key } if key.motion_contribution().is_some() => Ok(()),
         MotionTrackTarget::Model { runtime_id } if supported_model_motion_channel(runtime_id) => {
             Ok(())
         }
@@ -69,7 +73,7 @@ fn editable(track: &MotionTrack) -> Result<(), Status> {
     }
 }
 
-fn track_mut<'a>(clip: &'a mut MotionClip, id: &str) -> Result<&'a mut MotionTrack, Status> {
+fn track_mut<'a>(clip: &'a mut MotionClipView, id: &str) -> Result<&'a mut MotionTrack, Status> {
     let track = clip
         .tracks
         .iter_mut()
@@ -86,11 +90,11 @@ fn key_index(track: &MotionTrack, id: &str) -> Result<usize, Status> {
         .ok_or_else(|| error("MISSING_MOTION_KEY", id))
 }
 
-pub(crate) fn time_in_clip(clip: &MotionClip, time: f32) -> Result<(), Status> {
+pub(crate) fn time_in_clip(clip: &MotionClipView, time: f32) -> Result<(), Status> {
     key_time_in_range(time, clip.duration)
 }
 
-pub(crate) fn frame_to_key_time(clip: &MotionClip, frame: f32) -> Result<f32, Status> {
+pub(crate) fn frame_to_key_time(clip: &MotionClipView, frame: f32) -> Result<f32, Status> {
     let last = clip.duration * clip.fps;
     key_time_in_range(frame, last)?;
     // The rounded last frame need not divide back to the stored duration.
@@ -112,18 +116,41 @@ fn key_time_in_range(value: f32, end: f32) -> Result<(), Status> {
     }
 }
 
+fn motion_mix(document: &DocumentBuilder, clip: &MotionClipView) -> zipzi_core::function::MixMode {
+    document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(&clip.id))
+}
+
 fn value_in_track(
     document: &DocumentBuilder,
+    mix: zipzi_core::function::MixMode,
     track: &MotionTrack,
     value: f32,
 ) -> Result<(), Status> {
     let (min, max) = match &track.target {
-        MotionTrackTarget::Parameter { parameter_id } => {
+        MotionTrackTarget::Property {
+            key:
+                zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id,
+                },
+        } => {
             let parameter = document
                 .parameter(parameter_id)
                 .ok_or_else(|| error("MISSING_PARAMETER", parameter_id))?;
-            (parameter.minimum, parameter.maximum)
+            mix.parameter_domain(
+                parameter.minimum,
+                parameter.maximum,
+                parameter.default_value,
+            )
+            .0
         }
+        MotionTrackTarget::Property { key } => match key.motion_contribution() {
+            Some(zipzi_core::function::Contribution::Offset) => (-f32::MAX, f32::MAX),
+            Some(zipzi_core::function::Contribution::Factor) => (0., f32::MAX),
+            Some(zipzi_core::function::Contribution::Selection) if !matches!(value, 0. | 1.) => {
+                return Err(error("INVALID_REFLECTION_KEYS", &track.id))
+            }
+            _ => (0., 1.),
+        },
         _ => (0.0, 1.0),
     };
     if value.is_finite() && value >= min && value <= max {
@@ -134,14 +161,6 @@ fn value_in_track(
             format!("{}: {value} outside [{min}, {max}]", track.id),
         ))
     }
-}
-
-fn thirds(start: f32, end: f32) -> (f32, f32) {
-    let span = f64::from(end) - f64::from(start);
-    (
-        (f64::from(start) + span / 3.0) as f32,
-        (f64::from(end) - span / 3.0) as f32,
-    )
 }
 
 fn constrain_handles(
@@ -159,22 +178,27 @@ fn constrain_handles(
     }
 }
 
-fn is_monotonic(start: f32, segment: &MotionSegment) -> bool {
-    match segment {
-        MotionSegment {
-            end,
-            curve: MotionCurve::Bezier {
-                control1, control2, ..
-            },
-            ..
-        } => motion_bezier_time_is_monotonic(start, control1.time, control2.time, end.time),
-        _ => true,
+/// Route bone and ordinary keys together so a mixed edit remains atomic.
+fn edit_scalar_targets(
+    document: &DocumentBuilder,
+    clip: &mut MotionClipView,
+    keys: &[MotionKeyRef],
+    action: MotionIntervalAction,
+) -> Result<Vec<(usize, usize)>, Status> {
+    let (ordinary, skeletal): (Vec<_>, Vec<_>) = keys
+        .iter()
+        .cloned()
+        .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
+    let targets = outgoing_targets(document, clip, &ordinary)?;
+    if !skeletal.is_empty() {
+        skeletal::set_scalar_intervals(document, clip, &skeletal, action)?;
     }
+    Ok(targets)
 }
 
 fn outgoing_targets(
     document: &DocumentBuilder,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     keys: &[MotionKeyRef],
 ) -> Result<Vec<(usize, usize)>, Status> {
     let tracks: HashMap<_, _> = clip
@@ -204,13 +228,7 @@ fn outgoing_targets(
                 .position(|(id, _)| id == key.key_id)
                 .ok_or_else(|| error("MISSING_MOTION_KEY", &key.key_id))?;
             if index < track.curve.segments.len() {
-                scalar_interval_edit(
-                    document.editor_state(),
-                    &clip.id,
-                    track,
-                    index,
-                    MotionIntervalCapabilities::Curve,
-                )?;
+                scalar_interval_edit(document.editor_state(), &clip.id, track, index, None)?;
             }
             continue;
         };
@@ -290,14 +308,8 @@ fn check_unrestricted_precision(
     Ok(())
 }
 
-fn bezier_value_tolerance(values: [f64; 4]) -> f64 {
-    let minimum = values.into_iter().fold(f64::INFINITY, f64::min);
-    let maximum = values.into_iter().fold(f64::NEG_INFINITY, f64::max);
-    0.0001 * (maximum - minimum).max(1.0)
-}
-
 fn unrestrict_beziers(
-    clip: &mut MotionClip,
+    clip: &mut MotionClipView,
     document: &DocumentBuilder,
     targets: &[(usize, usize)],
 ) -> Result<(), Status> {
@@ -355,12 +367,56 @@ fn unrestrict_beziers(
             }
         }
     }
+    // Removing the time restriction affects native rig cubics in this
+    // clip too. Imported uniform curves retain their original time controls.
+    if let Some(rig) = &mut clip.skeletal {
+        for track in &mut Arc::make_mut(&mut rig.channels).scalars {
+            let mut start = track.curve.initial;
+            let mut start_id = &track.initial_key_id;
+            let mut changes = Vec::new();
+            for (i, seg) in track.curve.segments.iter().enumerate() {
+                if let MotionCurve::Bezier {
+                    mut control1,
+                    mut control2,
+                    ..
+                } = seg.curve
+                {
+                    (control1.time, control2.time) = thirds(start.time, seg.end.time);
+                    check_unrestricted_precision(start, control1, control2, seg.end.point())?;
+                    if seg.handles() != Some([control1, control2]) {
+                        if let Some(reason) = motion_interval_locked(
+                            document.editor_state(),
+                            &clip.id,
+                            &track.id,
+                            start_id,
+                            &seg.end.id,
+                        ) {
+                            return Err(reason);
+                        }
+                        changes.push((
+                            i,
+                            MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset: None,
+                            },
+                        ));
+                    }
+                }
+                start = seg.end.point();
+                start_id = &seg.end.id;
+            }
+            for (i, curve) in changes {
+                Arc::make_mut(&mut track.curve.segments)[i].curve = curve;
+            }
+        }
+    }
     clip.restricted_beziers = false;
     Ok(())
 }
 
 impl CurveWorkspace {
-    pub fn new(document: &DocumentBuilder, clip: MotionClip) -> Result<Self, Status> {
+    pub fn new(document: &DocumentBuilder, clip: MotionClipView) -> Result<Self, Status> {
         let original = document
             .motion(&clip.id)
             .ok_or_else(|| error("MISSING_MOTION", &clip.id))?;
@@ -371,30 +427,43 @@ impl CurveWorkspace {
             ));
         }
         validate(document, &clip)?;
-        Ok(Self { clip })
+        Ok(Self {
+            clip,
+            batching: false,
+        })
     }
 
     #[cfg(test)]
-    pub fn clip(&self) -> &MotionClip {
+    pub fn clip(&self) -> &MotionClipView {
         &self.clip
     }
-    pub fn into_clip(self) -> MotionClip {
+    pub fn into_clip(self) -> MotionClipView {
         self.clip
     }
 
-    pub(crate) fn validate_clip(&self, document: &DocumentBuilder) -> Result<(), Status> {
+    pub(crate) fn validate_clip(&mut self, document: &DocumentBuilder) -> Result<(), Status> {
+        self.clip.sync_track_order();
         validate(document, &self.clip)
+    }
+
+    // The caller discards the entire candidate on any error.
+    pub(crate) fn begin_batch(&mut self) {
+        self.batching = true;
     }
 
     fn apply(
         &mut self,
         document: &DocumentBuilder,
-        change: impl FnOnce(&mut MotionClip) -> Result<(), Status>,
+        change: impl FnOnce(&mut MotionClipView) -> Result<(), Status>,
     ) -> Result<(), Status> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("sdk.motion_candidate_apply");
+        if self.batching {
+            return change(&mut self.clip);
+        }
         let mut clip = self.clip.clone();
         change(&mut clip)?;
+        clip.sync_track_order();
         validate(document, &clip)?;
         self.clip = clip;
         Ok(())
@@ -409,127 +478,135 @@ impl CurveWorkspace {
         moves: &[MotionKeyMove],
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let mut by_track: HashMap<&str, HashMap<&str, MotionPoint>> = HashMap::new();
-            for item in moves {
-                time_in_clip(clip, item.point.time)?;
-                if by_track
-                    .entry(&item.key.track_id)
-                    .or_default()
-                    .insert(&item.key.key_id, item.point)
-                    .is_some()
-                {
-                    return Err(error("DUPLICATE_MOTION_KEY_EDIT", &item.key.key_id));
+            Self::move_keys_in_clip(document, clip, moves)
+        })
+    }
+
+    fn move_keys_in_clip(
+        document: &DocumentBuilder,
+        clip: &mut MotionClipView,
+        moves: &[MotionKeyMove],
+    ) -> Result<(), Status> {
+        let mut by_track: HashMap<&str, HashMap<&str, MotionPoint>> = HashMap::new();
+        for item in moves {
+            time_in_clip(clip, item.point.time)?;
+            if by_track
+                .entry(&item.key.track_id)
+                .or_default()
+                .insert(&item.key.key_id, item.point)
+                .is_some()
+            {
+                return Err(error("DUPLICATE_MOTION_KEY_EDIT", &item.key.key_id));
+            }
+        }
+        let restricted = clip.restricted_beziers;
+        let mix = motion_mix(document, clip);
+        for (id, points) in by_track {
+            if !clip.tracks.iter().any(|track| track.id == *id) {
+                let skeletal = clip
+                    .skeletal
+                    .as_mut()
+                    .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+                skeletal::move_track(
+                    document,
+                    &clip.id,
+                    Arc::make_mut(&mut skeletal.channels),
+                    id,
+                    &points,
+                )?;
+                continue;
+            }
+            let track = track_mut(clip, id)?;
+            let keys: HashMap<_, _> = track.keys().map(|key| (key.id.as_str(), key)).collect();
+            for (&key_id, &point) in &points {
+                let key = keys
+                    .get(key_id)
+                    .ok_or_else(|| error("MISSING_MOTION_KEY", key_id))?;
+                if point.value != key.value {
+                    value_in_track(document, mix, track, point.value)?;
                 }
             }
-            let restricted = clip.restricted_beziers;
-            for (id, points) in by_track {
-                if !clip.tracks.iter().any(|track| track.id == *id) {
-                    let skeletal = clip
-                        .skeletal
-                        .as_mut()
-                        .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
-                    skeletal::move_track(
-                        document,
-                        &clip.id,
-                        Arc::make_mut(&mut skeletal.channels),
-                        id,
-                        &points,
-                    )?;
-                    continue;
+            let position = |key: &MotionKey| {
+                points
+                    .get(key.id.as_str())
+                    .copied()
+                    .unwrap_or_else(|| key.point())
+            };
+            let original = track.clone();
+            let mut start = &original.initial;
+            for segment in original.segments.iter() {
+                let end = segment.end();
+                if position(start).time >= position(end).time {
+                    return Err(collision(id, &start.id, &end.id));
                 }
-                let track = track_mut(clip, id)?;
-                let keys: HashMap<_, _> = track.keys().map(|key| (key.id.as_str(), key)).collect();
-                for (&key_id, &point) in &points {
-                    let key = keys
-                        .get(key_id)
-                        .ok_or_else(|| error("MISSING_MOTION_KEY", key_id))?;
-                    if point.value != key.value {
-                        value_in_track(document, track, point.value)?;
-                    }
+                if !restricted
+                    && !is_monotonic(start.time, segment)
+                    && (position(start).time != start.time || position(end).time != end.time)
+                {
+                    return Err(error(
+                        "NON_MONOTONIC_MOTION_BEZIER",
+                        "Time edits cannot preserve the runtime inverse-time branch",
+                    ));
                 }
-                let position = |key: &MotionKey| {
-                    points
-                        .get(key.id.as_str())
-                        .copied()
-                        .unwrap_or_else(|| key.point())
-                };
-                let original = track.clone();
-                let mut start = &original.initial;
-                for segment in original.segments.iter() {
-                    let end = segment.end();
-                    if position(start).time >= position(end).time {
-                        return Err(collision(id, &start.id, &end.id));
-                    }
-                    if !restricted
-                        && !is_monotonic(start.time, segment)
-                        && (position(start).time != start.time || position(end).time != end.time)
+                start = end;
+            }
+            let initial = position(&original.initial);
+            track.initial.time = initial.time;
+            track.initial.value = initial.value;
+            let mut start = &original.initial;
+            // Copy the segment allocation only when an endpoint really changes.
+            for (index, segment) in original.segments.iter().enumerate() {
+                let end = segment.end();
+                let new_start = position(start);
+                let new_end = position(end);
+                if new_start != start.point() || new_end != end.point() {
+                    let slot = &mut Arc::make_mut(&mut track.segments)[index];
+                    slot.end_mut().time = new_end.time;
+                    slot.end_mut().value = new_end.value;
+                    if let MotionSegment {
+                        curve:
+                            MotionCurve::Bezier {
+                                control1,
+                                control2,
+                                preset,
+                            },
+                        ..
+                    } = slot
                     {
-                        return Err(error(
-                            "NON_MONOTONIC_MOTION_BEZIER",
-                            "Time edits cannot preserve the runtime inverse-time branch",
-                        ));
-                    }
-                    start = end;
-                }
-                let initial = position(&original.initial);
-                track.initial.time = initial.time;
-                track.initial.value = initial.value;
-                let mut start = &original.initial;
-                // Copy the segment allocation only when an endpoint really changes.
-                for (index, segment) in original.segments.iter().enumerate() {
-                    let end = segment.end();
-                    let new_start = position(start);
-                    let new_end = position(end);
-                    if new_start != start.point() || new_end != end.point() {
-                        let slot = &mut Arc::make_mut(&mut track.segments)[index];
-                        slot.end_mut().time = new_end.time;
-                        slot.end_mut().value = new_end.value;
-                        if let MotionSegment {
-                            curve:
-                                MotionCurve::Bezier {
-                                    control1,
-                                    control2,
-                                    preset,
-                                },
-                            ..
-                        } = slot
+                        control1.time += new_start.time - start.time;
+                        control1.value += new_start.value - start.value;
+                        control2.time += new_end.time - end.time;
+                        control2.value += new_end.value - end.value;
+                        // Keep imported non-monotone time coordinates untouched
+                        // during the supported endpoint-value-only operation.
+                        if restricted
+                            || (new_start.time - start.time != new_end.time - end.time
+                                && is_monotonic(start.time, segment))
                         {
-                            control1.time += new_start.time - start.time;
-                            control1.value += new_start.value - start.value;
-                            control2.time += new_end.time - end.time;
-                            control2.value += new_end.value - end.value;
-                            // Keep imported non-monotone time coordinates untouched
-                            // during the supported endpoint-value-only operation.
-                            if restricted
-                                || (new_start.time - start.time != new_end.time - end.time
-                                    && is_monotonic(start.time, segment))
-                            {
-                                constrain_handles(
-                                    new_start.time,
-                                    new_end.time,
-                                    control1,
-                                    control2,
-                                    restricted,
-                                );
-                            }
-                            if let Some(source) = *preset {
-                                let common = new_end.time
-                                    == end.time + (new_start.time - start.time)
-                                    && new_end.value == end.value + (new_start.value - start.value);
-                                if common {
-                                    [*control1, *control2] =
-                                        source.mapped_controls(new_start, new_end).unwrap();
-                                } else {
-                                    *preset = None;
-                                }
+                            constrain_handles(
+                                new_start.time,
+                                new_end.time,
+                                control1,
+                                control2,
+                                restricted,
+                            );
+                        }
+                        if let Some(source) = *preset {
+                            let common = new_end.time == end.time + (new_start.time - start.time)
+                                && new_end.value == end.value + (new_start.value - start.value);
+                            if common {
+                                [*control1, *control2] =
+                                    source.mapped_controls(new_start, new_end).unwrap();
+                            } else {
+                                *preset = None;
                             }
                         }
                     }
-                    start = end;
                 }
+                start = end;
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     /// Insert a new UUID at exact f32 time. `None` samples the original curve;
@@ -548,9 +625,10 @@ impl CurveWorkspace {
             time_in_clip(clip, time)?;
             let restricted = clip.restricted_beziers;
             let fps = clip.fps;
+            let mix = motion_mix(document, clip);
             let track = track_mut(clip, track_id)?;
             if let Some(value) = value {
-                value_in_track(document, track, value)?;
+                value_in_track(document, mix, track, value)?;
             }
             if let Some(existing) = track.keys().find(|k| k.time == time) {
                 return Err(collision(track_id, &existing.id, key_id));
@@ -570,7 +648,9 @@ impl CurveWorkspace {
                 // its inverse branch; endpoint insertion always holds that endpoint.
                 key.value = track.initial.value;
                 let old = std::mem::replace(&mut track.initial, key);
-                let curve = if track.segments.is_empty() {
+                let curve = if track.target.property().is_some_and(|k| k.is_reflection()) {
+                    MotionCurve::Stepped {}
+                } else if track.segments.is_empty() {
                     MotionCurve::AutoSmooth {}
                 } else {
                     MotionCurve::Linear {}
@@ -585,7 +665,9 @@ impl CurveWorkspace {
                 let (left, right) = split(start, &track.segments[index], key, restricted)?;
                 Arc::make_mut(&mut track.segments).splice(index..=index, [left, right]);
             } else {
-                let curve = if track.segments.is_empty() {
+                let curve = if track.target.property().is_some_and(|k| k.is_reflection()) {
+                    MotionCurve::Stepped {}
+                } else if track.segments.is_empty() {
                     MotionCurve::AutoSmooth {}
                 } else {
                     MotionCurve::Linear {}
@@ -594,9 +676,9 @@ impl CurveWorkspace {
             }
             if let Some(value) = value {
                 // Reuse handle-following semantics without publishing an intermediate state.
-                let mut candidate = Self { clip: clip.clone() };
-                candidate.move_keys(
+                Self::move_keys_in_clip(
                     document,
+                    clip,
                     &[MotionKeyMove {
                         key: MotionKeyRef {
                             track_id: track_id.into(),
@@ -605,7 +687,6 @@ impl CurveWorkspace {
                         point: MotionPoint { time, value },
                     }],
                 )?;
-                *clip = candidate.into_clip();
             }
             Ok(())
         })
@@ -647,6 +728,15 @@ impl CurveWorkspace {
                         if skeletal::delete_timed_keys(&mut track.keys, removed)? {
                             let target = target.clone();
                             channels.physics_resets.remove(&target);
+                        }
+                    } else if channels.sequences.values().any(|track| track.id == id) {
+                        return Err(error("READ_ONLY_SEQUENCE", id));
+                    } else if let Some((target, t)) =
+                        channels.warps.iter_mut().find(|(_, t)| t.id == id)
+                    {
+                        if skeletal::delete_timed_keys(&mut t.keys, removed)? {
+                            let id = target.clone();
+                            channels.warps.remove(&id);
                         }
                     } else if !mesh_deform::delete_keys(channels, id, &removed)? {
                         skeletal::delete_bone_keys(channels, id, &removed)?;
@@ -690,14 +780,12 @@ impl CurveWorkspace {
         kind: MotionInterpolation,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let (ordinary, skeletal): (Vec<_>, Vec<_>) = keys
-                .iter()
-                .cloned()
-                .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
-            let targets = outgoing_targets(document, clip, &ordinary)?;
-            if !skeletal.is_empty() {
-                skeletal::set_scalar_interpolation(document, clip, &skeletal, kind)?;
-            }
+            let targets = edit_scalar_targets(
+                document,
+                clip,
+                keys,
+                MotionIntervalAction::Interpolation { kind },
+            )?;
             let mut compiled = HashMap::new();
             if kind == MotionInterpolation::Bezier {
                 for &(track, _) in &targets {
@@ -733,9 +821,10 @@ impl CurveWorkspace {
                             }
                         } else {
                             let end = segment.end.point();
+                            let [control1, control2] = straight_controls(start, end);
                             MotionCurve::Bezier {
-                                control1: lerp(start, end, 1. / 3.),
-                                control2: lerp(start, end, 2. / 3.),
+                                control1,
+                                control2,
                                 preset: None,
                             }
                         }
@@ -757,7 +846,12 @@ impl CurveWorkspace {
         preset: MotionEasingPreset,
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
-            let targets = outgoing_targets(document, clip, keys)?;
+            let targets = edit_scalar_targets(
+                document,
+                clip,
+                keys,
+                MotionIntervalAction::EasingPreset { preset },
+            )?;
             if !targets.is_empty() && clip.restricted_beziers && !preset.supports_restricted_time()
             {
                 unrestrict_beziers(clip, document, &targets)?;
@@ -821,11 +915,12 @@ impl CurveWorkspace {
                     .position(|t| t.id == end_key.track_id)
                 {
                     let track = &mut Arc::make_mut(&mut motion.channels).scalars[index];
-                    return skeletal::set_bone_handle(
+                    return skeletal::set_channel_handle(
                         document,
                         &clip.id,
                         track,
                         &end_key.key_id,
+                        clip.restricted_beziers,
                         handle,
                         point,
                     );
@@ -853,49 +948,7 @@ impl CurveWorkspace {
                 };
             }
             let segment = &mut Arc::make_mut(&mut track.segments)[index];
-            let MotionSegment {
-                end,
-                curve:
-                    MotionCurve::Bezier {
-                        control1,
-                        control2,
-                        preset,
-                    },
-                ..
-            } = segment
-            else {
-                return Err(error("NOT_MOTION_BEZIER", &end_key.key_id));
-            };
-            if restricted {
-                (control1.time, control2.time) = thirds(start, end.time);
-                let expected = match handle {
-                    MotionBezierHandle::Control1 => control1.time,
-                    MotionBezierHandle::Control2 => control2.time,
-                };
-                if point.time != expected {
-                    return Err(error(
-                        "RESTRICTED_BEZIER_TIME",
-                        "Restricted Bezier handles only move vertically",
-                    ));
-                }
-            }
-            match handle {
-                MotionBezierHandle::Control1 => *control1 = point,
-                MotionBezierHandle::Control2 => *control2 = point,
-            }
-            if !(start <= control1.time
-                && control1.time <= end.time
-                && start <= control2.time
-                && control2.time <= end.time)
-                || !motion_bezier_time_is_monotonic(start, control1.time, control2.time, end.time)
-            {
-                return Err(error(
-                    "INVALID_MOTION_BEZIER",
-                    "Handle times must define a monotone curve inside its interval",
-                ));
-            }
-            *preset = None;
-            Ok(())
+            set_native_handle(start, segment, restricted, handle, point)
         })
     }
 
@@ -954,7 +1007,10 @@ impl CurveWorkspace {
                     None
                 }
             });
-            let mut candidate = Self { clip: clip.clone() };
+            let mut candidate = Self {
+                clip: clip.clone(),
+                batching: false,
+            };
             candidate.set_handle(document, end_key, handle, point)?;
             if let Some((id, old, other_handle)) = opposite {
                 let dx = f64::from(point.time) - f64::from(anchor.time);
@@ -1032,6 +1088,13 @@ impl CurveWorkspace {
             if duration == clip.duration {
                 return Ok(());
             }
+            if clip
+                .skeletal
+                .as_ref()
+                .is_some_and(|s| !s.channels.sequences.is_empty())
+            {
+                return Err(error("READ_ONLY_SEQUENCE", &clip.id));
+            }
             // Unknown/unresolved tracks are read-only, including bulk time commands.
             for track in &clip.tracks {
                 editable(track)?;
@@ -1089,147 +1152,65 @@ impl CurveWorkspace {
     }
 }
 
-fn lerp(a: MotionPoint, b: MotionPoint, t: f32) -> MotionPoint {
-    MotionPoint {
-        time: (f64::from(a.time) + (f64::from(b.time) - f64::from(a.time)) * f64::from(t)) as f32,
-        value: (f64::from(a.value) + (f64::from(b.value) - f64::from(a.value)) * f64::from(t))
-            as f32,
-    }
-}
-
-fn split(
-    start: MotionPoint,
-    segment: &MotionSegment,
-    mut key: MotionKey,
-    restricted: bool,
-) -> Result<(MotionSegment, MotionSegment), Status> {
-    let end = segment.end().clone();
-    let mut result = match segment {
-        MotionSegment {
-            curve: MotionCurve::AutoSmooth {},
-            ..
-        } => (
-            MotionSegment::new(key, MotionCurve::AutoSmooth {}),
-            MotionSegment::new(end, MotionCurve::AutoSmooth {}),
-        ),
-        MotionSegment {
-            curve: MotionCurve::Linear {},
-            ..
-        } => (
-            MotionSegment::new(key, MotionCurve::Linear {}),
-            MotionSegment::new(end, MotionCurve::Linear {}),
-        ),
-        MotionSegment {
-            curve: MotionCurve::Stepped {},
-            ..
-        } => (
-            MotionSegment::new(key, MotionCurve::Stepped {}),
-            MotionSegment::new(end, MotionCurve::Stepped {}),
-        ),
-        MotionSegment {
-            curve: MotionCurve::InverseStepped {},
-            ..
-        } => (
-            MotionSegment::new(key, MotionCurve::InverseStepped {}),
-            MotionSegment::new(end, MotionCurve::InverseStepped {}),
-        ),
-        MotionSegment {
-            curve: MotionCurve::Bezier {
-                control1, control2, ..
-            },
-            ..
-        } => {
-            if !restricted && !is_monotonic(start.time, segment) {
-                return Err(error(
-                    "NON_MONOTONIC_MOTION_BEZIER",
-                    "Cannot split while preserving the runtime inverse-time branch",
-                ));
-            }
-            let (mut first, mut second) = (*control1, *control2);
-            if restricted {
-                (first.time, second.time) = thirds(start.time, end.time);
-            }
-            let t =
-                motion_bezier_parameter(start, first, second, end.point(), key.time, restricted);
-            if !t.is_finite() || t <= 0.0 || t >= 1.0 {
-                return Err(error("MOTION_BEZIER_SPLIT_PRECISION", &key.id));
-            }
-            let a = lerp(start, first, t);
-            let b = lerp(first, second, t);
-            let c = lerp(second, end.point(), t);
-            let d = lerp(a, b, t);
-            let e = lerp(b, c, t);
-            key.value = lerp(d, e, t).value;
-            let (mut a, mut d, mut e, mut c) = (a, d, e, c);
-            if restricted {
-                (a.time, d.time) = thirds(start.time, key.time);
-                (e.time, c.time) = thirds(key.time, end.time);
-            }
-            let result = (
-                MotionSegment::new(
-                    key,
-                    MotionCurve::Bezier {
-                        control1: a,
-                        control2: d,
-                        preset: None,
-                    },
-                ),
-                MotionSegment::new(
-                    end,
-                    MotionCurve::Bezier {
-                        control1: e,
-                        control2: c,
-                        preset: None,
-                    },
-                ),
-            );
-            verify_bezier_split(start, segment, &result, restricted)?;
-            result
-        }
-    };
-    result.0.frame_step = segment.frame_step;
-    result.1.frame_step = segment.frame_step;
-    Ok(result)
-}
-
-fn verify_bezier_split(
-    start: MotionPoint,
-    source: &MotionSegment,
-    split: &(MotionSegment, MotionSegment),
-    restricted: bool,
-) -> Result<(), Status> {
-    // Rounding split controls to f32 can lose shape on short segments at large
-    // absolute times. Check the shared runtime sampler before accepting a split.
-    let original = CompiledCurve::compile(start, std::slice::from_ref(source), 1.);
-    let candidate = CompiledCurve::compile(start, &[split.0.clone(), split.1.clone()], 1.);
-    let MotionSegment {
-        end,
-        curve: MotionCurve::Bezier {
-            control1, control2, ..
-        },
-        ..
-    } = source
-    else {
-        unreachable!()
-    };
-    let values = [start.value, control1.value, control2.value, end.value].map(f64::from);
-    let tolerance = bezier_value_tolerance(values);
-    let span = f64::from(end.time) - f64::from(start.time);
-    let times = (0..=128)
-        .map(|i| (f64::from(start.time) + span * f64::from(i) / 128.0) as f32)
-        .chain(std::iter::once(split.0.end().time));
-    for time in times {
-        let a = sample_motion_curve_base(&original, time, restricted);
-        let b = sample_motion_curve_base(&candidate, time, restricted);
-        if !a.is_finite() || !b.is_finite() || (f64::from(a) - f64::from(b)).abs() > tolerance {
-            return Err(error(
-                "MOTION_BEZIER_SPLIT_PRECISION",
-                "The f32 runtime cannot preserve this Bezier split within numerical tolerance",
-            ));
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests;
+
+fn set_native_handle(
+    start: f32,
+    segment: &mut MotionSegment,
+    restricted: bool,
+    handle: MotionBezierHandle,
+    mut point: MotionPoint,
+) -> Result<(), Status> {
+    let MotionSegment {
+        end,
+        curve:
+            MotionCurve::Bezier {
+                control1,
+                control2,
+                preset,
+            },
+        ..
+    } = segment
+    else {
+        return Err(error("NOT_MOTION_BEZIER", &segment.end.id));
+    };
+    if restricted {
+        let (first, second) = thirds(start, end.time);
+        let (stored, expected, fraction) = match handle {
+            MotionBezierHandle::Control1 => (control1.time, first, 1_f32 / 3.),
+            MotionBezierHandle::Control2 => (control2.time, second, 2_f32 / 3.),
+        };
+        if point.time != expected {
+            // Imported documents and presets may have rounded the fraction
+            // before mapping it. Only accept an unchanged, rounded third.
+            let rounded =
+                f64::from(start) + (f64::from(end.time) - f64::from(start)) * f64::from(fraction);
+            if point.time != stored || stored != rounded as f32 {
+                return Err(error(
+                    "RESTRICTED_BEZIER_TIME",
+                    "Restricted Bezier handles only move vertically",
+                ));
+            }
+            point.time = expected;
+        }
+        (control1.time, control2.time) = (first, second);
+    }
+    match handle {
+        MotionBezierHandle::Control1 => *control1 = point,
+        MotionBezierHandle::Control2 => *control2 = point,
+    }
+    if !(start <= control1.time
+        && control1.time <= end.time
+        && start <= control2.time
+        && control2.time <= end.time)
+        || !motion_bezier_time_is_monotonic(start, control1.time, control2.time, end.time)
+    {
+        return Err(error(
+            "INVALID_MOTION_BEZIER",
+            "Handle times must define a monotone curve inside its interval",
+        ));
+    }
+    *preset = None;
+    Ok(())
+}

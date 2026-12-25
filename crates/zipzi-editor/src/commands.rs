@@ -17,7 +17,7 @@ impl EditorView {
                 .then(|| self.input_router.menu_target.get())
                 .flatten()
         });
-        crate::input_routing::command_at(&self.editor, CommandId::DeleteObject, local)
+        crate::input_routing::command_at(self, cx, CommandId::DeleteObject, local)
             .with_source(source)
     }
 
@@ -228,25 +228,24 @@ impl EditorView {
             }
             Ok(CommandEffect::Host(command)) => match command.id {
                 CommandId::ModelingWorkspace => {
-                    self.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, window, cx)
+                    self.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, window, cx)
                 }
                 CommandId::AnimationWorkspace => {
-                    self.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, window, cx)
+                    self.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, window, cx)
                 }
                 CommandId::Settings => self.open_settings(window, cx),
                 CommandId::Open => self.open(window, cx),
                 CommandId::ImportModel3 => self.import(ImportKind::Model3, window, cx),
                 CommandId::ImportSpine => self.import(ImportKind::Spine, window, cx),
                 CommandId::ImportPsd => self.import(ImportKind::Psd, window, cx),
-                CommandId::ImportCubism => self.import(ImportKind::Cubism, window, cx),
                 CommandId::ExportRuntime
-                | CommandId::ExportCubism
                 | CommandId::PreflightSpine
                 | CommandId::ExportSpine
                 | CommandId::ExportPsd => self.open_export(command, window, cx),
                 CommandId::ExportAnimation => self.open_animation_export(window, cx),
                 CommandId::Save => self.save(false, window, cx),
                 CommandId::SaveAs => self.save(true, window, cx),
+                CommandId::SaveUpgradeCopy => self.save_upgrade_copy(window, cx),
                 CommandId::Close => self.close_active(window, cx),
                 CommandId::Quit => self.close(window, cx),
                 CommandId::GenerateMesh => {
@@ -361,19 +360,21 @@ impl EditorView {
                 | CommandId::Glue
                 | CommandId::Pose
                 | CommandId::Resources
-                | CommandId::Motions
-                | CommandId::AnimationTimeline
-                | CommandId::Expressions
-                | CommandId::Physics) => {
-                    if let (Some(kind), Some(dock)) = (
-                        zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace()),
-                        &mut self.dock,
-                    ) {
+                | CommandId::Assets
+                | CommandId::FunctionEditor) => {
+                    if let (Some(kind), Some(dock)) =
+                        (self.editor.panel_for_command(id), &mut self.dock)
+                    {
                         dock.toggle(kind, window, cx);
                     }
                     cx.notify();
                 }
-                CommandId::ResetLayout => self.reset_layout(window, cx),
+                CommandId::SearchAssets => {
+                    self.show_panel(zipzi_editor_core::PanelKind::Assets, window, cx);
+                    if let Some(dock) = &self.dock {
+                        dock.assets.update(cx, |p, cx| p.focus_search(window, cx));
+                    }
+                }
                 CommandId::ApplyLive2dLayout => {
                     self.apply_layout_preset(crate::docking::LayoutPreset::Live2d, window, cx)
                 }

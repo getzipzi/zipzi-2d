@@ -105,7 +105,6 @@ class ExportFormat(StrEnum):
     """Destination package format accepted by `Session.export`.
     """
     RUNTIME = 'runtime'
-    CUBISM = 'cubism'
     SPINE = 'spine'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -161,7 +160,6 @@ class ImportFormat(StrEnum):
     """
     MODEL3 = 'model3'
     PSD = 'psd'
-    CUBISM = 'cubism'
     PSD_EDITABLE_MASKS = 'psd_editable_masks'
     SPINE = 'spine'
     SPINE_MERGE_SINGLE_MESH_SLOTS = 'spine_merge_single_mesh_slots'
@@ -225,20 +223,27 @@ class OperationRenderAnimation(Operation):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationPreflightExport(Operation):
     """Diagnose a frozen source without publishing files.
+
+    Fields:
+    bake: Bake unsupported animation and rig features for Spine export.
     """
     _variant = 'preflight_export'
     source: common.QuerySource
     format: ExportFormat
+    bake: bool = field(default_factory=lambda: _default(OperationPreflightExport, 'bake'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationExport(Operation):
     """Export variant of Operation.
+
+    Fields:
+    bake: Bake unsupported animation and rig features for Spine export.
     """
     _variant = 'export'
     source: common.QuerySource
     path: str
     format: ExportFormat
-    allow_loss: bool = field(default_factory=lambda: _default(OperationExport, 'allow_loss'))
+    bake: bool = field(default_factory=lambda: _default(OperationExport, 'bake'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationCreateBlob(Operation):
@@ -526,13 +531,6 @@ class OperationRequestStatus(Operation):
     request_id: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class OperationEditorMeshGenerate(Operation):
-    """EditorMeshGenerate variant of Operation.
-    """
-    _variant = 'editor_mesh_generate'
-    input: object
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class OperationEditorMeshGenerateJob(Operation):
     """Start detached mesh generation owned by this client, even without an open session.
     """
@@ -552,6 +550,14 @@ class OperationShowWindow(Operation):
     """
     _variant = 'show_window'
     session: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OperationSaveUpgradeCopy(Operation):
+    """Save a staged Function project at a new path without modifying the original.
+    """
+    _variant = 'save_upgrade_copy'
+    expected: common.Version
+    path: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ProjectFingerprint(Value):
@@ -584,10 +590,132 @@ class QueryMeshSummaries(Query):
     """Page mesh metadata in document order without serializing geometry or skinning.
     Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
     and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+    Includes sequence_frame_count (zero for static meshes)
+    and timeline_source (linked source mesh ID, null for an independent timeline).
     """
     _variant = 'mesh_summaries'
     offset: int
     limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionCatalog(Query):
+    """Page callable definitions in stable ID order. Each entry includes its
+    name, definition ID, direct instance count and reusability. Limit 1–256.
+    """
+    _variant = 'function_catalog'
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionDefinition(Query):
+    """Read a definition, ports, labels, session requirements and application presets.
+    """
+    _variant = 'function_definition'
+    definition: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionInstances(Query):
+    """Page direct instances of a definition in ID order. Limit 1–256.
+    """
+    _variant = 'function_instances'
+    definition: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionInstance(Query):
+    """Read one root's definition ID, drivers, ordered applications and stage binding.
+    """
+    _variant = 'function_instance'
+    instance: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionLocations(Query):
+    """Page direct and nested occurrences in root ID and local call order. Limit 1–256.
+    """
+    _variant = 'function_locations'
+    definition: str
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionCall(Query):
+    """Read a call, its enclosing scopes and exports. Page its readers in authoring order.
+    """
+    _variant = 'function_call'
+    address: common.FunctionCallAddress
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionConnections(Query):
+    """Resolve a property and page compatible sources, mappings and rejection reasons.
+    Each page accepts 1 to 32 records.
+    """
+    _variant = 'function_connections'
+    address: common.PropertyAddress
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionSourcePlan(Query):
+    """Check a property edit on a disposable candidate and list the concrete changes.
+    """
+    _variant = 'function_source_plan'
+    address: common.PropertyAddress
+    source: common.FunctionValue | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionSamples(Query):
+    """Sample a composite without playback or events. Supply every declared
+    input in native units. An empty outputs list requests all outputs.
+    Each result includes the leaf ID, call path, arguments and typed value.
+    """
+    _variant = 'function_samples'
+    definition: str
+    inputs: Mapping[str, float]
+    outputs: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionControls(Query):
+    """Apply the character's ordered contributions, without running physics or playback.
+    Omitted inputs use their declared defaults. Read parameters, contributions and
+    any explicitly requested character outputs at the resulting coordinates.
+    """
+    _variant = 'function_controls'
+    inputs: Mapping[str, float]
+    outputs: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionTableReaders(Query):
+    """Read the complete list of Character applications for a table edit.
+    Omit output for a layout change. Otherwise supply a definition-local port.
+    """
+    _variant = 'function_table_readers'
+    binding: str
+    output: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionProperties(Query):
+    """Page property capabilities for exactly one parameter axis or motion.
+    """
+    _variant = 'function_properties'
+    parameter: str | None = None
+    motion: str | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionSources(Query):
+    """List potential writers and their upstream inputs for an object, binding,
+    group or source row. Does not sample curves or advance playback.
+
+    Fields:
+    channel: Restrict the first lookup to a scalar property, preserving upstream dependencies.
+    """
+    _variant = 'function_sources'
+    object: str
+    channel: motion.Channel | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class QueryMotionSummaries(Query):
@@ -605,6 +733,19 @@ class QueryMotionTracks(Query):
     _variant = 'motion_tracks'
     clip: str
     kind: motion.MotionTrackKind | None = None
+    offset: int
+    limit: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMotionTrackData(Query):
+    """Read complete bindings and key payloads of direct tracks in request order.
+    Offset and limit count intervals for numeric tracks and keys otherwise.
+    Empty tracks and single-key curves occupy one unit. Consecutive numeric
+    pages repeat the boundary key. Pin the same source throughout.
+    """
+    _variant = 'motion_track_data'
+    clip: str
+    tracks: tuple[str, ...]
     offset: int
     limit: int
 
@@ -786,12 +927,15 @@ __all__ = [
     'OperationRedo', 'OperationOpen', 'OperationImport', 'OperationSave',
     'OperationSaveAs', 'OperationJob', 'OperationCancelJob', 'OperationReleaseJob',
     'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient', 'OperationRequestStatus',
-    'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
+    'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow', 'OperationSaveUpgradeCopy',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshSummaries', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
-    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
-    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
-    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
-    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
-    'QueryObjects', 'QueryCollection',
+    'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionInstances',
+    'QueryFunctionInstance', 'QueryFunctionLocations', 'QueryFunctionCall', 'QueryFunctionConnections',
+    'QueryFunctionSourcePlan', 'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionTableReaders',
+    'QueryFunctionProperties', 'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks',
+    'QueryMotionTrackData', 'QueryMotionKeys', 'QueryMeshPlacement', 'QueryMeshRemeshSource',
+    'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents',
+    'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences',
+    'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings',
+    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]

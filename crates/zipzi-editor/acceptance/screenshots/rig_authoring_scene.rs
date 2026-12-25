@@ -165,6 +165,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             commands.set_mesh_skinning(
                 &mesh.id,
                 Some(MeshSkinning {
+                    reference: None,
                     vertices: mesh
                         .vertex_ids
                         .iter()
@@ -323,7 +324,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         }
     }
     h.cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx)
+        crate::workspace::choose_layout(window, "layout-default", cx)
     })?;
     update(&mut h, |view, _, cx| -> anyhow::Result<()> {
         view.editor

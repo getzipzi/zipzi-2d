@@ -8,13 +8,12 @@ use std::sync::{
 #[cfg(test)]
 use std::time::Duration;
 use std::time::Instant;
-use zipzi_core::SceneTrackEvaluation;
-use zipzi_editor_core::{
-    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest, WorkspaceKind,
-};
+use zipzi_editor_core::{AnimationEvaluator, AnimationIdentity, AnimationRequest};
+pub(crate) type AnimationEvaluated =
+    zipzi_editor_core::AnimationEvaluated<zipzi_editor_core::ViewportScene>;
 
 enum Work {
-    Evaluate(AnimationRequest, u64),
+    Evaluate(AnimationRequest, u64, Option<Box<DirectTarget>>),
     Suspend,
 }
 #[derive(Default)]
@@ -36,11 +35,49 @@ pub struct AnimationWorker {
         Option<u64>,
     )>,
 }
+struct DirectTarget {
+    viewport: zipzi_editor_core::AnimationViewportIdentity,
+    transform: zipzi_editor_core::ViewportTransform,
+    producer: preview::PreviewProducer,
+}
+
 pub struct ResultFrame {
+    submitted: bool,
     pub trace_id: u64,
     pub identity: AnimationIdentity,
     pub result: anyhow::Result<AnimationEvaluated>,
 }
+impl ResultFrame {
+    // Submit before waking the UI. Keep the ordinary result for the
+    // content cache and for error handling.
+    fn complete(
+        identity: AnimationIdentity,
+        trace_id: u64,
+        result: anyhow::Result<AnimationEvaluated>,
+        direct: Option<Box<DirectTarget>>,
+    ) -> Self {
+        let submitted = if let (Some(target), Ok(evaluated)) = (direct, &result) {
+            let req = render_request(
+                target.viewport,
+                target.transform,
+                evaluated.clone(),
+                trace_id,
+            );
+            let sent = req.is_some_and(|r| target.producer.submit(r));
+            frame_trace::emit(trace_id, "animation_direct", &[("sent", sent as u64)]);
+            sent
+        } else {
+            false
+        };
+        Self {
+            submitted,
+            trace_id,
+            identity,
+            result,
+        }
+    }
+}
+
 impl AnimationWorker {
     pub fn start() -> (Self, async_channel::Receiver<ResultFrame>) {
         let worker = Self::default();
@@ -64,25 +101,36 @@ impl AnimationWorker {
                             break;
                         }
                         let work = inbox.latest.take().unwrap();
-                        if let Work::Evaluate(_, trace_id) = &work {
+                        if let Work::Evaluate(_, trace_id, _) = &work {
                             frame_trace::emit(*trace_id, "animation_dequeued", &[]);
                         }
                         (work, cancellation.load(Ordering::Acquire))
                     };
-                    let Work::Evaluate(request, trace_id) = work else {
+                    let Work::Evaluate(request, trace_id, direct) = work else {
                         evaluator = AnimationEvaluator::default();
                         continue;
                     };
                     let identity = request.identity;
                     frame_trace::emit(trace_id, "animation_evaluate_begin", &[]);
                     let cpu_start = worker::cpu_time(trace_id);
-                    let result = evaluator.evaluate(&request, |_, _| {
+                    let result = evaluator.evaluate_viewport(&request, |_, _| {
                         cancellation.load(Ordering::Acquire) == version
                     });
                     frame_trace::emit(
                         trace_id,
                         "animation_evaluate_end",
-                        &[("success", result.is_ok() as u64)],
+                        &[
+                            ("success", result.is_ok() as u64),
+                            (
+                                "compact",
+                                result.as_ref().is_ok_and(|frame| {
+                                    matches!(
+                                        frame.scene,
+                                        zipzi_editor_core::ViewportScene::Playback { .. }
+                                    )
+                                }) as u64,
+                            ),
+                        ],
                     );
                     worker::record_cpu_time(trace_id, "animation_cpu", cpu_start);
                     if trace_id != 0 {
@@ -103,11 +151,7 @@ impl AnimationWorker {
                         continue;
                     }
                     if sender
-                        .send_blocking(ResultFrame {
-                            trace_id,
-                            identity,
-                            result,
-                        })
+                        .send_blocking(ResultFrame::complete(identity, trace_id, result, direct))
                         .is_err()
                     {
                         break;
@@ -118,17 +162,32 @@ impl AnimationWorker {
         (worker, receiver)
     }
     #[cfg(test)]
-    pub(crate) fn take_pending(&self) -> Option<(AnimationRequest, u64)> {
-        match self.shared.0.lock().unwrap().latest.take()? {
-            Work::Evaluate(request, trace_id) => Some((request, trace_id)),
-            Work::Suspend => None,
-        }
+    pub(crate) fn evaluate_pending(
+        &self,
+        evaluator: &mut AnimationEvaluator,
+    ) -> Option<ResultFrame> {
+        let work = self.shared.0.lock().unwrap().latest.take()?;
+        let Work::Evaluate(request, trace_id, direct) = work else {
+            return None;
+        };
+        let result = evaluator.evaluate_viewport(&request, |_, _| true);
+        Some(ResultFrame::complete(
+            request.identity,
+            trace_id,
+            result,
+            direct,
+        ))
     }
     #[cfg(test)]
     pub(crate) fn send(&mut self, request: AnimationRequest) {
-        self.send_for_input(request, frame_trace::current_input());
+        self.send_for_input(request, frame_trace::current_input(), None);
     }
-    pub fn send_for_input(&mut self, request: AnimationRequest, input: u64) {
+    fn send_for_input(
+        &mut self,
+        request: AnimationRequest,
+        input: u64,
+        direct: Option<Box<DirectTarget>>,
+    ) {
         let id = request.identity;
         let key = (
             id.document,
@@ -151,8 +210,9 @@ impl AnimationWorker {
             self.key = Some(key);
         }
         let trace_id = frame_trace::next_id();
-        if let Some(Work::Evaluate(_, old_trace)) =
-            inbox.latest.replace(Work::Evaluate(request, trace_id))
+        if let Some(Work::Evaluate(_, old_trace, _)) = inbox
+            .latest
+            .replace(Work::Evaluate(request, trace_id, direct))
         {
             frame_trace::emit(old_trace, "animation_coalesced", &[]);
         }
@@ -176,7 +236,7 @@ impl AnimationWorker {
         let (lock, ready) = &*self.shared;
         let mut inbox = lock.lock().unwrap();
         self.cancellation.fetch_add(1, Ordering::AcqRel);
-        if let Some(Work::Evaluate(_, trace_id)) = inbox.latest.replace(Work::Suspend) {
+        if let Some(Work::Evaluate(_, trace_id, _)) = inbox.latest.replace(Work::Suspend) {
             frame_trace::emit(trace_id, "animation_cancelled", &[]);
         }
         ready.notify_one();
@@ -189,7 +249,7 @@ impl Drop for AnimationWorker {
         let mut inbox = lock.lock().unwrap();
         self.cancellation.fetch_add(1, Ordering::AcqRel);
         inbox.closed = true;
-        if let Some(Work::Evaluate(_, trace_id)) = inbox.latest.take() {
+        if let Some(Work::Evaluate(_, trace_id, _)) = inbox.latest.take() {
             frame_trace::emit(trace_id, "animation_cancelled", &[]);
         }
         ready.notify_one();
@@ -202,7 +262,7 @@ pub struct Presentation {
     pub viewport: zipzi_editor_core::AnimationViewportIdentity,
     pub snapshot: Arc<zipzi_animation::MotionSnapshot>,
     pub drawing_model: zipzi_core::state::DocumentState,
-    pub drawable_frame: Arc<zipzi_core::DrawableFrame>,
+    pub drawable_frame: Option<Arc<zipzi_core::DrawableFrame>>,
     pub transform: zipzi_editor_core::ViewportTransform,
     pub geometry: Option<Arc<zipzi_editor_core::AnimationCanvasGeometry>>,
 }
@@ -212,7 +272,109 @@ pub struct Presented {
     pub state: Presentation,
 }
 
+fn render_request(
+    viewport: zipzi_editor_core::AnimationViewportIdentity,
+    transform: zipzi_editor_core::ViewportTransform,
+    evaluated: AnimationEvaluated,
+    trace_id: u64,
+) -> Option<preview::Request> {
+    let (width, height) = transform.metrics.physical_size()?;
+    Some(preview::Request {
+        binding: viewport.binding,
+        trace_id,
+        revision: viewport.request,
+        canvas: None,
+        animation: Some(Presentation {
+            identity: evaluated.identity,
+            viewport,
+            snapshot: evaluated.snapshot,
+            drawing_model: evaluated.model,
+            drawable_frame: evaluated.scene.runtime_frame().cloned(),
+            transform,
+            geometry: evaluated.geometry,
+        }),
+        transform,
+        scene: evaluated.scene,
+        target: preview::Target { width, height },
+    })
+}
+
 impl EditorView {
+    pub(crate) fn first_compose_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            cfg!(target_os = "macos") && std::env::var("ZIPZI_FIRST_COMPOSE").as_deref() == Ok("1")
+        })
+    }
+
+    pub(crate) fn direct_commit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            cfg!(target_os = "macos") && std::env::var("ZIPZI_DIRECT_COMMIT").as_deref() == Ok("1")
+        })
+    }
+
+    fn direct_target(
+        &mut self,
+        identity: AnimationIdentity,
+        motion_commit: bool,
+    ) -> Option<Box<DirectTarget>> {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let candidate = identity.candidate.is_some()
+            && *ENABLED.get_or_init(|| std::env::var("ZIPZI_DIRECT_PREVIEW").as_deref() == Ok("1"));
+        if !cfg!(target_os = "macos")
+            || !(candidate || motion_commit && identity.candidate.is_none())
+            || identity.preview_mode != zipzi_editor_core::AnimationPreviewMode::Editing
+            || !self.editor.accepts_animation(identity)
+        {
+            return None;
+        }
+        let bindings = self.editor.visible_viewport_bindings();
+        let [binding] = bindings.as_slice() else {
+            return None;
+        };
+        let binding = *binding;
+        if binding.kind != zipzi_editor_core::ViewportKind::Animation
+            || self.editor.viewport_isolated(binding)
+        {
+            return None;
+        }
+        let producer = self.presentation.requests.as_ref()?.producer(binding)?;
+        let (viewport, transform) = self.editor.animation_viewport_request(binding, identity)?;
+        Some(Box::new(DirectTarget {
+            viewport,
+            transform,
+            producer,
+        }))
+    }
+
+    pub(super) fn queue_animation(
+        &mut self,
+        request: AnimationRequest,
+        input: u64,
+        motion_commit: bool,
+    ) -> bool {
+        if self.presentation.animation_worker.is_none() {
+            return false;
+        }
+        let target = self.direct_target(request.identity, motion_commit);
+        let direct = target.is_some();
+        // Only a committed pose may be latched during window paint. A new
+        // request expires the old hint, even if sent via the UI route.
+        self.presentation.pending_commit = target
+            .as_ref()
+            .filter(|_| {
+                motion_commit && (Self::direct_commit_enabled() || Self::first_compose_enabled())
+            })
+            .map(|target| target.viewport);
+        self.presentation
+            .animation_worker
+            .as_mut()
+            .unwrap()
+            .send_for_input(request, input, target);
+        direct
+    }
+
     pub(crate) fn displayed_animation(&self) -> Option<&zipzi_animation::MotionSnapshot> {
         self.animation_frame()
             .filter(|frame| {
@@ -237,6 +399,15 @@ impl EditorView {
         }));
     }
     pub(crate) fn receive_animation_result(&mut self, frame: ResultFrame, cx: &mut Context<Self>) {
+        if frame.submitted {
+            // The GPU result may already have been adopted by the viewport.
+            if self.editor.animation_content_valid(frame.identity)
+                && let Ok(evaluated) = frame.result
+            {
+                self.presentation.animation_content = Some(evaluated);
+            }
+            return;
+        }
         if !self.editor.accepts_animation(frame.identity) {
             frame_trace::emit(frame.trace_id, "animation_rejected_cpu", &[]);
             return;
@@ -269,36 +440,21 @@ impl EditorView {
             else {
                 continue;
             };
-            let Some((width, height)) = transform.metrics.physical_size() else {
+            let Some(projected) = self.editor.project_playback_viewport(binding, &evaluated) else {
                 continue;
             };
-            let state = Presentation {
-                identity: evaluated.identity,
-                viewport,
-                snapshot: evaluated.snapshot.clone(),
-                drawing_model: evaluated.model.clone(),
-                drawable_frame: evaluated.scene.runtime_frame.clone(),
-                transform,
-                geometry: evaluated.geometry.clone(),
-            };
-            self.send_viewport_request(preview::Request {
-                binding,
-                trace_id,
-                revision: viewport.request,
-                canvas: None,
-                animation: Some(state),
-                transform,
-                scene: evaluated.scene.clone(),
-                target: preview::Target { width, height },
-            });
+            if let Some(request) = render_request(viewport, transform, projected, trace_id) {
+                self.send_viewport_request(request);
+            }
         }
     }
     pub(super) fn sync_animation_clock(&mut self, cx: &mut Context<Self>) {
-        let playing = self.editor.workspace() == WorkspaceKind::Animation
-            && self
-                .editor
-                .animation()
-                .is_some_and(|animation| animation.playing);
+        let playing = self.editor.animation().is_some_and(|animation| {
+            animation.playing
+                && (animation.physics_preview.manual
+                    || self.editor.editing_context()
+                        == Some(zipzi_editor_core::EditingContext::Animation))
+        });
         if !playing {
             self.presentation.animation_anchor = None;
             return;
@@ -351,7 +507,7 @@ impl EditorView {
                 // Display cadence chooses the sample time, never the physics
                 // integration step. The SDK retains its canonical 60 Hz history.
                 this.settle_animation_clock();
-                this.request_preview();
+                this.request_playback_frame(cx);
                 if !this.editor.animation().is_some_and(|a| a.playing) {
                     this.presentation.animation_anchor = None;
                     this.notify_animation(cx);
@@ -362,6 +518,18 @@ impl EditorView {
         });
     }
 
+    pub(crate) fn request_playback_frame(&mut self, cx: &App) {
+        let drawing = self
+            .dock
+            .as_ref()
+            .is_some_and(|dock| dock.displayed(zipzi_editor_core::PanelKind::DrawOrder, cx));
+        #[cfg(feature = "benchmark")]
+        let drawing = drawing || {
+            static CAPTURE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *CAPTURE.get_or_init(|| std::env::var("ZIPZI_BENCH_CAPTURE_POSE").as_deref() == Ok("1"))
+        };
+        self.request_edit_preview(frame_trace::current_input(), false, !drawing);
+    }
     pub(crate) fn settle_animation_clock(&mut self) {
         self.settle_animation_clock_at(Instant::now());
     }
@@ -388,9 +556,8 @@ impl EditorView {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AnimationEvaluated, AnimationIdentity, AnimationWorker, Duration, Instant, WorkspaceKind,
-    };
+    use super::{AnimationEvaluated, AnimationIdentity, AnimationWorker, Duration, Instant};
+    use zipzi_editor_core::LayoutTemplate;
     #[test]
     fn worker_keeps_candidate_work_alive_until_the_edit_ends() -> anyhow::Result<()> {
         use std::sync::atomic::Ordering;
@@ -399,9 +566,9 @@ mod tests {
         let mut editor = Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::ViewportKind::Animation,
+            zipzi_editor_core::LayoutTemplate::Animation,
         )?;
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         let doc = editor.active_id().unwrap();
         editor.set_canvas_metrics(ViewportMetrics {
             width: 256.,
@@ -415,6 +582,11 @@ mod tests {
         let (mut worker, receiver) = AnimationWorker::start();
         for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
             editor.set_animation_preview_mode(doc, mode)?;
+            if mode == AnimationPreviewMode::Result {
+                assert!(editor.begin_timeline_edit(doc, "Read only").is_err());
+                assert!(editor.timeline_edit().is_none());
+                continue;
+            }
             let projection = editor.timeline_projection().unwrap();
             let row = projection
                 .rows
@@ -468,15 +640,106 @@ mod tests {
     }
 
     #[test]
+    fn direct_preview_submits_matching_pose_before_ui_and_rejects_cancelled_frame()
+    -> anyhow::Result<()> {
+        check_direct_pose(false)
+    }
+
+    #[test]
+    fn direct_preview_of_committed_key_is_rejected_after_undo() -> anyhow::Result<()> {
+        check_direct_pose(true)
+    }
+
+    fn check_direct_pose(commit: bool) -> anyhow::Result<()> {
+        use zipzi_editor_core::{AnimationPreviewMode, Editor, TimelineCommand, ViewportMetrics};
+        let (document, _assets) = crate::headless_tests::document_fixture::animation_document()?;
+        let mut editor = Editor::from_document(document);
+        editor.register_primary_viewport(
+            zipzi_editor_core::ViewportId::new(),
+            zipzi_editor_core::LayoutTemplate::Animation,
+        )?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
+        let doc = editor.active_id().unwrap();
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 256.,
+            height: 256.,
+            scale_factor: 1.,
+        });
+        let motion = editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone();
+        editor.select_motion(doc, motion)?;
+        editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+        let binding = editor.visible_viewport_bindings()[0];
+        let projection = editor.timeline_projection().unwrap();
+        let row = projection
+            .rows
+            .iter()
+            .find(|row| row.channel.is_some() && row.track_id.is_some())
+            .unwrap();
+        let write = TimelineCommand::WriteValue {
+            channel: row.channel.clone().unwrap(),
+            track_id: row.track_id.clone(),
+            selected_key: None,
+            value: 0.25,
+        };
+        if commit {
+            editor.execute_timeline(doc, TimelineCommand::WriteSelection(vec![write]))?;
+        } else {
+            let gesture = editor.begin_timeline_edit(doc, "direct")?;
+            editor.update_timeline_edit(doc, gesture, write)?;
+        }
+        let request = editor.animation_request().unwrap();
+        assert_eq!(request.identity.candidate.is_none(), commit);
+        let (viewport, transform) = editor
+            .animation_viewport_request(binding, request.identity)
+            .unwrap();
+        let previews = crate::preview::RequestSender::deferred();
+        let target = super::DirectTarget {
+            viewport,
+            transform,
+            producer: previews.producer(binding).unwrap(),
+        };
+        let (mut worker, receiver) = AnimationWorker::start();
+        worker.send_for_input(request, 0, Some(Box::new(target)));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let pending = loop {
+            if let Some(next) = previews.take_pending() {
+                break next;
+            }
+            anyhow::ensure!(Instant::now() < deadline, "preview waited for the UI");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        let result = receiver.recv_blocking()?;
+        assert!(result.submitted);
+        let evaluated = result.result?;
+        let frame = pending.animation.unwrap();
+        assert_eq!(frame.viewport, viewport);
+        assert_eq!(frame.identity, evaluated.identity);
+        assert!(std::sync::Arc::ptr_eq(&frame.snapshot, &evaluated.snapshot));
+        assert!(std::sync::Arc::ptr_eq(
+            pending.scene.runtime_frame().unwrap(),
+            frame.drawable_frame.as_ref().unwrap()
+        ));
+        if commit {
+            editor.execute(zipzi_editor_core::EditorCommand::Undo)?;
+        } else {
+            editor.cancel_timeline_edit();
+        }
+        assert!(!editor.present_animation_canvas(viewport, frame.snapshot, None));
+        Ok(())
+    }
+
+    #[test]
     fn worker_cancels_obsolete_recipe_and_delivers_latest_target_after_suspension()
     -> anyhow::Result<()> {
         let (document, _assets) = crate::headless_tests::document_fixture::animation_document()?;
         let mut editor = zipzi_editor_core::Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::ViewportKind::Animation,
+            zipzi_editor_core::LayoutTemplate::Animation,
         )?;
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         editor.set_animation_preview_mode(
             editor.active_id().unwrap(),
             zipzi_editor_core::AnimationPreviewMode::Result,

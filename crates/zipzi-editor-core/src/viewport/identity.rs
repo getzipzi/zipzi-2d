@@ -1,5 +1,5 @@
 //! Runtime viewport registration and binding identity, independent of GPUI.
-use crate::{DocumentId, Editor, ViewportInteractionKind, WorkspaceKind};
+use crate::{DocumentId, Editor, LayoutTemplate, ViewportInteractionKind};
 use anyhow::{Result, ensure};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -17,18 +17,12 @@ impl Default for ViewportId {
     }
 }
 
+/// Content currently presented by a viewport. This follows the document's
+/// editing target and may change without replacing the viewport or its camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ViewportKind {
     Modeling,
     Animation,
-}
-impl From<WorkspaceKind> for ViewportKind {
-    fn from(workspace: WorkspaceKind) -> Self {
-        match workspace {
-            WorkspaceKind::Modeling => Self::Modeling,
-            WorkspaceKind::Animation => Self::Animation,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +34,6 @@ pub struct ViewportBinding {
 }
 
 struct Registration {
-    kind: ViewportKind,
     binding: Option<ViewportBinding>,
     enabled: bool,
     metrics: crate::ViewportMetrics,
@@ -49,26 +42,37 @@ struct Registration {
 #[derive(Default)]
 pub(crate) struct ViewportRegistry {
     registrations: HashMap<ViewportId, Registration>,
-    primary: HashMap<ViewportKind, ViewportId>,
+    primary: HashMap<LayoutTemplate, ViewportId>,
     generation: u64,
 }
 impl ViewportRegistry {
-    fn refresh(&mut self, document: Option<DocumentId>) {
+    fn refresh(
+        &mut self,
+        document: Option<DocumentId>,
+        presentation: Option<ViewportKind>,
+        workspace: LayoutTemplate,
+    ) {
         for (&viewport, entry) in &mut self.registrations {
-            let document = document.filter(|_| entry.enabled);
-            if entry.binding.map(|binding| binding.document) == document {
+            let target = document.zip(presentation).filter(|_| {
+                entry.enabled
+                    && !self
+                        .primary
+                        .iter()
+                        .any(|(layout, id)| *id == viewport && *layout != workspace)
+            });
+            if entry.binding.map(|b| (b.document, b.kind)) == target {
                 continue;
             }
-            self.generation += 1;
             entry.presentation.invalidate();
-            if let Some(document) = document {
+            entry.binding = target.map(|(document, kind)| {
+                self.generation += 1;
                 entry.presentation.isolation.bind_document(document);
-            }
-            entry.binding = document.map(|document| ViewportBinding {
-                viewport,
-                kind: entry.kind,
-                document,
-                generation: self.generation,
+                ViewportBinding {
+                    viewport,
+                    kind,
+                    document,
+                    generation: self.generation,
+                }
             });
         }
     }
@@ -76,46 +80,56 @@ impl ViewportRegistry {
 
 impl Editor {
     /// Register an instance independently of the primary presentation bridge.
-    pub fn register_viewport(&mut self, viewport: ViewportId, kind: ViewportKind) -> Result<()> {
-        if let Some(entry) = self.viewports.registrations.get(&viewport) {
-            ensure!(entry.kind == kind, "A viewport's kind cannot change");
-        } else {
-            self.viewports.registrations.insert(
-                viewport,
-                Registration {
-                    kind,
-                    binding: None,
-                    enabled: true,
-                    metrics: Default::default(),
-                    presentation: Default::default(),
-                },
-            );
-        }
-        self.ensure_viewport_states(viewport);
+    pub fn register_viewport(&mut self, viewport: ViewportId) {
+        self.ensure_viewport_registration(viewport);
         self.refresh_viewport_bindings();
-        Ok(())
+    }
+    fn ensure_viewport_registration(&mut self, viewport: ViewportId) {
+        self.viewports
+            .registrations
+            .entry(viewport)
+            .or_insert_with(|| Registration {
+                binding: None,
+                enabled: true,
+                metrics: Default::default(),
+                presentation: Default::default(),
+            });
+        self.ensure_viewport_states(viewport);
     }
     pub fn register_primary_viewport(
         &mut self,
         viewport: ViewportId,
-        kind: ViewportKind,
+        layout: LayoutTemplate,
     ) -> Result<()> {
-        self.register_viewport(viewport, kind)?;
-        let previous = self.viewports.primary.insert(kind, viewport);
+        ensure!(
+            !self
+                .viewports
+                .primary
+                .iter()
+                .any(|(other, id)| *id == viewport && *other != layout),
+            "Viewport already belongs to another layout"
+        );
+        self.ensure_viewport_registration(viewport);
+        let previous = self.viewports.primary.insert(layout, viewport);
         if previous != Some(viewport) {
-            self.set_viewport_visible(viewport, true);
+            self.viewports
+                .registrations
+                .get_mut(&viewport)
+                .unwrap()
+                .enabled = true;
             if let Some(previous) = previous {
-                self.set_viewport_visible(previous, false);
+                self.viewports
+                    .registrations
+                    .get_mut(&previous)
+                    .unwrap()
+                    .enabled = false;
             }
         }
         self.refresh_viewport_bindings();
         Ok(())
     }
     pub fn primary_viewport_id(&self) -> Option<ViewportId> {
-        self.viewports
-            .primary
-            .get(&ViewportKind::from(self.workspace()))
-            .copied()
+        self.viewports.primary.get(&self.workspace()).copied()
     }
     pub fn viewport_metrics(&self, viewport: ViewportId) -> Option<crate::ViewportMetrics> {
         self.viewports
@@ -159,11 +173,8 @@ impl Editor {
         {
             self.bone_chain = None;
         }
-        if let Some(entry) = self.viewports.registrations.remove(&viewport) {
-            if self.viewports.primary.get(&entry.kind) == Some(&viewport) {
-                self.viewports.primary.remove(&entry.kind);
-            }
-        }
+        self.viewports.registrations.remove(&viewport);
+        self.viewports.primary.retain(|_, id| *id != viewport);
     }
     pub fn set_viewport_visible(&mut self, viewport: ViewportId, visible: bool) {
         if !visible {
@@ -208,12 +219,7 @@ impl Editor {
         self.viewports.registrations.get(&viewport)?.binding
     }
     pub fn primary_viewport_binding(&self) -> Option<ViewportBinding> {
-        self.viewport_binding(
-            *self
-                .viewports
-                .primary
-                .get(&ViewportKind::from(self.workspace()))?,
-        )
+        self.viewport_binding(self.primary_viewport_id()?)
     }
     pub fn viewport_binding_valid(&self, binding: ViewportBinding) -> bool {
         self.active_id() == Some(binding.document)
@@ -242,7 +248,12 @@ impl Editor {
         let document = self
             .active_id()
             .filter(|_| !self.is_busy() && !self.exiting());
-        self.viewports.refresh(document);
+        let presentation = self.viewport_context().map(|context| match context {
+            crate::EditingContext::Animation => ViewportKind::Animation,
+            crate::EditingContext::Modeling => ViewportKind::Modeling,
+        });
+        self.viewports
+            .refresh(document, presentation, self.workspace());
         if self.bone_chain.as_ref().is_some_and(|chain| {
             Some(chain.document) != document
                 || self

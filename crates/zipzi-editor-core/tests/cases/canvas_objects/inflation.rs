@@ -395,10 +395,15 @@ fn inflation_footprint_respects_shape_angle_strength_zoom_and_dpi() -> anyhow::R
 }
 
 #[test]
-fn inflation_only_authors_the_active_keyform_and_skips_non_editable_poses() -> anyhow::Result<()> {
+fn inflation_only_authors_the_active_keyform_and_samples_interpolated_poses() -> anyhow::Result<()>
+{
     let (doc, _dir) = crate::support::sample_document_with_binding(true)?;
     let parameter = doc.parameters()[0].id.clone();
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -425,13 +430,25 @@ fn inflation_only_authors_the_active_keyform_and_skips_non_editable_poses() -> a
     let interpolated = shown(&mut editor)?.geometry.meshes[0].vertices.clone();
     let vertex = editor.overlay().vertices[0].position;
     down(&mut editor, p(vertex.x - 20., vertex.y), false)?;
-    assert!(!editor.gesture_active());
+    assert!(editor.gesture_active());
     hold(&mut editor, 10, Duration::from_millis(500))?;
+    input(
+        &mut editor,
+        CanvasInput::Up {
+            point: p(vertex.x - 20., vertex.y),
+        },
+    )?;
+    assert_ne!(
+        shown(&mut editor)?.geometry.meshes[0].vertices,
+        interpolated
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
+    editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         shown(&mut editor)?.geometry.meshes[0].vertices,
         interpolated
     );
-    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    assert_eq!(editor.document().unwrap().history_lengths(), (1, 1));
     Ok(())
 }
 

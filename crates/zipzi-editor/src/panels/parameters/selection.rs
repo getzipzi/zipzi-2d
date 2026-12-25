@@ -25,6 +25,16 @@ pub(super) struct ParameterNavigation {
     highlighted: std::collections::BTreeSet<ObjectRef>,
 }
 
+impl ParameterNavigation {
+    pub(super) fn target(&self) -> Option<&ObjectRef> {
+        self.inspected.as_ref().or_else(|| {
+            self.highlighted
+                .iter()
+                .find(|o| o.kind == ObjectKind::Parameter)
+        })
+    }
+}
+
 impl ParametersPanel {
     fn row_cursor(&self, row: &ListRow) -> ParameterCursor {
         match row {
@@ -65,6 +75,12 @@ impl ParametersPanel {
                             .and_then(|i| i.object())
                             .filter(|r| {
                                 matches!(r.kind, ObjectKind::Parameter | ObjectKind::ParameterGroup)
+                            })
+                            .or_else(|| {
+                                // Selecting a mesh replaces inspection, but keeps its parameter tab active.
+                                editor
+                                    .active_parameter_axis()
+                                    .map(|axis| ObjectRef::new(ObjectKind::Parameter, axis))
                             })
                             .or_else(|| {
                                 editor
@@ -161,6 +177,15 @@ impl ParametersPanel {
                 }
                 Some(object) if self.animation => {
                     owner.editor.inspect_animation_resource(document, object)
+                }
+                Some(object)
+                    if object.kind == ObjectKind::Parameter
+                        && owner
+                            .editor
+                            .active_parameter_axis()
+                            .is_some_and(|axis| axis != object.id) =>
+                {
+                    owner.editor.open_character_axis(document, &object.id)
                 }
                 Some(object) if object.kind == ObjectKind::Parameter => owner
                     .editor

@@ -13,9 +13,10 @@ pub mod draw;
 pub mod geometry;
 pub mod gpu;
 pub mod mask_jobs;
-mod plan;
-mod polygon_clip;
-pub use polygon_clip::clip_render_geometry;
+mod material;
+pub use material::{Material, Materials, PlaybackMaterials};
+pub use zipzi_eval::model::RenderFrameView;
+pub use zipzi_eval::polygon_clip::clip_render_geometry;
 mod retained;
 pub use retained::RetainedScene;
 mod scene;
@@ -25,11 +26,10 @@ pub mod test_support;
 pub mod texture;
 mod validation;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use zipzi_core::types::Vec2;
+use zipzi_contract::model::Vec2;
 
-pub use plan::{build_plan, prepare_frame};
 pub use scene::{
     surface_layout, surface_layout_bounds, texture_runs, Bounds2, MaskId, MaskPlan, MeshId,
     MeshPlan, ScenePlan, TargetId, TargetItem, TargetPlan,
@@ -37,7 +37,7 @@ pub use scene::{
 pub use validation::validate_frame;
 
 /// Default attachment budget for render planning.
-pub const OFFSCREEN_BUDGET_BYTES: i64 = zipzi_core::OFFSCREEN_BUDGET_BYTES;
+pub const OFFSCREEN_BUDGET_BYTES: i64 = zipzi_contract::model::OFFSCREEN_BUDGET_BYTES;
 
 /// A 2D affine transform in target-space coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,84 +115,3 @@ impl TextureCatalog for HashMap<String, TextureInfo> {
         self.get(id).copied()
     }
 }
-
-/// Legacy pass-stream attachment key. New backends use logical `MaskId` and
-/// choose their own physical consumer instances and resolution policy.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct MaskKey {
-    sources: Vec<String>,
-    scale_bits: u64,
-    consumer: String,
-}
-
-impl MaskKey {
-    pub fn new(sources: &[String], scale: f64, consumer: &str) -> Self {
-        Self {
-            sources: sources.to_vec(),
-            scale_bits: scale.to_bits(),
-            consumer: consumer.to_owned(),
-        }
-    }
-}
-
-/// One drawable submission in a prepared pass stream.
-///
-/// IDs borrow the evaluated frame so preparing a frame does not duplicate the
-/// model's strings on the hot path. A backend may resolve the IDs against its
-/// own resource cache while executing the stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DrawItem<'a> {
-    pub drawable_id: &'a str,
-    pub texture_id: &'a str,
-}
-
-/// Compatibility operations in legacy scene-assembly order, not GPU execution order.
-///
-/// `Offscreen` begins a target and `EndOffscreen` closes it. `Composite` is
-/// emitted immediately after `Offscreen`, before the target's child draws, so
-/// a backend can attach the target's texture to its parent before rendering
-/// nested content. `Mask` identifies the consumer viewport that must own the
-/// mask attachment before the following draw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RenderPass<'a> {
-    Main,
-    Offscreen {
-        id: &'a str,
-        parent: Option<&'a str>,
-    },
-    Mask {
-        target: &'a str,
-        consumer: Option<&'a str>,
-    },
-    Composite {
-        id: &'a str,
-        parent: Option<&'a str>,
-    },
-    Draw(DrawItem<'a>),
-    EndOffscreen {
-        id: &'a str,
-    },
-}
-
-/// The backend-neutral result of validating and preparing one frame.
-///
-/// IDs borrow from the submitted frame to avoid string duplication. Preparing
-/// this compatibility view still allocates containers; use `ScenePlan` for a
-/// persistent description without retaining a published frame.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PreparedFrame<'a> {
-    pub active_offscreens: HashSet<&'a str>,
-    pub mask_consumers: HashMap<String, String>,
-    /// Logical nodes that read the current destination before compositing.
-    ///
-    /// The name is deliberately backend-neutral: a host adapter may satisfy
-    /// this with `BackBufferCopy`, while a wgpu adapter may use a sampled
-    /// destination attachment or an explicit copy.
-    pub destination_reads: HashSet<&'a str>,
-    pub surface_size: Size2,
-    pub surface_transform: Affine2,
-    pub passes: Vec<RenderPass<'a>>,
-}
-
-/// Compatibility name for callers that only need the resource plan.
-pub type RenderPlan<'a> = PreparedFrame<'a>;

@@ -7,7 +7,8 @@ fn main() -> anyhow::Result<()> {
     for path in std::env::args().skip(1) {
         let document = Document::open(&Path::new(&path).canonicalize()?)?;
         let mut editor = Editor::from_document(document);
-        editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+        editor.enter_setup(editor.active_id().unwrap())?;
+        editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
         let binding = editor.primary_viewport_binding().unwrap();
         editor.set_canvas_metrics(ViewportMetrics {
             width: 1200.,

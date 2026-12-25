@@ -1,0 +1,237 @@
+//! Function-native document. The ZIP container, resources and publication path
+//! remain shared. This decoder has no dependency on legacy track/binding layouts.
+use super::DecodedState;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc};
+use zipzi_core::{
+    document::{
+        DisplayInfo, EditorState, HierarchyOrder, Model3Settings, MotionGroup, MotionRegistration,
+        PackageAttachment, PhysicsAsset, PoseAsset,
+    },
+    draw_order::DrawOrderGroup,
+    function::FunctionGraph,
+    skeleton::SkeletalRecords,
+    state::{
+        function_data::{Expression, MotionProperties, StaticGlue, StaticOffscreen},
+        DocumentState, FunctionData, OwnedDocument,
+    },
+    ImageAsset, Mesh, ModelSetup, Part, Status, Transform,
+};
+
+mod stages;
+
+#[derive(Serialize, Deserialize)]
+enum TextureOrigin {
+    #[serde(rename = "top_left")]
+    TopLeft,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Project {
+    #[serde(flatten, skip_serializing)]
+    extra: BTreeMap<String, serde::de::IgnoredAny>,
+    format: String,
+    format_version: u64,
+    texture_origin: TextureOrigin,
+    document: stages::Staged,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Document<
+    E = Expression,
+    P = Arc<PoseAsset>,
+    H = Arc<PhysicsAsset>,
+    S = SkeletalRecords,
+    M = Model3Settings,
+    I = EditorState,
+> {
+    #[serde(flatten, skip_serializing)]
+    extra: BTreeMap<String, serde::de::IgnoredAny>,
+    id: String,
+    setup: ModelSetup,
+    assets: Vec<ImageAsset>,
+    scene: Scene<S>,
+    function_graph: FunctionGraph,
+    function_catalog: zipzi_core::state::function_data::FunctionCatalog,
+    character_instance: String,
+    motion_instances: Vec<String>,
+    motion_properties: BTreeMap<String, MotionProperties>,
+    expressions: Vec<E>,
+    motion_groups: Vec<MotionGroup>,
+    motion_roots: Vec<MotionRegistration>,
+    pose: Option<P>,
+    physics: Option<H>,
+    display_info: DisplayInfo,
+    hierarchy_order: HierarchyOrder,
+    editor_state: I,
+    missing_attachments: Vec<String>,
+    model3_settings: M,
+    package_attachments: Vec<PackageAttachment>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scene<S = SkeletalRecords> {
+    parts: Vec<Part>,
+    transforms: Vec<Transform>,
+    meshes: Vec<Mesh>,
+    skeletal: S,
+    draw_order_groups: Option<Vec<DrawOrderGroup>>,
+    glues: Vec<StaticGlue>,
+    offscreens: Vec<StaticOffscreen>,
+}
+
+fn invalid(error: serde_json::Error) -> Status {
+    Status::error("INVALID_PROJECT", error.to_string())
+}
+
+pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
+    let mut data = state.function_data()?;
+    let parts: Vec<_> = state
+        .part_order()
+        .iter()
+        .map(|id| state.part(id).unwrap().clone())
+        .collect();
+    let transforms: Vec<_> = state
+        .transform_order()
+        .iter()
+        .map(|id| state.transform(id).unwrap().clone())
+        .collect();
+    let meshes: Vec<_> = state
+        .mesh_order()
+        .iter()
+        .map(|id| state.mesh(id).unwrap().clone())
+        .collect();
+    data.validate_scene(&meshes, &parts, &transforms, state.rig())?;
+    let mut skeletal = state.skeletal_records();
+    zipzi_core::function::bind_slider_calls(
+        &mut data.function_graph,
+        &skeletal.skeletal_constraints,
+    )?;
+    for c in &mut skeletal.skeletal_constraints {
+        if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Slider { .. }) {
+            c.target = zipzi_core::function::slider_instance(&c.id);
+        }
+    }
+    let scene = Scene {
+        meshes,
+        parts,
+        transforms,
+        skeletal,
+        draw_order_groups: state.draw_order_groups().clone(),
+        glues: data.glues,
+        offscreens: data.offscreens,
+    };
+    let document = Document {
+        extra: Default::default(),
+        id: state.id().into(),
+        setup: state.setup(),
+        assets,
+        scene,
+        function_graph: data.function_graph,
+        function_catalog: data.catalog,
+        character_instance: data.character_instance,
+        motion_instances: data.motion_instances,
+        motion_properties: data.motion_properties,
+        expressions: data.expressions,
+        motion_groups: state.motion_groups().clone(),
+        motion_roots: state.motion_roots().clone(),
+        pose: state.pose().clone(),
+        physics: state.physics().clone(),
+        display_info: state.display_info().clone(),
+        hierarchy_order: state.hierarchy_order().clone(),
+        editor_state: state.editor_state().clone(),
+        missing_attachments: state.missing_attachments().clone(),
+        model3_settings: state.model3_settings().clone(),
+        package_attachments: state.package_attachments().clone(),
+    };
+    let mut bytes = serde_json::to_vec(&Project {
+        extra: Default::default(),
+        format: "zipzi-project".into(),
+        format_version: super::CURRENT_DOCUMENT_VERSION,
+        texture_origin: TextureOrigin::TopLeft,
+        document: stages::encode(document, state)?,
+    })
+    .map_err(invalid)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// The common header parser checked syntax, duplicate keys, format and version.
+pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
+    let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
+    let (mut doc, stages) = stages::decode(root.document)?;
+    zipzi_core::function::restore_slider_calls(
+        &mut doc.function_graph,
+        &doc.motion_instances,
+        &mut doc.scene.skeletal.skeletal_constraints,
+    )?;
+    if doc.extra.keys().any(|field| {
+        matches!(
+            field.as_str(),
+            "parameters"
+                | "bindings"
+                | "scene_bindings"
+                | "blend_bindings"
+                | "blend_key_tables"
+                | "blend_constraints"
+                | "offscreens"
+                | "glues"
+                | "motions"
+                | "animation_assets"
+                | "rig"
+                | "attachments"
+                | "meshes"
+                | "parts"
+                | "transforms"
+        )
+    }) {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Legacy records are not allowed in a Function document",
+        ));
+    }
+    if !root.extra.is_empty() || !doc.extra.is_empty() {
+        return Err(Status::error(
+            "UNSUPPORTED_VERSION",
+            "Unrecognized project fields",
+        ));
+    }
+    let functions = FunctionData {
+        function_graph: doc.function_graph,
+        catalog: doc.function_catalog,
+        character_instance: doc.character_instance,
+        motion_instances: doc.motion_instances,
+        motion_properties: doc.motion_properties,
+        expressions: doc.expressions,
+        glues: doc.scene.glues,
+        offscreens: doc.scene.offscreens,
+    };
+    let model = OwnedDocument {
+        id: doc.id,
+        setup: doc.setup,
+        assets: super::state_decode::asset_records(&doc.assets)?,
+        parts: doc.scene.parts,
+        transforms: doc.scene.transforms,
+        meshes: doc.scene.meshes,
+        skeletal: doc.scene.skeletal,
+        draw_order_groups: doc.scene.draw_order_groups,
+        motion_groups: doc.motion_groups,
+        motion_roots: doc.motion_roots,
+        pose: doc.pose,
+        physics: doc.physics,
+        display_info: doc.display_info,
+        hierarchy_order: doc.hierarchy_order,
+        editor_state: doc.editor_state,
+        missing_attachments: doc.missing_attachments,
+        model3_settings: doc.model3_settings,
+        package_attachments: doc.package_attachments,
+        ..Default::default()
+    };
+    Ok(DecodedState {
+        model,
+        images: doc.assets,
+        functions: Some((functions, stages)),
+        version: root.format_version,
+    })
+}

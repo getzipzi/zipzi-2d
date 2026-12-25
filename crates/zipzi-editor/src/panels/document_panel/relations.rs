@@ -1,16 +1,50 @@
 //! Compact relation rows and the shared inspector identity header.
+mod tree;
 use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, Sizable,
-    button::{Button, ButtonRounded, ButtonVariants},
+    button::{Button, ButtonVariants},
     tooltip::Tooltip,
 };
+use std::collections::HashSet;
 use zipzi_editor_core::Document;
+use zipzi_editor_core::{
+    AssetHost, ReferenceIndex, ReferenceNode as Node, ReferenceRole, ReferenceRow,
+};
 
-#[derive(Default)]
+use crate::panels::toolbar::{PanelToolbar, PanelToolbarSearch};
+use gpui_kit::component::{
+    Selectable,
+    input::{InputEvent, InputState},
+};
+
 pub(super) struct RelationsPanel {
-    pub(super) indirect: bool,
+    collapsed: [bool; 2],
+    expanded: HashSet<(bool, Vec<Node>)>,
+    target: Option<(DocumentId, Node)>,
+    pin: Option<(DocumentId, Node)>,
+    search: Entity<InputState>,
+    _events: Subscription,
+}
+impl RelationsPanel {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<DocumentPanel>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx));
+        let events = cx.subscribe(&search, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.scroll.scroll_to_item(0);
+                cx.notify();
+            }
+        });
+        Self {
+            collapsed: [false; 2],
+            expanded: Default::default(),
+            target: None,
+            pin: None,
+            search,
+            _events: events,
+        }
+    }
 }
 
 impl DocumentPanel {
@@ -37,27 +71,72 @@ impl DocumentPanel {
             .upgrade()
             .and_then(|owner| owner.read(cx).editor.active_inspection())
             .and_then(|inspection| inspection.object());
-        let Some(inspected) = inspected.as_ref() else {
-            return root
-                .child(
-                    div()
-                        .p(compact::rem(compact::PADDING))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("editor.choose_object")),
-                )
-                .into_any_element();
-        };
-        if self.location.as_ref() == Some(&(document, inspected.clone())) {
+        let refs = doc.references();
+        let state = self.content.relations();
+        if state
+            .pin
+            .as_ref()
+            .is_some_and(|(d, node)| *d != document || !refs.valid(node))
+        {
+            state.pin = None;
+        }
+        let pinned = state.pin.is_some();
+        let active = self
+            .owner
+            .upgrade()
+            .and_then(|o| o.read(cx).editor.active_asset());
+        let selected =
+            state
+                .pin
+                .as_ref()
+                .map(|(_, node)| node.clone())
+                .or_else(|| match inspected {
+                    Some(o) if o.kind != ObjectKind::Document => Some(Node::Object(o)),
+                    other => active
+                        .as_ref()
+                        .map(Node::from)
+                        .or_else(|| other.map(Node::Object)),
+                });
+        let target = selected.clone().map(|n| (document, n));
+        if state.target != target || self.location.is_some() {
+            state.target = target;
+            state.expanded.clear();
             self.scroll.scroll_to_item(0);
             self.location = None;
-        } else if self
-            .location
-            .as_ref()
-            .is_some_and(|(id, _)| *id != document)
-        {
-            self.location = None;
         }
-        let index = doc.object_index();
+        let Some(subject) = selected else {
+            return root
+                .child(div().p_2().child(t!("editor.choose_object")))
+                .into_any_element();
+        };
+        let selected = subject.clone();
+        let search = state.search.read(cx).value().trim().to_lowercase();
+        let toolbar = PanelToolbar::new("relations-tools")
+            .search(
+                PanelToolbarSearch::new(&state.search)
+                    .id("relations-search")
+                    .label(t!("timeline.search").into_owned()),
+            )
+            .trailing_control(
+                compact::header_button(Button::new("relations-pin"))
+                    .icon(if pinned {
+                        IconName::Lock
+                    } else {
+                        IconName::LockOpen
+                    })
+                    .selected(pinned)
+                    .toggled(pinned)
+                    .tooltip(if pinned {
+                        t!("editor.unlock_inspection")
+                    } else {
+                        t!("editor.lock_inspection")
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let state = this.content.relations();
+                        state.pin = (!pinned).then(|| (document, selected.clone()));
+                        cx.notify();
+                    })),
+            );
         let mut rows = div()
             .id("Relations-body")
             .test_support()
@@ -67,78 +146,83 @@ impl DocumentPanel {
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
         for incoming in [false, true] {
-            let relations: Vec<_> = if incoming {
-                index.incoming(inspected).collect()
+            let direction = if incoming { "in" } else { "out" };
+            let name = if incoming {
+                t!("editor.asset_incoming")
             } else {
-                index.outgoing(inspected).collect()
+                t!("editor.asset_outgoing")
             };
-            for relation in relations {
-                let target = if incoming {
-                    &relation.source
-                } else {
-                    &relation.target
-                };
-                rows = rows.child(self.relation_row(
-                    doc,
-                    target,
-                    relation.kind.label(incoming).into(),
-                    &relation.detail,
-                    document,
-                    cx,
-                ));
+            let collapsed = self.content.relations().collapsed[incoming as usize];
+            let mut items = Vec::new();
+            self.branch(
+                doc,
+                &refs,
+                &subject,
+                incoming,
+                &mut vec![subject.clone()],
+                direction,
+                &search,
+                &mut items,
+                cx,
+            );
+            let n = items.iter().filter(|(depth, _)| *depth == 0).count();
+            rows = rows.child(
+                div()
+                    .id(SharedString::from(format!("relations-{direction}")))
+                    .test_support()
+                    .role(Role::Button)
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_1()
+                    .h(compact::rem(compact::ROW))
+                    .w_full()
+                    .cursor_pointer()
+                    .bg(cx.theme().muted)
+                    .hover(|s| s.bg(cx.theme().muted_foreground.opacity(0.15)))
+                    .child(
+                        Icon::new(if collapsed {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .xsmall(),
+                    )
+                    .child(div().flex_1().child(name))
+                    .child(
+                        div()
+                            .pr_1()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(n.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.content.relations().collapsed[incoming as usize] = !collapsed;
+                        cx.notify()
+                    })),
+            );
+            if !collapsed {
+                rows = rows.children(items.into_iter().map(|(_, row)| row));
             }
         }
-        let paths = index.influences_for(inspected);
-        let influences = format!("{} · {}", t!("editor.indirect_influences"), paths.len());
-        rows = rows.child(
-            Button::new("relations-indirect-toggle")
-                .rounded(ButtonRounded::None)
-                .ghost()
-                .xsmall()
-                .h(compact::rem(compact::ROW))
-                .w_full()
-                .px(compact::rem(compact::PADDING))
-                .justify_start()
-                .accessibility_label(influences.clone())
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(compact::rem(compact::PADDING))
-                        .child(
-                            Icon::new(if self.content.relations().indirect {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .xsmall(),
-                        )
-                        .child(div().min_w_0().truncate().child(influences)),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let state = this.content.relations();
-                    state.indirect = !state.indirect;
-                    cx.notify();
-                })),
-        );
-        if self.content.relations().indirect {
-            for path in paths {
-                for (i, target) in path.path.iter().enumerate() {
-                    rows = rows.child(self.relation_row(
-                        doc,
-                        target,
-                        format!("{} →", i + 1),
-                        "",
-                        document,
-                        cx,
-                    ));
-                }
-            }
+        if refs.assets.query_failed() {
+            rows = rows.child(t!("editor.asset_failed"));
         }
-        let title = crate::ui::object_identity::render("relations", doc, inspected, cx);
-        root.child(self.metadata_menu(title, document, inspected, cx))
+        let title = match &subject {
+            Node::Object(o) => self.metadata_menu(
+                crate::ui::object_identity::render("relations", doc, o, cx),
+                document,
+                o,
+                cx,
+            ),
+            _ => div()
+                .id("relations-asset")
+                .test_support()
+                .px_2()
+                .child(refs.name(&subject))
+                .into_any_element(),
+        };
+        root.child(toolbar)
+            .child(title)
             .child(compact::scroll_frame(rows, &self.scroll))
             .into_any_element()
     }
@@ -162,102 +246,5 @@ impl DocumentPanel {
                 .into_any_element();
         }
         element
-    }
-
-    fn relation_row(
-        &mut self,
-        doc: &Document,
-        target: &ObjectRef,
-        label: String,
-        detail: &str,
-        document: DocumentId,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let index = doc.object_index();
-        let name = index.name(target).to_owned();
-        let kind = (crate::properties::provider(target.kind).type_name)(doc, target);
-        let info = index.get(target);
-        let diagnostic = info.and_then(|info| info.diagnostic.as_ref());
-        let disabled = info.is_some_and(|info| info.enabled == Some(false));
-        let mut tooltip = format!("{label}: {name} · {kind}");
-        for text in [
-            Some(detail),
-            disabled
-                .then(|| t!("editor.object_disabled").into_owned())
-                .as_deref(),
-            diagnostic.map(String::as_str),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|text| !text.is_empty())
-        {
-            tooltip.push('\n');
-            tooltip.push_str(text);
-        }
-        let navigate = target.clone();
-        self.row_sequence += 1;
-        let element = div()
-            .id(SharedString::from(format!(
-                "relation-row-{}",
-                self.row_sequence
-            )))
-            .rounded_none()
-            .test_support()
-            .w_full()
-            .h(compact::rem(compact::ROW))
-            .min_w_0()
-            .px(compact::rem(compact::PADDING))
-            .flex()
-            .items_center()
-            .gap(compact::rem(compact::PADDING))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .hover(|style| style.bg(cx.theme().muted))
-            .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-            .child(
-                div()
-                    .w(compact::rem(110.))
-                    .flex_shrink_0()
-                    .truncate()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(disabled, |name| {
-                        name.text_color(cx.theme().muted_foreground)
-                    })
-                    .child(name),
-            )
-            .child(
-                div()
-                    .max_w(compact::rem(80.))
-                    .flex_shrink_0()
-                    .truncate()
-                    .text_size(compact::rem(compact::CAPTION))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(kind),
-            )
-            .when(diagnostic.is_some(), |row| {
-                row.child(
-                    Icon::new(IconName::TriangleAlert)
-                        .xsmall()
-                        .text_color(cx.theme().yellow),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.run(
-                    document,
-                    EditorCommand::Navigate(navigate.clone()),
-                    window,
-                    cx,
-                )
-            }))
-            .into_any_element();
-        self.metadata_menu(element, document, target, cx)
     }
 }

@@ -1,9 +1,10 @@
-use super::super::{document_fixture, setup_with_document};
+use super::super::{document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, TestAppContext, point, px,
+    InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, TestAppContext, point, px,
 };
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     AnimationEvaluator, CommandId, PaletteProjection, SceneObjectType, ViewportInteractionKind,
 };
@@ -11,14 +12,14 @@ use zipzi_editor_core::{
 use super::super::canvas::common::present_motion;
 
 #[gpui_kit::test]
-fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestAppContext) {
+fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use gpui_kit::RelativeMouseMoveEvent;
     use zipzi_core::skeleton::BoneChannel;
     use zipzi_editor_core::{AnimationPreviewEffects, EditorCommand, PanelKind, TimelineChannelId};
 
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_with_document(cx, document, assets);
     let bone = h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         let plan = view
@@ -40,63 +41,60 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
             .bone_order()[0]
             .clone()
     });
-    let channel = TimelineChannelId::Bone {
-        bone_id: bone.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: bone.clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let value = |view: &crate::EditorView| view.editor.motion_field_value(&channel).unwrap();
     let mut evaluator = AnimationEvaluator::default();
-    let (origin, baseline, history) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.click(("animation-motion", 0usize), cx);
-            let document = h.view.update(cx, |view, cx| {
-                view.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::BoneTree, None, window, cx);
-                view.redraw(cx);
-                view.editor.active_id().unwrap()
-            });
-            window.render_frame(cx);
-            window.click(format!("bone-label-{bone}"), cx);
-            window.render_frame(cx);
-            super::super::properties::reveal(window, "motion-key-rotation", cx);
-            window.click("motion-key-rotation", cx);
-            h.view.update(cx, |view, cx| {
-                view.editor.seek_timeline(document, 0.5).unwrap();
-                present_motion(view, cx, &mut evaluator);
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            super::super::properties::reveal(window, "property-input-rotation", cx);
-            let origin = window
-                .within("property-input-rotation")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            let view = h.view.read(cx);
-            assert_eq!(
-                view.editor.animation().unwrap().preview_effects(),
-                AnimationPreviewEffects {
-                    expressions: true,
-                    motion_fades: true,
-                    physics: true
-                }
-            );
-            assert_eq!(view.editor.motion_field_key_at_head(&channel), Some(false));
-            (
-                origin,
-                value(view),
-                view.editor.document().unwrap().history_lengths(),
-            )
-        })
-        .unwrap();
+    let (origin, baseline, history) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.click(("animation-motion", 0usize), cx);
+        let document = h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, window, cx);
+            view.redraw(cx);
+            view.editor.active_id().unwrap()
+        });
+        window.render_frame(cx);
+        window.click(format!("bone-label-{bone}"), cx);
+        window.render_frame(cx);
+        super::super::properties::reveal(window, "motion-key-rotation", cx);
+        window.click("motion-key-rotation", cx);
+        h.view.update(cx, |view, cx| {
+            view.editor.seek_timeline(document, 0.5).unwrap();
+            present_motion(view, cx, &mut evaluator);
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        super::super::properties::reveal(window, "property-input-rotation", cx);
+        let origin = window
+            .within("property-input-rotation")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.animation().unwrap().preview_effects(),
+            AnimationPreviewEffects {
+                expressions: false,
+                motion_fades: false,
+                physics: false
+            }
+        );
+        assert_eq!(view.editor.motion_field_key_at_head(&channel), Some(false));
+        (
+            origin,
+            value(view),
+            view.editor.document().unwrap().history_lengths(),
+        )
+    });
 
     for commit in [false, true] {
-        cx.update_window(h.window, |_, window, cx| press(window, origin, cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| press(window, origin, cx));
         assert!(
             h.view
                 .read_with(cx, |view, _| view.editor.timeline_edit().is_none())
@@ -104,7 +102,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
         let mut previous = baseline;
         let mut rows = None;
         for dx in [16., 32.] {
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 if dx == 16. {
                     slide(window, origin + point(px(dx), px(0.)), false, cx);
                 } else {
@@ -118,8 +116,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
                         cx,
                     );
                 }
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             previous = h.view.update(cx, |view, cx| {
                 let candidate = view.editor.timeline_edit().unwrap().identity;
@@ -156,14 +153,13 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
                 value
             });
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if !commit {
                 window.press("escape", cx);
             }
             release(window, origin + point(px(16.), px(0.)), cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.update(cx, |view, cx| {
             assert!(view.editor.timeline_edit().is_none());
@@ -186,7 +182,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext) {
+fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use gpui_kit::Focusable as _;
     use zipzi_editor_core::{
@@ -196,7 +192,9 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
     let parameter_name = doc.parameters()[0].name.clone();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
     let row = TimelineRowId::Channel(channel.clone());
     let (expression, entry) = doc
         .expression_resources()
@@ -211,106 +209,96 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
             )
         })
         .unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     let raw_value = |view: &crate::EditorView| {
         let projection = view.editor.timeline_projection().unwrap();
         let time = f64::from(view.editor.animation().unwrap().edit_time);
         projection.raw_value(&channel, None, time).unwrap()
     };
-    let (baseline, origin, timeline, number, history) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.click(("animation-motion", 0usize), cx);
-            let baseline = h.view.update(cx, |view, cx| {
-                let document = view.editor.active_id().unwrap();
-                view.editor
-                    .select_expression(document, expression.clone())
-                    .unwrap();
-                view.editor.seek_timeline(document, 0.5).unwrap();
-                present_motion(view, cx, &mut evaluator);
-                view.redraw(cx);
-                raw_value(view)
-            });
-            window.render_frame(cx);
-            window.click("timeline-add-expression-entry", cx);
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .expression_definition(&expression)
-                    .unwrap()
-                    .entries
-                    .len(),
-                1
-            );
-            let value = format!("timeline-number-RowValue({row:?})");
-            let origin = window.within("timeline-rows").find(value).bounds().center();
-            let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.clone();
-            assert_eq!(
-                timeline.read(cx).expression_row_name(&entry),
-                parameter_name
-            );
-            let number = timeline.read(cx).expression_number(&entry);
-            window.click(format!("timeline-expression-value-{entry}"), cx);
-            let input = timeline.read(cx).expression_input(&entry);
-            assert!(!input.read(cx).focus_handle(cx).is_focused(window));
-            let shown: f32 = timeline.read(cx).row_value_text(&row, cx).parse().unwrap();
-            assert_eq!(shown, baseline);
-            let history = h.view.read(cx).editor.document().unwrap().history_lengths();
-            (baseline, origin, timeline, number, history)
-        })
-        .unwrap();
+    let (baseline, origin, timeline, history) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.click(("animation-motion", 0usize), cx);
+        let baseline = h.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor
+                .select_expression(document, expression.clone())
+                .unwrap();
+            view.editor.seek_timeline(document, 0.5).unwrap();
+            present_motion(view, cx, &mut evaluator);
+            view.redraw(cx);
+            raw_value(view)
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("timeline-add-expression-entry").is_none());
+        assert!(
+            window
+                .try_find(format!("timeline-expression-value-{entry}"))
+                .is_none()
+        );
+        assert_eq!(
+            h.document(cx)
+                .expression_definition(&expression)
+                .unwrap()
+                .entries
+                .len(),
+            1
+        );
+        let value = format!("timeline-number-RowValue({row:?})");
+        let origin = window.within("timeline-rows").find(value).bounds().center();
+        let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.clone();
+        let shown: f32 = timeline.read(cx).row_value_text(&row, cx).parse().unwrap();
+        assert_eq!(shown, baseline);
+        let history = h.document(cx).history_lengths();
+        (baseline, origin, timeline, history)
+    });
     for commit in [false, true] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             press(window, origin, cx);
-        })
-        .unwrap();
+        });
         let mut previous = baseline;
         for dx in [8., 16.] {
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 slide(window, origin + point(px(dx), px(0.)), false, cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            previous = cx
-                .update_window(h.window, |_, window, cx| {
-                    let raw = h.view.update(cx, |view, cx| {
-                        assert!(view.editor.timeline_edit().is_some());
-                        assert_eq!(view.editor.document().unwrap().history_lengths(), history);
-                        assert_eq!(
-                            view.editor.animation().unwrap().preview_mode,
-                            AnimationPreviewMode::Result
-                        );
-                        let raw = raw_value(view);
-                        present_motion(view, cx, &mut evaluator);
-                        let presented = view.displayed_animation().unwrap().parameters[&parameter];
-                        assert!((raw + 0.3 - presented).abs() < 1e-4);
-                        raw
-                    });
-                    assert!(raw > previous);
-                    window.render_frame(cx);
-                    let shown = timeline.read(cx).row_display_value(&row, cx);
-                    assert!(
-                        (shown - f64::from(raw)).abs() < 1e-4,
-                        "row {shown}, motion {raw}"
+            previous = h.in_window(cx, |window, cx| {
+                let raw = h.view.update(cx, |view, cx| {
+                    assert!(view.editor.timeline_edit().is_some());
+                    assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+                    assert_eq!(
+                        view.editor.animation().unwrap().preview_mode,
+                        AnimationPreviewMode::Editing
                     );
+                    let raw = raw_value(view);
+                    present_motion(view, cx, &mut evaluator);
+                    let presented = view.displayed_animation().unwrap().parameters[&parameter];
+                    assert!((raw + 0.3 - presented).abs() < 1e-4);
                     raw
-                })
-                .unwrap();
+                });
+                assert!(raw > previous);
+                window.render_frame(cx);
+                let field = window.within(format!("timeline-number-RowValue({row:?})"));
+                let surface = field.find("slide-number-surface");
+                assert_eq!(surface.bounds().center(), origin);
+                assert_eq!(surface.value().unwrap().split_once('.').unwrap().1.len(), 1);
+                let shown = timeline.read(cx).row_display_value(&row, cx);
+                assert!(
+                    (shown - f64::from(raw)).abs() < 1e-4,
+                    "row {shown}, motion {raw}"
+                );
+                raw
+            });
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if !commit {
                 window.press("escape", cx);
             }
             release(window, origin + point(px(16.), px(0.)), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             let view = h.view.read(cx);
             assert!(view.editor.timeline_edit().is_none());
             if commit {
@@ -324,30 +312,31 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
                 assert!((raw_value(view) - baseline).abs() < 1e-4);
             }
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor.execute(EditorCommand::Undo).unwrap();
             assert!((raw_value(view) - baseline).abs() < 1e-4);
             view.redraw(cx);
         });
         window.render_frame(cx);
-        let marker = point(
-            window.find("timeline-graph").bounds().left() + px(2.),
-            window
-                .find(format!("timeline-expression-row-{entry}"))
-                .bounds()
-                .center()
-                .y,
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .open_expression(v.editor.active_id().unwrap(), &expression)
+                .unwrap();
+            v.redraw(cx);
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("timeline-graph").is_none());
+        assert_eq!(
+            timeline.read(cx).expression_row_name(&entry),
+            parameter_name
         );
-        press(window, marker, cx);
-        release(window, marker, cx);
+        window.click(format!("expression-name-{entry}"), cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
-        assert_eq!(editor.animation().unwrap().edit_time, 0.);
-        assert_eq!(timeline.read(cx).expression_number(&entry), number);
+        assert_eq!(editor.animation().unwrap().edit_time, 0.5);
         assert_eq!(
             editor.active_inspection().unwrap().object().unwrap().id,
             entry
@@ -360,26 +349,26 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
             input.replace_all("0.45", window, cx);
         });
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        let value = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .expression_entry(&entry)
-            .unwrap()
-            .1
-            .value;
+    h.in_window(cx, |window, cx| {
+        let value = h.document(cx).expression_entry(&entry).unwrap().1.value;
         assert_eq!(value, 0.45, "{:?}", h.view.read(cx).feedback.error);
         window.click("timeline-add-expression-entry", cx);
-    })
-    .unwrap();
+        window.render_frame(cx);
+        assert!(window.find("expression-add-dialog").visible());
+        assert_eq!(
+            h.document(cx)
+                .expression_definition(&expression)
+                .unwrap()
+                .entries
+                .len(),
+            1
+        );
+        window.press("enter", cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, _, cx| {
+    h.in_window(cx, |_, cx| {
         let editor = &h.view.read(cx).editor;
         assert_eq!(
             editor
@@ -391,12 +380,11 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
                 .len(),
             2
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppContext) {
+fn function_editor_expression_drag(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use std::{cell::Cell, rc::Rc, sync::Arc};
     use zipzi_editor_core::EditorCommand;
@@ -413,62 +401,61 @@ fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppCo
     let entry = doc.expression_definition(&expression).unwrap().entries[0]
         .id
         .clone();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::super::setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
-    let (origin, control) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.click(("animation-motion", 0usize), cx);
-            h.view.update(cx, |view, cx| {
-                let document = view.editor.active_id().unwrap();
-                view.editor.select_expression(document, expression).unwrap();
-                present_motion(view, cx, &mut evaluator);
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            let origin = window
-                .find(format!("timeline-expression-value-{entry}"))
-                .bounds()
-                .center();
-            let view = h.view.read(cx);
-            let control = view
-                .dock
-                .as_ref()
-                .unwrap()
-                .timeline
-                .read(cx)
-                .expression_number(&entry);
-            (origin, control)
-        })
-        .unwrap();
+    let (origin, control) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.click(("animation-motion", 0usize), cx);
+        h.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor
+                .select_expression(document, expression.clone())
+                .unwrap();
+            view.editor.open_expression(document, &expression).unwrap();
+            present_motion(view, cx, &mut evaluator);
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        let origin = window
+            .find(format!("timeline-expression-value-{entry}"))
+            .bounds()
+            .center();
+        let view = h.view.read(cx);
+        let control = view
+            .dock
+            .as_ref()
+            .unwrap()
+            .timeline
+            .read(cx)
+            .expression_number(&entry);
+        (origin, control)
+    });
     let notifications = Rc::new(Cell::new(0));
     let observed = notifications.clone();
     let _observer =
         cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
-    for outcome in ["escape", "deactivate", "release", "seek"] {
+    for outcome in ["escape", "deactivate", "release", "switch"] {
         let (projection, history) = h.view.read_with(cx, |view, _| {
             (
                 view.editor.timeline_projection().unwrap(),
                 view.editor.document().unwrap().history_lengths(),
             )
         });
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.activate_window();
             press(window, origin, cx);
-        })
-        .unwrap();
+        });
         assert!(!h.view.read_with(cx, |view, _| {
             view.editor.document().unwrap().has_pending_edit()
         }));
         let before_notifications = notifications.get();
         for (delta, value) in [(8., 0.31_f32), (16., 0.32)] {
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 slide(window, origin + point(px(delta), px(0.)), false, cx)
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 h.view.update(cx, |view, cx| {
                     let doc = view.editor.document().unwrap();
                     assert!(doc.has_pending_edit());
@@ -483,30 +470,32 @@ fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppCo
                     assert!((presented - value).abs() < 1e-5);
                 });
                 window.render_frame(cx);
+                let field = window.within(format!("timeline-expression-value-{entry}"));
+                let surface = field.find("slide-number-surface");
+                assert_eq!(surface.bounds().center(), origin);
+                assert_eq!(surface.value(), Some("0.3"));
                 assert!((control.read(cx).benchmark_value() - f64::from(value)).abs() < 1e-5);
-            })
-            .unwrap();
+            });
         }
         assert_eq!(notifications.get(), before_notifications);
         if outcome == "deactivate" {
             gpui_kit::VisualTestContext::from_window(h.window, cx).deactivate_window();
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             match outcome {
                 "escape" => window.press("escape", cx),
-                "seek" => h.view.update(cx, |view, cx| {
+                "switch" => h.view.update(cx, |view, cx| {
                     let document = view.editor.active_id().unwrap();
-                    view.editor.seek_timeline(document, 0.5).unwrap();
+                    view.editor.enter_setup(document).unwrap();
                     view.redraw(cx);
                 }),
                 _ => {}
             }
             window.render_frame(cx);
             release(window, origin + point(px(16.), px(0.)), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 let doc = view.editor.document().unwrap();
                 assert!(!doc.has_pending_edit());
@@ -532,8 +521,7 @@ fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppCo
                 }
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -542,7 +530,9 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
     use zipzi_editor_core::{TimelineChannelId, TimelineDisplayMode, TimelineRowId};
     cx.update(|cx| cx.set_reduce_motion(true));
     let (doc, assets) = document_fixture::animation_document().unwrap();
-    let channel = TimelineChannelId::Parameter(doc.parameters()[0].id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: doc.parameters()[0].id.clone(),
+    });
     let expression = doc
         .expression_resources()
         .iter()
@@ -550,13 +540,19 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
         .unwrap()
         .id
         .clone();
-    let h = setup_with_document(cx, doc, assets);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = setup_function_document(cx, doc, assets);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.click(("animation-motion", 0usize), cx);
         h.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             view.editor.select_expression(document, expression).unwrap();
+            view.editor
+                .set_animation_preview_mode(
+                    document,
+                    zipzi_editor_core::AnimationPreviewMode::Result,
+                )
+                .unwrap();
             view.editor
                 .update_timeline_view(document, |state| {
                     state.mode = TimelineDisplayMode::Curves;
@@ -568,8 +564,7 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, cx| {
         let timeline = view.dock.as_ref().unwrap().timeline.read(cx);
@@ -585,10 +580,9 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
             .unwrap();
         assert!((value - (raw + 0.3)).abs() < 1e-4);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         super::super::animation::toggle_preview_effect(window, "animation-preview-expressions", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, cx| {
         let state = view.editor.animation().unwrap();
@@ -604,9 +598,9 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
     use zipzi_editor_core::{ModelPoint, ObjectKind, PropertyValue, property::deformer};
 
     let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
-    let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = setup_function_document(cx, document, assets);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find("canvas-toolbar").is_some());
         assert!(window.try_find("animation-tool-options").is_none());
@@ -628,9 +622,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
             window.render_frame(cx);
             assert_eq!(window.find(button).checked(), Some(false));
             assert!(
-                h.view
-                    .read(cx)
-                    .editor
+                h.editor(cx)
                     .animation_object_overlay(identity)
                     .deformers
                     .iter()
@@ -639,16 +631,14 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
             window.click(button, cx);
             window.render_frame(cx);
             assert!(
-                h.view
-                    .read(cx)
-                    .editor
+                h.editor(cx)
                     .animation_object_overlay(identity)
                     .deformers
                     .iter()
                     .any(|d| d.kind == kind)
             );
         }
-        let history = h.view.read(cx).editor.document().unwrap().history_lengths();
+        let history = h.document(cx).history_lengths();
         // Hit the warp's left edge, then the rotation control just below the grid.
         for (position, id, kind, shown, hidden) in [
             (
@@ -678,7 +668,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
                 cx,
             );
             window.render_frame(cx);
-            let overlay = h.view.read(cx).editor.animation_object_overlay(identity);
+            let overlay = h.editor(cx).animation_object_overlay(identity);
             assert!(overlay.deformers.iter().any(|d| d.hovered));
             assert!(overlay.feedback.hovered_object_label.is_some());
             window.click_at(
@@ -727,7 +717,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         assert!(editor.current_viewport_interaction().is_none());
         window.press("secondary-a", cx);
         window.render_frame(cx);
-        let selected = h.view.read(cx).editor.workspace_selection();
+        let selected = h.editor(cx).workspace_selection();
         assert_eq!(selected.len(), 2);
         assert!(selected.contains(&rotation) && selected.contains(&warp));
         window.press("escape", cx);
@@ -741,19 +731,19 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         assert_eq!(editor.workspace_selection(), &[rotation]);
         assert!(editor.canvas_components().is_empty());
         assert_eq!(editor.document().unwrap().history_lengths(), history);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(true));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut TestAppContext) {
+fn function_editor_bone_handles(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_function_document(cx, document, assets);
     h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
+        view.editor.enter_setup(document).unwrap();
         let plan = view
             .editor
             .plan_scene_object_creation_in(
@@ -799,90 +789,81 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         }
         .to_platform_input()
     };
-    let (origin, shaft, row, history) = cx
-        .update_window(h.window, |_, window, cx| {
-            h.view.update(cx, |view, cx| {
-                view.run_command(CommandId::ApplySpineLayout, window, cx)
-            });
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.click(("animation-motion", 0usize), cx);
-            let mode =
-                |cx: &gpui_kit::App| h.view.read(cx).editor.animation().unwrap().preview_mode;
-            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Result);
-            window.render_frame(cx);
-            assert!(window.try_find("canvas-toolbar").is_some());
+    let (origin, shaft, row, history) = h.in_window(cx, |window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ApplySpineLayout, window, cx)
+        });
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        let mode = |cx: &gpui_kit::App| h.editor(cx).animation().unwrap().preview_mode;
+        assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
+        window.render_frame(cx);
+        assert!(window.try_find("canvas-toolbar").is_some());
 
-            let bone = h.view.update(cx, &mut present);
-            window.render_frame(cx);
-            let canvas = window.find("canvas-body").bounds().origin;
-            let origin = canvas + point(px(bone.origin.x), px(bone.origin.y));
-            let shaft = origin + point(px((bone.tip.x - bone.origin.x) * 0.6), px(0.));
-            // A joint click only selects. The rotation ring offers a fixed-size grip at any zoom.
-            window.dispatch_event(
-                MouseMoveEvent {
-                    position: shaft,
-                    ..Default::default()
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-            let view = h.view.read(cx);
-            let overlay = view
-                .editor
-                .animation_object_overlay(view.animation_frame().unwrap().state.viewport);
-            assert!(overlay.bones[0].hovered);
-            assert_eq!(
-                overlay.feedback.hovered_object_label.as_deref(),
-                Some("Forearm")
-            );
-            let before = view.editor.document().unwrap().history_lengths();
-            window.dispatch_event(press(origin), cx);
-            window.dispatch_event(release(origin), cx);
-            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Result);
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                before
-            );
-            let from = origin + point(px(24.), px(0.));
-            window.dispatch_event(press(from), cx);
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .current_viewport_interaction()
-                    .unwrap()
-                    .kind,
-                ViewportInteractionKind::Pose
-            );
-            window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
-            assert!(
-                h.view.read(cx).editor.timeline_edit().is_some(),
-                "move: {:?}",
-                h.view.read(cx).feedback.error
-            );
-            let editor = &h.view.read(cx).editor;
-            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
-            let properties = crate::properties::target(editor)
-                .unwrap()
-                .values(editor)
-                .unwrap();
-            let rotation = properties[&zipzi_editor_core::property::bone::ROTATION.key]
-                .number()
-                .unwrap();
-            assert!((rotation - 26.565).abs() < 0.002);
-            let id = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
-            let row = zipzi_editor_core::TimelineRowId::Channel(
-                zipzi_editor_core::TimelineChannelId::Bone {
-                    bone_id: id,
-                    channel: zipzi_core::skeleton::BoneChannel::Rotation,
-                },
-            );
-            let history = editor.document().unwrap().history_lengths();
-            (origin, shaft, row, history)
-        })
-        .unwrap();
+        let bone = h.view.update(cx, &mut present);
+        window.render_frame(cx);
+        let canvas = window.find("canvas-body").bounds().origin;
+        let origin = canvas + point(px(bone.origin.x), px(bone.origin.y));
+        let shaft = origin + point(px((bone.tip.x - bone.origin.x) * 0.6), px(0.));
+        // A joint click only selects. The rotation ring offers a fixed-size grip at any zoom.
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: shaft,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        let view = h.view.read(cx);
+        let overlay = view
+            .editor
+            .animation_object_overlay(view.animation_frame().unwrap().state.viewport);
+        assert!(overlay.bones[0].hovered);
+        assert_eq!(
+            overlay.feedback.hovered_object_label.as_deref(),
+            Some("Forearm")
+        );
+        let before = view.editor.document().unwrap().history_lengths();
+        window.dispatch_event(press(origin), cx);
+        window.dispatch_event(release(origin), cx);
+        assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
+        assert_eq!(h.document(cx).history_lengths(), before);
+        window.render_frame(cx);
+        super::super::properties::reveal(window, "property-input-rotation", cx);
+        let from = origin + point(px(24.), px(0.));
+        window.dispatch_event(press(from), cx);
+        assert_eq!(
+            h.editor(cx).current_viewport_interaction().unwrap().kind,
+            ViewportInteractionKind::Pose
+        );
+        window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
+        assert!(
+            h.editor(cx).timeline_edit().is_some(),
+            "move: {:?}",
+            h.view.read(cx).feedback.error
+        );
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
+        let properties = crate::properties::target(editor)
+            .unwrap()
+            .values(editor)
+            .unwrap();
+        let rotation = properties[&zipzi_editor_core::property::bone::ROTATION.key]
+            .number()
+            .unwrap();
+        assert!((rotation - 26.565).abs() < 0.002);
+        let id = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
+        let row = zipzi_editor_core::TimelineRowId::Channel(
+            zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                bone: id,
+                channel: zipzi_core::skeleton::BoneChannel::Rotation,
+            }),
+        );
+        let history = editor.document().unwrap().history_lengths();
+        (origin, shaft, row, history)
+    });
     // Finish the first key insertion and its deferred Timeline row reveal before
     // observing the value-only moves. Hold worker results for manual frame delivery.
     let (worker, _results) = crate::animation::AnimationWorker::start();
@@ -890,11 +871,9 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         view.presentation.animation_worker = Some(worker);
         present(view, cx);
     });
-    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.render_frame(cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
     let status_renders = h
         .view
         .read_with(cx, |view, cx| view.feedback.bar.read(cx).renders());
@@ -902,13 +881,11 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         .view
         .read_with(cx, |view, _| view.editor.timeline_edit().unwrap().identity);
     for (dx, dy) in [(24_f32, -24_f32), (12., -24.), (8., -24.)] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.dispatch_event(move_to(origin + point(px(dx), px(dy))), cx);
             h.view.update(cx, &mut present);
-        })
-        .unwrap();
-        cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
+        });
+        h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
         h.view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let expected = (-dy).atan2(dx).to_degrees();
@@ -949,20 +926,11 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_event(release(origin + point(px(0.), px(-24.))), cx);
-        assert!(h.view.read(cx).editor.timeline_edit().is_none());
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths()
-                .0,
-            history.0 + 1
-        );
-        let history = h.view.read(cx).editor.document().unwrap().history_lengths();
+        assert!(h.editor(cx).timeline_edit().is_none());
+        assert_eq!(h.document(cx).history_lengths().0, history.0 + 1);
+        let history = h.document(cx).history_lengths();
         let updated = h.view.update(cx, &mut present);
         assert!((updated.tip.x - updated.origin.x).abs() < 0.001);
         assert!(updated.tip.y < updated.origin.y);
@@ -971,7 +939,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         window.dispatch_event(press(origin + point(px(0.), px(-24.))), cx);
         window.dispatch_event(move_to(shaft), cx);
         assert!(
-            h.view.read(cx).editor.timeline_edit().is_some(),
+            h.editor(cx).timeline_edit().is_some(),
             "move: {:?}",
             h.view.read(cx).feedback.error
         );
@@ -1007,8 +975,33 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
             );
             v.redraw(cx);
         });
-    })
-    .unwrap();
+        window.render_frame(cx);
+        window.press("k", cx);
+        let view = h.view.read(cx);
+        let bone = view
+            .editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone_order()[0]
+            .clone();
+        for channel in zipzi_core::skeleton::BoneChannel::ALL {
+            let field = zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                bone: bone.clone(),
+                channel,
+            });
+            assert_eq!(
+                view.editor.motion_field_key_at_head(&field),
+                Some(true),
+                "{:?}",
+                view.feedback.error
+            );
+        }
+        assert_eq!(
+            view.editor.document().unwrap().history_lengths().0,
+            history.0
+        );
+    });
 }
 
 #[gpui_kit::test]
@@ -1019,7 +1012,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
         EditorCommand, ObjectKind, ObjectRef, PanelKind, TimelineChannelId, TimelineRowId,
     };
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_with_document(cx, document, assets);
     let bone = h.view.update(cx, |v, _| {
         let id = v.editor.active_id().unwrap();
         let plan = v
@@ -1039,88 +1032,75 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             .bone_order()[0]
             .clone()
     });
-    let channel = TimelineChannelId::Bone {
-        bone_id: bone.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: bone.clone(),
         channel: BoneChannel::Rotation,
-    };
+    });
     let row = TimelineRowId::Channel(channel.clone());
     let bone_label = format!("bone-label-{bone}");
-    let doc = cx
-        .update_window(h.window, |_, w, cx| {
-            h.view.update(cx, |view, cx| {
-                view.run_command(CommandId::ApplySpineLayout, w, cx)
-            });
-            w.click("workspace-animation", cx);
-            let doc = h.view.update(cx, |v, cx| {
-                let doc = v.editor.active_id().unwrap();
-                v.editor.create_timeline_motion(doc).unwrap();
-                v.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::BoneTree, None, w, cx);
-                v.redraw(cx);
-                doc
-            });
-            w.render_frame(cx);
-            w.click(bone_label.clone(), cx);
-            w.render_frame(cx);
-            let editor = &h.view.read(cx).editor;
-            assert_eq!(editor.workspace_selection()[0].kind, ObjectKind::Bone);
-            assert!(editor.timeline_projection().unwrap().rows.is_empty());
-            // Hide the Timeline before the first key. The model stays addressable by object and field.
-            h.view.update(cx, |v, cx| {
-                v.dock
-                    .as_ref()
-                    .unwrap()
-                    .toggle(PanelKind::AnimationTimeline, w, cx);
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
-            let length = w.find("property-input-length").bounds();
-            let rotation = w.find("property-input-rotation").bounds();
-            assert_eq!(rotation.left(), length.left());
-            assert_eq!(rotation.right(), length.right());
-            assert!(w.find("motion-key-rotation").bounds().right() <= rotation.left());
-            w.click("motion-key-rotation", cx);
-            w.render_frame(cx);
-            assert_eq!(
-                h.view.read(cx).editor.motion_field_key_at_head(&channel),
-                Some(true)
-            );
-            w.click("motion-key-rotation", cx);
-            w.render_frame(cx);
-            assert!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .timeline_projection()
-                    .unwrap()
-                    .rows
-                    .is_empty()
-            );
-            h.view.update(cx, |v, cx| {
-                v.editor.execute(EditorCommand::Undo).unwrap();
-                assert_eq!(v.editor.timeline_projection().unwrap().rows.len(), 2);
-                v.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::AnimationTimeline, None, w, cx);
-                v.editor.seek_timeline(doc, 0.4).unwrap();
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
+    let doc = h.in_window(cx, |w, cx| {
+        h.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ApplySpineLayout, w, cx)
+        });
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        let doc = h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, w, cx);
+            v.redraw(cx);
             doc
-        })
-        .unwrap();
-    cx.run_until_parked();
-    super::super::properties::show(&h, "motion-key-rotation", cx);
-    cx.update_window(h.window, |_, w, cx| {
+        });
+        w.render_frame(cx);
+        w.click(bone_label.clone(), cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.workspace_selection()[0].kind, ObjectKind::Bone);
+        assert!(editor.timeline_projection().unwrap().rows.is_empty());
+        // Hide the Timeline before the first key. The model stays addressable by object and field.
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .toggle(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let length = w.find("property-input-length").bounds();
+        super::super::properties::reveal(w, "motion-key-rotation", cx);
+        let rotation = w.find("property-input-rotation").bounds();
+        assert_eq!(rotation.left(), length.left());
+        assert_eq!(rotation.right(), length.right());
+        assert!(w.find("motion-key-rotation").bounds().right() <= rotation.left());
         w.click("motion-key-rotation", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).motion_field_key_at_head(&channel), Some(true));
+        w.click("motion-key-rotation", cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).timeline_projection().unwrap().rows.is_empty());
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_eq!(v.editor.timeline_projection().unwrap().rows.len(), 2);
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::FunctionEditor, None, w, cx);
+            v.editor.seek_timeline(doc, 0.4).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        doc
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, _w, cx| {
+    super::super::properties::show(&h, "motion-key-rotation", cx);
+    h.in_window(cx, |w, cx| {
+        w.click("motion-key-rotation", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |_w, cx| {
         let v = h.view.read(cx);
         let p = v.editor.timeline_projection().unwrap();
         assert_eq!(
@@ -1129,15 +1109,14 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             "{:?}",
             v.feedback.error
         );
-    })
-    .unwrap();
+    });
     super::super::properties::show(&h, "motion-key-x", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("motion-key-x", cx);
         w.render_frame(cx);
         let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.clone();
         let key = {
-            let p = h.view.read(cx).editor.timeline_projection().unwrap();
+            let p = h.editor(cx).timeline_projection().unwrap();
             let id = &p.channel(&channel).unwrap().tracks[0];
             p.tracks[id].keys[1].reference.clone()
         };
@@ -1147,11 +1126,9 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
         });
         w.render_frame(cx);
         w.click(format!("timeline-label-{row:?}"), cx);
-        assert_eq!(h.view.read(cx).editor.animation().unwrap().edit_time, 0.);
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 0.);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
+            h.editor(cx)
                 .animation()
                 .unwrap()
                 .selection
@@ -1163,16 +1140,8 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
         let pos = timeline.read(cx).key_position(&key).unwrap();
         press(w, pos, cx);
         release(w, pos, cx);
-        assert!((h.view.read(cx).editor.animation().unwrap().edit_time - 0.4).abs() < 1e-5);
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .timeline_view()
-                .unwrap()
-                .keys
-                .contains(&key)
-        );
+        assert!((h.editor(cx).animation().unwrap().edit_time - 0.4).abs() < 1e-5);
+        assert!(h.editor(cx).timeline_view().unwrap().keys.contains(&key));
         h.view.update(cx, |v, cx| {
             v.editor.seek_timeline(doc, 0.).unwrap();
             v.redraw(cx);
@@ -1196,17 +1165,11 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
         );
         press(w, summary, cx);
         release(w, summary, cx);
-        assert_eq!(
-            h.view.read(cx).editor.timeline_view().unwrap().keys.len(),
-            2
-        );
+        assert_eq!(h.editor(cx).timeline_view().unwrap().keys.len(), 2);
         w.click(bone_label.clone(), cx);
         w.press("delete", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.timeline_view().unwrap().keys.len(),
-            2
-        );
+        assert_eq!(h.editor(cx).timeline_view().unwrap().keys.len(), 2);
         let object = ObjectRef::new(ObjectKind::MotionKey, &key.key_id);
         let track = ObjectRef::new(ObjectKind::MotionTrack, &key.track_id);
         let editor = &h.view.read(cx).editor;
@@ -1284,23 +1247,26 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             });
             assert_eq!(check_details(&h.view.read(cx).editor).0, time);
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestAppContext) {
+fn animation_effects_preview_is_read_only_and_exiting_restores_raw_field_edits(
+    cx: &mut TestAppContext,
+) {
     use zipzi_editor_core::{
         AnimationPreviewMode, EditorCommand, PanelKind, TimelineChannelId, TimelineRowId, property,
         timeline_time,
     };
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
-    let channel = TimelineChannelId::Parameter(parameter.clone());
-    let h = setup_with_document(cx, doc, assets);
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    });
+    let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.click(("animation-motion", 0usize), cx);
         let document = h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
@@ -1356,27 +1322,19 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
                 .field_input(property::parameter::MOTION_VALUE.key);
             let field = field.read(cx);
             let value = field.value().parse::<f32>().unwrap();
-            let expected = if playing {
-                shown
-            } else {
-                let projection = v.editor.timeline_projection().unwrap();
-                let raw = projection
-                    .raw_value(&channel, None, f64::from(time as f32))
-                    .unwrap();
-                assert!((shown - raw).abs() > 0.01);
-                raw
-            };
-            assert_eq!(slider, expected);
-            assert!((value - expected).abs() < 0.001);
-            assert_eq!(field.presentation().is_disabled(), playing);
-            if playing {
+            let projection = v.editor.timeline_projection().unwrap();
+            let raw = projection
+                .raw_value(&channel, None, f64::from(time as f32))
+                .unwrap();
+            assert!((shown - raw).abs() > 0.01);
+            assert_eq!(slider, shown);
+            assert!((value - shown).abs() < 0.001);
+            assert!(field.presentation().is_disabled());
+            {
                 let history = v.editor.document().unwrap().history_lengths();
                 assert!(v.editor.toggle_motion_key(&channel, None).is_err());
                 w.click(format!("parameter-motion-key-{parameter}"), cx);
-                assert_eq!(
-                    h.view.read(cx).editor.document().unwrap().history_lengths(),
-                    history
-                );
+                assert_eq!(h.document(cx).history_lengths(), history);
             }
             assert!(last.is_none_or(|last| (last - shown).abs() > 0.01));
             last = Some(shown);
@@ -1384,8 +1342,17 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
 
         w.click("animation-play-pause", cx);
         w.render_frame(cx);
-        assert!(!h.view.read(cx).editor.animation().unwrap().playing);
+        assert!(!h.editor(cx).animation().unwrap().playing);
         let shown = last.unwrap();
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .set_animation_preview_mode(document, AnimationPreviewMode::Editing)
+                .unwrap();
+            assert_eq!(v.editor.animation().unwrap().edit_time, 0.);
+            v.editor.seek_timeline(document, 1.2).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
         let row = TimelineRowId::Channel(channel.clone());
         for (seek, button) in [
             (None, "motion-key-motion_value".to_owned()),
@@ -1423,7 +1390,7 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
             let editor = &h.view.read(cx).editor;
             assert_eq!(
                 editor.animation().unwrap().preview_mode,
-                AnimationPreviewMode::Result
+                AnimationPreviewMode::Editing
             );
             assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
             assert_eq!(editor.motion_field_key_at_head(&channel), Some(true));
@@ -1451,104 +1418,100 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
             v.editor.execute(EditorCommand::Undo).unwrap();
             v.redraw(cx);
         });
-        assert_eq!(
-            h.view.read(cx).editor.motion_field_key_at_head(&channel),
-            Some(true)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).motion_field_key_at_head(&channel), Some(true));
+    });
 }
 
 #[gpui_kit::test]
-fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
+fn function_editor_vertex_drag(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use zipzi_editor_core::{AnimationPreviewMode, EditorCommand, ObjectKind, TimelineChannelId};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_function_document(cx, document, assets);
     let mesh = document_fixture::object(ObjectKind::Mesh, 909);
-    let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+        mesh: mesh.id.clone(),
+    });
     let mut evaluator = AnimationEvaluator::default();
     let (worker, _results) = crate::animation::AnimationWorker::start();
-    let (origin, start, vertex, scale, history) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.click(("animation-motion", 0usize), cx);
-            window.render_frame(cx);
-            let (frame, t, _) = h.view.update(cx, |view, cx| {
-                view.presentation.animation_worker = Some(worker);
-                let e = &mut view.editor;
-                let doc = e.active_id().unwrap();
-                e.pause_animation();
-                e.seek_timeline(doc, 0.5).unwrap();
-                e.set_animation_preview_mode(doc, AnimationPreviewMode::Result)
-                    .unwrap();
-                let b = e.primary_viewport_binding().unwrap();
-                e.set_viewport_zoom(b, 0.5, None).unwrap();
-                e.select_workspace_objects(doc, vec![mesh.clone()]).unwrap();
-                view.redraw(cx);
-                present_motion(view, cx, &mut evaluator)
-            });
-            window.render_frame(cx);
-            let e = &h.view.read(cx).editor;
-            let history = e.document().unwrap().history_lengths();
-            let body = window.find("canvas-body").bounds();
-            let overlay = e.animation_object_overlay(frame);
-            assert!(overlay.vertices.iter().all(|v| !v.selected));
-            // Vertex 0 has Glue. Use an unbound vertex for the 1:1 inspector delta.
-            let v = &overlay.vertices[1];
-            assert!(v.editable);
-            let origin = body.origin + point(px(v.position.x), px(v.position.y));
-            assert!(body.contains(&origin));
-            let start = e.mesh_deform_position(&mesh.id, v.id, None, 0.5).unwrap();
-            window.simulate_mouse_move(origin, cx);
-            window.render_frame(cx);
-            let hovered = h.view.read(cx).editor.animation_object_overlay(frame);
-            assert!(hovered.vertices.iter().any(|p| p.id == v.id && p.hovered));
-            press(window, origin, cx);
-            release(window, origin, cx);
-            window.render_frame(cx);
-            let e = &h.view.read(cx).editor;
-            assert_eq!(e.mesh_deform_target(&mesh.id, None), Some((v.id, None)));
-            assert_eq!(
-                e.animation().unwrap().preview_mode,
-                AnimationPreviewMode::Result
-            );
-            assert!(e.timeline_edit().is_none());
-            assert_eq!(e.motion_field_key_at_head(&channel), None);
-            assert_eq!(e.document().unwrap().history_lengths(), history);
-            let other = overlay.vertices[2].position;
-            let second = body.origin + point(px(other.x), px(other.y));
-            super::super::slide_number_input::press_with_modifiers(
-                window,
-                second,
-                gpui_kit::Modifiers {
-                    shift: true,
-                    ..Default::default()
-                },
-                cx,
-            );
-            release(window, second, cx);
-            window.render_frame(cx);
-            let e = &h.view.read(cx).editor;
-            assert_eq!(e.canvas_components().len(), 2);
-            assert!(e.timeline_edit().is_none());
-            (origin, start, v.id, t.scale, history)
-        })
-        .unwrap();
+    let (origin, start, vertex, scale, history) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        let (frame, t, _) = h.view.update(cx, |view, cx| {
+            view.presentation.animation_worker = Some(worker);
+            let e = &mut view.editor;
+            let doc = e.active_id().unwrap();
+            e.pause_animation();
+            e.seek_timeline(doc, 0.5).unwrap();
+            e.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)
+                .unwrap();
+            let b = e.primary_viewport_binding().unwrap();
+            e.set_viewport_zoom(b, 0.5, None).unwrap();
+            e.select_workspace_objects(doc, vec![mesh.clone()]).unwrap();
+            view.redraw(cx);
+            present_motion(view, cx, &mut evaluator)
+        });
+        window.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        let history = e.document().unwrap().history_lengths();
+        let body = window.find("canvas-body").bounds();
+        let overlay = e.animation_object_overlay(frame);
+        assert!(overlay.vertices.iter().all(|v| !v.selected));
+        // Vertex 0 has Glue. Use an unbound vertex for the 1:1 inspector delta.
+        let v = &overlay.vertices[1];
+        assert!(v.editable);
+        let origin = body.origin + point(px(v.position.x), px(v.position.y));
+        assert!(body.contains(&origin));
+        let start = e.mesh_deform_position(&mesh.id, v.id, None, 0.5).unwrap();
+        window.simulate_mouse_move(origin, cx);
+        window.render_frame(cx);
+        let hovered = h.editor(cx).animation_object_overlay(frame);
+        assert!(hovered.vertices.iter().any(|p| p.id == v.id && p.hovered));
+        press(window, origin, cx);
+        release(window, origin, cx);
+        window.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.mesh_deform_target(&mesh.id, None), Some((v.id, None)));
+        assert_eq!(
+            e.animation().unwrap().preview_mode,
+            AnimationPreviewMode::Editing
+        );
+        assert!(e.timeline_edit().is_none());
+        assert_eq!(e.motion_field_key_at_head(&channel), None);
+        assert_eq!(e.document().unwrap().history_lengths(), history);
+        let other = overlay.vertices[2].position;
+        let second = body.origin + point(px(other.x), px(other.y));
+        super::super::slide_number_input::press_with_modifiers(
+            window,
+            second,
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        release(window, second, cx);
+        window.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.canvas_components().len(), 2);
+        assert!(e.timeline_edit().is_none());
+        (origin, start, v.id, t.scale, history)
+    });
     for commit in [false, true] {
         let mut previous = None;
         let mut renders = None;
         let mut rows = None;
         for dx in [8., 14., 20.] {
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 if previous.is_none() {
                     press(window, origin, cx);
-                    assert!(h.view.read(cx).editor.timeline_edit().is_none());
+                    assert!(h.editor(cx).timeline_edit().is_none());
                     // Reverse the drag through its origin without releasing the mouse.
                     slide(window, origin - point(px(12.), px(0.)), false, cx);
-                    assert!(h.view.read(cx).editor.timeline_edit().is_some());
+                    assert!(h.editor(cx).timeline_edit().is_some());
                     slide(window, origin, false, cx);
                     let e = &h.view.read(cx).editor;
                     assert!(e.timeline_edit().is_none());
@@ -1561,9 +1524,8 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
                 slide(window, origin + point(px(dx), px(-6.)), false, cx);
                 h.view
                     .update(cx, |view, cx| present_motion(view, cx, &mut evaluator));
-            })
-            .unwrap();
-            cx.update_window(h.window, |_, window, cx| {
+            });
+            h.in_window(cx, |window, cx| {
                 window.draw(cx).clear(cx);
                 let view = h.view.read(cx);
                 let frame = view.animation_frame().unwrap().state.viewport;
@@ -1616,14 +1578,13 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
                     assert_eq!(renders, Some(count));
                 }
                 assert_eq!(e.document().unwrap().history_lengths(), history);
-            })
-            .unwrap();
+            });
             if dx == 8. {
                 // First insertion reveals a new track. Drain its deferred scroll before measuring.
                 cx.run_until_parked();
             }
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if !commit {
                 window.press("escape", cx);
             }
@@ -1641,7 +1602,7 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
                 } else {
                     assert_eq!(
                         e.animation().unwrap().preview_mode,
-                        AnimationPreviewMode::Result
+                        AnimationPreviewMode::Editing
                     );
                     assert_eq!(e.document().unwrap().history_lengths(), history);
                 }
@@ -1653,7 +1614,256 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
                 present_motion(view, cx, &mut evaluator);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
+    h.in_window(cx, |window, cx| {
+        window.press("k", cx);
+        window.render_frame(cx);
+        window.press("k", cx);
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.motion_field_key_at_head(&channel),
+            Some(true),
+            "{:?}",
+            view.feedback.error
+        );
+        assert_eq!(
+            view.editor.document().unwrap().history_lengths().0,
+            history.0 + 1
+        );
+        assert_eq!(
+            view.editor
+                .mesh_deform_position(&mesh.id, vertex, None, 0.5)
+                .unwrap(),
+            start
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn function_editor_independent_curve(cx: &mut TestAppContext) {
+    use super::super::slide_number_input::{press, release, slide};
+    use gpui_kit::RelativeMouseMoveEvent;
+    use zipzi_editor_core::{EditorCommand, TimelineCommand};
+    let (doc, assets) = document_fixture::animation_document().unwrap();
+    let parameter = doc.parameters()[0].id.clone();
+    let model = doc.skeletal_document();
+    let source = model.motion(&model.motion_order()[1]).unwrap().tracks[0]
+        .id
+        .clone();
+    let h = super::super::setup_function_document(cx, doc, assets);
+    let mut evaluator = AnimationEvaluator::default();
+    let (key, history) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.click(("animation-motion", 0usize), cx);
+        h.view.update(cx, |view, cx| {
+            let editor = &mut view.editor;
+            let id = editor.active_id().unwrap();
+            let track = model.motion(&model.motion_order()[0]).unwrap().tracks[0]
+                .id
+                .clone();
+            editor
+                .execute_timeline(
+                    id,
+                    TimelineCommand::CurveSource {
+                        track: track.clone(),
+                        source_track: Some(source.clone()),
+                    },
+                )
+                .unwrap();
+            let key = editor.timeline_projection().unwrap().tracks[&track].keys[0]
+                .reference
+                .clone();
+            editor
+                .reveal_timeline_keys(id, std::slice::from_ref(&key))
+                .unwrap();
+            let history = editor.document().unwrap().history_lengths();
+            present_motion(view, cx, &mut evaluator);
+            view.redraw(cx);
+            (key, history)
+        })
+    });
+    let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+    let observed = notifications.clone();
+    let _observer =
+        cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+    for commit in [false, true] {
+        cx.run_until_parked();
+        let origin = h.in_window(cx, |window, cx| {
+            window.render_frame(cx);
+            let input = "property-input-independent_value";
+            super::super::properties::reveal(window, input, cx);
+            let origin = window
+                .within(input)
+                .find("slide-number-input")
+                .bounds()
+                .center();
+            press(window, origin, cx);
+            assert!(h.editor(cx).timeline_edit().is_none());
+            origin
+        });
+        let before_moves = notifications.get();
+        let mut previous = 0.;
+        let mut rows = None;
+        for dx in [16., 32.] {
+            h.in_window(cx, |window, cx| {
+                if dx == 16. {
+                    slide(window, origin + point(px(dx), px(0.)), false, cx);
+                } else {
+                    window.dispatch_event(
+                        RelativeMouseMoveEvent {
+                            delta: point(px(16.), px(0.)),
+                            pressed_button: Some(MouseButton::Left),
+                            modifiers: Default::default(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                }
+            });
+            cx.run_until_parked();
+            previous = h.view.update(cx, |view, cx| {
+                let projection = view.editor.timeline_projection().unwrap();
+                if let Some(rows) = &rows {
+                    assert!(std::sync::Arc::ptr_eq(rows, &projection.rows));
+                }
+                rows = Some(projection.rows.clone());
+                let value = projection.key(&key).unwrap().value;
+                assert!(
+                    value > previous,
+                    "value {value} after {previous}, error {:?}",
+                    view.feedback.error
+                );
+                let candidate = view.editor.timeline_edit().unwrap().identity;
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+                present_motion(view, cx, &mut evaluator);
+                assert_eq!(
+                    view.animation_frame()
+                        .unwrap()
+                        .state
+                        .viewport
+                        .content
+                        .candidate,
+                    Some(candidate)
+                );
+                assert!(
+                    (view.displayed_animation().unwrap().parameters[&parameter] - value).abs()
+                        < 0.001
+                );
+                let properties = view.dock.as_ref().unwrap().properties.read(cx);
+                let field = properties.field_input(crate::properties::timeline::LOCAL_VALUE.key);
+                assert!((field.read(cx).value().parse::<f32>().unwrap() - value).abs() < 0.001);
+                value
+            });
+        }
+        assert_eq!(notifications.get(), before_moves);
+        h.in_window(cx, |window, cx| {
+            if !commit {
+                window.press("escape", cx);
+            }
+            release(window, origin + point(px(16.), px(0.)), cx);
+            window.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.update(cx, |view, cx| {
+            assert!(view.editor.timeline_edit().is_none());
+            if commit {
+                let doc = view.editor.document().unwrap();
+                assert_eq!(doc.history_lengths().0, history.0 + 1);
+                let state = doc.skeletal_document();
+                assert_eq!(state.motion_curve_peer(&key.track_id), None);
+                assert_eq!(
+                    state.motion(&model.motion_order()[1]).unwrap().tracks[0]
+                        .initial
+                        .value,
+                    0.
+                );
+                assert_eq!(
+                    view.editor
+                        .timeline_projection()
+                        .unwrap()
+                        .key(&key)
+                        .unwrap()
+                        .value,
+                    previous
+                );
+                view.editor.execute(EditorCommand::Undo).unwrap();
+                view.redraw(cx);
+            } else {
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+            }
+            let state = view.editor.document().unwrap().skeletal_document();
+            assert_eq!(
+                state.motion_curve_peer(&key.track_id),
+                Some(source.as_str())
+            );
+            assert_eq!(
+                view.editor
+                    .timeline_projection()
+                    .unwrap()
+                    .key(&key)
+                    .unwrap()
+                    .value,
+                0.
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn expression_table_without_any_motion_edits_blend_and_undo(cx: &mut TestAppContext) {
+    use zipzi_core::document::ExpressionBlend;
+    use zipzi_editor_core::{EditorCommand, ObjectKind as K, ObjectRef};
+    let (mut doc, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
+    assert!(doc.motion_resources().is_empty());
+    let plan = doc
+        .plan_animation_resource_creation(K::Expression, "Look".into(), None)
+        .unwrap();
+    doc.execute_animation_library(&plan).unwrap();
+    let id = doc.expression_resources()[0].id.clone();
+    let plan = doc
+        .plan_animation_resource_creation(
+            K::ExpressionEntry,
+            "Entry".into(),
+            Some(&ObjectRef::new(K::Expression, &id)),
+        )
+        .unwrap();
+    doc.execute_animation_library(&plan).unwrap();
+    let entry = doc.expression_definition(&id).unwrap().entries[0]
+        .id
+        .clone();
+    let h = setup_function_document(cx, doc, assets);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .open_expression(v.editor.active_id().unwrap(), &id)
+                .unwrap();
+            assert!(v.editor.animation().unwrap().motion.is_none());
+            assert!(v.editor.animation().unwrap().preview_expression().is_none());
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("timeline-graph").is_none());
+        w.click(format!("expression-blend-{entry}"), cx);
+        w.render_frame(cx);
+        w.click("entry-blend-Overwrite", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, _| {
+            let blend = |v: &crate::EditorView| {
+                v.editor
+                    .document()
+                    .unwrap()
+                    .expression_entry(&entry)
+                    .unwrap()
+                    .1
+                    .blend
+            };
+            assert_eq!(blend(v), Some(ExpressionBlend::Overwrite));
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_ne!(blend(v), Some(ExpressionBlend::Overwrite));
+        });
+    });
 }

@@ -3,6 +3,7 @@
 mod access;
 mod bone_weights;
 mod brush_select;
+pub(crate) use brush_select::SelectionStroke;
 mod controls;
 mod gesture;
 mod glue;
@@ -505,7 +506,7 @@ impl ToolController {
         self.active = tool;
         if !preserve_components || (from_brush && !self.show_points(document)) {
             self.clear_selection();
-        } else if tool == ToolId::BrushSelect {
+        } else if matches!(tool, ToolId::BrushSelect | ToolId::BoneWeights) {
             let model = document.model();
             self.components
                 .retain(|component| match component.object.kind {
@@ -629,9 +630,8 @@ impl ToolController {
         Ok(())
     }
     pub fn enter_manual(&mut self, document: &mut Document, targets: Vec<crate::ManualMeshTarget>) {
-        self.cancel(document);
+        self.set_tool(ToolId::Select, document);
         self.clear_selection();
-        self.active = ToolId::Select;
         let colors = targets
             .iter()
             .map(|target| {
@@ -645,6 +645,18 @@ impl ToolController {
         self.manual = Some(manual_mesh::ManualMeshSession::with_colors(
             targets, document, colors,
         ));
+    }
+    pub(crate) fn pin_mesh_outlines(&mut self, frame: &crate::CanvasFrame) {
+        if let Some(manual) = &mut self.manual {
+            manual.pose_reference = manual
+                .targets()
+                .into_iter()
+                .filter_map(|target| {
+                    let mesh = frame.geometry.mesh(&target.object.id)?;
+                    Some((target.object, mesh.boundary().collect()))
+                })
+                .collect();
+        }
     }
     pub fn manual_color_index(&self, object: &ObjectRef) -> Option<usize> {
         self.mesh_edit_colors.get(object).copied()

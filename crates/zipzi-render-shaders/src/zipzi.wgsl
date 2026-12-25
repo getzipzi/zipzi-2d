@@ -38,7 +38,7 @@ fn vs_draw(
         dot(u.view_b.xy, pos) + u.view_b.w,
     );
     out.position = vec4<f32>(clip, 0.0, 1.0);
-    out.uv = vec2<f32>(uv.x, 1.0 - uv.y);
+    out.uv = uv;
     out.mask_uv = vec2<f32>(
         dot(u.mask_a.xy, pos) + u.mask_a.w,
         dot(u.mask_b.xy, pos) + u.mask_b.w,

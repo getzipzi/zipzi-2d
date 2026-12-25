@@ -1,5 +1,6 @@
 use super::deltas::{self, DeltaVector};
 use super::*;
+mod table;
 
 pub use zipzi_contract::document::{BlendAuthoringEdit, BlendTableOperation};
 
@@ -18,18 +19,11 @@ pub(crate) struct Writes {
 }
 #[derive(Debug, Clone)]
 pub struct BlendChanges {
-    report: ConversionReport,
+    pub(crate) report: ConversionReport,
     pub(crate) writes: Writes,
-    cost: ConversionWork,
+    pub(crate) cost: ConversionWork,
 }
-impl BlendChanges {
-    pub fn report(&self) -> &ConversionReport {
-        &self.report
-    }
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-}
+
 impl Model<'_> {
     pub fn plan_blend_authoring_with_control(
         &self,
@@ -64,7 +58,7 @@ impl Model<'_> {
                     4096,
                     limits,
                 )?;
-                require_ok(self.validate_blend_key_table(&table))?;
+                self.validate_blend_key_table(&table).into_result()?;
                 affected.push(table.id.clone());
                 writes.tables.push(table);
             }
@@ -79,7 +73,7 @@ impl Model<'_> {
                     4096,
                     limits,
                 )?;
-                require_ok(self.validate_blend_constraint(&constraint))?;
+                self.validate_blend_constraint(&constraint).into_result()?;
                 affected.push(constraint.id.clone());
                 writes.constraints.push(constraint);
             }
@@ -117,6 +111,7 @@ impl Model<'_> {
                         .collect()
                 });
                 let b = BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id,
                     target_id: target_id.clone(),
                     target_kind,
@@ -124,7 +119,7 @@ impl Model<'_> {
                     constraint_ids: vec![],
                     keyforms: deltas::unpack(target_kind, forms),
                 };
-                require_ok(self.validate_blend_binding(&b))?;
+                self.validate_blend_binding(&b).into_result()?;
                 affected.extend([b.id.clone(), target_id]);
                 writes.bindings.push(b);
             }
@@ -145,7 +140,7 @@ impl Model<'_> {
                 c.keys.clear();
                 c.weights.clear();
                 self.normalize_constraint(&mut c)?;
-                require_ok(self.validate_blend_constraint(&c))?;
+                self.validate_blend_constraint(&c).into_result()?;
                 for b in self
                     .content
                     .blend_bindings
@@ -250,7 +245,7 @@ impl Model<'_> {
                     };
                     b.key_table_id = key_table_id;
                 }
-                require_ok(self.validate_blend_binding(&b))?;
+                self.validate_blend_binding(&b).into_result()?;
                 affected.extend([b.id.clone(), b.target_id.clone()]);
                 writes.bindings.push(b);
             }
@@ -261,108 +256,7 @@ impl Model<'_> {
                 if check_locks {
                     self.authoring_unlocked(&id)?;
                 }
-                let mut table = old.clone();
-                let mut rebase = false;
-                match &operation {
-                    BlendTableOperation::Insert { sample } => {
-                        if !valid_uuid(&sample.id) || self.contains_id(&sample.id) {
-                            return Err(Status::error("DUPLICATE_ID", &sample.id));
-                        }
-                        if !sample.value.is_finite() || table.keys.contains(&sample.value) {
-                            return Err(Status::error("INVALID_KEYS", &id));
-                        }
-                        if table.samples.is_empty() {
-                            table.base_sample_id = sample.id.clone();
-                        }
-                        table.samples.push(sample.clone());
-                    }
-                    BlendTableOperation::Move { sample_id, value } => {
-                        if old
-                            .samples
-                            .iter()
-                            .any(|s| s.id == *sample_id && s.value != *value)
-                        {
-                            losses.push(format!(
-                                "{id}: sample {sample_id} changes parameter placement"
-                            ));
-                        }
-                        table
-                            .samples
-                            .iter_mut()
-                            .find(|s| s.id == *sample_id)
-                            .ok_or_else(|| Status::error("MISSING_SAMPLE", sample_id))?
-                            .value = *value;
-                    }
-                    BlendTableOperation::Delete {
-                        sample_id,
-                        replacement_base,
-                    } => {
-                        let i = table
-                            .samples
-                            .iter()
-                            .position(|s| s.id == *sample_id)
-                            .ok_or_else(|| Status::error("MISSING_SAMPLE", sample_id))?;
-                        if table.samples.len() == 1 {
-                            return Err(Status::error(
-                                "LAST_BLEND_SAMPLE",
-                                "Clear the parameter/table explicitly",
-                            ));
-                        }
-                        if *sample_id == table.base_sample_id {
-                            table.base_sample_id = replacement_base.clone().ok_or_else(|| {
-                                Status::error("BASE_REPLACEMENT_REQUIRED", sample_id)
-                            })?;
-                            rebase = true;
-                        }
-                        table.samples.remove(i);
-                        losses.push(format!(
-                            "{id}: removed sample {sample_id} and its interpolation slice"
-                        ));
-                    }
-                    BlendTableOperation::SetBase { sample_id } => {
-                        if !table.samples.iter().any(|s| s.id == *sample_id) {
-                            return Err(Status::error("MISSING_SAMPLE", sample_id));
-                        }
-                        rebase = table.base_sample_id != *sample_id;
-                        table.base_sample_id = sample_id.clone();
-                    }
-                    BlendTableOperation::SetParameter { parameter_id } => {
-                        if table.parameter_id != *parameter_id {
-                            losses.push(format!("{id}: driver/availability changes"));
-                        }
-                        table.parameter_id = parameter_id.clone()
-                    }
-                    BlendTableOperation::RemapParameter {
-                        parameter_id,
-                        policy,
-                    } => {
-                        if table.parameter_id != *parameter_id {
-                            losses.push(format!("{id}: driver parameter placement changes"));
-                        }
-                        let previous = self
-                            .get_parameter(&old.parameter_id)
-                            .ok_or_else(|| Status::error("MISSING_PARAMETER", &old.parameter_id))?;
-                        let next = self
-                            .get_parameter(parameter_id)
-                            .ok_or_else(|| Status::error("MISSING_PARAMETER", parameter_id))?;
-                        if *policy == ParameterRangePolicy::MapKeyValues {
-                            for sample in &mut table.samples {
-                                sample.value = super::range::map_value(
-                                    sample.value,
-                                    previous.minimum,
-                                    previous.maximum,
-                                    next.minimum,
-                                    next.maximum,
-                                );
-                            }
-                        }
-                        table.parameter_id = parameter_id.clone();
-                    }
-                }
-                table.samples.sort_by(|a, b| a.value.total_cmp(&b.value));
-                table.keys.clear();
-                self.normalize_table(&mut table)?;
-                require_ok(self.validate_blend_key_table(&table))?;
+                let (table, rebase) = self.edit_blend_table(old, &operation, &mut losses)?;
                 if table == *old {
                     cost = self.conversion_report_cost(&[id.clone()], cost, limits)?;
                     let report = ConversionReport::between(
@@ -414,42 +308,22 @@ impl Model<'_> {
                     bytes,
                     limits,
                 )?;
+                let samples = table::SampleMap::new(old, &table);
                 for b in users {
                     control.checkpoint()?;
                     if check_locks {
                         self.authoring_unlocked(&b.id)?;
                     }
-                    let mut next = b.clone();
                     let n = self.delta_width(b.target_kind, &b.target_id)?;
                     let offset = if rebase {
-                        let i = old
-                            .samples
-                            .iter()
-                            .position(|s| s.id == table.base_sample_id)
-                            .ok_or_else(|| {
-                                Status::error("MISSING_SAMPLE", &table.base_sample_id)
-                            })?;
-                        if i == old.base_key_idx {
-                            DeltaVector::zero(n)
-                        } else {
-                            deltas::pack(&b.keyforms, i)
-                        }
+                        Some(samples.rebase_offset(b, n)?)
                     } else {
-                        DeltaVector::zero(n)
+                        None
                     };
-                    if rebase {
-                        let masks: std::collections::HashSet<_> = old
-                            .samples
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| *i != old.base_key_idx)
-                            .map(|(i, _)| deltas::pack(&b.keyforms, i).colors)
-                            .collect();
-                        if masks.len() > 1 {
-                            return Err(Status::error("OPTIONAL_CHANNEL_NOT_REPRESENTABLE", &b.id));
-                        }
-                    }
-                    if rebase && offset.values.iter().any(|v| *v != 0.) {
+                    if let Some(offset) = offset
+                        .as_ref()
+                        .filter(|d| d.values.iter().any(|v| *v != 0.))
+                    {
                         if !self.blend_binding_active(b) {
                             return Err(Status::error("PENDING_REBASE_NOT_REPRESENTABLE", &b.id));
                         }
@@ -463,42 +337,9 @@ impl Model<'_> {
                                 &b.id,
                             ));
                         }
-                        self.rebase_target(&mut writes, b, &offset, control, check_locks)?;
+                        self.rebase_target(&mut writes, b, offset, control, check_locks)?;
                     }
-                    let mut forms = Vec::new();
-                    for s in &table.samples {
-                        control.checkpoint()?;
-                        let mut v = if let Some(i) = old.samples.iter().position(|k| k.id == s.id) {
-                            if i == old.base_key_idx {
-                                DeltaVector::zero(n)
-                            } else {
-                                deltas::pack(&b.keyforms, i)
-                            }
-                        } else if old.samples.is_empty() {
-                            DeltaVector::zero(n)
-                        } else {
-                            deltas::sample(old, &b.keyforms, s.value)?
-                        };
-                        if rebase {
-                            for (x, d) in v.values.iter_mut().zip(&offset.values) {
-                                *x -= d;
-                            }
-                            if offset.colors != 0 {
-                                v.colors = offset.colors;
-                            }
-                        }
-                        if s.id == table.base_sample_id {
-                            v.values.fill(0.);
-                        }
-                        if v.values.iter().any(|v| !v.is_finite()) {
-                            return Err(Status::error("NON_FINITE", &b.id));
-                        }
-                        forms.push((s.id.clone(), v));
-                    }
-                    next.keyforms = deltas::unpack(b.target_kind, forms);
-                    if !rebase {
-                        deltas::retain_existing(&b.keyforms, &mut next.keyforms);
-                    }
+                    let next = samples.remap(b, n, offset.as_ref(), control)?;
                     affected.extend([b.id.clone(), b.target_id.clone()]);
                     writes.bindings.push(next);
                 }
@@ -685,17 +526,24 @@ impl Model<'_> {
                             w.mesh_bindings.push(old.clone());
                             w.mesh_bindings.len() - 1
                         });
-                    for f in &mut w.mesh_bindings[i].keyforms {
+                    let columns = &mut w.mesh_bindings[i].columns;
+                    for slot in 0..columns.len() {
                         control.checkpoint()?;
-                        order_shift(f.draw_order.unwrap_or(previous_order), order)?;
-                        positions(&mut f.positions);
-                        f.appearance.opacity += offset[n * 2];
-                        for c in 0..3 {
-                            f.appearance.multiply[c] += offset[n * 2 + 2 + c];
-                            f.appearance.screen[c] += offset[n * 2 + 5 + c];
+                        order_shift(columns.draw_order(slot).unwrap_or(previous_order), order)?;
+                        if let Some(row) = columns.positions_mut(slot) {
+                            positions(row)
                         }
-                        if let Some(o) = &mut f.draw_order {
-                            *o += order;
+                        let mut a = columns.appearance(slot, Default::default());
+                        a.opacity += offset[n * 2];
+                        for c in 0..3 {
+                            a.multiply[c] += offset[n * 2 + 2 + c];
+                            a.screen[c] += offset[n * 2 + 5 + c];
+                        }
+                        columns.set_appearance(slot, a);
+                        if let Some(z) = &mut columns.order {
+                            if let Some(o) = &mut std::sync::Arc::make_mut(z)[slot] {
+                                *o += order
+                            }
                         }
                     }
                 }
@@ -927,35 +775,35 @@ impl Model<'_> {
         content.offscreens = RecordView::Shared(&offscreens);
         let view = Model::new(content);
         for m in &w.meshes {
-            require_ok(self.validate_mesh_properties(m))?;
-            require_ok(crate::geometry::validate_positions(&m.base_positions))?;
+            self.validate_mesh_properties(m).into_result()?;
+            crate::geometry::validate_positions(&m.base_positions).into_result()?;
         }
         for t in &w.transforms {
-            require_ok(self.validate_transform(t))?;
+            self.validate_transform(t).into_result()?;
         }
         for p in &w.parts {
-            require_ok(self.validate_part(p))?;
+            self.validate_part(p).into_result()?;
         }
         for g in &w.glues {
-            require_ok(self.validate_glue(g))?;
+            self.validate_glue(g).into_result()?;
         }
         for o in &w.offscreens {
-            require_ok(self.validate_offscreen(o))?;
+            self.validate_offscreen(o).into_result()?;
         }
         for mut b in w.mesh_bindings.clone() {
-            require_ok(view.canonicalize_binding(&mut b))?;
+            view.canonicalize_binding(&mut b).into_result()?;
         }
         for mut b in w.scene_bindings.clone() {
-            require_ok(view.canonicalize_scene_binding(&mut b))?;
+            view.canonicalize_scene_binding(&mut b).into_result()?;
         }
         for t in &w.tables {
-            require_ok(view.validate_blend_key_table(t))?;
+            view.validate_blend_key_table(t).into_result()?;
         }
         for c in &w.constraints {
-            require_ok(view.validate_blend_constraint(c))?;
+            view.validate_blend_constraint(c).into_result()?;
         }
         for b in &w.bindings {
-            require_ok(view.validate_blend_binding(b))?;
+            view.validate_blend_binding(b).into_result()?;
         }
         Ok(())
     }

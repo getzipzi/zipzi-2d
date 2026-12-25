@@ -5,7 +5,7 @@ use crate::document::{
     DeletionObject, DeletionRelation, DeletionRemoval, DeletionStructuralBlocker,
     ParameterRangeEdit, ReparentEdit,
 };
-use crate::model::{MeshMeshing, ParameterKind, Vec2, VertexId};
+use crate::model::{Appearance, BlendMode, MeshMeshing, ParameterKind, Vec2, VertexId};
 use serde::{Deserialize, Serialize};
 
 pub mod reports;

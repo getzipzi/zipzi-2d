@@ -8,7 +8,7 @@ use gpui_kit::component::{
     input::{Input, InputState},
 };
 use zipzi_core::evaluation::{DrawingMember, EvaluationModel};
-use zipzi_editor_core::{Document, WorkspaceKind};
+use zipzi_editor_core::Document;
 
 #[derive(Clone)]
 struct OrderDrag {
@@ -82,6 +82,49 @@ impl DrawingDetail {
 }
 
 impl DocumentPanel {
+    pub(super) fn drawing_selection(editor: &zipzi_editor_core::Editor) -> Option<&ObjectRef> {
+        if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling) {
+            editor.document()?.context().selection.as_ref()
+        } else {
+            editor.workspace_selection().first()
+        }
+    }
+
+    fn drawing_target(&self, cx: &App) -> Option<(DocumentId, ObjectRef)> {
+        let owner = self.owner.upgrade()?;
+        let editor = &owner.read(cx).editor;
+        let doc = editor.document()?;
+        let selected = Self::drawing_selection(editor)?;
+        let object = doc.draw_order_owner(selected);
+        match object.kind {
+            ObjectKind::Mesh | ObjectKind::Slot => {}
+            ObjectKind::Part
+                if doc
+                    .object_index()
+                    .get(&ObjectRef::new(ObjectKind::DrawOrderGroup, &object.id))
+                    .is_some() => {}
+            _ => return None,
+        }
+        Some((editor.active_id()?, object))
+    }
+
+    pub(super) fn drawing_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        crate::panels::toolbar::PanelToolbar::new("draw-order-tools")
+            .trailing_control(
+                crate::panels::toolbar::focus_button(
+                    "draw-order-current",
+                    t!("editor.show_selected_object"),
+                    self.drawing_target(cx).is_none(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some((document, object)) = this.drawing_target(cx) {
+                        this.locate_object(document, object, cx);
+                    }
+                })),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn drawing_rows(
         &mut self,
         doc: &Document,
@@ -296,7 +339,8 @@ impl DocumentPanel {
                 })
                 .on_drop(move |drag: &OrderDrag, window, cx| {
                     let _ = drop_owner.update(cx, |view, cx| {
-                        if view.editor.workspace() != WorkspaceKind::Modeling
+                        if view.editor.editing_context()
+                            != Some(zipzi_editor_core::EditingContext::Modeling)
                             || !view.prepare_property_inputs(document, window, cx)
                         {
                             return;
@@ -366,7 +410,7 @@ fn order_target(
     preview: u64,
 ) -> anyhow::Result<&Document> {
     anyhow::ensure!(
-        view.editor.workspace() == WorkspaceKind::Modeling
+        view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
             && view.editor.active_id() == Some(document)
             && AuthoringContext::capture(&view.editor) == context,
         "Drawing order target changed"
@@ -411,7 +455,7 @@ fn edit_draw_order(
     let Some(entity) = owner.upgrade() else {
         return;
     };
-    if entity.read(cx).editor.workspace() != WorkspaceKind::Modeling
+    if entity.read(cx).editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling)
         || !entity.update(cx, |v, cx| v.prepare_property_inputs(document, window, cx))
     {
         return;

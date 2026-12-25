@@ -338,7 +338,7 @@ fn spine_atlas_crops_shared_meshes_and_sequence_frames() {
             .iter()
             .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"
                 && issue.object_id == sprite_mesh.id));
-        let sequence = sprite.sequence().unwrap();
+        let sequence = sprite_mesh.sequence.as_ref().unwrap();
         let [setup, alternate, whole] = sequence.frames.as_slice() else {
             panic!("expected three sequence frames");
         };
@@ -721,7 +721,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         assert!(error.message.contains(&document.motion(id).unwrap().name));
     }
     let mut edit = document.builder();
-    edit.edit_motion(MotionEdit::DeleteClip { id: source })
+    edit.edit_motion(MotionEdit::DeleteClip { clip: source })
         .unwrap();
     let after = edit.freeze().unwrap().state;
     let copy_path = dir.path().join("copy-only.zipzi");
@@ -736,6 +736,17 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         .unwrap();
     let original_channels = &original.skeletal.as_ref().unwrap().channels;
     let copied_channels = &copied.skeletal.as_ref().unwrap().channels;
+    let instance = after.motion_source(&copy).unwrap();
+    let timelines = &instance.tracks;
+    assert_eq!(
+        timelines
+            .iter()
+            .map(|t| t.application.id.as_str())
+            .collect::<Vec<_>>(),
+        copied_channels.tracks().map(|t| t.id()).collect::<Vec<_>>()
+    );
+    assert_eq!(instance.events(), copied.events.as_slice());
+    assert_eq!(instance, document.motion_source(&copy).unwrap());
     let original_ids: std::collections::HashSet<_> = original_channels.timeline_ids().collect();
     assert!(!original_ids.is_empty());
     assert!(copied_channels
@@ -762,7 +773,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
 }
 
 #[test]
-fn cubism_exports_reject_bone_local_geometry_without_slots() {
+fn moc3_rejects_bone_local_geometry_without_slots() {
     use zipzi_core::{
         skeleton::SkeletalRecords, state::OwnedDocument, Transform, TransformData, Vec2,
         WarpTransform,
@@ -824,28 +835,11 @@ fn cubism_exports_reject_bone_local_geometry_without_slots() {
         let err = zipzi_moc3::encode_moc3(&doc).unwrap_err();
         assert_eq!(err.code, "SKELETAL_MODEL_NOT_REPRESENTABLE");
         assert!(err.message.contains(&object));
-        let opts = zipzi_cmo3::Cmo3Options {
-            loss_policy: zipzi_cmo3::LossPolicy::Allow,
-            ..Default::default()
-        };
-        let err = zipzi_cmo3::encode_cmo3(
-            &doc,
-            &|_: &zipzi_core::state::AssetRecord| unreachable!(),
-            &opts,
-        )
-        .unwrap_err();
-        let zipzi_cmo3::Cmo3Error::Unsupported(report) = err else {
-            panic!("{err}")
-        };
-        assert!(report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "BONE_PARENT_NOT_REPRESENTABLE" && d.object_id == object));
     }
 }
 
 #[test]
-fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
+fn runtime_exports_reject_rigs_and_allow_independent_motion3_tracks() {
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
     let document = &actor.document;
@@ -876,27 +870,6 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
     assert_eq!(error.code, "SKELETAL_MOTION_NOT_REPRESENTABLE");
     assert_eq!(fs::read(dest.join("sentinel")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
-    let losses = zipzi_cmo3::inspect_export(document).unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_MODEL_NOT_REPRESENTABLE"));
-    let (slot, member) = document.rig().unwrap().slot_members().next().unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_ATTACHMENT_NOT_REPRESENTABLE"
-            && d.object_id == member.target_id()
-            && d.message.contains(member.mesh_id().unwrap())
-            && d.message.contains(&slot.id)));
-    let losses = zipzi_cmo3::inspect_can3(document).unwrap();
-    assert!(losses
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "SKELETAL_MOTION_NOT_REPRESENTABLE"
-            && &d.object_id == source
-            && d.message.contains(&track.id)
-            && d.message.contains(&track.target)));
 
     let mut ordinary: Value = serde_json::from_str(include_str!(
         "../../../fixtures/animation_cpu/typed.motion3.json"
@@ -919,8 +892,10 @@ fn cubism_exports_report_rig_losses_and_allow_independent_motion3_tracks() {
     assert_eq!(segments(&output), segments(&ordinary));
 
     let mut edit = mixed.builder();
-    edit.edit_motion(MotionEdit::DeleteClip { id: source.clone() })
-        .unwrap();
+    edit.edit_motion(MotionEdit::DeleteClip {
+        clip: source.clone(),
+    })
+    .unwrap();
     let setup_only = edit.freeze().unwrap().state;
     let error = zipzi_project::build_export_plan(&setup_only, &actor.resources).unwrap_err();
     assert_eq!(error.code, "SKELETAL_MODEL_NOT_REPRESENTABLE");
@@ -973,6 +948,78 @@ fn physics_bypass_restores_fk_and_reenabling_replays_the_spring() {
 }
 
 #[test]
+fn spring_call_state_is_per_session_and_resets_once_before_integration() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = ProjectImporter::default().import_spine(&path).unwrap();
+    let doc = &actor.document;
+    let id = &doc.skeletal_constraint_order()[0];
+    let mut clip = doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let track = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+        .physics_resets
+        .get_mut(id)
+        .unwrap();
+    track.keys[0].time = 0.5;
+    let reset = track.id.clone();
+    let mut edit = doc.builder();
+    edit.replace_motion(clip).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let mut warm = preview(&doc);
+    warm.seek(1.1).unwrap();
+    // Seek activates at tick 1. The authored half second is exactly 30 ticks
+    // later, even though subtracting the two rounded timestamps gives < 0.5.
+    let reset_frame = 31_f32 / 60.;
+    let next_frame = 32_f32 / 60.;
+    for time in [
+        reset_frame.next_down(),
+        reset_frame,
+        next_frame,
+        0.75,
+        0.25,
+        1.1,
+        reset_frame,
+    ] {
+        let trace = warm.seek_with_trace(time, id, |_, _| true).unwrap();
+        assert_eq!(trace.states.len(), 1);
+        let state = &trace.states[0];
+        assert_eq!(state.address.instance, format!("rig/{id}"));
+        assert_eq!(state.address.path, ["solve"]);
+        let resets = trace
+            .contributions
+            .iter()
+            .filter(|w| trace.sources[w.source].record == reset)
+            .count();
+        if time == reset_frame {
+            assert_eq!(warm.snapshot().motion_positions[0].local_time, 0.5);
+            assert_eq!(state.steps, 1);
+            assert_eq!(state.integrations, 0);
+            assert_eq!(resets, 1);
+        } else {
+            assert_eq!(resets, 0);
+            if time == next_frame {
+                assert_eq!(state.steps, 2);
+            }
+            assert!(state.integrations > 0);
+        }
+        let mut cold = preview(&doc);
+        cold.seek(time).unwrap();
+        let other = cold.function_states();
+        assert_ne!(state.address.session, other[0].address.session);
+        assert_eq!(state.spring, other[0].spring);
+        for _ in 0..2 {
+            warm.evaluate_drawables().unwrap();
+            assert_eq!(trace.states, warm.function_states());
+        }
+    }
+    warm.set_physics_enabled(false);
+    let trace = warm.seek_with_trace(0.5, id, |_, _| true).unwrap();
+    assert!(trace.states.is_empty());
+    assert!(trace
+        .participation
+        .contains(&zipzi_animation::Participation::Bypassed));
+}
+
+#[test]
 fn queued_skeletal_reset_at_the_loop_tail_fires_across_the_wrap() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
@@ -1009,7 +1056,7 @@ fn editing_preview_uses_the_candidate_skeletal_pose_and_restores_the_published_o
     let doc = &actor.document;
     let original = doc.motion(&doc.motion_order()[0]).unwrap();
     let positions = |preview: &mut MotionEditingPreview,
-                     clip: &zipzi_core::document::MotionClip| {
+                     clip: &zipzi_core::document::MotionClipView| {
         preview.sample_clip(Some(clip), 0.5).unwrap();
         preview.evaluate_drawables().unwrap().drawables[0]
             .positions
@@ -1251,9 +1298,7 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
     assert_eq!(fs::read(&foreign_report).unwrap(), b"{}");
     fs::remove_file(foreign_report).unwrap();
-    snapshot()
-        .check_export(TransferFormat::Spine, false)
-        .unwrap();
+    snapshot().check_export(TransferFormat::Spine).unwrap();
     export().unwrap();
     let read = |file: &str| fs::read(output.join(file)).unwrap();
     let original = read("skeleton.json");
@@ -1517,26 +1562,29 @@ fn published_spine_constraints_deform_appearance_and_order_match_official_playba
     // Older documents retain sampled interpolation in the packed source track.
     use zipzi_core::{
         document::MotionPoint,
-        skeleton::{ScalarCurve, ScalarSegment},
+        skeleton::{LegacyInterval, NumericCurve},
     };
-    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(ScalarCurve {
+    channels.source_deforms.get_mut(&mesh_id).unwrap().keys[0].interpolation = Some(NumericCurve {
         initial: MotionPoint {
             time: 0.,
             value: 0.,
         },
-        segments: vec![ScalarSegment {
+        segments: vec![LegacyInterval {
             key_id: String::new(),
             end: MotionPoint {
                 time: 1.,
                 value: 1.,
             },
             stepped: false,
+            continuous: false,
             spine_bezier: None,
             interior: vec![MotionPoint {
                 time: 0.5,
                 value: 0.25,
             }],
-        }]
+        }
+        .try_into()
+        .unwrap()]
         .into(),
     });
     channels.deforms.insert(
@@ -1963,6 +2011,223 @@ fn xingdengbao_preflight_identifies_the_six_connected_meshes_with_holes() {
             snapshot
                 .publish(TransferFormat::Spine, &dir.path().join("actor"))
                 .unwrap();
+        }
+    }
+}
+
+#[test]
+fn final_pose_bakes_holes_deforms_sequence_and_events_without_changing_strict_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    for (n, c) in [("a1", [255, 0, 0, 255]), ("a2", [0, 0, 255, 255])] {
+        let image = importer
+            .resources
+            .prepare_rgba(4, 4, c.repeat(16).into())
+            .unwrap()
+            .read_asset()
+            .unwrap();
+        fs::write(dir.path().join(format!("{n}.png")), image.bytes).unwrap();
+    }
+    let input = json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root"},{"name":"handle","parent":"root","rotation":45}],
+        "slots":[{"name":"ring","bone":"handle","attachment":"ring"},{"name":"fx","bone":"root","attachment":"sprite"}],
+        "skins":[{"name":"default","attachments":{
+            "ring":{"ring":{"type":"mesh","path":"a1","uvs":[0,0,1,0,1,1,0,1,0.25,0.25,0.75,0.25,0.75,0.75,0.25,0.75],
+             "vertices":[-2,2,2,2,2,-2,-2,-2,-1,1,1,1,1,-1,-1,-1],
+             "triangles":[0,1,4,4,1,5,1,2,5,5,2,6,2,3,6,6,3,7,3,0,7,7,0,4]}},
+            "fx":{"sprite":{"path":"a","width":4,"height":4,"sequence":{"count":2,"start":1}}}
+        }}],
+        "events":{"hit":{}},
+        "animations":{"spin":{
+          "bones":{"root":{"rotate":[{"value":0},{"time":1,"value":90}]}},
+          "events":[{"time":0.2,"name":"hit"}],
+          "attachments":{"default":{
+            "ring":{"ring":{"deform":[{},{"time":1,"vertices":[1,0]}]}},
+            "fx":{"sprite":{"sequence":[{"index":0},{"time":0.5,"index":1}]}}
+          }}
+        }}
+    });
+    fs::write(
+        dir.path().join("source.atlas"),
+        "a1.png\nsize: 4,4\na1\nbounds: 0,0,4,4\n\na2.png\nsize: 4,4\na2\nbounds: 0,0,4,4\n",
+    )
+    .unwrap();
+    let path = dir.path().join("source.json");
+    fs::write(&path, input.to_string()).unwrap();
+    let actor = importer.import_spine(&path).unwrap();
+    let mut snapshot = TransferSnapshot::new(actor.document, actor.resources, vec![path]).unwrap();
+    assert!(snapshot
+        .spine_issues()
+        .iter()
+        .any(|i| i.code == "SPINE_MESH_MULTIPLE_BOUNDARIES"));
+    snapshot.set_spine_baking(true);
+    let budget = zipzi_project::ImageMemoryBudget::default();
+    assert_eq!(
+        snapshot.prepare_spine(&budget, || false).unwrap_err().code,
+        "CANCELLED"
+    );
+    snapshot.prepare_spine(&budget, || true).unwrap();
+    let dest = dir.path().join("baked");
+    snapshot.publish(TransferFormat::Spine, &dest).unwrap();
+    let data: Value =
+        serde_json::from_slice(&fs::read(dest.join("skeleton.json")).unwrap()).unwrap();
+    let anim = &data["animations"]["spin"];
+    assert_eq!(anim["events"][0]["name"], "hit");
+    assert!(anim["attachments"]["default"].is_object());
+    assert!(anim["slots"]
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|slot| slot["attachment"][1]["name"] == "frame_1"));
+    let baked = importer.import_spine(&dest.join("skeleton.json")).unwrap();
+    let sample = |doc: &DocumentState, t| {
+        let mut player = MotionPreview::new(doc);
+        player.set_motion_fades_enabled(false);
+        player.schedule_motion(&doc.motion_order()[0], 0.).unwrap();
+        player.advance_to_with_progress(t, |_, _| true).unwrap();
+        let frame = player.evaluate_drawables().unwrap();
+        frame
+            .drawables
+            .into_iter()
+            .find(|d| d.positions.len() == 8)
+            .unwrap()
+            .positions
+    };
+    for t in [0., 0.5, 1.] {
+        let expected = sample(snapshot.document(), t);
+        // Read the exported clip at its local time. Scheduling another player
+        // would apply the native host's first simulation tick a second time.
+        let mut local = MotionEditingPreview::new(&baked.document);
+        local
+            .sample_clip(baked.document.motion(&baked.document.motion_order()[0]), t)
+            .unwrap();
+        let actual = local
+            .evaluate_drawables()
+            .unwrap()
+            .drawables
+            .into_iter()
+            .find(|d| d.positions.len() == 8)
+            .unwrap()
+            .positions;
+        for (a, b) in actual.iter().zip(expected) {
+            assert!((a.x - b.x).hypot(a.y - b.y) < 0.005, "{a:?} {b:?} at {t}");
+        }
+    }
+    snapshot.set_spine_baking(false);
+    assert!(snapshot.check_export(TransferFormat::Spine).is_err());
+}
+
+#[test]
+#[ignore = "requires models/local/demon_slayer_2k/demon_slayer_2k.zipzi"]
+fn demon_slayer_final_pose_publication_and_playback() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/local/demon_slayer_2k/demon_slayer_2k.zipzi");
+    let dir = tempfile::tempdir().unwrap();
+    let store = ResourceStore::default();
+    let loaded = ProjectIo::new(dir.path(), store.clone())
+        .load(&path, || true)
+        .unwrap();
+    let mut snapshot =
+        TransferSnapshot::new(loaded.document, loaded.resources, vec![path]).unwrap();
+    assert_eq!(
+        snapshot
+            .check_export(TransferFormat::Spine)
+            .unwrap_err()
+            .code,
+        "FUNCTION_EXPORT_UNSUPPORTED"
+    );
+    snapshot.set_spine_baking(true);
+    snapshot.prepare_spine(store.budget(), || true).unwrap();
+    let dest = dir.path().join("output");
+    snapshot.publish(TransferFormat::Spine, &dest).unwrap();
+    // Hidden blink states can have valid vertices but no setup draw indices.
+    let json: Value =
+        serde_json::from_slice(&fs::read(dest.join("skeleton.json")).unwrap()).unwrap();
+    let mut eyes = 0;
+    for (name, slot) in json["skins"][0]["attachments"].as_object().unwrap() {
+        for attachment in slot.as_object().unwrap().values() {
+            let triangles = attachment["triangles"].as_array().unwrap();
+            assert!(!triangles.is_empty(), "{name}");
+            if name.contains("eyes_") {
+                assert_eq!(triangles.len(), 6, "{name}");
+                eyes += 1;
+            }
+        }
+    }
+    assert_eq!(eyes, 54);
+    // Nezuko changes sprites on frame 90. No opacity ramp before the swap.
+    for name in ["Idle_Master", "Idle_Dramatic", "Sub_Nezuko_Demon"] {
+        let slots = &json["animations"][name]["slots"];
+        for id in ["08a_demon_f1", "08b_demon_f2"] {
+            assert!(slots[id]["attachment"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|k| k["time"] == 3.0));
+            assert!(slots[id].get("rgba").is_none());
+            assert!(slots[id].get("alpha").is_none());
+        }
+    }
+    drop(json);
+    let baked = ProjectImporter::default()
+        .import_spine(&dest.join("skeleton.json"))
+        .unwrap()
+        .document;
+    let source = snapshot.document();
+    let mut local = MotionEditingPreview::new(&baked);
+    let visible = |frame: zipzi_core::DrawableFrame| {
+        let mut draws: Vec<_> = frame
+            .drawables
+            .into_iter()
+            .filter(|d| d.visible && d.enabled && d.opacity > 0.)
+            .collect();
+        draws.sort_by_key(|d| d.render_order);
+        draws
+    };
+    for id in source.motion_order() {
+        let clip = source.motion(id).unwrap();
+        for expression in std::iter::once(None).chain(
+            source
+                .expression_order()
+                .iter()
+                .filter(|_| clip.looping)
+                .map(Some),
+        ) {
+            let mut player = MotionPreview::new(source);
+            player.set_motion_fades_enabled(false);
+            player.schedule_motion(id, 0.).unwrap();
+            let mut name = clip.name.clone();
+            if let Some(e) = expression {
+                player.schedule_expression(e, 0.).unwrap();
+                name.push_str(" + ");
+                name.push_str(&source.expression(e).unwrap().name);
+            }
+            let output = baked
+                .motion_order()
+                .iter()
+                .filter_map(|id| baked.motion(id))
+                .find(|m| m.name == name)
+                .unwrap();
+            assert_eq!(clip.playback_period(), output.playback_period());
+            for frame in [0, 15, 57, 90, 153, 180] {
+                let time = frame as f32 / clip.fps;
+                player.advance_to_with_progress(time, |_, _| true).unwrap();
+                local.sample_clip(Some(output), time).unwrap();
+                let expected = visible(player.evaluate_drawables().unwrap());
+                let actual = visible(local.evaluate_drawables().unwrap());
+                assert_eq!(expected.len(), actual.len(), "{name} at {time}");
+                for (a, b) in expected.iter().zip(actual) {
+                    assert_eq!(a.positions.len(), b.positions.len(), "{name} at {time}");
+                    assert!((a.opacity - b.opacity).abs() < 0.0021);
+                    for (p, q) in a.positions.iter().zip(b.positions) {
+                        assert!(
+                            (p.x - q.x).hypot(p.y - q.y) < 0.01,
+                            "{name} at {time}: {p:?} vs {q:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

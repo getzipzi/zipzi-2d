@@ -10,6 +10,37 @@ fn check_command_count(commands: &[Command]) -> Result<()> {
     Ok(())
 }
 
+// The SDK owns grouping rules. Preserve one outcome per input command.
+fn execute_commands(
+    c: &mut Commands<'_>,
+    commands: Vec<Command>,
+    mut execute: impl FnMut(&mut Commands<'_>, Command) -> Result<CommandOutcome>,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<Vec<CommandOutcome>> {
+    let mut outcomes = Vec::with_capacity(commands.len());
+    let mut commands = commands.into_iter().peekable();
+    while let Some(command) = commands.next() {
+        check()?;
+        match command {
+            Command::MotionCurve { clip, edit } if Commands::can_group_curve(&edit) => {
+                let mut edits = vec![edit];
+                while matches!(commands.peek(), Some(Command::MotionCurve { clip: next, edit }) if *next == clip && Commands::can_group_curve(edit))
+                {
+                    let Some(Command::MotionCurve { edit, .. }) = commands.next() else {
+                        unreachable!()
+                    };
+                    edits.push(edit);
+                }
+                let count = edits.len();
+                c.edit_motion_group(&clip, edits, &mut check)?;
+                outcomes.resize_with(outcomes.len() + count, || CommandOutcome { created: None });
+            }
+            other => outcomes.push(execute(c, other)?),
+        }
+    }
+    Ok(outcomes)
+}
+
 impl Runtime {
     pub fn instance_id(&self) -> RuntimeInstanceId {
         self.instance
@@ -85,12 +116,14 @@ impl Runtime {
         })?;
         let resources = self.resources.clone();
         self.batch(client, expected, move |c| {
-            commands
-                .into_iter()
-                .map(|command| {
+            execute_commands(
+                c,
+                commands,
+                |c, command| {
                     c.execute(command, &resources, Default::default(), &Default::default())
-                })
-                .collect()
+                },
+                || Ok(()),
+            )
         })
     }
     pub fn command_job(
@@ -112,10 +145,12 @@ impl Runtime {
             },
             move |c, cancel| {
                 let control = cancel.conversion_control();
-                for command in commands {
-                    cancel.check()?;
-                    c.execute(command, &resources, limits, &control)?;
-                }
+                execute_commands(
+                    c,
+                    commands,
+                    |c, command| c.execute(command, &resources, limits, &control),
+                    || cancel.check(),
+                )?;
                 Ok(())
             },
         )
@@ -132,12 +167,14 @@ impl Runtime {
         })?;
         let resources = self.resources.clone();
         self.preview(client, expected, move |c| {
-            commands
-                .into_iter()
-                .map(|command| {
+            execute_commands(
+                c,
+                commands,
+                |c, command| {
                     c.execute(command, &resources, Default::default(), &Default::default())
-                })
-                .collect()
+                },
+                || Ok(()),
+            )
         })
     }
     pub fn query(
@@ -169,7 +206,7 @@ impl Runtime {
             &snapshot,
             baseline,
             query,
-            self.limits.result_bytes.min(1 << 20),
+            self.limits.result_bytes.min(DEFAULT_QUERY_RESULT_BYTES),
             self.limits.observation_texture_rgba_bytes,
         )
     }

@@ -1,8 +1,8 @@
 use super::super::setup;
 use super::common::{advance_zoom, present_canvas};
 use gpui_kit::{
-    AppContext as _, BorrowAppContext as _, InputEvent as _, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px, test::TestWindowExt,
+    InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseUpEvent,
+    TestAppContext, point, px, test::TestWindowExt,
 };
 use zipzi_editor_core::{BrushMode, BrushSelectionSettings, CanvasGestureKind, EditorCommand};
 
@@ -13,56 +13,44 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
     for cancel in [false, true] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
-        let (start, before) = cx
-            .update_window(harness.window, |_, window, cx| {
-                window.activate_window();
-                window.click("tool_brush_select", cx);
-                window.click("brush-mode-inflate", cx);
-                assert_eq!(
-                    harness.view.read(cx).editor.brush_mode(),
-                    BrushMode::Inflate
-                );
-                harness.view.update(cx, |view, _| {
-                    view.editor
-                        .execute(EditorCommand::SetBrushSelectionSettings(
-                            BrushSelectionSettings {
-                                diameter: 80.,
-                                weight: 1.,
-                                hardness: 1.,
-                                ..Default::default()
-                            },
-                        ))
-                        .unwrap();
-                });
-                let view = harness.view.read(cx);
-                let p = view.editor.overlay().vertices[0].position;
-                let before = view.editor.document().unwrap().selected_vertex_positions();
-                let start =
-                    window.find("canvas-body").bounds().origin + point(px(p.x - 20.), px(p.y));
-                window.dispatch_event(
-                    MouseDownEvent {
-                        position: start,
-                        button: MouseButton::Left,
-                        modifiers: Modifiers::default(),
-                        click_count: 1,
-                        first_mouse: false,
-                    }
-                    .to_platform_input(),
-                    cx,
-                );
-                assert_eq!(
-                    harness
-                        .view
-                        .read(cx)
-                        .editor
-                        .overlay()
-                        .feedback
-                        .active_gesture,
-                    Some(CanvasGestureKind::BrushInflate)
-                );
-                (start, before)
-            })
-            .unwrap();
+        let (start, before) = harness.in_window(cx, |window, cx| {
+            window.activate_window();
+            window.click("tool_brush_select", cx);
+            window.click("brush-mode-inflate", cx);
+            assert_eq!(harness.editor(cx).brush_mode(), BrushMode::Inflate);
+            harness.view.update(cx, |view, _| {
+                view.editor
+                    .execute(EditorCommand::SetBrushSelectionSettings(
+                        BrushSelectionSettings {
+                            diameter: 80.,
+                            weight: 1.,
+                            hardness: 1.,
+                            ..Default::default()
+                        },
+                    ))
+                    .unwrap();
+            });
+            let view = harness.view.read(cx);
+            let p = view.editor.overlay().vertices[0].position;
+            let before = view.editor.document().unwrap().selected_vertex_positions();
+            let start = window.find("canvas-body").bounds().origin + point(px(p.x - 20.), px(p.y));
+            window.dispatch_event(
+                MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            assert_eq!(
+                harness.editor(cx).overlay().feedback.active_gesture,
+                Some(CanvasGestureKind::BrushInflate)
+            );
+            (start, before)
+        });
         for _ in 0..5 {
             advance_zoom(&harness, cx, 50);
         }
@@ -70,7 +58,7 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
             view.editor.document().unwrap().selected_vertex_positions()
         });
         assert!(inflated[0].1.x > before[0].1.x);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.dispatch_event(
                 ModifiersChangedEvent {
                     modifiers: Modifiers {
@@ -85,17 +73,14 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
             window.render_frame(cx);
             assert!(
                 harness
-                    .view
-                    .read(cx)
-                    .editor
+                    .editor(cx)
                     .overlay()
                     .selection_brush
                     .unwrap()
                     .operation
                     == zipzi_editor_core::CanvasSelectionOperation::Remove
             );
-        })
-        .unwrap();
+        });
         for _ in 0..3 {
             advance_zoom(&harness, cx, 50);
         }
@@ -103,7 +88,7 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
             view.editor.document().unwrap().selected_vertex_positions()
         });
         assert!(contracted[0].1.x < inflated[0].1.x);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             if cancel {
                 window.press("escape", cx);
             }
@@ -120,8 +105,7 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
         advance_zoom(&harness, cx, 100);
         harness.view.read_with(cx, |view, _| {
             assert_eq!(

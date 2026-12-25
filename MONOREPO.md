@@ -10,13 +10,13 @@ after adding or removing a member. All owned crates live directly under `crates/
 | Crate | Responsibility |
 | --- | --- |
 | `zipzi-contract` | Shared authoring contract metadata and value types |
+| [`zipzi-eval`](crates/zipzi-eval/README.md) | Shared model preparation, animation clocks, skeletal evaluation, clipping and borrowed draw output |
 | `zipzi-core` | Immutable authoring state/builders, model rules, deformation and evaluation |
 | `zipzi-live2d` | Live2D motion, expression, pose and physics formats |
 | `zipzi-animation` | Animation evaluation |
 | `zipzi-project` | Project persistence, resources and package publication |
 | `zipzi-project-preview` | Bounded embedded-image reader and C ABI for native Shell previews |
 | `zipzi-moc3` | MOC3 import/export and safety validation |
-| `zipzi-cmo3` | Cubism editor document import/export |
 | `zipzi-psd` | PSD import |
 | `zipzi-spine` | Spine JSON, binary skeleton and atlas import |
 | `zipzi-moc3-psd` | MOC3-to-PSD export |
@@ -27,6 +27,7 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-render-d3d11` | Native Direct3D 11 rendering |
 | `zipzi-sdk` | Snapshot/Draft authoring, sole publication, soft history and project context |
 | [`zipzi-runtime`](crates/zipzi-runtime/README.md) | UI-independent hosted sessions, operations, jobs and events |
+| [`zipzi-rust`](crates/zipzi-rust/README.md) | Standalone CPU game playback and optional offline whole-model exporter |
 | `zipzi-observe` | Immutable inspection and GPU capture |
 | `zipzi-observe-backend` | Optional observation GPU platform dependency selection |
 | [`zipzi-python`](crates/zipzi-python/README.md) | Independent typed Python client and optional Runtime-native adapter |
@@ -72,8 +73,7 @@ remaining regression migrations and the gates actually run.
 `zipzi-observe` captures immutable session snapshots and validates image
 resources through `zipzi-project`. Render backends share scene planning and CPU
 geometry through `zipzi-render`. Observation uses native Metal on macOS, native D3D11
-on Windows, and wgpu elsewhere. See [format conversion boundaries](crates/zipzi-cmo3/README.md) and
-
+on Windows, and wgpu elsewhere.
 
 ## Supporting directories
 

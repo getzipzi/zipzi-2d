@@ -47,22 +47,10 @@ enum Choice {
     Aligned,
 }
 
-fn radio(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Radio {
-    let label = label.into();
-    Radio::new(id)
-        .xsmall()
-        .checked(checked)
-        .accessibility_label(label.clone())
-        .gap(compact::rem(4.))
-        .h(compact::rem(18.))
-        .items_center()
-        .child(div().truncate().child(label))
-}
-
 fn apply_choice(
     selection: &Selection,
     choice: Choice,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> impl Fn(&mut Window, &mut App) + use<> {
     let panel = cx.weak_entity();
     let selection = selection.clone();
@@ -77,7 +65,7 @@ fn radio_choice(
     radio: Radio,
     selection: &Selection,
     choice: Choice,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> Radio {
     let apply = apply_choice(selection, choice, cx);
     radio.on_change(move |_, window, cx| apply(window, cx))
@@ -156,7 +144,7 @@ fn easing_presets(
     settings: &TimelineCurveSettings,
     selection: &Selection,
     width: Pixels,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> impl IntoElement {
     let families = MotionEasingFamily::ALL
         .into_iter()
@@ -276,7 +264,7 @@ fn easing_presets(
         )
 }
 
-fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElement {
+pub(super) fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -312,7 +300,7 @@ fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElemen
     .size(compact::rem(13.))
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn current_curve_settings(&self, cx: &App) -> Option<TimelineCurveSettings> {
         let owner = self.owner.upgrade()?;
         let editor = &owner.read(cx).editor;
@@ -460,49 +448,6 @@ impl Timeline {
         )
     }
 
-    pub(super) fn header_frame_step_popup(
-        &mut self,
-        settings: Option<TimelineCurveSettings>,
-        editable: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open = self.header_curve_settings_open();
-        let enabled = editable
-            && settings.as_ref().is_some_and(|settings| {
-                self.can_open_curve_settings(CurvePopoverTarget::Header, settings)
-            });
-        let label = t!("timeline.frame_step_short").into_owned();
-        let tooltip = if enabled {
-            label.clone()
-        } else {
-            format!(
-                "{label} · {}",
-                self.curve_settings_hint(settings.as_ref(), cx)
-            )
-        };
-        let button = compact::header_button(Button::new("timeline-frame-step-menu"))
-            .icon(IconName::Ellipsis)
-            .accessibility_label(label)
-            .tooltip(tooltip)
-            .disabled(!enabled)
-            .open(open)
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.header_curve_settings_open() {
-                    this.close_curve_settings(window, cx);
-                } else {
-                    this.show_curve_settings(CurvePopoverTarget::Header, window, cx);
-                }
-            }));
-        self.curve_settings_popup(button, settings, CurvePopoverTarget::Header, window, cx)
-    }
-
-    fn header_curve_settings_open(&self) -> bool {
-        self.curve_popover
-            .as_ref()
-            .is_some_and(|open| open.target == CurvePopoverTarget::Header)
-    }
-
     fn can_open_curve_settings(
         &self,
         target: CurvePopoverTarget,
@@ -510,7 +455,7 @@ impl Timeline {
     ) -> bool {
         settings.enabled()
             && match target {
-                CurvePopoverTarget::Header => self.header_compact || settings.supports_frame_step(),
+                CurvePopoverTarget::Header => true,
                 CurvePopoverTarget::Graph => settings.handle_tools(),
             }
     }
@@ -581,26 +526,13 @@ impl Timeline {
                 .as_ref()
                 .is_some_and(|open| open.target == target)
         {
-            let trigger_bounds = Rc::new(Cell::new(Bounds::default()));
-            popup = popup
-                .on_position({
-                    let trigger_bounds = trigger_bounds.clone();
-                    move |_, bounds| trigger_bounds.set(bounds)
-                })
-                .content(
-                    self.render_curve_settings(settings, window, cx)
-                        .on_mouse_down_out(cx.listener(
-                            move |this, event: &MouseDownEvent, window, cx| {
-                                if target == CurvePopoverTarget::Graph
-                                    || this.header_compact
-                                    || !trigger_bounds.get().contains(&event.position)
-                                {
-                                    this.close_curve_settings(window, cx);
-                                }
-                            },
-                        ))
-                        .test_support(),
-                );
+            popup = popup.content(
+                self.render_curve_settings(settings, window, cx)
+                    .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.close_curve_settings(window, cx);
+                    }))
+                    .test_support(),
+            );
         }
         popup.into_any_element()
     }
@@ -621,20 +553,12 @@ impl Timeline {
             button.on_click(move |_, window, cx| apply(window, cx))
         };
         let hint = labels::settings_hint(&settings);
-        let width = if target == CurvePopoverTarget::Graph || self.header_compact {
-            356.
-        } else {
-            234.
-        };
-        let width = compact::scaled(width, cx).min(window.viewport_size().width - px(16.));
+        let width = compact::scaled(356., cx).min(window.viewport_size().width - px(16.));
         let mut popover = div()
             .id("timeline-curve-settings-popover")
             .role(Role::Dialog)
             .aria_label(match target {
-                CurvePopoverTarget::Header if self.header_compact => {
-                    t!("timeline.curve_settings").into_owned()
-                }
-                CurvePopoverTarget::Header => t!("timeline.frame_step_short").into_owned(),
+                CurvePopoverTarget::Header => t!("timeline.curve_settings").into_owned(),
                 CurvePopoverTarget::Graph => t!("timeline.interval_curve").into_owned(),
             })
             .track_focus(&self.curve_focus)
@@ -655,14 +579,12 @@ impl Timeline {
             .gap(compact::rem(5.))
             .text_size(compact::rem(compact::BODY));
         if target == CurvePopoverTarget::Header {
-            if self.header_compact {
-                popover = popover.child(setting_row(
-                    t!("timeline.interpolation_short").into_owned(),
-                    false,
-                    self.curve_options(CurveOptionGroup::Interpolation, Some(&settings), true, cx),
-                    cx,
-                ));
-            }
+            popover = popover.child(setting_row(
+                t!("timeline.interpolation_short").into_owned(),
+                false,
+                self.curve_options(CurveOptionGroup::Interpolation, Some(&settings), true, cx),
+                cx,
+            ));
             if !settings.supports_frame_step() {
                 return popover;
             }
@@ -931,18 +853,58 @@ impl Timeline {
         })
     }
 
+    pub(super) fn key_commands(
+        mut menu: PopupMenu,
+        panel: WeakEntity<Self>,
+        cx: &App,
+    ) -> PopupMenu {
+        use zipzi_editor_core::CommandId::*;
+        let Some(entity) = panel.upgrade() else {
+            return menu;
+        };
+        let this = entity.read(cx);
+        let Some(target) = this.target(cx) else {
+            return menu;
+        };
+        let Some(owner) = this.owner.upgrade() else {
+            return menu;
+        };
+        let editor = &owner.read(cx).editor;
+        for (id, label) in [
+            (TimelineCopy, t!("menu.copy")),
+            (TimelinePaste, t!("menu.paste")),
+            (TimelineDelete, t!("timeline.delete_source_key")),
+        ] {
+            let command = editor.command_for_timeline(
+                id,
+                target.binding,
+                zipzi_editor_core::CommandSource::Toolbar,
+            );
+            let panel = panel.clone();
+            menu = menu.item(
+                PopupMenuItem::new(label.into_owned())
+                    .disabled(!editor.command_available(command))
+                    .on_click(move |_, w, cx| {
+                        let _ = panel.update(cx, |this, cx| this.user_invocation(command, w, cx));
+                    }),
+            );
+        }
+        menu
+    }
+
     pub(super) fn curve_context_menu(
         m: PopupMenu,
         window: &mut Window,
         cx: &mut Context<PopupMenu>,
         panel: WeakEntity<Self>,
     ) -> PopupMenu {
-        compact::menu(m).item(Self::curve_settings_menu_item(
-            panel,
+        let m = compact::menu(m).item(Self::curve_settings_menu_item(
+            panel.clone(),
             CurvePopoverTarget::Graph,
             window,
             cx,
-        ))
+        ));
+        Self::key_commands(m, panel, cx)
     }
 
     pub(super) fn graph_curve_popup(

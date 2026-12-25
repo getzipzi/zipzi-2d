@@ -733,7 +733,7 @@ fn selection_transform_nudges_respect_each_viewports_isolation() -> anyhow::Resu
         ];
         let binding = editor.primary_viewport_binding().unwrap();
         let other = ViewportId::new();
-        editor.register_viewport(other, ViewportKind::Modeling)?;
+        editor.register_viewport(other);
         editor.set_viewport_metrics(other, editor.canvas_metrics());
         let other = editor.viewport_binding(other).unwrap();
         editor.execute(EditorCommand::SelectObject(objects[0].clone()))?;

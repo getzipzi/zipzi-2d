@@ -10,6 +10,11 @@ use std::collections::HashMap;
 pub(crate) trait PanelHeader: Render {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement;
 
+    // Title actions stay accessible when the remaining controls overflow.
+    fn title_action(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<AnyElement> {
+        None
+    }
+
     fn header_resized(&mut self, _: Pixels, _: &mut Context<Self>) {}
 
     fn header_filtered(&self, _: &App) -> bool {
@@ -90,7 +95,21 @@ impl<P: PanelHeader> Render for HeaderView<P> {
                     .update(cx, |panel, cx| panel.render_header(window, cx)),
             );
         }
-        frame
+        if let Some(action) = self
+            .panel
+            .update(cx, |panel, cx| panel.title_action(window, cx))
+        {
+            return div()
+                .size_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(crate::ui::compact::rem(crate::ui::compact::GAP))
+                .child(crate::ui::compact::header_control(action))
+                .child(frame.flex_1())
+                .into_any_element();
+        }
+        frame.into_any_element()
     }
 }
 

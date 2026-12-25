@@ -1,10 +1,11 @@
 //! Projections borrow the source until the selected page is serialized.
 use super::*;
 use zipzi_contract::authoring::reports::{MotionSummary, MotionTrackKind, MotionTrackSummary};
+use zipzi_contract::document::NumericBinding;
 
 pub(super) enum QueryRecord<'a> {
     Stored(&'a dyn Record),
-    Summary(&'a MotionClip),
+    Summary(&'a MotionClipView),
     Track(&'a str, MotionTrackView<'a>),
     Key(MotionTrackView<'a>, usize, MotionKeyView<'a>),
 }
@@ -38,13 +39,14 @@ impl Record for QueryRecord<'_> {
             Self::Track(clip, track) => {
                 use MotionTrackView::*;
                 let target = match track {
-                    Scalar(t) => Some(t.target.as_str()),
+                    Numeric(NumericBinding::Rig(t)) => Some(t.target.as_str()),
                     Attachment(t) => Some(t.slot.as_str()),
                     PhysicsReset(id, _)
                     | Sequence(id, _)
+                    | Warp(id, _)
                     | MeshDeform(id, _)
                     | SourceDeform(id, _) => Some(id),
-                    Curve(_) | DrawOrder(_) => None,
+                    Numeric(NumericBinding::Motion(_)) | DrawOrder(_) => None,
                 };
                 bounded(
                     &MotionTrackSummary {
@@ -52,12 +54,12 @@ impl Record for QueryRecord<'_> {
                         clip: clip.into(),
                         kind: track_kind(track),
                         target_id: target.map(str::to_owned),
-                        curve_target: if let Curve(t) = track {
+                        curve_target: if let Numeric(NumericBinding::Motion(t)) = track {
                             Some(t.target.clone())
                         } else {
                             None
                         },
-                        channel: if let Scalar(t) = track {
+                        channel: if let Numeric(NumericBinding::Rig(t)) = track {
                             Some(t.channel)
                         } else {
                             None
@@ -70,7 +72,7 @@ impl Record for QueryRecord<'_> {
             Self::Key(track, i, key) => {
                 use MotionTrackView::*;
                 match track {
-                    Curve(_) | Scalar(_) => bounded(
+                    Numeric(_) => bounded(
                         &MotionKey {
                             id: key.id.into(),
                             time: key.time,
@@ -82,6 +84,7 @@ impl Record for QueryRecord<'_> {
                     DrawOrder(t) => bounded(&t.keys[i], remaining),
                     PhysicsReset(_, t) => bounded(&t.keys[i], remaining),
                     Sequence(_, t) => bounded(&t.keys[i], remaining),
+                    Warp(_, t) => bounded(&t.keys[i], remaining),
                     MeshDeform(_, t) | SourceDeform(_, t) => bounded(&t.keys[i], remaining),
                 }
             }
@@ -91,32 +94,78 @@ impl Record for QueryRecord<'_> {
 
 fn track_kind(track: MotionTrackView<'_>) -> MotionTrackKind {
     match track {
-        MotionTrackView::Curve(_) => MotionTrackKind::Curve,
-        MotionTrackView::Scalar(_) => MotionTrackKind::Scalar,
+        MotionTrackView::Numeric(_) => MotionTrackKind::Numeric,
         MotionTrackView::Attachment(_) => MotionTrackKind::Attachment,
         MotionTrackView::DrawOrder(_) => MotionTrackKind::DrawOrder,
         MotionTrackView::PhysicsReset(..) => MotionTrackKind::PhysicsReset,
         MotionTrackView::Sequence(..) => MotionTrackKind::Sequence,
+        MotionTrackView::Warp(..) => MotionTrackKind::Warp,
         MotionTrackView::MeshDeform(..) => MotionTrackKind::MeshDeform,
         MotionTrackView::SourceDeform(..) => MotionTrackKind::SourceDeform,
     }
 }
 
-pub(super) fn clips(s: &DocumentState) -> impl Iterator<Item = &MotionClip> {
+pub(super) fn clips(s: &DocumentState) -> impl Iterator<Item = &MotionClipView> {
     s.motion_order().iter().filter_map(|id| s.motion(id))
 }
 
-pub(super) fn clip<'a>(s: &'a DocumentState, id: &str) -> Result<&'a MotionClip, Status> {
+pub(super) fn clip<'a>(s: &'a DocumentState, id: &str) -> Result<&'a MotionClipView, Status> {
     s.motion(id).ok_or_else(|| error("MISSING_MOTION", id))
 }
 
 pub(super) fn tracks(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     kind: Option<MotionTrackKind>,
 ) -> impl Iterator<Item = QueryRecord<'_>> {
     clip.all_tracks()
         .filter(move |track| kind.is_none_or(|kind| kind == track_kind(*track)))
         .map(|track| QueryRecord::Track(&clip.id, track))
+}
+
+/// The cursor is over payload units, not records. Bindings and local IDs
+/// are resolved from the same immutable source for every record in the page.
+pub(super) fn track_data(
+    tracks: &zipzi_core::state::MotionTracks,
+    ids: &[String],
+    offset: usize,
+    limit: usize,
+    remaining: &mut usize,
+) -> Result<Value, Status> {
+    if !(1..=256).contains(&limit) {
+        return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut skip = offset;
+    let mut left = limit;
+    let mut records = Vec::new();
+    let mut next_offset = None;
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(error("DUPLICATE_ID", id));
+        }
+        let usage = tracks
+            .get(id)
+            .ok_or_else(|| error("MISSING_MOTION_TRACK", id))?;
+        let units = TrackContent::page_units(&usage.definition)
+            .ok_or_else(|| error("INVALID_MOTION_TRACK", id))?;
+        if skip >= units {
+            skip -= units;
+            continue;
+        }
+        let take = left.min(units - skip);
+        if take > 0 {
+            let data = usage
+                .data_page(skip, take)
+                .ok_or_else(|| error("INVALID_MOTION_TRACK", id))?;
+            records.push(json!({"address":{"kind":ObjectKind::MotionTrack,"id":id},"value":bounded(&data,remaining)?}));
+            left -= take;
+        }
+        if take < units - skip {
+            next_offset = Some(offset + limit);
+        }
+        skip = 0;
+    }
+    Ok(json!({"records":records,"next_offset":next_offset}))
 }
 
 pub(super) fn keys(
@@ -155,7 +204,7 @@ mod tests {
 
     #[test]
     fn pages_exclude_oversized_deform_payloads_outside_the_selection() {
-        let clip: MotionClip = serde_json::from_value(json!({
+        let clip: MotionClipView = serde_json::from_value(json!({
             "id":"clip", "name":"clip", "duration":2, "fps":30, "looping":true,
             "restricted_beziers":false, "track_order":[], "tracks":[], "events":[],
             "extensions":{}, "meta_extensions":{},

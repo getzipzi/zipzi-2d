@@ -9,23 +9,15 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
     let binding = id(1602);
     let pending = BindingAxis::new("", vec![0., 1.]);
     let axis = pending.id.clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: target.clone(),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: target.clone(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     apply(
         &mut s,
@@ -35,6 +27,15 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
         }),
     );
     op(&mut s, &binding, O::AddAxis { axis: pending });
+    let waiting = roundtrip(&s);
+    let Some(zipzi_core::state::SceneFunction::Rotation(pending)) =
+        waiting.scene_function(&binding)
+    else {
+        panic!("missing rotation function")
+    };
+    assert!(pending.definition.table.axes[0].unassigned);
+    assert!(pending.call.arguments.is_empty());
+    assert!(pending.definition.table.rows.is_empty());
     assert!(s
         .snapshot()
         .document()
@@ -44,16 +45,7 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
         .is_empty());
     let mut t = s.snapshot().document().transform(&target).unwrap().clone();
     t.rotation_mut().unwrap().pose.angle = 42.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_transform(t))
-            .and_then(|value| {
-                let prepared = draft.prepare("latest base")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("latest base", |e| e.replace_transform(t)).unwrap();
     op(
         &mut s,
         &binding,
@@ -66,22 +58,23 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
     let b = s.snapshot().document().scene_binding(&binding).unwrap();
     assert_eq!(b.axes[0].id, axis);
     assert!(b.track.samples().all(|s| s.rotation.angle == 42.));
+    let active = s.snapshot().document().scene_function(&binding);
+    let Some(zipzi_core::state::SceneFunction::Rotation(source)) = active else {
+        panic!("missing rotation function")
+    };
+    assert_eq!(source.call.function_id, pending.call.function_id);
+    assert!(!source.definition.table.axes[0].unassigned);
+    assert_eq!(source.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
+    assert_eq!(source.definition.table.rows[1].rotation.angle, 42.);
+    assert_eq!(roundtrip(&s).scene_function(&binding), active);
     let mut f = match &b.track {
         SceneTrack::Rotation { keyforms, .. } => keyforms[1].clone(),
         _ => panic!(),
     };
     f.rotation.angle = 62.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.set_scene_keyform(&binding, SceneKeyform::Rotation(f))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("pose")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("pose", |e| {
+        e.set_scene_keyform(&binding, SceneKeyform::Rotation(f))
+    })
     .unwrap();
     op(
         &mut s,
@@ -135,23 +128,15 @@ fn rotation_reflection_resampling_rejects_atomically() {
     let mut s = base();
     let t = id(1610);
     let b = id(1611);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: t.clone(),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: t.clone(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     apply(
         &mut s,
@@ -174,17 +159,9 @@ fn rotation_reflection_resampling_rejects_atomically() {
         _ => panic!(),
     };
     f.rotation.reflect_x = true;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.set_scene_keyform(&b, SceneKeyform::Rotation(f))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("reflect")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("reflect", |e| {
+        e.set_scene_keyform(&b, SceneKeyform::Rotation(f))
+    })
     .unwrap();
     let v = s.version();
     let h = s.history_state();

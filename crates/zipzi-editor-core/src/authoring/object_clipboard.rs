@@ -2,7 +2,7 @@
 //! owns model history. Weak write-set handles let discarded steps expire.
 use super::*;
 use crate::animation::AnimationSelection;
-use crate::{CommandTarget, EditingContext, PanelKind};
+use crate::{AssetKind, CommandTarget, EditingContext};
 use anyhow::{Result, ensure};
 use std::borrow::Cow;
 use std::{
@@ -40,17 +40,17 @@ impl ObjectKind {
         )
     }
     pub fn is_library_object(self) -> bool {
-        self.library_panel().is_some()
+        self.asset_kind().is_some()
     }
-    pub fn library_panel(self) -> Option<PanelKind> {
+    pub fn asset_kind(self) -> Option<AssetKind> {
         match self {
             Self::MotionGroup | Self::MotionRegistration | Self::Motion | Self::MotionTrack => {
-                Some(PanelKind::AnimationMotions)
+                Some(AssetKind::Motions)
             }
-            Self::Expression | Self::ExpressionEntry => Some(PanelKind::AnimationExpressions),
-            Self::PoseGroup | Self::PoseEntry | Self::PoseLink => Some(PanelKind::AnimationPose),
+            Self::Expression | Self::ExpressionEntry => Some(AssetKind::Expressions),
+            Self::PoseGroup | Self::PoseEntry | Self::PoseLink => Some(AssetKind::Pose),
             Self::PhysicsGroup | Self::PhysicsInput | Self::PhysicsOutput => {
-                Some(PanelKind::AnimationPhysics)
+                Some(AssetKind::Physics)
             }
             _ => None,
         }
@@ -412,6 +412,27 @@ impl crate::Editor {
         if self.editing_context() == Some(EditingContext::Animation) {
             return self.library_selection(target);
         }
+        if let CommandTarget::AnimationLibrary { section, .. } = target {
+            let Some(row) = self
+                .document()
+                .and_then(|d| d.context().inspected.as_ref())
+                .filter(|row| row.kind.asset_kind() == Some(section))
+            else {
+                return Cow::Borrowed(&[]);
+            };
+            let selected = self.workspace_selection();
+            return Cow::Borrowed(
+                if selected.contains(row)
+                    && selected
+                        .iter()
+                        .all(|o| o.kind.asset_kind() == Some(section))
+                {
+                    selected
+                } else {
+                    std::slice::from_ref(row)
+                },
+            );
+        }
         Cow::Borrowed(self.modeling_clipboard_selection(target))
     }
 
@@ -428,8 +449,8 @@ impl crate::Editor {
             return Cow::Borrowed(&[]);
         };
         match target {
-            CommandTarget::AnimationLibrary { panel, .. }
-                if row.kind.library_panel() == Some(panel) =>
+            CommandTarget::AnimationLibrary { section, .. }
+                if row.kind.asset_kind() == Some(section) =>
             {
                 // Clicking a motion row opens Clip properties. Shortcuts in
                 // the list still refer to this exact registration and fades.
@@ -533,12 +554,26 @@ impl crate::Editor {
         }
     }
 
+    pub(crate) fn library_clipboard_available(&self, section: AssetKind) -> bool {
+        use crate::EditTarget;
+        match section {
+            AssetKind::Motions | AssetKind::Expressions => {
+                matches!(
+                    self.edit_target(),
+                    EditTarget::ChooseFunction | EditTarget::Motion
+                )
+            }
+            AssetKind::Pose | AssetKind::Physics => self.edit_target() == EditTarget::Setup,
+            _ => false,
+        }
+    }
+
     fn clipboard_context_matches(&self, objects: &[ObjectRef]) -> bool {
-        let animation = self.editing_context() == Some(EditingContext::Animation);
         !objects.is_empty()
-            && objects
-                .iter()
-                .all(|o| o.kind.is_library_object() == animation)
+            && objects.iter().all(|o| match o.kind.asset_kind() {
+                Some(section) => self.library_clipboard_available(section),
+                None => self.edit_target() == crate::EditTarget::Setup,
+            })
     }
 
     pub fn object_clipboard_can_paste(&self, target: CommandTarget) -> bool {
@@ -552,10 +587,10 @@ impl crate::Editor {
             return false;
         }
         match target {
-            CommandTarget::AnimationLibrary { panel, .. } => source
+            CommandTarget::AnimationLibrary { section, .. } => source
                 .selection
                 .iter()
-                .all(|o| o.kind.library_panel() == Some(panel)),
+                .all(|o| o.kind.asset_kind() == Some(section)),
             CommandTarget::Document(_) => true,
             CommandTarget::Viewport(_) | CommandTarget::Hierarchy { .. } => {
                 self.editing_context() == Some(EditingContext::Modeling)
@@ -596,7 +631,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         owner: &str,
     ) -> Result<usize> {
-        self.ensure_authoring_target(document, "Copy drawing group contents")?;
+        self.ensure_idle_session(document, "Copy drawing group contents")?;
         let state = self.document().unwrap().skeletal_document();
         let group = state
             .resolved_drawing_groups()
@@ -630,7 +665,7 @@ impl crate::Editor {
         bindings: Vec<String>,
         suffix: &str,
     ) -> Result<ObjectPastePlan> {
-        self.ensure_authoring_target(document, "Copy independent blend table")?;
+        self.ensure_idle_session(document, "Copy independent blend table")?;
         ensure!(
             self.object_clipboard_ready()
                 && self.editing_context() == Some(EditingContext::Modeling),
@@ -676,7 +711,7 @@ impl crate::Editor {
         objects: &[ObjectRef],
         scope: CopyScope,
     ) -> Result<usize> {
-        self.ensure_authoring_target(document, "Copy objects")?;
+        self.ensure_idle_session(document, "Copy objects")?;
         ensure!(
             self.clipboard_context_matches(objects),
             "Select objects in the active workspace"
@@ -699,7 +734,7 @@ impl crate::Editor {
         destination: PasteDestination,
         suffix: &str,
     ) -> Result<ObjectPastePlan> {
-        self.ensure_authoring_target(document, "Paste objects")?;
+        self.ensure_authoring_session(document, "Paste objects")?;
         ensure!(
             self.object_clipboard_ready(),
             "Finish the current operation or clear selected points before pasting objects"
@@ -740,7 +775,7 @@ impl crate::Editor {
         scope: CopyScope,
         suffix: &str,
     ) -> Result<ObjectPastePlan> {
-        self.ensure_authoring_target(document, "Duplicate objects")?;
+        self.ensure_authoring_session(document, "Duplicate objects")?;
         ensure!(
             self.clipboard_context_matches(objects),
             "Select objects in the active workspace"
@@ -762,7 +797,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &ObjectPastePlan,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_target(document, "Paste objects")?;
+        self.ensure_authoring_session(document, "Paste objects")?;
         ensure!(
             self.object_clipboard_ready(),
             "Object editing context changed"

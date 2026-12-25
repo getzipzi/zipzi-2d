@@ -14,31 +14,11 @@ pub use zipzi_contract::document::{ReparentContext, ReparentEdit, ReparentStrate
 pub struct ReparentChanges {
     pub(crate) baked: bool,
     pub(crate) report: ConversionReport,
-    pub(crate) hierarchy: Option<crate::document::HierarchyOrder>,
-    pub(crate) meshes: Vec<Mesh>,
-    pub(crate) bindings: Vec<MeshBinding>,
-    pub(crate) transforms: Vec<Transform>,
-    pub(crate) scene_bindings: Vec<crate::SceneBinding>,
-    pub(crate) blend_bindings: Vec<crate::BlendShapeBinding>,
+    pub(crate) delta: crate::model_validation::organization::Delta,
     pub(crate) affected: Vec<String>,
     pub(crate) guarantee: ReparentGuarantee,
     pub(crate) cost: ConversionWork,
 }
-impl ReparentChanges {
-    pub fn report(&self) -> &ConversionReport {
-        &self.report
-    }
-    pub fn guarantee(&self) -> &ReparentGuarantee {
-        &self.guarantee
-    }
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-    pub fn affected_ids(&self) -> &[String] {
-        &self.affected
-    }
-}
-
 // Rotations use the same scalar implementation as evaluation. Rectangular Warp
 // lattices supply an affine basis; scale still follows Rotation inheritance,
 // rather than the Warp lattice dimensions.
@@ -120,7 +100,7 @@ impl ParentMap {
             ((d * px - b * py) / det) as f32,
             ((a * py - c * px) / det) as f32,
         );
-        require_ok(crate::geometry::validate_positions(&[result]))?;
+        crate::geometry::validate_positions(&[result]).into_result()?;
         Ok(result)
     }
 }
@@ -251,6 +231,35 @@ impl Model<'_> {
         }
         Ok(Some(c))
     }
+    fn destination_map(
+        &self,
+        id: &str,
+        context: &ReparentContext,
+        domain: bool,
+        evaluate: bool,
+        changing: &[String],
+    ) -> Result<ParentMap, Status> {
+        if !domain
+            && changing
+                .iter()
+                .all(|key| self.get_mesh(key).is_some_and(|m| m.skinning.is_some()))
+            && self.get_transform(id).is_some_and(|t| t.warp().is_some())
+        {
+            let mut map = self.reparent_parent_map("", context, false, false)?;
+            if evaluate {
+                let space =
+                    crate::evaluation::MeshParentSpace::new(self, id, &context.parameter_values)?;
+                if !space.affine() {
+                    return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
+                }
+                let [x, y, a, b, c, d] = space.skin_reference(id)?.map(|v| v as f32);
+                map.origin = PsmVec2::new(x, y);
+                map.warp_basis = Some([Vec2::new(a, b), Vec2::new(c, d)]);
+            }
+            return Ok(map);
+        }
+        self.reparent_parent_map(id, context, domain, evaluate)
+    }
     fn reparent_parent_map(
         &self,
         id: &str,
@@ -307,7 +316,8 @@ impl Model<'_> {
         if let Some(warp) = t.warp() {
             // Reuse the construction envelope used by keep-children edits.
             // Equivalent float32 lattice construction orders need not be equal.
-            if self.binding_for_scene(id).is_some()
+            if t.warp_skinning.is_some()
+                || self.binding_for_scene(id).is_some()
                 || !self.blend_bindings_for_target(id).is_empty()
             {
                 return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
@@ -366,11 +376,12 @@ impl Model<'_> {
         if !result.scale.is_finite() || result.scale == 0.0 {
             return Err(Status::error("SINGULAR_PARENT", id));
         }
-        require_ok(crate::geometry::validate_positions(&[
+        crate::geometry::validate_positions(&[
             result.point(Vec2::new(0.0, 0.0)),
             result.point(Vec2::new(1.0, 0.0)),
             result.point(Vec2::new(0.0, 1.0)),
-        ]))?;
+        ])
+        .into_result()?;
         Ok(result)
     }
     /// Cheap structural/driver preflight: no geometry, Cartesian forms, candidate
@@ -495,23 +506,41 @@ impl Model<'_> {
             .collect();
         for id in &changing {
             if self
+                .get_transform(id)
+                .is_some_and(|t| t.warp_skinning.is_some())
+            {
+                return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", id));
+            }
+            if self
                 .get_mesh(id)
                 .is_some_and(|mesh| mesh.skinning.is_some())
             {
-                return Err(Status::error("SKINNING_REQUIRES_MODEL_SPACE", id));
+                if self.get_mesh(id).unwrap().parent_id.is_some()
+                    || self.get_transform(&edit.parent_id).is_none()
+                    || edit.strategy == ReparentStrategy::KeepLocalData
+                {
+                    return Err(Status::error("SKINNING_REQUIRES_REFERENCE", id));
+                }
+            }
+            if self
+                .get_mesh(id)
+                .is_some_and(|mesh| mesh.has_frame_positions())
+            {
+                return Err(Status::error(
+                    "ATTACHMENT_OWNS_GEOMETRY",
+                    format!("{id}: sequence positions require the original geometry space"),
+                ));
             }
         }
         if let Some(rig) = self.content.rig {
             for a in rig.members() {
-                let Some(mesh_id) = a
+                if !a
                     .mesh_id()
-                    .filter(|mesh| changing.iter().any(|id| id == mesh))
-                else {
-                    continue;
-                };
-                if a.has_frame_positions()
-                    || crate::evaluation::EvaluationModel::member_has_animated_positions(self, a)
+                    .is_some_and(|mesh| changing.iter().any(|id| id == mesh))
                 {
+                    continue;
+                }
+                if crate::evaluation::EvaluationModel::member_has_animated_positions(self, a) {
                     return Err(Status::error(
                         "ATTACHMENT_OWNS_GEOMETRY",
                         format!(
@@ -519,14 +548,6 @@ impl Model<'_> {
                             a.target_id()
                         ),
                     ));
-                }
-                if let Some(owner) = self.bone_part(&edit.parent_id) {
-                    if self
-                        .get_mesh(mesh_id)
-                        .is_some_and(|mesh| mesh.part_id != owner)
-                    {
-                        return Err(Status::error("BONE_PARENT_PART_MISMATCH", mesh_id));
-                    }
                 }
             }
         }
@@ -536,11 +557,8 @@ impl Model<'_> {
                     if transform.warp().is_none() {
                         return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", id));
                     }
-                    require_ok(self.validate_bone_owner(
-                        &edit.parent_id,
-                        Some(transform.part()),
-                        id,
-                    ))?;
+                    self.validate_bone_owner(&edit.parent_id, Some(transform.part()), id)
+                        .into_result()?;
                 }
             }
         }
@@ -561,7 +579,8 @@ impl Model<'_> {
                     }
                 }
             }
-            let destination = self.reparent_parent_map(&edit.parent_id, context, domain, false)?;
+            let destination =
+                self.destination_map(&edit.parent_id, context, domain, false, &changing)?;
             if self.bone_part(&edit.parent_id).is_some() {
                 destination.inverse(Vec2::default())?;
             }
@@ -646,7 +665,7 @@ impl Model<'_> {
                     .checked_add(1)
                     .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", &m.id));
             }
-            let forms = self.binding_for_mesh(&m.id).map_or(0, |b| b.keyforms.len());
+            let forms = self.binding_for_mesh(&m.id).map_or(0, |b| b.columns.len());
             let forms = self
                 .blend_bindings_for_target(&m.id)
                 .iter()
@@ -717,7 +736,7 @@ impl Model<'_> {
                 .map(|id| {
                     self.binding_for_mesh(id).map_or_else(
                         || self.binding_for_scene(id).map_or(1, |b| b.track.len()),
-                        |b| b.keyforms.len(),
+                        |b| b.columns.len(),
                     )
                 })
                 .max()
@@ -796,11 +815,12 @@ impl Model<'_> {
         let cost = self.conversion_report_cost(&affected, cost, limits)?;
         control.checkpoint()?;
         let new_map = if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {
-            Some(self.reparent_parent_map(
+            Some(self.destination_map(
                 &edit.parent_id,
                 context.as_ref().unwrap(),
                 edit.strategy == ReparentStrategy::PreserveParameterDomain,
                 true,
+                &changing,
             )?)
         } else {
             None
@@ -886,10 +906,10 @@ impl Model<'_> {
                                 .filter(|a| !a.parameter_id.is_empty() && a.keys.len() > 1)
                                 .count(),
                         );
-                        for f in &mut binding.keyforms {
-                            convert(&mut f.positions)?;
+                        for points in binding.columns.position_rows_mut() {
+                            convert(points)?;
                         }
-                        require_ok(self.canonicalize_binding(&mut binding))?;
+                        self.canonicalize_binding(&mut binding).into_result()?;
                         bindings.push(binding);
                     }
                     for b in self.blend_bindings_for_target(id) {
@@ -926,13 +946,21 @@ impl Model<'_> {
                             magnitude += delta_magnitude;
                             measured_error += delta_error;
                         }
-                        require_ok(self.validate_blend_binding(&next))?;
+                        self.validate_blend_binding(&next).into_result()?;
                         blend_bindings.push(next);
                     }
-                    require_ok(crate::geometry::validate_positions(&mesh.base_positions))?;
+                    crate::geometry::validate_positions(&mesh.base_positions).into_result()?;
+                }
+                if let Some(binding) = mesh.skinning.as_mut() {
+                    let space = crate::evaluation::MeshParentSpace::new(
+                        self,
+                        &edit.parent_id,
+                        &context.as_ref().unwrap().parameter_values,
+                    )?;
+                    Arc::make_mut(binding).reference = Some(space.skin_reference(id)?);
                 }
                 mesh.parent_id = self.resolve_space_parent(&edit.parent_id);
-                require_ok(self.validate_mesh_properties(&mesh))?;
+                self.validate_mesh_properties(&mesh).into_result()?;
                 meshes.push(mesh);
             } else {
                 if let Some(new_map) = new_map {
@@ -994,7 +1022,7 @@ impl Model<'_> {
                 }
                 let mut t = self.get_transform(id).unwrap().clone();
                 t.parent_id = self.resolve_space_parent(&edit.parent_id);
-                require_ok(self.validate_transform(&t))?;
+                self.validate_transform(&t).into_result()?;
                 transforms.push(t);
             }
         }
@@ -1070,12 +1098,15 @@ impl Model<'_> {
         let mut plan = ReparentChanges {
             baked: !baked_sources.is_empty(),
             report,
-            hierarchy,
-            meshes,
-            bindings,
-            transforms,
-            scene_bindings,
-            blend_bindings,
+            delta: crate::model_validation::organization::Delta {
+                hierarchy,
+                meshes,
+                bindings,
+                transforms,
+                scene_bindings,
+                blends: blend_bindings,
+                ..Default::default()
+            },
             affected,
             cost,
             guarantee,
@@ -1084,19 +1115,5 @@ impl Model<'_> {
             self.verify_reparent_geometry(&mut plan, control)?;
         }
         Ok(plan)
-    }
-}
-
-impl ReparentChanges {
-    pub(crate) fn delta(&self) -> crate::model_validation::organization::Delta {
-        crate::model_validation::organization::Delta {
-            hierarchy: self.hierarchy.clone(),
-            meshes: self.meshes.clone(),
-            bindings: self.bindings.clone(),
-            transforms: self.transforms.clone(),
-            scene_bindings: self.scene_bindings.clone(),
-            blends: self.blend_bindings.clone(),
-            ..Default::default()
-        }
     }
 }

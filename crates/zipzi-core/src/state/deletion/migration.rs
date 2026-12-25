@@ -395,19 +395,19 @@ impl Model<'_> {
                     return Ok(false);
                 }
             };
-            migration.guarantee = Some(conversion.guarantee().clone());
+            migration.guarantee = Some(conversion.guarantee);
             let payload = cost
                 .payload_bytes
-                .checked_add(conversion.cost().payload_bytes)
+                .checked_add(conversion.cost.payload_bytes)
                 .ok_or_else(|| {
                     Status::error("AUTHORING_CAPACITY_OVERFLOW", "Deletion conversions")
                 })?;
             *cost = limits.check_conversion(
                 cost.sample_combinations
-                    .max(conversion.cost().sample_combinations),
+                    .max(conversion.cost.sample_combinations),
                 payload,
             )?;
-            candidate.install_scene_delta(conversion.delta())?;
+            candidate.install_scene_delta(conversion.delta)?;
             if migration.strategy != ReparentStrategy::PreserveParameterDomain {
                 report
                     .effects

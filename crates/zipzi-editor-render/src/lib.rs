@@ -7,6 +7,8 @@ mod metal;
 mod scene_cache;
 #[cfg(target_os = "macos")]
 pub use metal::*;
+#[cfg(any(target_os = "macos", target_os = "windows", feature = "wgpu-backend"))]
+pub use scene_cache::SceneInput;
 #[cfg(target_os = "macos")]
 mod overlay;
 

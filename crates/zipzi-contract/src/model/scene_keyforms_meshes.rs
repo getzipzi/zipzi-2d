@@ -48,6 +48,7 @@ impl Default for Part {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary absolute warp lattice shape at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct WarpKeyform {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Optional Bezier controller for this warp shape; None means this shape has no controller.
@@ -74,6 +75,7 @@ pub struct WarpKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary rotation pose at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct RotationKeyform {
     /// Import-only numeric coordinates; canonical documents derive these from samples.
     #[serde(skip)]
@@ -97,6 +99,7 @@ pub struct RotationKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary Part drawing order at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct PartKeyform {
     /// Import-only numeric coordinates; canonical documents derive these from samples.
     #[serde(skip)]
@@ -119,6 +122,7 @@ pub struct PartKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Bone-local pose at one combination of ordinary parameter samples.
+#[serde(deny_unknown_fields)]
 pub struct BoneKeyform {
     /// Numeric coordinates derived from samples when admitting the binding.
     #[serde(skip)]
@@ -169,6 +173,10 @@ pub enum SceneKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Authored drawable mesh with stable vertex identities, geometry and resource references.
+/// Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+/// whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+/// `triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+/// or rewriting vertex geometry and skinning weights.
 pub struct Mesh {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,
@@ -177,11 +185,15 @@ pub struct Mesh {
     /// Image-asset reference; resolved values name the asset object ID and unresolved values
     /// preserve an external texture identifier.
     pub texture_asset_id: crate::scene_reference::SceneReference,
+    /// Image frames and optional per-frame geometry in mesh vertex order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<crate::skeleton::AttachmentSequence>,
     /// Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     pub vertex_ids: Vec<VertexId>,
     /// Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
     pub base_positions: Vec<Vec2>,
-    /// Texture UV pairs ordered by vertex_ids; keep one UV for each position.
+    /// Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention
+    /// (`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position.
     pub uvs: Vec<Vec2>,
     /// Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,7 +205,7 @@ pub struct Mesh {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meshing: Option<MeshMeshing>,
     /// Bone-local bindings for this geometry, independent of slot and skin selection.
-    /// A bound mesh has no geometry parent. Each influence references a bone in its Part.
+    /// A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skinning: Option<std::sync::Arc<crate::skeleton::MeshSkinning>>,
     /// External format/runtime identifier retained for import/export; not the document object ID.
@@ -224,6 +236,22 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// Resolve setup or a shared playback index against this mesh's own table.
+    pub fn sequence_index(&self, sampled: Option<usize>) -> Option<usize> {
+        let s = self.sequence.as_ref()?;
+        Some(
+            sampled
+                .unwrap_or(s.setup)
+                .min(s.frames.len().checked_sub(1)?),
+        )
+    }
+
+    pub fn has_frame_positions(&self) -> bool {
+        self.sequence
+            .as_ref()
+            .is_some_and(|s| s.frames.iter().any(|f| f.positions.is_some()))
+    }
+
     pub fn parent(&self) -> &str {
         self.parent_id.as_ref().map_or("", SpaceParentId::as_str)
     }
@@ -235,6 +263,7 @@ impl Default for Mesh {
             id: String::new(),
             name: String::new(),
             texture_asset_id: crate::scene_reference::SceneReference::Unspecified,
+            sequence: None,
             vertex_ids: Vec::new(),
             base_positions: Vec::new(),
             uvs: Vec::new(),

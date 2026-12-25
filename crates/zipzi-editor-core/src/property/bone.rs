@@ -136,6 +136,11 @@ pub const FIELDS: &[PropertySpec] = &[
     SHEAR_X,
     SHEAR_Y,
     INHERIT,
+    MOTION_SPACE,
+    SURFACE,
+    ANCHOR_X,
+    ANCHOR_Y,
+    ORIENT,
     VISIBLE,
     COLOR,
     OPACITY,
@@ -144,6 +149,37 @@ pub const FIELDS: &[PropertySpec] = &[
     ICON_ROTATION,
 ];
 
+pub const SURFACE: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "surface",
+    "surface_anchor.transform_id",
+    PropertyType::Text,
+)
+.allow_empty();
+pub const ANCHOR_X: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "anchor_x",
+    "surface_anchor.point.0",
+    PropertyType::Float,
+);
+pub const ANCHOR_Y: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "anchor_y",
+    "surface_anchor.point.1",
+    PropertyType::Float,
+);
+pub const ORIENT: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "orient",
+    "surface_anchor.orient",
+    PropertyType::Bool,
+);
+pub const MOTION_SPACE: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "motion_space",
+    "motion_space",
+    PropertyType::Bool,
+);
 pub const INHERIT: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "inherit", "inherit", PropertyType::Text);
 pub const VISIBLE: PropertySpec = PropertySpec::new(
@@ -212,18 +248,20 @@ fn keyform<'a>(
     let PropertyScope::BoneKeyform { binding, samples } = scope else {
         return Ok(None);
     };
-    let Some(SceneTrack::Bone {
+    let binding = model
+        .scene_binding(binding)
+        .ok_or_else(|| anyhow!("Bone binding no longer exists"))?;
+    let SceneTrack::Bone {
         target_id,
         keyforms,
-    }) = model.scene_binding(binding).map(|binding| &binding.track)
+    } = &binding.track
     else {
         bail!("Bone binding no longer exists");
     };
     ensure!(target_id == id, "Bone binding target changed");
-    keyforms
-        .iter()
-        .find(|form| form.samples == *samples)
-        .map(Some)
+    zipzi_core::function::GridLayout::new(&binding.axes)
+        .sample_slot(samples, keyforms)
+        .map(|slot| Some(&keyforms[slot]))
         .ok_or_else(|| anyhow!("Bone keyform no longer exists"))
 }
 
@@ -275,6 +313,28 @@ pub(crate) fn values(
         (SHEAR_X.key, V::Float(pose.shear_x)),
         (SHEAR_Y.key, V::Float(pose.shear_y)),
         (INHERIT.key, V::Text(inherit.into())),
+        (MOTION_SPACE.key, V::Bool(bone.motion_space.is_some())),
+        (
+            SURFACE.key,
+            V::Text(
+                bone.surface_anchor
+                    .as_ref()
+                    .map(|a| a.transform_id.clone())
+                    .unwrap_or_default(),
+            ),
+        ),
+        (
+            ANCHOR_X.key,
+            V::Float(bone.surface_anchor.as_ref().map_or(0., |a| a.point[0])),
+        ),
+        (
+            ANCHOR_Y.key,
+            V::Float(bone.surface_anchor.as_ref().map_or(0., |a| a.point[1])),
+        ),
+        (
+            ORIENT.key,
+            V::Bool(bone.surface_anchor.as_ref().is_some_and(|a| a.orient)),
+        ),
         (VISIBLE.key, V::Bool(!display.hidden)),
         (COLOR.key, V::Color([r, g, b])),
         (OPACITY.key, V::Float(a)),
@@ -316,6 +376,61 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
             (key, V::Float(value)) if key == SCALE_Y.key => pose.scale_y = *value,
             (key, V::Float(value)) if key == SHEAR_X.key => pose.shear_x = *value,
             (key, V::Float(value)) if key == SHEAR_Y.key => pose.shear_y = *value,
+            (key, V::Bool(enabled)) if key == MOTION_SPACE.key => {
+                if !*enabled {
+                    bone.motion_space = None;
+                } else if bone.motion_space.is_none() {
+                    let parent = bone
+                        .parent_id
+                        .as_deref()
+                        .ok_or_else(|| anyhow!("Select a chain below a driver bone"))?;
+                    let rig = model
+                        .prepared_rig()
+                        .map_err(Clone::clone)?
+                        .ok_or_else(|| anyhow!("Missing skeleton"))?;
+                    let w = rig.bind_worlds()[rig.bone_tree().indices()[parent]];
+                    let [x, y] = w.origin;
+                    let [a, b] = w.x_axis;
+                    let [c, d] = w.y_axis;
+                    bone.motion_space = Some(zipzi_core::skeleton::MotionSpace {
+                        neutral: [x, y, a, b, c, d],
+                    });
+                }
+            }
+            (key, V::Text(id)) if key == SURFACE.key => {
+                bone.surface_anchor = if id.is_empty() {
+                    None
+                } else {
+                    ensure!(
+                        bone.parent_id.is_none(),
+                        "Surface anchors require a root bone"
+                    );
+                    let t = model
+                        .transform(id)
+                        .ok_or_else(|| anyhow!("Unknown anchor surface"))?;
+                    Some(zipzi_core::skeleton::SurfaceAnchor {
+                        transform_id: id.clone(),
+                        point: if t.warp().is_some() {
+                            [0.5; 2]
+                        } else {
+                            [0.; 2]
+                        },
+                        orient: false,
+                    })
+                }
+            }
+            (key, V::Float(v)) if key == ANCHOR_X.key || key == ANCHOR_Y.key => {
+                bone.surface_anchor
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("Select an anchor surface first"))?
+                    .point[usize::from(key == ANCHOR_Y.key)] = *v;
+            }
+            (key, V::Bool(v)) if key == ORIENT.key => {
+                bone.surface_anchor
+                    .as_mut()
+                    .ok_or_else(|| anyhow!("Select an anchor surface first"))?
+                    .orient = *v;
+            }
             (key, V::Bool(value)) if key == VISIBLE.key => display.hidden = !value,
             (key, V::Color(value)) if key == COLOR.key => {
                 rgba[..3].copy_from_slice(&value.map(|v| (v * 255.).round() as u8));

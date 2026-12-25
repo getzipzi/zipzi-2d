@@ -1,0 +1,15 @@
+[package]
+name = "zipzi-eval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared CPU skeletal evaluation without Zipzi project or document state"
+
+[features]
+bench-instrumentation = []
+
+[dependencies]
+zipzi-contract.workspace = true
+serde.workspace = true
+thiserror.workspace = true

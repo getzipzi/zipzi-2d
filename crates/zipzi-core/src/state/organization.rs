@@ -36,7 +36,6 @@ impl DocumentBuilder {
         &mut self,
         edit: OrganizationEdit,
     ) -> Result<OrganizationOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             let model = this.content.model();
             if let OrganizationEdit::Duplicate { ids, .. } = &edit {
@@ -47,10 +46,17 @@ impl DocumentBuilder {
                 )?;
             }
             let changes = model.plan_organization_edit(edit)?;
-            result = Some(this.install_organization(changes)?);
-            Ok(())
-        })?;
-        Ok(result.unwrap())
+            let snapshot = if !changes.copied.is_empty() {
+                Some(this.preview()?)
+            } else {
+                None
+            };
+            let result = this.install_organization(changes)?;
+            if let Some(source) = snapshot {
+                this.copy_property_calls(&source, &result.copied_ids)?;
+            }
+            Ok(result)
+        })
     }
     fn install_organization(
         &mut self,
@@ -64,24 +70,24 @@ impl DocumentBuilder {
         })
     }
     pub(super) fn install_scene_delta(&mut self, delta: Delta) -> Result<(), Status> {
-        self.scene_initializations.extend(
-            delta
-                .transforms
-                .iter()
-                .filter(|t| self.transform(&t.id).is_none())
-                .map(|t| t.id.clone())
-                .collect::<Vec<_>>(),
-        );
-        let mut removed = delta.removed.clone();
+        for transform in &delta.transforms {
+            if self.transform(&transform.id).is_none() {
+                self.scene_initializations.insert(transform.id.clone());
+            }
+        }
+        let mut removed = delta.removed;
+        let scene_count = removed.len();
         if !removed.is_empty() {
-            removed.extend(
-                self.content
-                    .model()
-                    .binding_identities()
-                    .iter()
-                    .filter(|v| delta.removed.contains(&v.owner))
-                    .map(|v| v.id.clone()),
-            );
+            let owners: std::collections::HashSet<_> = removed.iter().collect();
+            let bindings: Vec<_> = self
+                .content
+                .model()
+                .binding_identities()
+                .iter()
+                .filter(|v| owners.contains(&v.owner))
+                .map(|v| v.id.clone())
+                .collect();
+            removed.extend(bindings);
             self.clear_owned_editor_objects(&removed);
         }
         if !removed.is_empty() || !delta.rotation_bone_copies.is_empty() {
@@ -106,86 +112,53 @@ impl DocumentBuilder {
                 self.set_editor_state(editor)?;
             }
         }
-        macro_rules! remove {
-            ($get:ident, $remove:ident) => {
-                for id in &delta.removed {
-                    if self.$get(id).is_some() {
-                        self.$remove(id)?;
-                    }
+        if scene_count != 0 {
+            let ids = &removed[..scene_count];
+            // Parameters additionally own an index by runtime ID.
+            for id in ids {
+                if self.parameter(id).is_some() {
+                    self.remove_parameter(id)?;
                 }
-            };
+            }
+            macro_rules! remove {
+                ($field:ident, $domain:ident) => {{
+                    let ids = self.content.$field.remove_existing(ids);
+                    self.track_removals(RecordDomain::$domain, ids);
+                }};
+            }
+            remove!(parts, Part);
+            remove!(meshes, Mesh);
+            remove!(transforms, Transform);
+            remove!(offscreens, Offscreen);
+            remove!(bindings, Binding);
+            remove!(scene_bindings, SceneBinding);
+            remove!(blend_bindings, BlendBinding);
+            remove!(glues, Glue);
         }
-        remove!(parameter, remove_parameter);
-        remove!(part, remove_part);
-        remove!(mesh, remove_mesh);
-        remove!(transform, remove_transform);
-        remove!(offscreen, remove_offscreen);
-        remove!(binding, remove_binding);
-        remove!(scene_binding, remove_scene_binding);
-        remove!(blend_binding, remove_blend_binding);
-        remove!(glue, remove_glue);
-        macro_rules! put {
-            ($values:expr, $get:ident, $create:ident, $replace:ident) => {
-                for value in $values {
-                    if self.$get(&value.id).is_some() {
-                        self.$replace(value)?;
-                    } else {
-                        self.$create(value)?;
-                    }
-                }
-            };
+        for parameter in delta.parameters {
+            if self.parameter(&parameter.id).is_some() {
+                self.replace_parameter(parameter)?;
+            } else {
+                self.create_parameter(parameter)?;
+            }
         }
-        put!(
-            delta.parameters,
-            parameter,
-            create_parameter,
-            replace_parameter
-        );
-        put!(delta.parts, part, create_part, replace_part);
-        put!(delta.meshes, mesh, create_mesh, replace_mesh);
-        put!(
-            delta.transforms,
-            transform,
-            create_transform,
-            replace_transform
-        );
-        put!(
-            delta.offscreens,
-            offscreen,
-            create_offscreen,
-            replace_offscreen
-        );
-        put!(delta.bindings, binding, create_binding, replace_binding);
-        put!(
-            delta.scene_bindings,
-            scene_binding,
-            create_scene_binding,
-            replace_scene_binding
-        );
-        put!(
-            delta.blends,
-            blend_binding,
-            create_blend_binding,
-            replace_blend_binding
-        );
-        put!(delta.glues, glue, create_glue, replace_glue);
+        self.put_parts(delta.parts)?;
+        self.put_meshes(delta.meshes)?;
+        self.put_transforms(delta.transforms)?;
+        self.put_offscreens(delta.offscreens)?;
+        self.put_bindings(delta.bindings)?;
+        self.put_scene_bindings(delta.scene_bindings)?;
+        self.put_blend_bindings(delta.blends)?;
+        self.put_glues(delta.glues)?;
         for (id, parent) in delta.parents {
-            if let Some(p) = self.part(&id) {
-                let mut p = p.clone();
-                p.parent_id = parent;
-                self.replace_part(p)?;
-            } else if let Some(m) = self.mesh(&id) {
-                let mut m = m.clone();
-                m.part_id = parent;
-                self.replace_mesh(m)?;
-            } else if let Some(t) = self.transform(&id) {
-                let mut t = t.clone();
-                t.part_id = (!parent.is_empty()).then(|| parent.into());
-                self.replace_transform(t)?;
-            } else if let Some(o) = self.offscreen(&id) {
-                let mut o = o.clone();
-                o.part_id = parent;
-                self.replace_offscreen(o)?;
+            if let Some(part) = self.parts_mut(&id) {
+                part.parent_id = parent;
+            } else if let Some(mesh) = self.meshes_mut(&id) {
+                mesh.part_id = parent;
+            } else if let Some(transform) = self.transforms_mut(&id) {
+                transform.part_id = (!parent.is_empty()).then(|| parent.into());
+            } else if let Some(offscreen) = self.offscreens_mut(&id) {
+                offscreen.part_id = parent;
             }
         }
         if let Some(v) = delta.groups {
@@ -213,36 +186,22 @@ impl DocumentBuilder {
             this.content
                 .model()
                 .validate_reference_replacement_unlocked(this.model3_settings(), &info)?;
-            let references = this
-                .content
-                .model()
-                .reference_identities()
+            let groups: std::collections::HashSet<_> = info
+                .parameter_groups
                 .iter()
-                .map(|v| v.id.clone())
-                .collect::<Vec<_>>();
-            let removed = this
+                .flatten()
+                .map(|g| &g.id)
+                .collect();
+            let removed: Vec<_> = this
                 .display_info()
                 .parameter_groups
                 .iter()
                 .flatten()
-                .filter(|old| {
-                    !info
-                        .parameter_groups
-                        .iter()
-                        .flatten()
-                        .any(|new| old.id == new.id)
-                })
+                .filter(|old| !groups.contains(&old.id))
                 .map(|g| g.id.clone())
-                .collect::<Vec<_>>();
+                .collect();
             this.clear_owned_editor_objects(&removed);
-            this.set_display_info(info)?;
-            let model = this.content.model();
-            let retired = references
-                .into_iter()
-                .filter(|id| model.reference_identity(id).is_none())
-                .collect::<Vec<_>>();
-            this.clear_owned_editor_objects(&retired);
-            Ok(())
+            this.update_references(|this| this.set_display_info(info))
         })
     }
 }

@@ -49,6 +49,7 @@ pub(super) fn transform_from_wire(
     Ok(Transform {
         rotation_scale_unit: transform.rotation_scale_unit,
         original_shape: transform.original_shape,
+        warp_skinning: None,
         warp_authoring: transform.warp_authoring,
         id: transform.id,
         runtime_id: transform.runtime_id,
@@ -73,6 +74,7 @@ pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Statu
 
     let blend_mode = decode_blend_mode(mesh.blend_mode)?;
     Ok(Mesh {
+        sequence: None,
         id: mesh.id,
         runtime_id: mesh.runtime_id,
         name: mesh.name,
@@ -131,17 +133,6 @@ pub(super) fn document_version(text: &str) -> Result<u64, Status> {
 pub(super) fn admit_wire<M, G, B>(
     mut root: ProjectWire<DocumentWire<M, G, B>>,
 ) -> Result<(DocumentWire<M, G, B>, zipzi_core::document::DisplayInfo), Status> {
-    if root
-        .document
-        .extra
-        .remove("attachments")
-        .is_some_and(|records| !records.as_array().is_some_and(Vec::is_empty))
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            UNSUPPORTED_SKELETAL_ATTACHMENTS,
-        ));
-    }
     if !root.extra.is_empty() || !root.document.extra.is_empty() {
         return Err(Status::error(
             "UNSUPPORTED_VERSION",

@@ -10,10 +10,15 @@ use zipzi_project::{ProjectIo, ProjectMetadata, ResourceDiagnostic};
 /// Project destination is session metadata, never part of a historical snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectContext {
+    document_version: u64,
     metadata: ProjectMetadata,
     generation: u64,
 }
 impl ProjectContext {
+    /// Format currently published at the session path, independent of history.
+    pub fn document_version(&self) -> u64 {
+        self.document_version
+    }
     pub fn path(&self) -> &Path {
         &self.metadata.path
     }
@@ -33,6 +38,7 @@ pub struct SavedMarker {
 /// A prepared load owns values only. It may cross threads without moving Session.
 #[derive(Debug)]
 pub struct PreparedProject {
+    document_version: u64,
     source: Version,
     snapshot: Snapshot,
     metadata: ProjectMetadata,
@@ -48,6 +54,7 @@ impl PreparedProject {
         let loaded = io.load(path, keep_going).map_err(Status::from)?;
         Ok(Self {
             source,
+            document_version: loaded.document_version,
             snapshot: Snapshot::new(loaded.document, loaded.resources)?,
             metadata: loaded.metadata,
             diagnostics: loaded.diagnostics,
@@ -67,6 +74,7 @@ pub struct OpenReceipt {
 }
 #[derive(Debug, Clone)]
 pub struct SaveReceipt {
+    pub document_version: u64,
     pub content: ContentId,
     pub path: PathBuf,
     pub fingerprint: ProjectFingerprint,
@@ -122,6 +130,7 @@ impl PreparedSave {
         Ok(CompletedSave {
             source: self.source,
             receipt: SaveReceipt {
+                document_version: zipzi_project::codec::CURRENT_DOCUMENT_VERSION,
                 content: self.snapshot.content_id(),
                 path: published.path,
                 fingerprint: published.fingerprint,
@@ -164,6 +173,7 @@ impl AuthoringSession {
             content: session.current.content_id(),
         });
         session.project = Some(ProjectContext {
+            document_version: loaded.document_version,
             metadata: loaded.metadata,
             generation: session.version.generation,
         });
@@ -171,6 +181,14 @@ impl AuthoringSession {
     }
     pub fn project(&self) -> Option<&ProjectContext> {
         self.project.as_ref()
+    }
+    /// The format written by both Save and Save As.
+    pub fn save_document_version(&self) -> u64 {
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    }
+    pub fn upgrade_pending(&self) -> bool {
+        self.project()
+            .is_some_and(|p| p.document_version() < self.save_document_version())
     }
     pub fn saved_marker(&self) -> Option<SavedMarker> {
         self.saved
@@ -185,6 +203,7 @@ impl AuthoringSession {
         let content = prepared.snapshot.content_id();
         let publication = self.replace(prepared.source, prepared.snapshot)?;
         self.project = Some(ProjectContext {
+            document_version: prepared.document_version,
             metadata: prepared.metadata,
             generation: publication.version.generation,
         });
@@ -240,11 +259,18 @@ impl AuthoringSession {
             }
             _ => expected.cloned(),
         };
+        if io.is_upgrade_copy() && expected.is_some() {
+            return Err(error(
+                "INVALID_DESTINATION",
+                "Choose a new file for an upgrade copy",
+            ));
+        }
+        let snapshot = self.current.clone();
         let state = Arc::new(AtomicU8::new(SAVING));
         self.saving = Some(state.clone());
         Ok(PreparedSave {
             source: self.version,
-            snapshot: self.current.clone(),
+            snapshot,
             io: io.clone(),
             target,
             expected,
@@ -268,6 +294,7 @@ impl AuthoringSession {
         }
         let receipt = completed.receipt.clone();
         self.project = Some(ProjectContext {
+            document_version: receipt.document_version,
             metadata: ProjectMetadata {
                 path: receipt.path.clone(),
                 fingerprint: receipt.fingerprint.clone(),

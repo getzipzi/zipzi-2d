@@ -3,7 +3,7 @@ use super::input::Gesture;
 use super::*;
 use std::time::Duration;
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn start_pan(
         &mut self,
         event: &MouseDownEvent,
@@ -42,17 +42,23 @@ impl Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return false;
         };
-        let Some(state) = owner.read(cx).editor.timeline_view().cloned() else {
-            return false;
-        };
+        let state = owner
+            .read(cx)
+            .editor
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .clone();
         let bounds = self.graph.get();
-        let width = bounds.size.width.as_f32().max(1.);
+        let width = self.ruler.get().size.width.as_f32().max(1.);
         let height = bounds.size.height.as_f32().max(1.);
         let span = state.time_range.1 - state.time_range.0;
-        let left = (state.time_range.0 + f64::from(dx / width) * span).max(0.);
+        let range = self.input_range(state.time_range.0 + f64::from(dx / width) * span, span, cx);
+        let left = range.0;
         let horizontal = ((left - state.time_range.0) / span * f64::from(width)) as f32;
-        let max_scroll =
-            (self.visible_rows.len() as f64 * self.row_height() as f64 - f64::from(height)).max(0.);
+        let max_scroll = (self.visible_rows.len() as f64 * self.row_height() as f64
+            + f64::from(self.channel_height)
+            - f64::from(self.body_height))
+        .max(0.);
         let scroll = if curve_pan {
             state.scroll
         } else {
@@ -95,11 +101,18 @@ impl Timeline {
         }
         let live_navigation =
             self.seek_token().is_some() || matches!(self.gesture(), Some(Gesture::Duration(_)));
+        let numeric = self.numeric(cx);
         let _ = self.owner.update(cx, |owner, cx| {
-            let result =
+            let result = if numeric {
+                owner.editor.update_function_view(target.document, |v| {
+                    v.time_range = range;
+                    v.scroll = scroll;
+                })
+            } else {
                 owner
                     .editor
-                    .navigate_timeline_view(target.document, (left, left + span), scroll);
+                    .navigate_timeline_view(target.document, (left, left + span), scroll)
+            };
             // Moving the ruler changes the Timeline's view. During Seek,
             // resampling the pointer requests the preview at its new time.
             if !live_navigation || result.is_err() {

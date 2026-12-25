@@ -60,6 +60,7 @@ pub(super) struct MenuController {
     pub(crate) state: MenuState,
     pub(crate) scene_creation: SceneCreationMenuCache,
     pending_after_draw: bool,
+    pub(super) after_commit: Option<zipzi_editor_core::AnimationViewportIdentity>,
     revision: u64,
     refreshed: Option<u64>,
 }
@@ -91,7 +92,7 @@ pub struct MenuState {
     pub recent_files: Vec<PathBuf>,
     pub language: Option<String>,
     pub deformer_visibility: zipzi_editor_core::DeformerVisibility,
-    pub workspace: zipzi_editor_core::WorkspaceKind,
+    pub layout: zipzi_editor_core::LayoutId,
     pub color_theme: theme::ColorTheme,
 }
 
@@ -130,7 +131,7 @@ pub fn recent_file_label(path: &Path, all_paths: &[PathBuf]) -> String {
         title
     }
 }
-/// View controls the canvas and presentation; Window owns navigation and layout recovery.
+/// View controls the canvas and presentation; Window owns navigation.
 fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorTheme) -> Menu {
     Menu::new(t!("menu.view")).items([
         MenuItem::submenu(
@@ -147,8 +148,6 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
         item(CommandId::ZoomOut),
         item(CommandId::ToggleViewportIsolation),
         MenuItem::separator(),
-        item(CommandId::ModelingWorkspace),
-        item(CommandId::AnimationWorkspace),
         MenuItem::submenu(Menu::new(t!("menu.playback")).items([
             item(CommandId::PlayPause),
             item(CommandId::RewindAnimation),
@@ -202,6 +201,7 @@ impl EditorView {
             window.on_next_frame(move |window, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.menus.pending_after_draw = false;
+                    view.menus.after_commit = None;
                     let modal = view.modal || window.has_active_dialog(cx);
                     view.refresh_menus(modal, window, cx);
                 });
@@ -272,12 +272,9 @@ impl EditorView {
             clipboard_target,
             Some(crate::input_routing::LocalTarget::Timeline(_))
         );
-        let copy_target = crate::input_routing::command_at(
-            &self.editor,
-            CommandId::CopyObjects,
-            clipboard_target,
-        )
-        .target;
+        let copy_target =
+            crate::input_routing::command_at(self, cx, CommandId::CopyObjects, clipboard_target)
+                .target;
         let rows = self.editor.object_clipboard_selection(copy_target);
         let clipboard_counts = (rows.len(), self.editor.object_clipboard_count());
         let clipboard_kinds = (
@@ -291,7 +288,7 @@ impl EditorView {
             clipboard_kinds,
             timeline_clipboard,
             color_theme: theme::current(cx),
-            workspace: self.editor.workspace(),
+            layout: self.editor.layout_id(),
             deformer_visibility: self.editor.deformer_visibility(),
             commands: COMMANDS
                 .iter()
@@ -303,7 +300,7 @@ impl EditorView {
                                 | CommandId::TimelinePaste
                                 | CommandId::TimelineSelectAll
                         ) {
-                        crate::input_routing::command_at(&self.editor, s.id, clipboard_target)
+                        crate::input_routing::command_at(self, cx, s.id, clipboard_target)
                             .with_source(zipzi_editor_core::CommandSource::NativeMenu)
                     } else if s.id == CommandId::DeleteObject {
                         self.object_deletion_invocation(
@@ -433,6 +430,8 @@ impl EditorView {
         } else {
             vec![item(CommandId::Undo), item(CommandId::Redo)]
         };
+        let trace = frame_trace::next_id();
+        frame_trace::emit(trace, "native_menus_begin", &[]);
         cx.set_menus([
             Menu::new(t!("app.title")).items([
                 MenuItem::action(t!("app.about"), About),
@@ -483,15 +482,14 @@ impl EditorView {
                     item(CommandId::ImportModel3),
                     item(CommandId::ImportPsd),
                     item(CommandId::ImportSpine),
-                    item(CommandId::ImportCubism),
                 ])),
                 MenuItem::separator(),
                 item(CommandId::Save),
                 item(CommandId::SaveAs),
+                item(CommandId::SaveUpgradeCopy),
                 MenuItem::submenu(Menu::new(t!("menu.export")).items([
                     item(CommandId::ExportAnimation),
                     item(CommandId::ExportRuntime),
-                    item(CommandId::ExportCubism),
                     item(CommandId::PreflightSpine),
                     item(CommandId::ExportSpine),
                     item(CommandId::ExportPsd),
@@ -569,10 +567,8 @@ impl EditorView {
             ),
             view_menu(item, theme::current(cx)),
             Menu::new(t!("menu.window")).items([
-                item(CommandId::ApplySpineLayout),
-                item(CommandId::ApplyLive2dLayout),
-                MenuItem::separator(),
-                item(CommandId::AnimationTimeline),
+                item(CommandId::SearchAssets),
+                item(CommandId::FunctionEditor),
                 MenuItem::separator(),
                 item(CommandId::Previous),
                 item(CommandId::Next),
@@ -581,6 +577,7 @@ impl EditorView {
                 MenuItem::action(t!("menu.zoom_window"), ZoomWindow),
             ]),
         ]);
+        frame_trace::emit(trace, "native_menus_end", &[]);
     }
 }
 

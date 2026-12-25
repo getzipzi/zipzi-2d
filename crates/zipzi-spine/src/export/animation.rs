@@ -1,41 +1,59 @@
 use super::*;
-use zipzi_animation::skeletal::{sample_packed_deform, sample_scalar_curve, BoundDeform};
-use zipzi_core::document::MotionClip;
+use zipzi_animation::skeletal::{BoundDeform, BoundSource};
+use zipzi_core::document::MotionClipView;
 
 fn times(mut values: Vec<f32>) -> Vec<f32> {
     values.sort_by(f32::total_cmp);
     values.dedup();
     values
 }
-fn curve(segment: &ScalarSegment) -> Option<Value> {
-    if segment.stepped {
+fn curve(segment: &zipzi_contract::document::MotionSegment) -> Option<Value> {
+    if segment.stepped() {
         Some(json!("stepped"))
     } else {
         segment
-            .spine_bezier
+            .handles()
             .map(|[a, b]| json!([a.time, a.value, b.time, b.value]))
     }
 }
 // With original controls the native evaluator regenerates the Spine samples.
-pub(super) fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document::MotionPoint] {
-    if segment.stepped || segment.spine_bezier.is_some() {
+pub(super) fn legacy_samples(
+    segment: &zipzi_contract::document::MotionSegment,
+) -> &[zipzi_core::document::MotionPoint] {
+    if segment.stepped() || segment.handles().is_some() {
         &[]
     } else {
-        &segment.interior
+        segment.interior()
     }
 }
-fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
+fn continuous_curve(id: &str, index: usize, name: &str, start: f32, end: f32) -> EncodeError {
+    let mut error =
+        problem(id, &format!("{name} at {start}..{end} requires baking")).at_segment(index);
+    error.suggestion = Some("Enable Spine baking for both preflight and export (use bake=True in Python). Restricting handle times still leaves a continuous curve.");
+    error
+}
+
+fn scalar(t: &BoundChannel) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
     for (i, s) in t.curve.segments.iter().enumerate() {
+        if s.continuous() {
+            return Err(continuous_curve(
+                &t.id,
+                i,
+                "Continuous Bezier",
+                point.time,
+                s.end.time,
+            ));
+        }
         let mut key = json!({"time":point.time,"value":point.value});
         if let Some(c) = curve(s) {
             key["curve"] = c;
         }
         keys.push(key);
-        if !s.interior.is_empty() && s.spine_bezier.is_none() && !s.stepped {
+        if !s.interior().is_empty() && s.handles().is_none() && !s.stepped() {
             let mut prior = point.time;
-            for p in &s.interior {
+            for p in s.interior() {
                 if p.time <= prior || p.time >= s.end.time {
                     return Err(problem(&t.id, "Legacy curve samples reverse time").at_segment(i));
                 }
@@ -43,7 +61,7 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
                 prior = p.time;
             }
         }
-        point = s.end;
+        point = s.end.point();
     }
     keys.push(json!({"time":point.time,"value":point.value}));
     Ok(json!(keys))
@@ -51,7 +69,7 @@ fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
 
 struct Component<'a> {
     name: &'a str,
-    track: Option<&'a ScalarTrack>,
+    track: Option<&'a BoundChannel>,
     setup: f32,
     discrete: bool,
 }
@@ -78,6 +96,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
             })
             .collect(),
     );
+    let compiled: Vec<_> = components
+        .iter()
+        .map(|c| c.track.map(zipzi_animation::CompiledCurve::from_channel))
+        .collect();
     let mut keys = Vec::new();
     for (i, &time) in grid.iter().enumerate() {
         let mut key = json!({"time":time});
@@ -89,8 +111,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
         let mut dark = [0.; 3];
         for (axis, c) in components.iter().enumerate() {
             let sample = |at| {
-                c.track
-                    .map_or(c.setup, |t| sample_scalar_curve(&t.curve, at, c.setup))
+                compiled[axis]
+                    .as_ref()
+                    .and_then(|t| t.sample(at, false))
+                    .unwrap_or(c.setup)
             };
             let value = sample(time);
             match kind {
@@ -122,7 +146,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                 if time < t.curve.initial.time {
                     step |= to != value;
                 } else if let Some(s) = t.curve.segments.get(n) {
-                    if let Some([a, b]) = s.spine_bezier {
+                    if s.continuous() {
+                        return Err(continuous_curve(&t.id, n, "Continuous Bezier", time, end));
+                    }
+                    if let Some([a, b]) = s.handles() {
                         let start = if n == 0 {
                             t.curve.initial.time
                         } else {
@@ -140,7 +167,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                         moving = true;
                         continue;
                     }
-                    if s.stepped {
+                    if s.stepped() {
                         step |= value != to;
                     } else {
                         moving |= value != to;
@@ -185,7 +212,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
 
 fn constraint_tracks(
     c: &RigConstraint,
-    tracks: &[&ScalarTrack],
+    tracks: &[&BoundChannel],
     out: &mut Value,
 ) -> Result<(), EncodeError> {
     use ConstraintChannel::*;
@@ -216,7 +243,13 @@ fn constraint_tracks(
             Ok(())
         };
     match &c.kind {
-        ConstraintKind::Physics(_) => {
+        ConstraintKind::Function { .. } => {
+            return Err(problem(
+                &c.id,
+                "Ordered Function steps cannot be exported to Spine",
+            ))
+        }
+        ConstraintKind::Slider { .. } | ConstraintKind::Physics(_) => {
             for t in tracks {
                 let Channel::Constraint(ch) = t.channel else {
                     unreachable!()
@@ -280,7 +313,16 @@ fn deforms(
     for key in source {
         if let Some(curve) = &key.interpolation {
             let mut previous = curve.initial.time;
-            for segment in curve.segments.iter() {
+            for (i, segment) in curve.segments.iter().enumerate() {
+                if segment.continuous() {
+                    return Err(continuous_curve(
+                        &ch.source_deforms[source_id].id,
+                        i,
+                        "Continuous deform Bezier",
+                        previous,
+                        segment.end.time,
+                    ));
+                }
                 for point in legacy_samples(segment) {
                     if point.time <= previous || point.time >= segment.end.time {
                         return Err(problem(id, "Legacy deform samples reverse time"));
@@ -356,10 +398,19 @@ fn deforms(
             }
         })
         .collect();
+    let bound_source = ch
+        .source_deforms
+        .get(source_id)
+        .map(|track| BoundSource::bind(&track.keys))
+        .transpose()?;
     let mut island_keys = vec![Vec::new(); orders.len()];
     for (i, &time) in grid.iter().enumerate() {
-        let mut values =
-            sample_packed_deform(source, time, size)?.unwrap_or_else(|| vec![0.; size * 2]);
+        let mut values = bound_source
+            .as_ref()
+            .map(|bound| bound.sample(time, size))
+            .transpose()?
+            .flatten()
+            .unwrap_or_else(|| vec![0.; size * 2]);
         let authored_at = |t| bound.as_ref().and_then(|b| b.sample(authored, t));
         if let Some(add) = authored_at(time) {
             for (v, a) in values.iter_mut().zip(add) {
@@ -391,7 +442,7 @@ fn deforms(
                     if c.initial.value != 0. || c.segments.last().unwrap().end.value != 1. {
                         return Err(conflict());
                     }
-                    if segment.stepped {
+                    if segment.stepped() {
                         if segment.end.time == end {
                             if authored_at(time) != authored_at(end) {
                                 return Err(conflict());
@@ -484,7 +535,7 @@ fn extend_held_timeline(out: &mut Value, duration: f32) -> bool {
 
 fn clip(
     map: &Mapping<'_>,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     events: &mut Value,
     timing_bone: &str,
     check: &impl Fn() -> Result<(), Status>,
@@ -493,11 +544,45 @@ fn clip(
     let mut last = 0f32;
     if let Some(motion) = &clip.skeletal {
         let ch = &motion.channels;
+        if let Some((id, track)) = ch.warps.first_key_value() {
+            return Err(problem(
+                &track.id,
+                &format!("Warp control points on {id} cannot be represented in Spine"),
+            ));
+        }
         last = ch.duration();
         let mut constraints = BTreeMap::<_, Vec<_>>::new();
         let mut slots = BTreeMap::<_, Vec<_>>::new();
+        let early: BTreeMap<_, _> = ch
+            .scalars
+            .iter()
+            .filter(|t| {
+                t.before_first == zipzi_contract::function::BeforeFirst::Evaluate
+                    && t.curve.initial.time > 0.
+            })
+            .map(|t| {
+                // Spine skips channels until the first key. Add a constant edge
+                // for authored tracks that contribute from the start of the clip.
+                let mut active = t.clone();
+                let first = active.curve.initial;
+                active.curve.initial.time = 0.;
+                std::sync::Arc::make_mut(&mut active.curve.segments).insert(
+                    0,
+                    zipzi_contract::document::MotionSegment::new(
+                        zipzi_contract::document::MotionKey {
+                            id: String::new(),
+                            time: first.time,
+                            value: first.value,
+                        },
+                        zipzi_contract::document::MotionCurve::Linear {},
+                    ),
+                );
+                (&t.id, active)
+            })
+            .collect();
         for t in &ch.scalars {
             check()?;
+            let t = early.get(&t.id).unwrap_or(t);
             match t.channel {
                 Channel::Bone(ch) => {
                     let key = match ch {
@@ -649,6 +734,94 @@ fn clip(
             }
         }
     }
+    write_events(clip, events, &mut out, &mut last, check)?;
+    let duration = if clip.looping {
+        clip.duration + 1. / clip.fps
+    } else if last == 0. && clip.duration == 1. / clip.fps && clip.spine_zero_source_duration() {
+        0.
+    } else {
+        clip.duration
+    };
+    if !duration.is_finite() || last > duration {
+        return Err(problem(
+            &clip.id,
+            "Final Spine key exceeds the playback period",
+        ));
+    }
+    if last < duration && !extend_held_timeline(&mut out, duration) {
+        // An event, attachment switch, or reset must not fire again to mark the end.
+        out["bones"][timing_bone]["translatex"] = json!([{"time":duration,"value":0}]);
+    }
+    Ok(out)
+}
+pub(super) fn encode(
+    map: &Mapping<'_>,
+    bake: bool,
+    data: &mut Value,
+    issues: &mut Vec<SpineIssue>,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<Vec<Value>, EncodeError> {
+    let mut playback = Vec::new();
+    let mut events = json!({});
+    let mut timing_bone = format!("timing-{}", map.doc.id());
+    let bones = data["bones"].as_array().unwrap();
+    let names: HashSet<_> = bones.iter().filter_map(|b| b["name"].as_str()).collect();
+    while names.contains(timing_bone.as_str()) {
+        timing_bone.push('_');
+    }
+    let mut needs_timing_bone = false;
+    for id in map.doc.motion_order() {
+        check()?;
+        let c = map.doc.motion(id).unwrap();
+        let result = (|| {
+            let baked;
+            let c = if bake
+                && (map.doc.function_applications(id).next().is_some()
+                    || c.skeletal
+                        .as_ref()
+                        .is_some_and(|m| super::bake::needs_baking(&m.channels)))
+            {
+                baked = super::bake::motion(map.doc, c, check)?;
+                &baked
+            } else {
+                c
+            };
+            clip(map, c, &mut events, &timing_bone, check)
+        })();
+        match result {
+            Ok(encoded) => {
+                needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
+                data["animations"][&c.name] = encoded;
+                playback.push(json!({
+                    "animation": c.name, "loop": c.looping, "fps": c.fps,
+                    "duration": c.duration, "fade_in": c.fade_in, "fade_out": c.fade_out
+                }));
+            }
+            Err(status) => {
+                check()?;
+                let mut issue = SpineIssue::encoding(id, status);
+                issue.stage = "animation";
+                issue.clip_id = Some(id.clone());
+                issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
+                issues.push(issue);
+            }
+        }
+    }
+    if needs_timing_bone {
+        let bone = json!({"name":timing_bone,"parent":data["bones"][0]["name"]});
+        data["bones"].as_array_mut().unwrap().push(bone);
+    }
+    data["events"] = events;
+    Ok(playback)
+}
+
+pub(super) fn write_events(
+    clip: &MotionClipView,
+    events: &mut Value,
+    out: &mut Value,
+    last: &mut f32,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<(), EncodeError> {
     let mut keys = Vec::new();
     for event in &clip.events {
         check()?;
@@ -679,71 +852,10 @@ fn clip(
         }
         events[&event.value] = def;
         keys.push(key);
-        last = last.max(event.time);
+        *last = (*last).max(event.time);
     }
     if !keys.is_empty() {
         out["events"] = json!(keys);
     }
-    let duration = if clip.looping {
-        clip.duration + 1. / clip.fps
-    } else if last == 0. && clip.duration == 1. / clip.fps && clip.spine_zero_source_duration() {
-        0.
-    } else {
-        clip.duration
-    };
-    if !duration.is_finite() || last > duration {
-        return Err(problem(
-            &clip.id,
-            "Final Spine key exceeds the playback period",
-        ));
-    }
-    if last < duration && !extend_held_timeline(&mut out, duration) {
-        // An event, attachment switch, or reset must not fire again to mark the end.
-        out["bones"][timing_bone]["translatex"] = json!([{"time":duration,"value":0}]);
-    }
-    Ok(out)
-}
-pub(super) fn encode(
-    map: &Mapping<'_>,
-    data: &mut Value,
-    issues: &mut Vec<SpineIssue>,
-    check: &impl Fn() -> Result<(), Status>,
-) -> Result<Vec<Value>, EncodeError> {
-    let mut playback = Vec::new();
-    let mut events = json!({});
-    let mut timing_bone = format!("timing-{}", map.doc.id());
-    let bones = data["bones"].as_array().unwrap();
-    let names: HashSet<_> = bones.iter().filter_map(|b| b["name"].as_str()).collect();
-    while names.contains(timing_bone.as_str()) {
-        timing_bone.push('_');
-    }
-    let mut needs_timing_bone = false;
-    for id in map.doc.motion_order() {
-        check()?;
-        let c = map.doc.motion(id).unwrap();
-        match clip(map, c, &mut events, &timing_bone, check) {
-            Ok(encoded) => {
-                needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
-                data["animations"][&c.name] = encoded;
-                playback.push(json!({
-                    "animation": c.name, "loop": c.looping, "fps": c.fps,
-                    "duration": c.duration, "fade_in": c.fade_in, "fade_out": c.fade_out
-                }));
-            }
-            Err(status) => {
-                check()?;
-                let mut issue = SpineIssue::encoding(id, status);
-                issue.stage = "animation";
-                issue.clip_id = Some(id.clone());
-                issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
-                issues.push(issue);
-            }
-        }
-    }
-    if needs_timing_bone {
-        let bone = json!({"name":timing_bone,"parent":data["bones"][0]["name"]});
-        data["bones"].as_array_mut().unwrap().push(bone);
-    }
-    data["events"] = events;
-    Ok(playback)
+    Ok(())
 }

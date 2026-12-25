@@ -1,7 +1,8 @@
 //! Numeric controls and candidate-edit lifecycle.
 use super::*;
 
-impl Timeline {
+impl FunctionEditor {
+    #[cfg(feature = "benchmark")]
     pub(crate) fn benchmark_number(
         &self,
         projection: &TimelineProjection,
@@ -76,7 +77,7 @@ impl Timeline {
                 if matches!(field, Field::FrameStep) {
                     number.truncate_to_integer().snap_to_step()
                 } else {
-                    number
+                    number.readout_format(format_one_decimal)
                 }
             });
             let slide_field = field.clone();

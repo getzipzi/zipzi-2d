@@ -13,7 +13,11 @@ from typing import Any, Self, cast
 
 _SCHEMAS: dict[str, Any] = {}
 _TYPES: dict[str, Any] = {}
-_VARIANTS: dict[str, Any] = {}
+_VARIANTS: dict[tuple[str, str], tuple[type[Value], dict[str, Any]]] = {}
+# Python channel names use snake_case. The serialized names are shared with
+# native projects and the runtime, so derive both directions from the schema.
+_CHANNEL_WIRE: dict[str, str] = {}
+_CHANNEL_PYTHON: dict[str, str] = {}
 _PREVIEW = reprlib.Repr()
 _PREVIEW.maxstring = 96
 _PREVIEW.maxother = 160
@@ -24,15 +28,24 @@ def register(namespace: dict[str, Any]) -> None:
         files(__package__).joinpath("_schema.json").read_text(encoding="utf-8")
     )["definitions"]
     _SCHEMAS.update(schemas)
+    for channel, variant in zip(namespace["ConstraintChannel"], schemas["ConstraintChannel"]["variants"], strict=True):
+        wire = variant.get("name", variant.get("wire_name"))
+        _CHANNEL_WIRE[channel.value] = wire
+        _CHANNEL_PYTHON[wire] = channel.value
     for name, s in schemas.items():
         _TYPES[name] = namespace[name]
         if s["kind"] in ("serde_enum", "union") and not issubclass(
             namespace[name], Enum
         ):
-            _VARIANTS[name] = {
-                v.get("name", v.get("wire_name")): namespace[name + v["rust_name"]]
-                for v in s["variants"]
-            }
+            for variant in s["variants"]:
+                tag = variant.get("name", variant.get("wire_name"))
+                _VARIANTS[name, tag] = namespace[name + variant["rust_name"]], variant
+
+
+def _shape(cls: type[Value]) -> dict[str, Any]:
+    if cls._variant is None:
+        return _SCHEMAS[cls._type]
+    return _VARIANTS[cls._type, cls._variant][1]
 
 
 def _name(f: dict[str, Any]) -> str:
@@ -45,14 +58,7 @@ def _fields(s: dict[str, Any]) -> list[dict[str, Any]]:
 
 def default(cls: type[Value], field_name: str) -> Any:
     """Decode a generated constructor default from the installed schema."""
-    s = _SCHEMAS[cls._type]
-    if cls._variant is not None:
-        s = next(
-            v
-            for v in s["variants"]
-            if v.get("name", v.get("wire_name")) == cls._variant
-        )
-    field = next(f for f in _fields(s) if _name(f) == field_name)
+    field = next(f for f in _fields(_shape(cls)) if _name(f) == field_name)
     value = field["default"]
     if value == {"kind": "null"}:
         value = None
@@ -75,6 +81,8 @@ def encode(value: Any) -> Any:
     if isinstance(value, Value):
         return value.to_wire()
     if isinstance(value, Enum):
+        if type(value) is _TYPES.get("ConstraintChannel"):
+            return _CHANNEL_WIRE[value.value]
         return value.value
     if isinstance(value, Mapping):
         return {str(k): encode(v) for k, v in cast(Mapping[Any, Any], value).items()}
@@ -88,13 +96,13 @@ def encode(value: Any) -> Any:
 
 
 def _record(cls: Any, s: dict[str, Any], value: Any) -> Any:
-    if s.get("transparent") or (s.get("tuple") and len(_fields(s)) == 1):
-        f = _fields(s)[0]
+    fields = _fields(s)
+    if s.get("transparent") or (s.get("tuple") and len(fields) == 1):
+        f = fields[0]
         return cls(**{_name(f): decode(f["shape"], value)})
     if not isinstance(value, Mapping):
         raise TypeError("Expected object for " + cls.__name__)
     args = {}
-    fields = _fields(s)
     for f in fields:
         key = f["name"]
         if f.get("flatten"):
@@ -102,7 +110,10 @@ def _record(cls: Any, s: dict[str, Any], value: Any) -> Any:
             extras = {k: v for k, v in cast(Mapping[str, Any], value).items() if k not in declared}
             args[_name(f)] = decode(f["shape"], extras)
         elif key in value:
-            args[_name(f)] = decode(f["shape"], value[key])
+            raw = cast(Any, value[key])
+            if cls._type == "RigConstraint" and key == "setup":
+                raw = {_CHANNEL_PYTHON[k]: v for k, v in raw.items()}
+            args[_name(f)] = decode(f["shape"], raw)
     return cls(**args)
 
 
@@ -119,6 +130,8 @@ def decode(s: dict[str, Any], value: Any) -> Any:
         if isinstance(value, cls):
             return value
         if issubclass(cls, Enum):
+            if name == "ConstraintChannel":
+                return cls(_CHANNEL_PYTHON[value])
             return cls(value)
         if spec["kind"] not in ("serde_enum", "union"):
             return _record(cls, spec, value)
@@ -140,14 +153,16 @@ def decode(s: dict[str, Any], value: Any) -> Any:
             if len(value) != 1:
                 raise ValueError("Expected one externally tagged variant")
             variant, payload = next(iter(value.items()))
-        v = next(
-            v for v in spec["variants"] if v.get("name", v.get("wire_name")) == variant
-        )
-        sub = _VARIANTS[name][variant]
-        if not _fields(v):
+        try:
+            sub, v = _VARIANTS[name, variant]
+        except (KeyError, TypeError):
+            # Preserve from_wire's original next() failure for unknown tags.
+            raise StopIteration from None
+        fields = _fields(v)
+        if not fields:
             return sub()
         if v.get("form") == "newtype":
-            f = _fields(v)[0]
+            f = fields[0]
             return sub(**{_name(f): decode(f["shape"], payload)})
         return _record(sub, v, payload)
     if kind in ("sequence", "array"):
@@ -211,14 +226,7 @@ class Value:
     _variant: str | None = None
 
     def __repr__(self) -> str:
-        s = _SCHEMAS[self._type]
-        if self._variant is not None:
-            s = next(
-                v
-                for v in s["variants"]
-                if v.get("name", v.get("wire_name")) == self._variant
-            )
-        visible = _fields(s)
+        visible = _fields(_shape(type(self)))
         parts = [
             f"{_name(f)}={_PREVIEW.repr(getattr(self, _name(f)))}" for f in visible[:6]
         ]
@@ -227,14 +235,7 @@ class Value:
         return type(self).__name__ + "(" + ", ".join(parts) + ")"
 
     def __post_init__(self) -> None:
-        s = _SCHEMAS[self._type]
-        if self._variant is not None:
-            s = next(
-                v
-                for v in s["variants"]
-                if v.get("name", v.get("wire_name")) == self._variant
-            )
-        for f in _fields(s):
+        for f in _fields(_shape(type(self))):
             object.__setattr__(
                 self, _name(f), decode(f["shape"], getattr(self, _name(f)))
             )
@@ -248,42 +249,35 @@ class Value:
         """Return the complete serializable value, including fields omitted by repr()."""
         s = _SCHEMAS[self._type]
         variant = self._variant
-        fields = (
-            s
-            if variant is None
-            else next(
-                v for v in s["variants"] if v.get("name", v.get("wire_name")) == variant
-            )
-        )
+        shape = _shape(type(self))
+        fields = _fields(shape)
         data: dict[str, Any] = {}
-        for f in _fields(fields):
+        for f in fields:
             value = encode(getattr(self, _name(f)))
+            if self._type == "RigConstraint" and f["name"] == "setup":
+                value = {_CHANNEL_WIRE[_TYPES["ConstraintChannel"](k).value]: v for k, v in value.items()}
             if f.get("flatten"):
-                declared = {field["name"] for field in _fields(fields) if not field.get("flatten")}
+                declared = {field["name"] for field in fields if not field.get("flatten")}
                 shadowed = declared.intersection(value)
                 if shadowed:
                     raise ValueError("Extension shadows declared field " + min(shadowed))
                 data.update(value)
-            # Older v4 hosts reject unknown options even when the value is null.
-            elif (
-                value is None
-                and self._type in ("SampleRequest", "ObservationView")
-                and f["name"] in ("bones", "skin_weights", "diagnostics")
-            ):
-                continue
             else:
                 data[f["name"]] = value
         if variant is None:
             if s.get("transparent") or (s.get("tuple") and len(data) == 1):
                 return next(iter(data.values()))
             return data
-        payload = next(iter(data.values())) if fields.get("form") == "newtype" else data
+        # Hosts without clip_selection_v1 reject even a null filter.
+        if self._type == "SampleInput" and variant == "clip" and data["selection"] is None:
+            del data["selection"]
+        payload = next(iter(data.values())) if shape.get("form") == "newtype" else data
         tag = s.get("tag")
         content = s.get("content")
         if tag:
-            if not _fields(fields):
+            if not fields:
                 return {tag: variant}
             if content:
                 return {tag: variant, content: payload}
             return {tag: variant, **payload}
-        return variant if not _fields(fields) else {variant: payload}
+        return variant if not fields else {variant: payload}

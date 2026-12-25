@@ -6,6 +6,10 @@ use super::*;
 pub(crate) struct AnimationFramePipeline {
     pub(crate) source: Option<Arc<AnimationSource>>,
     requested: Option<AnimationIdentity>,
+    // Retain only the last accepted recipe and distinct in-flight recipes.
+    // A scrub across one immutable source shares its expression and input schedule.
+    recipes: std::collections::VecDeque<(u64, u64, Arc<AnimationRequest>)>,
+    displayed: Option<(u64, Arc<AnimationRequest>, Arc<MotionSnapshot>)>,
     floor: u64,
     shown: u64,
     target_dirty: bool,
@@ -20,7 +24,31 @@ impl AnimationFramePipeline {
     pub(super) fn acceptance_floor(&self) -> u64 {
         self.floor
     }
-    pub(super) fn record(&mut self, identity: AnimationIdentity) {
+    pub(super) fn record(&mut self, request: &AnimationRequest) {
+        let identity = request.identity;
+        if identity.preview_mode == AnimationPreviewMode::Result {
+            if let Some((_, last, old)) = self.recipes.back_mut()
+                && *last + 1 == identity.request
+                && Arc::ptr_eq(&old.source, &request.source)
+                && old.motion == request.motion
+                && old.expressions == request.expressions
+                && old.physics == request.physics
+                && old.motion_fades == request.motion_fades
+                && old.eye_blink_seed == request.eye_blink_seed
+            {
+                *last = identity.request;
+            } else {
+                self.recipes.push_back((
+                    identity.request,
+                    identity.request,
+                    Arc::new(request.clone()),
+                ));
+                // Superseded asynchronous requests can be dropped by the renderer.
+                if self.recipes.len() > 3 {
+                    self.recipes.pop_front();
+                }
+            }
+        }
         self.requested = Some(identity);
         self.target_dirty = false;
     }
@@ -54,7 +82,7 @@ impl AnimationFramePipeline {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationIdentity {
     pub document: DocumentId,
-    pub workspace: WorkspaceKind,
+    pub workspace: LayoutTemplate,
     pub workspace_revision: u64,
     pub model_generation: u64,
     pub preview_generation: u64,
@@ -66,8 +94,20 @@ pub struct AnimationIdentity {
     pub range_progress: Option<AnimationRangeProgress>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FunctionPreview {
+    pub definition: String,
+    pub instance: Option<String>,
+    pub parent_values: zipzi_core::function::Arguments,
+    pub path: Vec<String>,
+    pub inputs: zipzi_core::function::Arguments,
+}
+
 #[derive(Clone)]
 pub struct AnimationRequest {
+    pub clip_filter: Option<Arc<zipzi_animation::ClipFilter>>,
+    pub function: Option<FunctionPreview>,
+    pub editing_expression: Option<String>,
     pub capture_pose: bool,
     pub capture_meshes: bool,
     pub physics: crate::PhysicsPreviewSettings,
@@ -91,7 +131,6 @@ impl AnimationRequest {
             && self.source.physics_edit == other.source.physics_edit
             && self.identity.acceptance_floor == other.identity.acceptance_floor
             && self.identity.preview_mode == AnimationPreviewMode::Result
-            && !self.physics.manual
             && self.eye_blink_seed.is_none()
             && self.identity.candidate.is_none()
             && self.source.candidate.is_none()
@@ -117,6 +156,10 @@ impl AnimationRequest {
             && self.capture_pose == other.capture_pose
             && self.capture_meshes == other.capture_meshes
             && self.motion == other.motion
+            && self.clip_filter.as_ref().map(|f| f.selection())
+                == other.clip_filter.as_ref().map(|f| f.selection())
+            && self.function == other.function
+            && self.editing_expression == other.editing_expression
             && self.expressions == other.expressions
             && self.physics == other.physics
             && self.motion_fades == other.motion_fades
@@ -195,7 +238,7 @@ impl AnimationSession {
 
 impl Editor {
     fn animation_owner_matches(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace == WorkspaceKind::Animation
+        identity.workspace == self.workspace()
             && self.workspace_revision() == identity.workspace_revision
             && self.active_id() == Some(identity.document)
     }
@@ -229,8 +272,7 @@ impl Editor {
     /// Incoming CPU/GPU results must still pass `accepts_animation` / `present_animation`.
     pub fn can_display_animation_image(&self, identity: AnimationIdentity) -> bool {
         self.animation_owner_matches(identity)
-            && self.workspace() == WorkspaceKind::Animation
-            && self.editing_context() == Some(crate::EditingContext::Animation)
+            && self.viewport_context() == Some(crate::EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.model_generation == identity.model_generation
                     && a.frames.shown != 0
@@ -263,6 +305,12 @@ impl Editor {
     ) {
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.frames.shown = identity.request;
+        animation.frames.displayed = animation
+            .frames
+            .recipes
+            .iter()
+            .find(|(first, last, _)| (*first..=*last).contains(&identity.request))
+            .map(|(_, _, recipe)| (identity.request, recipe.clone(), snapshot.clone()));
         if animation.preview_mode == AnimationPreviewMode::Result
             && !animation.physics_preview.manual
         {
@@ -438,5 +486,18 @@ impl Editor {
                         && state.requested_animation
                             == Some((identity.content, identity.viewport_revision))
                 })
+    }
+}
+
+impl Editor {
+    /// Match the actual presentation, even while another request is pending.
+    pub(crate) fn presented_recipe(&self) -> Option<(u64, &AnimationRequest, &MotionSnapshot)> {
+        let (id, recipe, frame) = self.animation()?.frames.displayed.as_ref()?;
+        if let Some((shown, snapshot)) = self.presented_motion_sample() {
+            if shown != *id || snapshot != frame.as_ref() {
+                return None;
+            }
+        }
+        Some((*id, recipe, frame))
     }
 }

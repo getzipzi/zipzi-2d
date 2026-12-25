@@ -7,85 +7,55 @@ fn id(n: u32) -> String {
     format!("40000000-0000-4000-8000-{n:012x}")
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 
 #[test]
 fn cdi_repair_refreshes_organization_inside_the_same_candidate() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(60),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                let mut info = e.read_document().unwrap().display_info().clone();
-                info.parameter_groups = Some(vec![CdiParameterGroup {
-                    id: id(61),
-                    runtime_id: "Group".into(),
-                    name: "Group".into(),
-                    parent_id: None,
-                    extensions: Default::default(),
-                }]);
-                info.parameters = Some(vec![CdiParameterEntry::Unresolved {
-                    runtime_id: "Lost".into(),
-                    name: "Imported".into(),
-                    group_id: Some(id(61)),
-                    extensions: Default::default(),
-                }]);
-                e.replace_display_info(info)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Imported CDI")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Imported CDI", |e| {
+        e.create_parameter(Parameter {
+            id: id(60),
+            ..Default::default()
+        })?;
+        let mut info = e.read_document().unwrap().display_info().clone();
+        info.parameter_groups = Some(vec![CdiParameterGroup {
+            id: id(61),
+            runtime_id: "Group".into(),
+            name: "Group".into(),
+            parent_id: None,
+            extensions: Default::default(),
+        }]);
+        info.parameters = Some(vec![CdiParameterEntry::Unresolved {
+            runtime_id: "Lost".into(),
+            name: "Imported".into(),
+            group_id: Some(id(61)),
+            extensions: Default::default(),
+        }]);
+        e.replace_display_info(info)
+    })
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                assert_eq!(e.read_document().unwrap().organization_owner(&id(60)), None);
-                e.edit_document(D::RepairCdiParameter {
-                    runtime_id: "Lost".into(),
-                    parameter_id: Some(id(60)),
-                })?;
-                assert_eq!(
-                    e.read_document().unwrap().organization_owner(&id(60)),
-                    Some(id(61).as_str())
-                );
-                assert_eq!(
-                    e.read_document()
-                        .unwrap()
-                        .organization_collection(&OrganizationCollection::Parameters {
-                            group_id: Some(id(61))
-                        })
-                        .unwrap(),
-                    vec![id(60)]
-                );
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Repair then query")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Repair then query", |e| {
+        assert_eq!(e.read_document().unwrap().organization_owner(&id(60)), None);
+        e.edit_document(D::RepairCdiParameter {
+            runtime_id: "Lost".into(),
+            parameter_id: Some(id(60)),
+        })?;
+        assert_eq!(
+            e.read_document().unwrap().organization_owner(&id(60)),
+            Some(id(61).as_str())
+        );
+        assert_eq!(
+            e.read_document()
+                .unwrap()
+                .organization_collection(&OrganizationCollection::Parameters {
+                    group_id: Some(id(61))
+                })
+                .unwrap(),
+            vec![id(60)]
+        );
+        Ok(())
+    })
     .unwrap();
 }
 fn run(s: &mut AuthoringSession, e: R) -> zipzi_sdk::Publication {
@@ -154,50 +124,41 @@ fn missing_image_content_propagates_masks_and_composites_without_losing_geometry
     create(&mut s, 10);
     create(&mut s, 11);
     replace_image(&mut s, 11, Some(content()));
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(30),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                for (n, texture, part, masks) in [
-                    (20, 10, String::new(), vec![]),
-                    (21, 11, String::new(), vec![id(20)]),
-                    (22, 11, id(30), vec![]),
-                ] {
-                    let mut mesh = zipzi_sdk::rectangle_mesh(
-                        &id(n),
-                        "",
-                        &id(texture),
-                        Vec2::default(),
-                        Vec2::new(10., 10.),
-                    )
-                    .unwrap();
-                    mesh.part_id = part;
-                    mesh.masks = masks;
-                    e.create_mesh(mesh)?;
-                }
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(31),
-                        part_id: id(30),
-                        masks: vec![id(20)],
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Scene")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Scene", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(30),
+                ..Default::default()
+            },
+        )?;
+        for (n, texture, part, masks) in [
+            (20, 10, String::new(), vec![]),
+            (21, 11, String::new(), vec![id(20)]),
+            (22, 11, id(30), vec![]),
+        ] {
+            let mut mesh = zipzi_sdk::rectangle_mesh(
+                &id(n),
+                "",
+                &id(texture),
+                Vec2::default(),
+                Vec2::new(10., 10.),
+            )
+            .unwrap();
+            mesh.part_id = part;
+            mesh.masks = masks;
+            e.create_mesh(mesh)?;
+        }
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(31),
+                part_id: id(30),
+                masks: vec![id(20)],
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let p = s.snapshot().document().scene_projection();
     assert_eq!(p.geometry.len(), 3);
@@ -242,7 +203,7 @@ fn resource_names_order_copies_and_locks_share_one_history() {
     s.undo(s.version()).unwrap();
     let h = {
         let kind = ObjectKind::Asset;
-        let object_id = (&id(10)).to_owned();
+        let object_id = id(10);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -299,18 +260,10 @@ fn resource_names_order_copies_and_locks_share_one_history() {
     let mut a = s.snapshot().document().asset(&id(10)).cloned().unwrap();
     a.name = "bypass".into();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_asset(a))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Bypass")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("Bypass", |e| e.replace_asset(a))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
 }
@@ -346,25 +299,16 @@ fn texture_deletion_requires_explicit_reference_replacement_and_locks_every_user
     let mut s = session();
     create(&mut s, 10);
     create(&mut s, 11);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_mesh({
-                    let mut value = Mesh {
-                        id: id(20),
-                        texture_asset_id: id(10).into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Mesh")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Mesh", |e| {
+        crate::support::insert_fixture_mesh(
+            e,
+            Mesh {
+                id: id(20),
+                texture_asset_id: id(10).into(),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     assert!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands.edit_resource(
@@ -559,34 +503,22 @@ fn missing_userdata_and_cdi_repair_are_explicit_and_preserve_target_identity() {
     settings.user_data = Some(AttachmentRef::Unresolved {
         path: "lost/data.json".into(),
     });
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_model3_settings(settings)?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(60),
-                        name: "Current".into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                let mut info = e.read_document().unwrap().display_info().clone();
-                info.parameters = Some(vec![CdiParameterEntry::Unresolved {
-                    runtime_id: "LostParameter".into(),
-                    name: "Imported".into(),
-                    group_id: None,
-                    extensions: Default::default(),
-                }]);
-                e.replace_display_info(info)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Missing metadata")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Missing metadata", |e| {
+        e.replace_model3_settings(settings)?;
+        e.create_parameter(Parameter {
+            id: id(60),
+            name: "Current".into(),
+            ..Default::default()
+        })?;
+        let mut info = e.read_document().unwrap().display_info().clone();
+        info.parameters = Some(vec![CdiParameterEntry::Unresolved {
+            runtime_id: "LostParameter".into(),
+            name: "Imported".into(),
+            group_id: None,
+            extensions: Default::default(),
+        }]);
+        e.replace_display_info(info)
+    })
     .unwrap();
     let p = crate::support::prepared(&s, |c| {
         c.edit_document(D::RepairMissingAttachment {
@@ -606,7 +538,7 @@ fn missing_userdata_and_cdi_repair_are_explicit_and_preserve_target_identity() {
     ));
     let handle = {
         let kind = ObjectKind::Parameter;
-        let object_id = (&id(60)).to_owned();
+        let object_id = id(60);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -634,25 +566,17 @@ fn missing_userdata_and_cdi_repair_are_explicit_and_preserve_target_identity() {
 fn failed_resource_batches_leave_no_history_or_half_created_objects() {
     let mut s = session();
     let version = s.version();
-    let r = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_resource(R::Create {
-                    id: id(10),
-                    name: String::new(),
-                    before: None,
-                })?;
-                e.edit_resource(R::Reorder {
-                    ids: vec![id(999)],
-                    before: None,
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid batch")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    };
+    let r = s.edit("Invalid batch", |e| {
+        e.edit_resource(R::Create {
+            id: id(10),
+            name: String::new(),
+            before: None,
+        })?;
+        e.edit_resource(R::Reorder {
+            ids: vec![id(999)],
+            before: None,
+        })
+    });
     assert!(r.is_err());
     assert_eq!(s.version(), version);
     assert!(s.snapshot().document().asset(&id(10)).cloned().is_none());
@@ -692,32 +616,23 @@ fn broken_image_sources_roundtrip_without_dimensions_and_repair_keeps_identity()
 #[test]
 fn cdi_part_repair_and_explicit_missing_reference_removal_are_nonvisual() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(20),
-                        name: "Current".into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                let mut info = e.read_document().unwrap().display_info().clone();
-                info.parts = Some(vec![CdiPartEntry::Unresolved {
-                    runtime_id: "LostPart".into(),
-                    name: "Imported".into(),
-                    extensions: Default::default(),
-                }]);
-                e.replace_display_info(info)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Imported CDI Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Imported CDI Part", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(20),
+                name: "Current".into(),
+                ..Default::default()
+            },
+        )?;
+        let mut info = e.read_document().unwrap().display_info().clone();
+        info.parts = Some(vec![CdiPartEntry::Unresolved {
+            runtime_id: "LostPart".into(),
+            name: "Imported".into(),
+            extensions: Default::default(),
+        }]);
+        e.replace_display_info(info)
+    })
     .unwrap();
     let eval = s.snapshot().content_id();
     let p = crate::support::prepared(&s, |c| {

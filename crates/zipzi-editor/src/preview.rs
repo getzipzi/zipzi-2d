@@ -5,7 +5,23 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Condvar, Mutex},
 };
-use zipzi_editor_core::{DocumentId, SceneSnapshot, ViewportBinding, ViewportId};
+#[cfg(test)]
+use zipzi_editor_core::SceneSnapshot;
+use zipzi_editor_core::{DocumentId, ViewportBinding, ViewportId, ViewportScene};
+impl Request {
+    fn input(&self) -> zipzi_editor_render::SceneInput<'_> {
+        use zipzi_editor_render::SceneInput;
+        match &self.scene {
+            ViewportScene::Full(scene) => SceneInput::Full(scene),
+            ViewportScene::Playback { frame, textures } => {
+                SceneInput::Playback(zipzi_editor_core::PlaybackFrame {
+                    view: frame.view(),
+                    textures,
+                })
+            }
+        }
+    }
+}
 #[cfg(target_os = "macos")]
 mod metal;
 #[cfg(target_os = "macos")]
@@ -34,7 +50,7 @@ pub struct Request {
     pub canvas: Option<zipzi_editor_core::CanvasFrame>,
     pub animation: Option<crate::animation::Presentation>,
     pub transform: zipzi_editor_core::ViewportTransform,
-    pub scene: SceneSnapshot,
+    pub scene: ViewportScene,
     pub target: Target,
 }
 
@@ -57,6 +73,9 @@ type Connection = (
 struct Inbox {
     pending: Coalesced<ViewportId, QueuedRequest>,
     retain_documents: Option<HashSet<DocumentId>>,
+    // A UI submission, cancellation or rebind revokes outstanding background
+    // producers before they can replace newer pending work.
+    producers: HashMap<ViewportId, (ViewportBinding, Arc<()>)>,
     next_ticket: u64,
     in_flight: Option<(ViewportBinding, u64)>,
     closed: bool,
@@ -239,8 +258,8 @@ impl PreviewCacheOwners {
         self.0.insert(
             (request.binding.document, request.binding.viewport),
             request
-                .scene
-                .textures
+                .input()
+                .textures()
                 .iter()
                 .map(zipzi_editor_render::scene_texture_key)
                 .collect(),
@@ -257,7 +276,52 @@ impl PreviewCacheOwners {
 pub struct RequestSender {
     shared: Arc<(Mutex<Inbox>, Condvar)>,
 }
+pub(crate) struct PreviewProducer {
+    shared: std::sync::Weak<(Mutex<Inbox>, Condvar)>,
+    epoch: Arc<()>,
+    binding: ViewportBinding,
+}
+impl PreviewProducer {
+    pub(crate) fn submit(self, request: Request) -> bool {
+        let Some(shared) = self.shared.upgrade() else {
+            return false;
+        };
+        let (lock, ready) = &*shared;
+        let Ok(mut inbox) = lock.lock() else {
+            return false;
+        };
+        if inbox.closed
+            || request.binding != self.binding
+            || !inbox
+                .producers
+                .get(&self.binding.viewport)
+                .is_some_and(|(b, epoch)| *b == self.binding && Arc::ptr_eq(epoch, &self.epoch))
+        {
+            return false;
+        }
+        inbox.enqueue(request, ready);
+        true
+    }
+}
 impl RequestSender {
+    pub(crate) fn producer(&self, binding: ViewportBinding) -> Option<PreviewProducer> {
+        let mut inbox = self.shared.0.lock().ok()?;
+        if inbox.closed {
+            return None;
+        }
+        let entry = inbox
+            .producers
+            .entry(binding.viewport)
+            .or_insert_with(|| (binding, Arc::new(())));
+        if entry.0 != binding {
+            *entry = (binding, Arc::new(()));
+        }
+        Some(PreviewProducer {
+            shared: Arc::downgrade(&self.shared),
+            epoch: entry.1.clone(),
+            binding,
+        })
+    }
     /// Hold work without a worker so UI tests can deliver frames deterministically.
     #[cfg(test)]
     pub(crate) fn deferred() -> Self {
@@ -277,6 +341,7 @@ impl RequestSender {
     }
     pub fn cancel(&self, viewport: ViewportId) {
         if let Ok(mut inbox) = self.shared.0.lock() {
+            inbox.producers.remove(&viewport);
             if inbox
                 .in_flight
                 .is_some_and(|(binding, _)| binding.viewport == viewport)
@@ -297,6 +362,9 @@ impl RequestSender {
             {
                 inbox.in_flight = None;
             }
+            inbox
+                .producers
+                .retain(|_, (binding, _)| live.contains(&binding.document));
             let mut pending = Vec::new();
             while let Some(request) = inbox.pending.pop() {
                 if live.contains(&request.request.binding.document) {
@@ -320,19 +388,25 @@ impl RequestSender {
         if inbox.closed {
             return Err(());
         }
+        inbox.producers.remove(&request.binding.viewport);
+        inbox.enqueue(request, ready);
+        Ok(())
+    }
+}
+impl Inbox {
+    fn enqueue(&mut self, request: Request, ready: &Condvar) {
         let trace_id = request.trace_id;
         let viewport = request.binding.viewport;
-        inbox.next_ticket += 1;
+        self.next_ticket += 1;
         let queued = QueuedRequest {
             request,
-            ticket: inbox.next_ticket,
+            ticket: self.next_ticket,
         };
-        if let Some(old) = inbox.pending.insert(viewport, queued) {
+        if let Some(old) = self.pending.insert(viewport, queued) {
             frame_trace::emit(old.request.trace_id, "coalesced", &[]);
         }
         frame_trace::emit(trace_id, "enqueued", &[]);
         ready.notify_one();
-        Ok(())
     }
 }
 impl Drop for RequestSender {
@@ -374,13 +448,13 @@ mod tests {
                 zipzi_editor_core::ViewState::default(),
             )
             .unwrap(),
-            scene: SceneSnapshot {
+            scene: ViewportScene::Full(SceneSnapshot {
                 model_opacity: 1.,
                 runtime_frame: frame.clone(),
                 viewport_frame: frame,
                 modeling_rig_pose: None,
                 textures: Arc::from([]),
-            },
+            }),
             target: Target {
                 width: 1,
                 height: 1,
@@ -393,6 +467,38 @@ mod tests {
             panic!("expected pending preview request");
         };
         request
+    }
+
+    #[test]
+    fn direct_producer_cannot_displace_newer_ui_work_or_survive_cancellation() {
+        let sender = RequestSender::deferred();
+        let doc = zipzi_editor_core::Editor::new()
+            .unwrap()
+            .active_id()
+            .unwrap();
+        let view = ViewportId::new();
+        let binding = request(doc, view).binding;
+        let producer = || sender.producer(binding).unwrap();
+        let first = producer();
+        let second = producer();
+        assert!(first.submit(request(doc, view)));
+        assert!(second.submit(request(doc, view)));
+        assert!(sender.take_pending().is_some());
+        let late = producer();
+        let mut newer = request(doc, view);
+        newer.revision = 55;
+        sender.send(newer).unwrap();
+        assert!(!late.submit(request(doc, view)));
+        assert_eq!(sender.take_pending().unwrap().revision, 55);
+        let late = producer();
+        sender.cancel(view);
+        assert!(!late.submit(request(doc, view)));
+        let late = producer();
+        sender.retain_documents(HashSet::new());
+        assert!(!late.submit(request(doc, view)));
+        let late = producer();
+        drop(sender);
+        assert!(!late.submit(request(doc, view)));
     }
 
     #[test]

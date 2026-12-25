@@ -1,9 +1,6 @@
 use super::*;
-use zipzi_contract::authoring::{MeshBindingCreateSpec, MeshKeyformSpec};
-use zipzi_core::{
-    Appearance, BindingAxis, BindingAxisEditing, MeshBinding, MeshKeyform, SceneBinding,
-    SceneKeyform,
-};
+use zipzi_contract::authoring::{MeshBindingCreateSpec, MeshCellEdit};
+use zipzi_core::{BindingAxis, BindingAxisEditing, MeshBinding, SceneBinding, SceneKeyform};
 
 impl Commands<'_> {
     pub fn create_binding(&mut self, mut binding: MeshBinding) -> Result<(), Status> {
@@ -21,11 +18,8 @@ impl Commands<'_> {
             this.builder.replace_binding(binding)
         })
     }
-    pub fn set_mesh_keyform(&mut self, id: &str, form: MeshKeyform) -> Result<(), Status> {
-        self.run(|this| this.builder.set_mesh_keyform(id, form))
-    }
-    pub fn set_mesh_keyform_spec(&mut self, id: &str, form: MeshKeyformSpec) -> Result<(), Status> {
-        self.set_mesh_keyform(id, form.into_keyform())
+    pub fn set_mesh_cell(&mut self, id: &str, edit: MeshCellEdit) -> Result<(), Status> {
+        self.run(|this| this.builder.set_mesh_cell(id, edit))
     }
     pub fn create_scene_binding(&mut self, mut binding: SceneBinding) -> Result<(), Status> {
         self.run(|this| {
@@ -58,38 +52,9 @@ impl Commands<'_> {
                 .into_iter()
                 .map(|axis| BindingAxis::new(axis.parameter_id, axis.keys))
                 .collect(),
-            keyforms: spec
-                .keyforms
-                .into_iter()
-                .map(MeshKeyformSpec::into_keyform)
-                .collect(),
+            columns: spec.columns,
         })?;
         Ok(id)
-    }
-}
-
-trait MeshKeyformSpecApply {
-    fn into_keyform(self) -> MeshKeyform;
-}
-impl MeshKeyformSpecApply for MeshKeyformSpec {
-    fn into_keyform(self) -> MeshKeyform {
-        let mut appearance = Appearance::default();
-        if let Some(value) = self.opacity {
-            appearance.opacity = value;
-        }
-        if let Some(value) = self.multiply {
-            appearance.multiply = value;
-        }
-        if let Some(value) = self.screen {
-            appearance.screen = value;
-        }
-        MeshKeyform {
-            keys: self.keys,
-            samples: vec![],
-            positions: self.positions,
-            appearance,
-            draw_order: self.draw_order,
-        }
     }
 }
 

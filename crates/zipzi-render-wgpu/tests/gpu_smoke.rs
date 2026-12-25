@@ -197,16 +197,25 @@ fn render_fixture_with_texture_change(
     frame: &DrawableFrame,
     texture_change: Option<(&str, [u8; 4])>,
 ) -> (Vec<u8>, zipzi_render_wgpu::WgpuRenderStats) {
+    render_input(frame, texture_change, None)
+}
+
+fn render_input(
+    frame: &DrawableFrame,
+    texture_change: Option<(&str, [u8; 4])>,
+    playback: Option<zipzi_render::RenderFrameView<'_>>,
+) -> (Vec<u8>, zipzi_render_wgpu::WgpuRenderStats) {
     let instance = wgpu::Instance::default();
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         .expect("GPU adapter required for the WGPU acceptance test");
     let (device, queue) =
         block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("WGPU device");
-    let colors = [
-        ("red", [255, 0, 0, 255]),
-        ("green", [0, 255, 0, 255]),
-        ("blue", [0, 0, 255, 255]),
-        ("half", [255, 255, 255, 128]),
+    let colors: [(&str, &[u8]); 5] = [
+        ("rows", &[255, 0, 0, 255, 0, 0, 255, 255]),
+        ("red", &[255, 0, 0, 255]),
+        ("green", &[0, 255, 0, 255]),
+        ("blue", &[0, 0, 255, 255]),
+        ("half", &[255, 255, 255, 128]),
     ];
     let sources: Vec<_> = colors
         .iter()
@@ -215,7 +224,7 @@ fn render_fixture_with_texture_change(
                 label: Some(name),
                 size: wgpu::Extent3d {
                     width: 1,
-                    height: 1,
+                    height: (rgba.len() / 4) as u32,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -231,11 +240,11 @@ fn render_fixture_with_texture_change(
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(4),
-                    rows_per_image: Some(1),
+                    rows_per_image: None,
                 },
                 wgpu::Extent3d {
                     width: 1,
-                    height: 1,
+                    height: (rgba.len() / 4) as u32,
                     depth_or_array_layers: 1,
                 },
             );
@@ -250,13 +259,13 @@ fn render_fixture_with_texture_change(
         colors
             .iter()
             .zip(&views)
-            .map(|((name, _), view)| {
+            .map(|((name, rgba), view)| {
                 (
                     (*name).to_owned(),
                     WgpuTexture {
                         view,
                         width: 1,
-                        height: 1,
+                        height: (rgba.len() / 4) as u32,
                     },
                 )
             })
@@ -289,10 +298,17 @@ fn render_fixture_with_texture_change(
         },
     )
     .unwrap();
-    renderer.sync_model(&device, frame, &textures).unwrap();
-    for drawable in &frame.drawables {
-        assert_eq!(Arc::strong_count(&drawable.uvs), 2);
-        assert_eq!(Arc::strong_count(&drawable.indices), 2);
+    if let Some(view) = playback {
+        renderer.sync_playback(&device, view, &textures).unwrap();
+        assert!(renderer
+            .sync_playback(&device, view, &WgpuTextureCatalog::new(HashMap::new()))
+            .is_err());
+    } else {
+        renderer.sync_model(&device, frame, &textures).unwrap();
+        for drawable in &frame.drawables {
+            assert_eq!(Arc::strong_count(&drawable.uvs), 2);
+            assert_eq!(Arc::strong_count(&drawable.indices), 2);
+        }
     }
     renderer
         .update_view(
@@ -551,7 +567,7 @@ fn texture_revision_repaints_mask_after_in_place_upload() {
 
 #[test]
 fn offscreen_composites_child_into_parent() {
-    let frame = DrawableFrame {
+    let mut frame = DrawableFrame {
         drawables: vec![quad("child", "red")],
         offscreens: vec![OffscreenFrame {
             id: "group".into(),
@@ -576,6 +592,18 @@ fn offscreen_composites_child_into_parent() {
     let (pixels, stats) = render_fixture(&frame);
     assert_eq!(stats.active_surfaces, 1);
     assert_eq!(center(&pixels), [255, 0, 0, 255]);
+
+    // The mesh and the offscreen blit must both preserve image row order.
+    frame.drawables[0].texture_asset_id = "rows".into();
+    frame.drawables[0].texture_repeat = Some(false);
+    for _ in 0..2 {
+        let (pixels, _) = render_fixture(&frame);
+        let row = |y: usize| &pixels[(y * 64 + 32) * 4..][..4];
+        assert_eq!(row(8), &[255, 0, 0, 255]);
+        assert_eq!(row(56), &[0, 0, 255, 255]);
+        frame.render_plan.clear();
+        frame.offscreens.clear();
+    }
 }
 
 #[test]
@@ -809,4 +837,31 @@ fn renderer_validates_format_and_rebuilds_for_resize() {
             .code,
         "DEVICE_MISMATCH"
     );
+}
+
+#[test]
+fn borrowed_playback_matches_hidden_masks_and_nested_groups_pixel_for_pixel() {
+    for inverted in [false, true] {
+        let (full, model) = zipzi_render::test_support::playback_mask(inverted, quad);
+        let mut actor = model.instance();
+        let view = actor.sample(0.).unwrap();
+        assert_eq!(view.draws().len(), 1);
+        assert_eq!(view.dependencies().len(), 1);
+        let (expected, _) = render_fixture(&full);
+        assert!(center(&expected)[3] > 120);
+        let (actual, stats) = render_input(&full, None, Some(view));
+        assert_eq!(stats.masks, 1);
+        let queued = view.retain();
+        drop(actor);
+        drop(model);
+        let (retained, stats) = render_input(&full, None, Some(queued.view()));
+        assert_eq!(stats.masks, 1);
+        assert!(retained == actual);
+        assert!(
+            expected == actual,
+            "{:?} != {:?}",
+            center(&expected),
+            center(&actual)
+        );
+    }
 }

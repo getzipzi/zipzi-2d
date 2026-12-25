@@ -469,16 +469,34 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             .filter(|name| !matches!(*name, "back" | "fixed" | "rigid-bind" | "weighted"))
             .collect::<Vec<_>>()
     );
-    let fixed = merged
-        .mesh_order()
-        .iter()
-        .map(|id| merged.mesh(id).unwrap())
-        .find(|mesh| mesh.name == "c")
-        .unwrap();
+    fn named_mesh<'a>(doc: &'a DocumentState, name: &str) -> &'a zipzi_core::Mesh {
+        doc.mesh_order()
+            .iter()
+            .map(|id| doc.mesh(id).unwrap())
+            .find(|mesh| mesh.name == name)
+            .unwrap()
+    }
+    let sequence = named_mesh(&original, "seq").sequence.as_ref().unwrap();
+    assert_eq!(sequence.frames.len(), 1);
+    let seq = named_mesh(&merged, "seq");
+    // Setup-only sequences retain their slot even without a sequence timeline.
+    assert_eq!(merged.slot_for_mesh(&seq.id).unwrap().name, "sequence");
+    assert_eq!(seq.sequence.as_ref(), Some(sequence));
+
+    let fixed = named_mesh(&merged, "c");
     assert!(merged.slot_for_mesh(&fixed.id).is_none());
     assert_eq!(fixed.parent(), rig.bones[0].id);
     assert_eq!(fixed.draw_order, Some(2.));
-    for time in [0., 0.5, 1.] {
+    let compiled = [&original, &merged].map(|doc| {
+        let input = zipzi_animation::playback::model_input(doc).unwrap();
+        zipzi_animation::playback::prepare_model(doc, input, None).unwrap()
+    });
+    let mut actors = compiled.each_ref().map(|model| {
+        let mut actor = model.instance();
+        actor.select(model.motion_by_name("move").unwrap()).unwrap();
+        actor
+    });
+    for time in [0., 0.5, 1., 0.25] {
         for coat in [false, true] {
             let frame = |doc: &DocumentState, clip: &zipzi_animation::skeletal::SkeletalClip| {
                 let mut frame = DrawableFrame::default();
@@ -495,6 +513,34 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
             };
             let before = frame(&original, &original_clip);
             let after = frame(&merged, &merged_clip);
+            for (i, expected) in [&before, &after].into_iter().enumerate() {
+                let skin = compiled[i]
+                    .skins()
+                    .find(|(_, s)| s.name == "coat")
+                    .unwrap()
+                    .0;
+                actors[i]
+                    .set_skins(if coat {
+                        std::slice::from_ref(&skin)
+                    } else {
+                        &[]
+                    })
+                    .unwrap();
+                let compact = actors[i].sample(time).unwrap();
+                let mut full: Vec<_> = expected.drawables.iter().filter(|d| d.visible).collect();
+                full.sort_by_key(|d| d.render_order);
+                assert_eq!(
+                    compact.draws().len(),
+                    full.len(),
+                    "time {time} coat {coat} merged {i}"
+                );
+                for (draw, reference) in compact.draws().zip(full) {
+                    assert_eq!(draw.id, reference.id);
+                    assert_eq!(draw.positions, reference.positions.as_slice());
+                    assert_eq!(draw.texture_id, reference.texture_asset_id);
+                    assert_eq!(draw.appearance.opacity, reference.opacity);
+                }
+            }
             assert_eq!(before.drawables.len(), after.drawables.len());
             for (a, b) in before.drawables.iter().zip(&after.drawables) {
                 assert_eq!(
@@ -526,9 +572,8 @@ fn merge_single_mesh_slots_preserves_skin_selection_and_animated_drawing() {
     }
 }
 
-#[test]
-fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
-    use serde_json::{json, Value};
+fn weighted_elbow(merge: bool) -> (zipzi_core::state::DocumentBuilder, DocumentState) {
+    use serde_json::json;
     use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
     use zipzi_spine::{import_animation_with_options, ResolvedRegion};
     let asset = "00000000-0000-4000-8000-000000000003";
@@ -552,11 +597,19 @@ fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
     })
     .unwrap();
     let regions = [("tile".into(), ResolvedRegion::whole_image(asset.into()))].into();
+    let mut b = base.clone();
+    import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
+        .unwrap();
+    (base, b.freeze().unwrap().state)
+}
+
+#[test]
+fn export_preserves_weighted_elbow_with_retained_or_generated_slot() {
+    use serde_json::{json, Value};
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
     for merge in [false, true] {
-        let mut b = base.clone();
-        import_animation_with_options(&mut b, PART.into(), source.to_string(), &regions, merge)
-            .unwrap();
-        let doc = b.freeze().unwrap().state;
+        let (base, doc) = weighted_elbow(merge);
+        let asset = doc.asset_order()[0].as_str();
         let export = zipzi_spine::export::build(&doc).unwrap();
         let v: Value = serde_json::from_str(&export.skeleton).unwrap();
         assert_eq!(v["bones"][1]["name"], "arm");
@@ -637,7 +690,7 @@ struct NativeElbow {
 fn native_elbow() -> NativeElbow {
     use std::collections::BTreeMap;
     use zipzi_core::{
-        document::{MotionClip, MotionPoint},
+        document::{MotionClipView, MotionPoint},
         skeleton::*,
         state::{AssetContent, AssetRecord, ResourceKey},
         Mesh, SpaceParentId, Vec2,
@@ -668,6 +721,8 @@ fn native_elbow() -> NativeElbow {
                 name: name.into(),
                 parent_id: parent,
                 length: 8.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal {
                     x,
@@ -683,23 +738,27 @@ fn native_elbow() -> NativeElbow {
         (&forearm, BoneChannel::Rotation, 90.),
     ] {
         let track = id();
-        channels.scalars.push(ScalarTrack {
+        channels.scalars.push(BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Inactive,
             id: track,
             initial_key_id: id(),
             target: target.clone(),
             channel: Channel::Bone(channel),
-            curve: ScalarCurve {
+            curve: NumericCurve {
                 initial: MotionPoint {
                     time: 0.,
                     value: 0.,
                 },
-                segments: vec![ScalarSegment {
+                segments: vec![LegacyInterval {
                     key_id: id(),
                     end: MotionPoint { time: 1., value },
                     interior: vec![],
                     stepped: false,
+                    continuous: false,
                     spine_bezier: None,
-                }]
+                }
+                .try_into()
+                .unwrap()]
                 .into(),
             },
         });
@@ -821,7 +880,7 @@ fn native_elbow() -> NativeElbow {
         .into(),
     };
     let motion = id();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: motion.clone(),
         name: "bend".into(),
         duration: 1.,
@@ -830,6 +889,7 @@ fn native_elbow() -> NativeElbow {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: Default::default(),
@@ -1044,7 +1104,7 @@ fn native_elbow_frames_match_official_export_playback() {
         frame.drawables.sort_by_key(|d| d.render_order);
         let slots: Vec<_> = frame.drawables.iter().filter(|d| d.visible).map(|d| {
             let mut vertices: Vec<_> = d.uvs.iter().zip(&d.positions)
-                .map(|(uv, p)| [uv.x, 1. - uv.y, p.x, p.y]).collect();
+                .map(|(uv, p)| [uv.x, uv.y, p.x, p.y]).collect();
             vertices.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
             json!({"attachment": elbow.document.mesh(&d.id).unwrap().name, "vertices": vertices})
         }).collect();
@@ -1173,6 +1233,8 @@ fn export_preserves_five_distinct_bone_influences_including_zero_weight() {
                 name: format!("b{i}"),
                 parent_id: (i > 0).then(|| bones[0].clone()),
                 length: 4.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal {
                     x: i as f32 * 2.,
@@ -1287,7 +1349,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     use std::collections::BTreeMap;
     use zipzi_animation::skeletal::SkeletalClip;
     use zipzi_core::{
-        document::{MotionClip, MotionPoint},
+        document::{MotionClipView, MotionPoint},
         skeleton::*,
         state::{AssetContent, AssetRecord, ResourceKey},
         Mesh, Vec2,
@@ -1338,6 +1400,8 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 name: name.into(),
                 parent_id: parent,
                 length: 5.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
                 setup,
             },
@@ -1353,6 +1417,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     // Vertex 10 carries duplicate influences for both `child` (positive weights 0.25 + 0.50)
     // and `zero` (two zero-weight entries); vertex 20 carries duplicate `root` influences.
     let mesh_skinning = MeshSkinning {
+        reference: None,
         vertices: vec![
             MeshSkinVertex {
                 vertex_id: 10,
@@ -1535,17 +1600,18 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
     })
     .unwrap();
     let mut channels = SkeletalChannels::default();
-    channels.scalars.push(ScalarTrack {
+    channels.scalars.push(BoundChannel {
+        before_first: zipzi_contract::function::BeforeFirst::Inactive,
         id: id(),
         initial_key_id: id(),
         target: child.clone(),
         channel: Channel::Bone(BoneChannel::Rotation),
-        curve: ScalarCurve {
+        curve: NumericCurve {
             initial: MotionPoint {
                 time: 0.,
                 value: 0.,
             },
-            segments: vec![ScalarSegment {
+            segments: vec![LegacyInterval {
                 key_id: id(),
                 end: MotionPoint {
                     time: 1.,
@@ -1553,8 +1619,11 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 },
                 interior: vec![],
                 stepped: false,
+                continuous: false,
                 spine_bezier: None,
-            }]
+            }
+            .try_into()
+            .unwrap()]
             .into(),
         },
     });
@@ -1570,11 +1639,9 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                     offset: 0,
                     values: vec![
                         // v10: root, child#1, child#2, zero#1, zero#2
-                        1., 0., 2., -1., -4., 5., 9., 9., -3., 1.,
-                        // v20: root#1, root#2
-                        0.5, 1., -1.5, 2.,
-                        // v30: child
-                        0., 0.,
+                        1., 0., 2., -1., -4., 5., 9., 9., -3., 1., 0.5, 1., -1.5,
+                        2., // v20: root#1, root#2
+                        0., 0., // v30: child
                     ]
                     .into(),
                     interpolation: None,
@@ -1671,7 +1738,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         },
     );
     let motion_id = id();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: motion_id.clone(),
         name: "anim".into(),
         duration: 1.,
@@ -1680,6 +1747,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: Default::default(),
@@ -1927,13 +1995,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
         double_sided: true,
         vertex_ids: vec![0, 1, 2, 3, 4],
         base_positions: vec![p(0., 0.), p(1., 0.), p(0., 1.), p(-1., 0.), p(0., -1.)],
-        uvs: vec![
-            p(0.5, 0.5),
-            p(1., 0.5),
-            p(0.5, 1.),
-            p(0., 0.5),
-            p(0.5, 0.),
-        ],
+        uvs: vec![p(0.5, 0.5), p(1., 0.5), p(0.5, 1.), p(0., 0.5), p(0.5, 0.)],
         triangles: vec![[0, 1, 2], [0, 3, 4]],
         ..Default::default()
     })
@@ -1953,6 +2015,8 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
             name: "root".into(),
             parent_id: None,
             length: 0.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         },
@@ -2055,7 +2119,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
 fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
     use zipzi_contract::kernel::{QuerySource, SessionKey, Version};
     use zipzi_core::{
-        document::{MotionClip, MotionEvent},
+        document::{MotionClipView, MotionEvent},
         skeleton::*,
         Mesh, Vec2,
     };
@@ -2101,6 +2165,8 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
             name: "root".into(),
             parent_id: None,
             length: 0.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         },
@@ -2116,7 +2182,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
     edit.set_setup_skins(vec![skin_id]).unwrap();
     let clip_id = "44444444-4444-4444-8444-444444444444".to_owned();
     let event_id = "55555555-5555-4555-8555-555555555555".to_owned();
-    edit.create_motion(MotionClip {
+    edit.create_motion(MotionClipView {
         id: clip_id.clone(),
         name: "idle".into(),
         duration: 1.,
@@ -2125,6 +2191,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         tracks: Default::default(),
         events: vec![MotionEvent {
@@ -2187,4 +2254,188 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
         .find(|i| i.code == "SPINE_SETUP_SKINS")
         .unwrap();
     assert_eq!(setup_skins.object_kind.as_deref(), Some("document"));
+}
+
+#[test]
+fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
+    let (_, doc) = weighted_elbow(false);
+    let mut edit = doc.builder();
+    let mut arm = doc.rig().unwrap().bones[1].clone();
+    let id = arm.id.clone();
+    arm.motion_space = Some(zipzi_core::skeleton::MotionSpace {
+        neutral: [10., 0., 1., 0., 0., 1.],
+    });
+    edit.replace_bone(arm, None).unwrap();
+    let mut other = doc.rig().unwrap().bones[0].clone();
+    other.id = "00000000-0000-4000-8000-000000000099".into();
+    other.name = "other".into();
+    other.setup.x = 20.;
+    edit.create_bone(PART.into(), other.clone()).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|i| i.code == "SPINE_MOTION_SPACE" && i.object_id == id));
+    let sample = |d: &DocumentState| {
+        let mut frame = zipzi_core::DrawableFrame::default();
+        zipzi_core::evaluation::evaluate_frame(d, &Default::default(), &mut frame)
+            .into_result()
+            .unwrap();
+        frame.drawables[0].positions.clone()
+    };
+    let before = sample(&doc);
+    assert_eq!(before[0].x, 18.5);
+    let mut edit = doc.builder();
+    edit.reparent_bone(&id, Some(other.id)).unwrap();
+    let after = edit.freeze().unwrap().state;
+    assert_eq!(sample(&after), before);
+    assert_eq!(
+        after
+            .bone(&id)
+            .unwrap()
+            .motion_space
+            .as_ref()
+            .unwrap()
+            .neutral[0],
+        30.
+    );
+}
+
+#[test]
+fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
+    let doc = with_rig(r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}]}"#);
+    let mut edit = doc.builder();
+    let mut root = doc.rig().unwrap().bones[0].clone();
+    let id = root.id.clone();
+    let surface = "00000000-0000-4000-8000-000000000098";
+    edit.create_transform(zipzi_core::Transform {
+        id: surface.into(),
+        runtime_id: "surface".into(),
+        data: zipzi_core::TransformData::Rotation(Default::default()),
+        ..Default::default()
+    })
+    .unwrap();
+    root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
+        transform_id: surface.into(),
+        point: [0.; 2],
+        orient: false,
+    });
+    edit.replace_bone(root, None).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|i| i.code == "SPINE_SURFACE_ANCHOR" && i.object_id == id));
+    zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
+fn continuous_deform_requires_baking_and_roundtrips_at_frame_and_subframe_times() {
+    use std::sync::Arc;
+    use zipzi_core::document::{MotionCurve, MotionPoint};
+    use zipzi_core::state::{AssetContent, AssetRecord, ResourceKey};
+    use zipzi_spine::{export, import_animation, ResolvedRegion};
+    let asset = "00000000-0000-4000-8000-000000000003";
+    let source = serde_json::json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[{"name":"root"}],
+        "slots":[{"name":"source","bone":"root","attachment":"s"}],
+        "skins":[{"name":"default","attachments":{"source":{"s":{
+            "type":"mesh","path":"tile","uvs":[0,0,1,0,0,1],"triangles":[0,1,2],"vertices":[0,0,1,0,0,1]
+        }}}}],
+        "animations":{"move":{"attachments":{"default":{"source":{"s":{
+             "deform":[{"curve":[0.3,0,0.7,1]},{"time":1,"vertices":[100,0]}]
+        }}}}}}
+    });
+    let mut base = document().builder();
+    base.create_asset(AssetRecord {
+        id: asset.into(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 16,
+            height: 16,
+        },
+    })
+    .unwrap();
+    let mut b = base.clone();
+    let regions = std::collections::HashMap::from([(
+        "tile".to_string(),
+        ResolvedRegion::whole_image(asset.into()),
+    )]);
+    import_animation(&mut b, PART.into(), source.to_string(), &regions).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut clip = doc.skeletal_motion_by_name("move").unwrap().clone();
+    clip.fps = 24.;
+    let t = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+        .source_deforms
+        .values_mut()
+        .next()
+        .unwrap();
+    let id = t.id.clone();
+    let progress = t.keys[0].interpolation.as_mut().unwrap();
+    Arc::make_mut(&mut progress.segments)[0].curve = MotionCurve::Bezier {
+        control1: MotionPoint {
+            time: 1. / 3.,
+            value: 0.,
+        },
+        control2: MotionPoint {
+            time: 2. / 3.,
+            value: 1.,
+        },
+        preset: None,
+    };
+    let mut b = doc.builder();
+    b.replace_motion(clip).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let issues = export::plan(&doc).err().unwrap();
+    assert!(
+        issues
+            .iter()
+            .any(|e| e.object_id == id && e.message.contains("0..1") && e.message.contains("move")),
+        "{issues:?}"
+    );
+    assert!(export::build(&doc).err().unwrap().message.contains("0..1"));
+    let res = export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+    let pages = res
+        .images
+        .keys()
+        .map(|p| {
+            (
+                std::path::Path::new(p)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+                ResolvedRegion::whole_image(asset.into()),
+            )
+        })
+        .collect();
+    import_animation(&mut base, PART.into(), res.skeleton.as_bytes(), &pages).unwrap();
+    let roundtrip = base.freeze().unwrap().state;
+    let ch = &roundtrip
+        .skeletal_motion_by_name("move")
+        .unwrap()
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels;
+    let keys = &ch.source_deforms.values().next().unwrap().keys;
+    for tick in 0..=96 {
+        let time = tick as f32 / 96.;
+        let actual = zipzi_animation::skeletal::sample_packed_deform(keys, time, 3)
+            .unwrap()
+            .unwrap()[0];
+        let expected = 100. * time * time * (3. - 2. * time);
+        let tolerance = if tick % 4 == 0 { 1e-4 } else { 0.011 };
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{tick}: {actual} vs {expected}"
+        );
+    }
 }

@@ -18,7 +18,7 @@ wgpu = { workspace = true }
 
 [dev-dependencies]
 png = { workspace = true }
+zipzi-render = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-zipzi-render = { workspace = true, features = ["test-support"] }
 zipzi-render-metal = { version = "=0.9.0-alpha.2", path = "../zipzi-render-metal" }

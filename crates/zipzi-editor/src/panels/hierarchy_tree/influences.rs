@@ -1,7 +1,7 @@
 //! Weight references belong to the panel only. They never enter the document hierarchy.
 use super::*;
 use crate::ui::compact;
-use zipzi_editor_core::{CanvasFrame, ObjectIndex, ObjectKind, OverlaySnapshot, RelationKind};
+use zipzi_editor_core::{CanvasFrame, ObjectIndex, ObjectKind, OverlaySnapshot};
 
 #[derive(Default)]
 pub(super) struct Influences {
@@ -29,33 +29,29 @@ pub(super) fn append_groups(
             continue;
         }
         append_groups(&mut node.children, index, state);
-        let mut seen = HashSet::new();
-        let meshes: Vec<_> = index
-            .incoming(&node.reference().unwrap())
-            .filter(|edge| {
-                edge.kind == RelationKind::Skinning && edge.source.kind == ObjectKind::Mesh
-            })
-            .filter(|edge| seen.insert(&edge.source.id))
-            .map(|edge| {
-                TreeNode::new(
-                    edge.source.id.clone(),
-                    index.name(&edge.source).into(),
-                    TreeNodeKind::Mesh,
-                )
+        let targets: Vec<_> = index
+            .skinning_targets(&node.reference().unwrap())
+            .map(|target| {
+                let kind = if target.kind == ObjectKind::Deformer {
+                    TreeNodeKind::WarpDeformer
+                } else {
+                    TreeNodeKind::Mesh
+                };
+                TreeNode::new(target.id.clone(), index.name(target).into(), kind)
             })
             .collect();
-        if meshes.is_empty() {
+        if targets.is_empty() {
             continue;
         }
         let mut group = TreeNode::new(
             format!("influences:{}", node.id),
-            t!("editor.tree_influences", count = meshes.len()).into_owned(),
+            t!("editor.tree_influences", count = targets.len()).into_owned(),
             TreeNodeKind::Group,
         );
         if state.known_groups.insert(node.id.clone()) {
             state.collapsed.insert(node_key(&group));
         }
-        group.children = meshes;
+        group.children = targets;
         // Keep the link next to its bone even when the expanded subtree spans many screens.
         node.children.insert(0, group);
     }
@@ -188,11 +184,11 @@ impl HierarchyTreePanel {
     pub(super) fn hover_influence(
         &mut self,
         bone: &str,
-        mesh: &str,
+        id: &str,
         entered: bool,
         cx: &mut Context<Self>,
     ) {
-        let target = (bone.to_owned(), mesh.to_owned());
+        let target = (bone.to_owned(), id.to_owned());
         if entered || self.influences.hovered.as_ref() == Some(&target) {
             self.set_influence_hover(entered.then_some(target), cx);
         }
@@ -205,50 +201,19 @@ impl HierarchyTreePanel {
         frame: &CanvasFrame,
         overlay: &mut OverlaySnapshot,
     ) {
-        let Some((bone, mesh_id)) = &self.influences.hovered else {
+        let Some((bone, target)) = &self.influences.hovered else {
             return;
         };
         if !self.show_influences()
             || owner.editor.picking_weight_bones()
             || owner.editor.active_id() != self.document_id
             || !owner.editor.has_presented_frame(Some(frame.version))
-            || !frame.geometry.mesh_visible(mesh_id)
         {
             return;
         }
         let Some(doc) = owner.editor.document() else {
             return;
         };
-        let model = doc.skeletal_document();
-        let Some(skin) = model.mesh(mesh_id).and_then(|m| m.skinning.as_ref()) else {
-            return;
-        };
-        let Some(mesh) = frame.geometry.mesh(mesh_id) else {
-            return;
-        };
-        let mut values: HashMap<_, _> = mesh
-            .vertices
-            .iter()
-            .map(|&(id, p)| (id, (frame.transform.to_viewport(p), 0)))
-            .collect();
-        for vertex in &skin.vertices {
-            let Some((_, rgba)) = values.get_mut(&vertex.vertex_id) else {
-                continue;
-            };
-            let w = zipzi_core::skeleton::weights::bone_weight(vertex, bone).clamp(0., 1.);
-            // Cool to warm, with a dimmer base so unweighted areas retain the artwork.
-            let color =
-                zipzi_sdk::skin_weights::mixed_weight_rgba(&[(0x3573e5, 1. - w), (0xff922b, w)]);
-            *rgba = (color & 0xffffff00) | (88. + 136. * w) as u32;
-        }
-        overlay.weight_triangles = mesh
-            .triangles
-            .iter()
-            .filter_map(|tri| {
-                let [a, b, c] = tri.map(|id| values.get(&id));
-                Some([*a?, *b?, *c?])
-            })
-            .collect();
-        overlay.weight_pies.clear();
+        frame.preview_bone_influence(doc, bone, target, overlay);
     }
 }

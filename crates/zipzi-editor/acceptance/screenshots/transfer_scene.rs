@@ -8,7 +8,7 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         h.capture()?;
         h.cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| {
-                view.run_command(zipzi_editor_core::CommandId::ExportCubism, window, cx)
+                view.run_command(zipzi_editor_core::CommandId::ExportRuntime, window, cx)
             });
         })?;
         h.cx.run_until_parked();

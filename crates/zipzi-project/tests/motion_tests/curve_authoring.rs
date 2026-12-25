@@ -4,7 +4,7 @@ use zipzi_animation::{
     motion_frame_step_boundary, sample_motion_curve, CompiledCurve, MotionPreview,
 };
 use zipzi_core::document::{
-    MotionClip, MotionCurve, MotionEasingPreset, MotionEvent, MotionFrameStep, MotionKey,
+    MotionClipView, MotionCurve, MotionEasingPreset, MotionEvent, MotionFrameStep, MotionKey,
     MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
 };
 use zipzi_project::{export_motion3_with_summary, preflight_motion3, MotionExportLimits};
@@ -17,11 +17,14 @@ fn key(time: f32, value: f32) -> MotionKey {
     }
 }
 
-fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClip {
+fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) -> MotionClipView {
     let track = MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: uuid::Uuid::new_v4().to_string(),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: PARAM.into(),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter {
+                parameter: PARAM.into(),
+            },
         },
         initial: key(initial[0], initial[1]),
         segments: Arc::new(
@@ -38,7 +41,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
         fade_out: None,
         extensions: Default::default(),
     };
-    MotionClip {
+    MotionClipView {
         id: MOTION.into(),
         name: "Curves".into(),
         duration: segments.last().map_or(1., |s| s.0).max(0.1),
@@ -56,6 +59,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
             skeletal: None,
         }]
         .into(),
+        execution_order: Vec::new(),
         track_order: vec![],
         extensions: Default::default(),
         meta_extensions: Default::default(),
@@ -65,7 +69,7 @@ fn clip(initial: [f32; 2], segments: &[(f32, f32, MotionCurve, u32)], fps: f32) 
     }
 }
 
-fn state(clip: MotionClip) -> DocumentState {
+fn state(clip: MotionClipView) -> DocumentState {
     prepare(&document(), |b| b.create_authored_motion(clip))
 }
 
@@ -97,9 +101,8 @@ fn legacy_source_key_range_survives_native_upgrade_and_crops_motion3() {
     });
     let expected = state(clip.clone());
     let bytes = native_bytes(&expected);
-    let mut old = project_json(&bytes);
-    support::legacy_layout::split_motion_tracks(&mut old);
-    old["format_version"] = 42.into();
+    let mut old = crate::legacy_wire::v48(&bytes);
+    old["format_version"] = 47.into();
     let legacy = load_native(&replace_project_json(&bytes, &old)).unwrap();
     let reopened = roundtrip(&legacy);
     assert_eq!(reopened.motion(MOTION), Some(&clip));

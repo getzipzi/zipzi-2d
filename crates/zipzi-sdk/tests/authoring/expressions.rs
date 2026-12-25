@@ -523,12 +523,13 @@ fn pending_and_unresolved_entries_preserve_order_extensions_and_ids_on_save() {
 
 #[test]
 fn expression_copy_remaps_imported_source_scene_owned_identities() {
-    use zipzi_core::document::{MotionClip, MotionKey, MotionTrack, MotionTrackTarget};
+    use zipzi_core::document::{MotionClipView, MotionKey, MotionTrack, MotionTrackTarget};
     let mut s = session();
     let mut expression = s.snapshot().document().expression(&id(3)).unwrap().clone();
     let track_id = "00000000-0000-4000-8000-00000000e010";
     let key_id = "00000000-0000-4000-8000-00000000e011";
-    let scene = MotionClip {
+    let scene = MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id(3),
         name: "A source".into(),
@@ -539,9 +540,10 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
         fade_in: None,
         fade_out: None,
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: track_id.into(),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(2),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
             },
             initial: MotionKey {
                 id: key_id.into(),
@@ -585,6 +587,33 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
     assert_ne!(copy.tracks[0].id, track_id);
     assert_ne!(copy.tracks[0].initial.id, key_id);
     assert_eq!(copy.tracks[0].initial.value, 0.4);
+    let doc = s.snapshot().document();
+    let original = doc.expression_motion_source(&id(3)).unwrap();
+    let copied = doc.expression_motion_source(copied_id).unwrap();
+    assert!(doc.motion_source(copied_id).is_none());
+    let branch = copied.tracks.get(&copy.tracks[0].id).unwrap();
+    assert_ne!(
+        branch.call.function_id,
+        original.tracks.get(track_id).unwrap().call.function_id
+    );
+    assert_eq!(branch.curve().unwrap().initial, copy.tracks[0].initial);
+    let curves = copied.tracks.clone();
+    let mut renamed = doc.expression(copied_id).unwrap().clone();
+    renamed.name = "Renamed".into();
+    edit(&mut s, |c| c.replace_expression(renamed));
+    let retained = |s: &AuthoringSession| {
+        let current = s
+            .snapshot()
+            .document()
+            .expression_motion_source(copied_id)
+            .unwrap();
+        assert!(std::sync::Arc::ptr_eq(&current.tracks, &curves));
+    };
+    retained(&s);
+    s.undo(s.version()).unwrap();
+    retained(&s);
+    s.redo(s.version()).unwrap();
+    retained(&s);
     assert!(s
         .snapshot()
         .document()

@@ -2,6 +2,13 @@ use super::*;
 use zipzi_contract::authoring::{ParameterCreateSpec, ParameterPatch};
 
 impl Commands<'_> {
+    pub fn set_function_mix(
+        &mut self,
+        host: zipzi_core::state::PropertyHost<'_>,
+        mode: Option<zipzi_core::function::MixMode>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.set_function_mix(host, mode))
+    }
     pub fn create_parameter(&mut self, parameter: Parameter) -> Result<(), Status> {
         self.run(|this| {
             let id = parameter.id.clone();

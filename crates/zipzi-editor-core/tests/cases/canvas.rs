@@ -543,6 +543,7 @@ fn frame_must_belong_to_active_document_even_with_matching_request_number() -> a
     let (mut editor, _dir) = setup()?;
     let mut old = editor.preview()?.canvas.unwrap();
     editor.new_document()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let current = editor.preview()?.canvas.unwrap();
     old.version.request = current.version.request;
     assert!(!editor.present_frame(old));

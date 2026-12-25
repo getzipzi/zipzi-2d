@@ -2,6 +2,7 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use zipzi_animation::MotionSnapshot;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{Editor, TimelineChannelId};
 
 pub(super) struct Curve {
@@ -40,7 +41,7 @@ pub(super) struct Plot {
     curves: Arc<[Curve]>,
 }
 
-impl Timeline {
+impl FunctionEditor {
     #[cfg(test)]
     pub(crate) fn composed_points(&self, channel: &TimelineChannelId) -> Option<&[(f32, f32)]> {
         self.effects
@@ -185,10 +186,12 @@ fn request(
     let channels: Vec<_> = axis::channels(projection, state)
         .into_iter()
         .filter_map(|channel| match &channel.id {
-            TimelineChannelId::Parameter(_) | TimelineChannelId::PartOpacity(_) => {
+            TimelineChannelId::Property(StateProperty::Parameter { .. })
+            | TimelineChannelId::Property(StateProperty::MeshAppearance { .. })
+            | TimelineChannelId::Property(StateProperty::PartOpacity { .. }) => {
                 Some(channel.id.clone())
             }
-            TimelineChannelId::Model(id) if id == "Opacity" => Some(channel.id.clone()),
+            TimelineChannelId::Property(StateProperty::ModelOpacity) => Some(channel.id.clone()),
             _ => None,
         })
         .collect();
@@ -213,9 +216,20 @@ fn request(
 
 fn snapshot_value(frame: &MotionSnapshot, channel: &TimelineChannelId) -> Option<f32> {
     match channel {
-        TimelineChannelId::Parameter(id) => frame.parameters.get(id).copied(),
-        TimelineChannelId::PartOpacity(id) => frame.part_opacities.get(id).copied(),
-        TimelineChannelId::Model(id) if id == "Opacity" => Some(frame.model_opacity),
+        TimelineChannelId::Property(StateProperty::Parameter { parameter: id }) => {
+            frame.parameters.get(id).copied()
+        }
+        TimelineChannelId::Property(StateProperty::MeshAppearance {
+            mesh: mesh_id,
+            channel,
+        }) => frame
+            .mesh_offsets
+            .get(mesh_id)
+            .map(|v| v[*channel as usize]),
+        TimelineChannelId::Property(StateProperty::PartOpacity { part: id }) => {
+            frame.part_opacities.get(id).copied()
+        }
+        TimelineChannelId::Property(StateProperty::ModelOpacity) => Some(frame.model_opacity),
         _ => None,
     }
 }

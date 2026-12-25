@@ -68,7 +68,7 @@ impl PoseMapping {
             .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
         // A skinned triangle is evaluated per influence. Its displayed triangle
         // is the inverse domain because topology transfer samples those same influences.
-        let (local, parent) = if mesh.skinning.is_some() {
+        let (local, parent) = if mesh.skinning.is_some() && mesh.parent_id.is_none() {
             let shown = frame
                 .geometry
                 .mesh(mesh_id)
@@ -83,12 +83,7 @@ impl PoseMapping {
             )
         } else {
             (
-                zipzi_core::evaluation::authoring_mesh_positions(
-                    &*model,
-                    mesh_id,
-                    frame.geometry.parameter_values(),
-                )
-                .map_err(|e| anyhow::anyhow!("{}", e.message))?,
+                crate::mesh_edit::parent_input(&model, mesh, &frame.geometry, None)?,
                 mesh.parent(),
             )
         };

@@ -2,8 +2,8 @@
   "sdk": [
     "cubism-matrix-zipzi",
     "zipzi-animation",
-    "zipzi-cmo3",
     "zipzi-core",
+    "zipzi-eval",
     "zipzi-contract",
     "zipzi-live2d",
     "zipzi-moc3",
@@ -20,6 +20,7 @@
     "zipzi-render-wgpu",
     "zipzi-sdk",
     "zipzi-runtime",
+    "zipzi-rust",
     "zipzi-observe",
     "zipzi-observe-backend",
     "zipzi-api-derive"

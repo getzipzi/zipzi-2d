@@ -23,14 +23,19 @@ fn registration_captures_overrides_but_keeps_live_clip_and_undo_restores_workspa
 -> anyhow::Result<()> {
     let (mut e, _assets) = setup()?;
     let d = e.active_id().unwrap();
-    select(&mut e, 1)?;
+    e.select_motion(
+        e.active_id().unwrap(),
+        e.document().unwrap().motion_resources()[1]
+            .selection
+            .clone(),
+    )?;
     let source = e.document().unwrap().skeletal_document();
     let group = &source.motion_groups()[0];
     let entry = &group.entries[1];
     let row = Row::new(K::MotionRegistration, &entry.id);
     let target = CommandTarget::AnimationLibrary {
         document: d,
-        panel: PanelKind::AnimationMotions,
+        section: zipzi_editor_core::AssetKind::Motions,
     };
     assert_eq!(
         &*e.object_clipboard_selection(target),
@@ -127,7 +132,12 @@ fn content_paste_freezes_keys_events_and_sound_and_keeps_transport_on_source() -
 {
     let (mut e, _temp) = setup()?;
     let d = e.active_id().unwrap();
-    select(&mut e, 0)?;
+    e.select_motion(
+        e.active_id().unwrap(),
+        e.document().unwrap().motion_resources()[0]
+            .selection
+            .clone(),
+    )?;
     let playback = e.animation().unwrap().motion.clone().unwrap();
     let event = MotionEvent {
         id: uuid::Uuid::new_v4().to_string(),
@@ -235,7 +245,7 @@ fn expressions_keep_external_parameters_and_append_entries_without_activating_a_
 fn combined() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let (doc, assets) = crate::support::combined_animation_document()?;
     let mut e = crate::support::editor_from_document(doc);
-    e.set_workspace(WorkspaceKind::Animation)?;
+    e.set_workspace(LayoutTemplate::Animation)?;
     Ok((e, assets))
 }
 
@@ -378,7 +388,12 @@ fn physics_group_clones_the_chain_and_output_retargeting_requires_an_explicit_no
 fn whole_tracks_require_an_explicit_compatible_clip_and_keep_key_times() -> anyhow::Result<()> {
     let (mut e, _assets) = setup()?;
     let d = e.active_id().unwrap();
-    select(&mut e, 0)?;
+    e.select_motion(
+        e.active_id().unwrap(),
+        e.document().unwrap().motion_resources()[0]
+            .selection
+            .clone(),
+    )?;
     let doc = e.document().unwrap();
     let state = doc.skeletal_document();
     let clip = state.motion(&state.motion_order()[0]).unwrap();
@@ -488,7 +503,8 @@ fn skeletal_track_paste_retains_native_channels_and_refuses_duplicate_drivers() 
         Ok(())
     })?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     let d = editor.active_id().unwrap();
     let dest = Target::MotionTracks(id(2));
     for n in [3, 4] {

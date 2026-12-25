@@ -554,6 +554,7 @@ impl<'a> Moc3DecoderContext<'a> {
             let b_id = stable_id(&self.doc_id, "blend_binding", b, &format!("bb_{b}"));
             self.mapping.blend_binding_by_index.push(b_id.clone());
             check_status!(self.doc.create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: b_id,
                 target_id,
                 target_kind,

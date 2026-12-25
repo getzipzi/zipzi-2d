@@ -1,6 +1,125 @@
 //! Background-owned SDK evaluation and completed-pose reuse.
 use super::*;
 
+/// A render-only session pins its source even while another draft is published.
+/// Inspection and picking use AnimationEvaluator for complete authored slots.
+pub struct AnimationPlayback {
+    source: Arc<AnimationSource>,
+    pub(super) clock: PlaybackClock,
+    pub(super) inspector: Option<Box<zipzi_animation::PlaybackInspector>>,
+    pub(super) sampled: Option<f32>,
+    pub(super) issues: Vec<zipzi_contract::animation::AnimationIssue>,
+}
+
+pub(super) enum PlaybackClock {
+    Local(zipzi_animation::playback::EditingSession),
+    Scheduled(zipzi_animation::playback::Timeline),
+}
+
+pub struct PlaybackFrame<'a> {
+    pub view: zipzi_animation::playback::RenderFrameView<'a>,
+    pub textures: &'a [SceneTexture],
+}
+
+impl AnimationSource {
+    /// Prepare an unfiltered animation without a file round trip. Selection
+    /// and registration must both refer to this exact frozen document.
+    pub fn playback(
+        self: &Arc<Self>,
+        motion: &MotionSelection,
+        mode: AnimationPreviewMode,
+        fades: bool,
+    ) -> Result<AnimationPlayback> {
+        self.prepare_playback(motion, mode, fades, true)
+    }
+
+    pub(super) fn prepare_playback(
+        self: &Arc<Self>,
+        motion: &MotionSelection,
+        mode: AnimationPreviewMode,
+        fades: bool,
+        skeletal_physics: bool,
+    ) -> Result<AnimationPlayback> {
+        use zipzi_animation::playback::Activation;
+        let model = self
+            .evaluation_snapshot()
+            .compile_motion_playback(&motion.clip_id)?;
+        let handle = model.motion(&motion.clip_id)?;
+        let registration = motion
+            .entry
+            .as_ref()
+            .map(|id| model.registration(id))
+            .transpose()?;
+        ensure!(
+            registration
+                .as_ref()
+                .is_none_or(|entry| entry.motion == handle),
+            "Motion registration changed"
+        );
+        let clock = match mode {
+            AnimationPreviewMode::Editing => {
+                let mut actor = model.instance();
+                actor.select(handle)?;
+                PlaybackClock::Local(actor.into_editing())
+            }
+            AnimationPreviewMode::Result => {
+                let mut activation = registration.unwrap_or_else(|| Activation::new(handle));
+                activation.fades_enabled = fades;
+                let mut timeline = model.timeline_with_skeletal_physics(skeletal_physics);
+                timeline.schedule(0., activation)?;
+                PlaybackClock::Scheduled(timeline)
+            }
+        };
+        Ok(AnimationPlayback {
+            source: self.clone(),
+            inspector: None,
+            sampled: None,
+            issues: model.motion_issues(handle)?.collect(),
+            clock,
+        })
+    }
+}
+
+impl AnimationPlayback {
+    /// Matrices from the last successful sample, in frozen rig order.
+    pub fn worlds(&self) -> &[zipzi_core::skeleton::BoneWorld] {
+        match &self.clock {
+            PlaybackClock::Local(local) => local.actor().worlds(),
+            PlaybackClock::Scheduled(timeline) => timeline.worlds(),
+        }
+    }
+
+    /// Editing samples clip-local time. Results follow the canonical replay
+    /// clock, including a held last frame and event-free backward seeks.
+    pub fn sample(&mut self, time: f32) -> Result<PlaybackFrame<'_>> {
+        self.sample_with_progress(time, |_, _| true)
+    }
+    pub(super) fn sample_with_progress(
+        &mut self,
+        time: f32,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<PlaybackFrame<'_>> {
+        let view = match &mut self.clock {
+            PlaybackClock::Local(actor) => actor.sample_editing_with_progress(time, progress),
+            PlaybackClock::Scheduled(timeline) => {
+                let t = zipzi_animation::playback::editor_time(time);
+                timeline.advance_to_with_progress(t, progress)
+            }
+        }
+        .map_err(|error| {
+            if error.code == "PLAYBACK_CANCELLED" {
+                anyhow::Error::from(zipzi_animation::AnimationError::SeekCancelled)
+            } else {
+                error.into()
+            }
+        })?;
+        Ok(PlaybackFrame {
+            view,
+            textures: &self.source.textures,
+        })
+    }
+}
+
 fn expression_activations(
     expressions: &[ExpressionTrigger],
 ) -> impl Iterator<Item = (&str, f32, ExpressionTransition)> {
@@ -126,9 +245,9 @@ impl Editor {
 }
 
 #[derive(Clone)]
-pub struct AnimationEvaluated {
+pub struct AnimationEvaluated<S = SceneSnapshot> {
     pub identity: AnimationIdentity,
-    pub scene: SceneSnapshot,
+    pub scene: S,
     /// Layout and rig identities used to interpret the presented drawable frame.
     pub model: zipzi_core::state::DocumentState,
     pub snapshot: Arc<MotionSnapshot>,
@@ -136,8 +255,12 @@ pub struct AnimationEvaluated {
 }
 
 /// Model-space controls shared by every projection of an editing frame.
+#[derive(Clone)]
 pub struct AnimationCanvasGeometry {
     pub(crate) model: zipzi_core::state::DocumentState,
+    pub(crate) slot_placeholders: Vec<Option<String>>,
+    pub(crate) slot_members: Vec<Option<usize>>,
+    pub(crate) sequences: std::collections::HashMap<String, usize>,
     pub(crate) constraint_values: std::collections::HashMap<
         String,
         std::collections::BTreeMap<zipzi_core::skeleton::ConstraintChannel, f32>,
@@ -147,6 +270,10 @@ pub struct AnimationCanvasGeometry {
 }
 
 impl AnimationCanvasGeometry {
+    pub fn bone_world(&self, id: &str) -> Option<zipzi_core::skeleton::BoneWorld> {
+        self.skeleton.worlds.get(id).copied()
+    }
+
     /// Visible vertex identities and positions from the rendered editing pose.
     pub fn mesh_vertices(&self, id: &str) -> Option<&[(zipzi_core::VertexId, crate::ModelPoint)]> {
         let scene = self.meshes.as_ref()?;
@@ -162,24 +289,34 @@ impl AnimationCanvasGeometry {
 /// coalescing safe: each recipe contains the motion and full expression schedule.
 #[derive(Default)]
 pub struct AnimationEvaluator {
+    pub(super) playback: Option<Box<super::viewport_playback::Session>>,
     preview: Option<MotionPreview>,
     identity: Option<AnimationIdentity>,
     motion: Option<MotionSelection>,
     source: Option<Arc<AnimationSource>>,
     editing: Option<zipzi_animation::MotionEditingPreview>,
-    mesh_geometry: Option<Arc<crate::CanvasScene>>,
+    mesh_geometry: Option<MeshCache>,
     completed: Option<(AnimationRequest, AnimationEvaluated)>,
     physics: crate::PhysicsPreviewSettings,
     expressions: Vec<ExpressionTrigger>,
     motion_fades: bool,
     eye_blink_seed: Option<u32>,
 }
+// Pose evaluation and the static picking topology have different lifetimes.
+// Keep exactly one previous scene, tagged at capture (not at the last seek,
+// which might not have requested meshes).
+struct MeshCache {
+    document: DocumentId,
+    topology: zipzi_core::state::ContentId,
+    scene: Arc<crate::CanvasScene>,
+}
+
 impl AnimationEvaluator {
     /// Detached SDK cache accounting for profiling; preview state is unchanged.
     pub fn seek_cache_stats(&self) -> Option<zipzi_animation::SeekCacheStats> {
         self.preview.as_ref().map(MotionPreview::seek_cache_stats)
     }
-    fn object_geometry(
+    pub(super) fn object_geometry(
         &mut self,
         request: &AnimationRequest,
         scene: &SceneSnapshot,
@@ -191,18 +328,34 @@ impl AnimationEvaluator {
         let constraint_values = std::mem::take(&mut pose.constraint_values);
         let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
         let meshes = request.capture_meshes.then(|| {
+            let document = request.identity.document;
+            let topology = model.canvas_topology_id();
+            // Motion revisions can share triangle/edge tables. CanvasScene
+            // still compares each drawable's positions and builds a new
+            // skeleton, visibility set and control geometry for this pose.
+            let previous = self
+                .mesh_geometry
+                .as_ref()
+                .filter(|cached| cached.document == document && cached.topology == topology);
             let meshes = Arc::new(crate::CanvasScene::from_evaluated_animation(
                 model,
                 &request.object_states,
                 scene.clone(),
                 skeleton.clone(),
-                self.mesh_geometry.as_deref(),
+                previous.map(|cached| cached.scene.as_ref()),
             ));
-            self.mesh_geometry = Some(meshes.clone());
+            self.mesh_geometry = Some(MeshCache {
+                document,
+                topology,
+                scene: meshes.clone(),
+            });
             meshes
         });
         Arc::new(AnimationCanvasGeometry {
             model: model.clone(),
+            slot_placeholders: pose.slot_placeholders,
+            slot_members: pose.slot_members,
+            sequences: pose.sequences,
             constraint_values,
             skeleton,
             meshes,
@@ -245,7 +398,15 @@ impl AnimationEvaluator {
     ) -> Result<AnimationEvaluated> {
         let id = request.identity;
         if id.preview_mode == AnimationPreviewMode::Editing && !request.physics.manual {
-            if self.editing.is_none()
+            let editing_model = if request.function.is_some() {
+                request.source.evaluation_snapshot().document()
+            } else {
+                request.source.document()
+            };
+            if self
+                .editing
+                .as_ref()
+                .is_none_or(|preview| !preview.matches_document(editing_model))
                 || self.identity.is_none_or(|previous| {
                     previous.document != id.document
                         || previous.model_generation != id.model_generation
@@ -256,12 +417,11 @@ impl AnimationEvaluator {
                             .is_some_and(|source| source.same_document(&request.source))
                 })
             {
-                self.mesh_geometry = None;
                 self.editing = Some({
                     #[cfg(feature = "bench-instrumentation")]
                     let _benchmark_preview =
                         zipzi_core::benchmark::span("editor.new_motion_editing_preview");
-                    zipzi_animation::MotionEditingPreview::new(request.source.document())
+                    zipzi_animation::MotionEditingPreview::new(editing_model)
                 });
             }
             let mut progress = progress;
@@ -269,6 +429,7 @@ impl AnimationEvaluator {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
             let preview = self.editing.as_mut().unwrap();
+            preview.set_clip_filter(request.clip_filter.clone());
             let clip = request
                 .motion
                 .as_ref()
@@ -282,7 +443,34 @@ impl AnimationEvaluator {
                         .ok_or_else(|| anyhow::anyhow!("Missing motion {}", motion.clip_id))
                 })
                 .transpose()?;
-            preview.sample_clip(clip, id.time)?;
+            if let Some(view) = &request.function {
+                match view.instance.as_deref() {
+                    Some(zipzi_core::function::CHARACTER_INSTANCE) => {
+                        preview.sample_character_call(
+                            &view.parent_values,
+                            &view.path,
+                            &view.inputs,
+                        )?;
+                    }
+                    Some(motion) => {
+                        let source = editing_model
+                            .motion_source(motion)
+                            .ok_or_else(|| anyhow::anyhow!("Missing caller {motion}"))?;
+                        let time = *view
+                            .parent_values
+                            .get(&source.time.id)
+                            .ok_or_else(|| anyhow::anyhow!("Missing caller time"))?;
+                        preview.sample_occurrence(motion, time, &view.path, &view.inputs)?;
+                    }
+                    None => {
+                        preview.sample_template(&view.definition, &view.inputs)?;
+                    }
+                }
+            } else if let Some(expression) = &request.editing_expression {
+                preview.sample_with_expression(clip, id.time, expression)?;
+            } else {
+                preview.sample_clip(clip, id.time)?;
+            }
             let (frame, pose) = if request.capture_pose {
                 let (frame, pose) = preview.evaluate_drawables_with_pose()?;
                 (frame, Some(pose))
@@ -290,7 +478,11 @@ impl AnimationEvaluator {
                 (preview.evaluate_drawables()?, None)
             };
             let frame = Arc::new(frame);
-            let snapshot = Arc::new(preview.snapshot().clone());
+            // Presentation follows the local edit clock. The caller position
+            // remains in motion_positions and never advances the local cursor.
+            let mut snapshot = preview.snapshot().clone();
+            snapshot.time = id.time;
+            let snapshot = Arc::new(snapshot);
             let scene = SceneSnapshot {
                 viewport_frame: request.object_states.viewport_frame(&frame),
                 modeling_rig_pose: None,
@@ -432,6 +624,9 @@ impl AnimationEvaluator {
             if let Some(geometry) = frame.geometry.take() {
                 frame.geometry = Some(Arc::new(AnimationCanvasGeometry {
                     model: frame.model.clone(),
+                    slot_placeholders: geometry.slot_placeholders.clone(),
+                    slot_members: geometry.slot_members.clone(),
+                    sequences: geometry.sequences.clone(),
                     constraint_values: geometry.constraint_values.clone(),
                     skeleton: geometry.skeleton.clone(),
                     meshes: geometry.meshes.clone(),
@@ -464,6 +659,51 @@ impl AnimationEvaluator {
             model: request.source.evaluation_snapshot().document().clone(),
             snapshot,
             geometry,
+        })
+    }
+}
+
+/// Evidence retained only for an explicit inspection of the displayed frame.
+pub struct PresentedFunctionTrace {
+    pub request: u64,
+    pub source: zipzi_contract::kernel::QuerySource,
+    pub trace: zipzi_animation::FunctionTrace,
+}
+
+impl Editor {
+    pub fn presented_function_trace(&self, object: &str) -> Result<PresentedFunctionTrace> {
+        ensure!(
+            self.edit_target() == crate::EditTarget::Result,
+            "Select result preview"
+        );
+        let (request, recipe, shown) = self
+            .presented_recipe()
+            .ok_or_else(|| anyhow::anyhow!("Presented inputs unavailable"))?;
+        let frozen = recipe
+            .source
+            .candidate
+            .as_ref()
+            .unwrap_or(&recipe.source.snapshot);
+        let mut preview = result_preview(
+            frozen.snapshot.document(),
+            recipe.motion.as_ref(),
+            &recipe.expressions,
+            &recipe.physics,
+            recipe.motion_fades,
+            recipe.eye_blink_seed,
+        )?;
+        preview.bind_source(frozen.source);
+        let trace = preview.seek_with_trace(shown.time, object, |_, _| true)?;
+        let mut replay = preview.snapshot().clone();
+        replay.physics = preview.physics_snapshot();
+        ensure!(
+            &replay == shown,
+            "Live inputs for the presented sample are no longer available"
+        );
+        Ok(PresentedFunctionTrace {
+            request,
+            source: frozen.source,
+            trace,
         })
     }
 }

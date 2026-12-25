@@ -1,9 +1,12 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 48;
+/// The entire Function feature uses a single native layout. Versions 49–52
+/// were used by unrelated experiments and remain unsupported.
+pub const CURRENT_DOCUMENT_VERSION: u64 = 53;
 
 mod decode;
-mod encode;
+mod functions;
+pub(crate) use functions::encode as encode_functions;
 mod legacy_layout;
-mod legacy_skeleton;
+pub(crate) mod legacy_motion;
 mod motion_tracks;
 mod types;
 mod v22;
@@ -11,7 +14,15 @@ mod validation;
 
 pub use validation::validate_json_syntax;
 
+mod sequence;
 mod state_decode;
+// Only tests construct legacy archives for historical decoder coverage.
+#[cfg(test)]
+#[path = "../../tests/support/v48/encode.rs"]
+mod encode;
+#[cfg(test)]
+#[path = "../../tests/support/v48/view.rs"]
 mod view;
+#[cfg(test)]
 pub(crate) use encode::encode_state;
 pub(crate) use state_decode::{decode_state, DecodedState};

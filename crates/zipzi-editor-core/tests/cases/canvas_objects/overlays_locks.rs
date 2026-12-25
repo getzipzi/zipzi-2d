@@ -1,7 +1,6 @@
 use super::super::support::{self, present_canvas as shown};
 use super::common::*;
 use std::sync::Arc;
-use zipzi_core::Vec2;
 use zipzi_editor_core::*;
 
 #[test]
@@ -224,11 +223,18 @@ fn fine_point_edits_keep_base_and_keyform_controllers_and_later_delta_retains_de
         assert_eq!(after.len(), 25);
         editor.execute(EditorCommand::Undo)?;
         assert_eq!(shape(&editor, &object), (detail.clone(), Some(controller)));
+        let was_character = editor.edit_target() == EditTarget::Character;
+        if was_character {
+            editor.enter_setup(editor.active_id().unwrap())?;
+        }
         editor.execute(EditorCommand::SetObjectProperty {
             object: object.clone(),
             field: "warp_authoring.auto_reform".into(),
             value: serde_json::json!(true),
         })?;
+        if was_character {
+            editor.resume_function(editor.active_id().unwrap())?;
+        }
         assert_eq!(shape(&editor, &object).0, detail);
         shown(&mut editor)?;
         let handle = editor
@@ -411,7 +417,7 @@ fn overlay_keeps_control_identity_and_reference_deformers_quiet() -> anyhow::Res
 
 #[test]
 fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> anyhow::Result<()> {
-    use zipzi_core::{Canvas, Glue, GlueVertexPair};
+    use zipzi_core::{Glue, GlueVertexPair};
     for intensity in [0., 1.] {
         let (mut source, dir) = support::sample_document_with_two_layers()?;
         let receipt = source.save(&dir.path().join("glue-source"))?;
@@ -747,6 +753,10 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
 fn mesh_drag_reuses_binding_index_without_mutating_retained_snapshots() -> anyhow::Result<()> {
     let (doc, _dir) = support::sample_document_with_binding(true)?;
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

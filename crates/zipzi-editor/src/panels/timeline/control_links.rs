@@ -1,0 +1,806 @@
+//! Character control applications use the existing axis, scalar keys and Draft dialog.
+use super::{calls::Address, control_functions::grid_row, *};
+use gpui_kit::{base::StyledExt as _, component::Icon};
+use uuid::Uuid;
+use zipzi_core::{
+    document::ExpressionBlend as Blend,
+    function::{
+        Argument, CHARACTER_INSTANCE, ControlFrame, Domain, FunctionDef, FunctionEdit,
+        FunctionValue, Unit,
+    },
+    state::DocumentState,
+};
+
+pub(super) fn mode(blend: Blend) -> String {
+    match blend {
+        Blend::Add => t!("workspace.blend_add"),
+        Blend::Multiply => t!("workspace.blend_multiply"),
+        Blend::Overwrite => t!("workspace.blend_overwrite"),
+    }
+    .into_owned()
+}
+
+fn guid() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn point(call: &str, axis: &str, unit: Unit, coordinate: f32, value: f32) -> FunctionEdit {
+    FunctionEdit::ScalarKey {
+        owner: CHARACTER_INSTANCE.into(),
+        call: call.into(),
+        axis: axis.into(),
+        unit,
+        coordinate,
+        value,
+    }
+}
+
+impl FunctionEditor {
+    pub(super) fn link_controls(
+        &self,
+        model: &DocumentState,
+        address: &Address,
+        panel: WeakEntity<Self>,
+    ) -> AnyElement {
+        let host = self.owner.clone();
+        let at = address.clone();
+        super::add::side_action("control-link")
+            .icon(IconName::Link)
+            .label(t!("timeline.control_link"))
+            .disabled(model.parameter_order().len() < 2)
+            .on_click(move |_, w, cx| {
+                let (host, at, panel) = (host.clone(), at.clone(), panel.clone());
+                super::add::choices(
+                    &host.clone(),
+                    &at.clone(),
+                    w,
+                    cx,
+                    t!("timeline.control_link").into(),
+                    move |cx| {
+                        let mut rows = div();
+                        let Some(owner) = host.upgrade() else {
+                            return rows;
+                        };
+                        let Some(doc) = owner.read(cx).editor.document() else {
+                            return rows;
+                        };
+                        let model = doc.skeletal_document();
+                        let axis = at.axis();
+                        let Domain::Control(_) = axis.domain else {
+                            return rows;
+                        };
+                        let blend: Blend = model
+                            .function_mix_or_default(zipzi_core::state::PropertyHost::Parameter(
+                                &axis.id,
+                            ))
+                            .into();
+                        for id in model.parameter_order().iter().filter(|id| **id != axis.id) {
+                            let Some(p) = model.parameter(id) else {
+                                continue;
+                            };
+                            let (host, at, id, p) =
+                                (host.clone(), at.clone(), id.clone(), p.clone());
+                            let panel = panel.clone();
+                            let mut group = super::add::tool_group()
+                                .flex_wrap()
+                                .child(div().flex_1().min_w_0().truncate().child(p.name.clone()));
+                            let (start, end) = match blend {
+                                Blend::Overwrite => (p.minimum, p.maximum),
+                                Blend::Add => (0., p.maximum - p.minimum),
+                                Blend::Multiply => (1., 0.),
+                            };
+                            for (reverse, lo, hi) in [(false, start, end), (true, end, start)] {
+                                let name = if reverse {
+                                    t!("timeline.call_reverse").into_owned()
+                                } else {
+                                    mode(blend)
+                                };
+                                let label = format!("{name}    {lo} → {hi}");
+                                let item = SharedString::from(format!(
+                                    "control-link-{id}-{blend:?}-{reverse}"
+                                ));
+                                let (host, at, target) = (host.clone(), at.clone(), id.clone());
+                                group =
+                                    group.child(Button::new(item).small().label(label).on_click(
+                                        move |_, w, cx| {
+                                            super::add::close_picker(&host, w, cx);
+                                            at.apply(
+                                                &host,
+                                                link_edits(&at, &target, blend, lo, hi, 1., guid()),
+                                                w,
+                                                cx,
+                                            );
+                                        },
+                                    ));
+                            }
+                            let (panel, at, id, p) =
+                                (panel.clone(), at.clone(), id.clone(), p.clone());
+                            let key = SharedString::from(format!("control-custom-{id}"));
+                            rows = rows.child(
+                                group.child(
+                                    Button::new(key)
+                                        .small()
+                                        .label(t!("timeline.custom_curve"))
+                                        .on_click(move |_, w, cx| {
+                                            let _ = panel.update(cx, |this, cx| {
+                                                this.create_link_form(
+                                                    at.clone(),
+                                                    id.clone(),
+                                                    p.name.clone(),
+                                                    blend,
+                                                    start,
+                                                    end,
+                                                    w,
+                                                    cx,
+                                                )
+                                            });
+                                        }),
+                                ),
+                            );
+                        }
+                        rows
+                    },
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn control_link_rows(
+        &self,
+        channels: &mut Channels,
+        model: &DocumentState,
+        at: &Address,
+        frame: &ControlFrame,
+        axes: &HashMap<&str, &str>,
+        cx: &Context<Self>,
+    ) {
+        let Some(program) = model.function_program() else {
+            return;
+        };
+        let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) else {
+            return;
+        };
+        let axis = &at.axis().id;
+        let mut drawn = std::collections::HashSet::new();
+        let mut previous = HashMap::new();
+        for item in &frame.contributions {
+            let prior = previous.insert(&item.parameter, &item.application);
+            let Some(app) = model
+                .function_applications(CHARACTER_INSTANCE)
+                .find(|a| a.id == item.application)
+            else {
+                continue;
+            };
+            let Some(export) = root.outputs.iter().find(|e| e.id == app.output_id) else {
+                continue;
+            };
+            let Some(producer) = root.calls.iter().find(|c| c.id == export.call_id) else {
+                continue;
+            };
+            let input = axes.get(producer.id.as_str()).copied();
+            let reads = input == Some(axis.as_str());
+            let reads_weight = || match app.weight() {
+                Some(Argument::Output { call_id, .. }) => {
+                    axes.get(call_id.as_str()).copied() == Some(axis.as_str())
+                }
+                Some(Argument::Input(id)) => id == axis,
+                _ => false,
+            };
+            if !reads && item.parameter != *axis && !reads_weight() {
+                continue;
+            }
+            let Some(p) = model.parameter(&item.parameter) else {
+                continue;
+            };
+            let title = format!("{} · {}", p.name, mode(item.blend));
+            let desc = format!(
+                "{title}    {} → {}",
+                axis::number(item.before.into()),
+                axis::number(item.after.into())
+            );
+            let mut result = div()
+                .id(SharedString::from(format!("control-result-{}", app.id)))
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .w_full()
+                .child(
+                    Icon::new(IconName::Link)
+                        .small()
+                        .text_color(cx.theme().primary),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_semibold()
+                        .child(p.name.clone()),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{} →", axis::number(item.before.into()))),
+                )
+                .child(
+                    div()
+                        .text_color(cx.theme().primary)
+                        .font_semibold()
+                        .child(axis::number(item.after.into())),
+                );
+            let mut row = grid_row(30.).gap_1();
+            let id = &app.id;
+            // A shared source edits the definition named by the sampled path.
+            // Keep the local weight curve in the caller.
+            let mut owner = CHARACTER_INSTANCE;
+            let mut path = vec![producer];
+            let mut leaf = producer;
+            let mut valid = true;
+            for step in item.source.path.iter().skip(1) {
+                let Some(FunctionDef::Composite(parent)) = program.definition(&leaf.function_id)
+                else {
+                    valid = false;
+                    break;
+                };
+                let Some(child) = parent.calls.iter().find(|c| c.id == *step) else {
+                    valid = false;
+                    break;
+                };
+                owner = &leaf.function_id;
+                leaf = child;
+                path.push(child);
+            }
+            // Only directly forwarded coordinates can be edited on this axis.
+            // A second argument may reach the same call along a different path.
+            let curve_on_axis = match program.definition(&leaf.function_id) {
+                Some(FunctionDef::Curve(curve))
+                    if valid
+                        && reads
+                        && path
+                            .iter()
+                            .rev()
+                            .try_fold(curve.input_id.as_str(), |input, edge| {
+                                edge.arguments.get(input)?.input()
+                            })
+                            == Some(axis.as_str()) =>
+                {
+                    Some(curve)
+                }
+                _ => None,
+            };
+            if let Some(curve) = curve_on_axis
+                && (owner == CHARACTER_INSTANCE || model.function_catalog().contains_key(owner))
+                && let Some(port) = leaf
+                    .arguments
+                    .get(&curve.input_id)
+                    .and_then(Argument::input)
+                && let Some(sig) = curve.signature
+                && let Some(&x) = item.source.arguments.get(&curve.input_id)
+            {
+                let value = item.source.scalar().unwrap_or(curve.initial.value);
+                let caption = match model.function_catalog().get(owner) {
+                    Some(template) => format!("{} → {}", template.name, p.name),
+                    None => title.clone(),
+                };
+                let (host, at, call, axis, owner) = (
+                    self.owner.clone(),
+                    at.clone(),
+                    leaf.id.clone(),
+                    port.to_owned(),
+                    owner.to_owned(),
+                );
+                let (min, max) = zipzi_core::function::MixMode::from(item.blend)
+                    .parameter_domain(p.minimum, p.maximum, p.default_value)
+                    .0;
+                row = row.child(super::driver_number::DriverNumber {
+                    owner: host,
+                    timeline: self.id,
+                    address: at,
+                    id: format!("control-key-{id}"),
+                    label: caption,
+                    value,
+                    range: (min, max),
+                    edit: Rc::new(move |value| FunctionEdit::ScalarKey {
+                        owner: owner.clone(),
+                        call: call.clone(),
+                        axis: axis.clone(),
+                        unit: sig.output,
+                        coordinate: x,
+                        value,
+                    }),
+                });
+            }
+            if !reads
+                && let Some(input) = input
+                && let Some(source) = model.parameter(input)
+            {
+                let (host, doc, source_id) = (self.owner.clone(), at.document, source.id.clone());
+                row = row.child(
+                    compact::header_button(Button::new(SharedString::from(format!(
+                        "control-source-{id}"
+                    ))))
+                    .label(format!("← {}", source.name))
+                    .on_click(move |_, w, cx| {
+                        let _ =
+                            host.update(cx, |v, cx| v.show_parameter_axis(doc, &source_id, w, cx));
+                    }),
+                );
+            }
+            result = result.children(self.weight_sources(model, at, id, &p.name, cx));
+            let w = item.weight.unwrap_or(0.);
+            let dynamic = app.weight().and_then(|weight| match weight {
+                Argument::Output { call_id, .. } => Some(call_id.clone()),
+                _ => None,
+            });
+            let owner = self.owner.clone();
+            let edit = FunctionEdit::ApplyControl {
+                id: id.clone(),
+                call: producer.id.clone(),
+                output: export.output_id.clone(),
+                parameter: p.id.clone(),
+                // Weight edits preserve the curve's authored unit.
+                blend: app.control_blend(),
+                weight: FunctionValue::Constant {
+                    unit: Unit::Weight,
+                    value: w,
+                },
+            };
+            let direct = app
+                .weight()
+                .is_none_or(|weight| matches!(weight, Argument::Constant { .. }));
+            let local = dynamic.as_ref().filter(|call| {
+                root.calls.iter().any(|c| {
+                    c.id == **call
+                        && c.arguments.get("x").and_then(Argument::input) == Some(axis)
+                        && program.caller_count(&c.function_id) == 1
+                        && matches!(
+                            program.definition(&c.function_id),
+                            Some(FunctionDef::Curve(_))
+                        )
+                })
+            });
+            if direct || local.is_some() {
+                let base = edit.clone();
+                let curve = local.cloned();
+                let port = axis.clone();
+                let x = at.at;
+                row = row.child(div().child(t!("timeline.control_weight"))).child(
+                    super::driver_number::DriverNumber {
+                        owner: owner.clone(),
+                        timeline: self.id,
+                        address: at.clone(),
+                        id: format!(
+                            "control-weight-{id}-{}",
+                            if direct { "false" } else { "curve" }
+                        ),
+                        label: t!("timeline.control_weight").into_owned(),
+                        value: w,
+                        range: (0., 1.),
+                        edit: Rc::new(move |value| {
+                            if let Some(call) = &curve {
+                                return point(call, &port, Unit::Weight, x, value);
+                            }
+                            let mut edit = base.clone();
+                            if let FunctionEdit::ApplyControl { weight, .. } = &mut edit {
+                                *weight = FunctionValue::Constant {
+                                    unit: Unit::Weight,
+                                    value,
+                                };
+                            }
+                            edit
+                        }),
+                    },
+                );
+            } else {
+                row = row.child(div().child(format!(
+                    "{}  {}  ↗ {}",
+                    t!("timeline.control_weight"),
+                    axis::number(w.into()),
+                    dynamic.as_deref().unwrap_or("")
+                )));
+            }
+            if reads && (direct || local.is_some()) {
+                let weight = local.cloned();
+                let (host, at) = (owner.clone(), at.clone());
+                row = row.child(
+                    compact::header_button(Button::new(SharedString::from(format!(
+                        "control-weight-{id}-true"
+                    ))))
+                    .ghost()
+                    .icon(IconName::Diamond)
+                    .tooltip(t!("timeline.control_key_weight"))
+                    .on_click(move |_, window, cx| {
+                        let call = weight.clone().unwrap_or_else(guid);
+                        let mut edits = vec![point(&call, &at.axis().id, Unit::Weight, at.at, w)];
+                        if weight.is_none() {
+                            let mut edit = edit.clone();
+                            if let FunctionEdit::ApplyControl { weight, .. } = &mut edit {
+                                *weight = FunctionValue::Output {
+                                    call,
+                                    output: "value".into(),
+                                };
+                            }
+                            edits.push(edit);
+                        }
+                        at.apply(&host, edits, window, cx);
+                    }),
+                );
+            }
+            if let Some(before) = prior {
+                let (host, at, id, before) =
+                    (owner.clone(), at.clone(), id.clone(), before.clone());
+                row = row.child(
+                    compact::header_button(Button::new(SharedString::from(format!(
+                        "control-up-{id}"
+                    ))))
+                    .ghost()
+                    .icon(IconName::ArrowUp)
+                    .tooltip(t!("authoring.move_up"))
+                    .on_click(move |_, w, cx| {
+                        at.apply(
+                            &host,
+                            vec![FunctionEdit::MoveControl {
+                                id: id.clone(),
+                                before: Some(before.clone()),
+                            }],
+                            w,
+                            cx,
+                        );
+                    }),
+                );
+            }
+            let (id, remove_at) = (id.clone(), at.clone());
+            let label = desc.clone();
+            row = row.child(
+                compact::header_button(Button::new(SharedString::from(format!(
+                    "control-remove-{id}"
+                ))))
+                .ghost()
+                .icon(IconName::Trash)
+                .accessibility_label(t!("timeline.control_disconnect").into_owned())
+                .tooltip(t!("timeline.control_disconnect"))
+                .on_click(move |_, w, cx| {
+                    remove_at.apply(
+                        &owner,
+                        vec![FunctionEdit::RemoveControl { id: id.clone() }],
+                        w,
+                        cx,
+                    );
+                }),
+            );
+            channels.properties(&app.id, &label, result, row);
+            // A child's keys have the caller's coordinates only when every
+            // argument on the path forwards the very same input. Never draw
+            // a remapped source against the caller's ruler.
+            if let Some(curve) = curve_on_axis
+                && path.len() > 1
+                && curve.signature.is_some()
+                && drawn.insert(&leaf.function_id)
+            {
+                let local = path.len() == 1 && program.caller_count(&leaf.function_id) == 1;
+                let limits = zipzi_core::function::MixMode::from(item.blend)
+                    .parameter_domain(p.minimum, p.maximum, p.default_value)
+                    .0;
+                let caption = model
+                    .function_catalog()
+                    .get(&producer.function_id)
+                    .map(|source| format!("{} → {}", source.name, p.name))
+                    .unwrap_or(title);
+                channels.track(
+                    &caption,
+                    div()
+                        .flex()
+                        .items_center()
+                        .size_full()
+                        .text_xs()
+                        .pr_1()
+                        .gap_1()
+                        .child(clip_preview::column(cx))
+                        .child(
+                            Icon::default()
+                                .data(include_bytes!("../../../assets/icons/bezier-curve.svg"))
+                                .small()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(div().min_w_0().flex_1().truncate().child(caption.clone()))
+                        .when(!local, |line| {
+                            line.child(
+                                Icon::new(IconName::Lock)
+                                    .xsmall()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                        })
+                        .children(
+                            local
+                                .then(|| {
+                                    function_curve::tools(
+                                        self.owner.clone(),
+                                        at,
+                                        &leaf.function_id,
+                                        curve,
+                                        1.,
+                                        true,
+                                        cx,
+                                    )
+                                })
+                                .flatten(),
+                        ),
+                    || {
+                        self.curve_track(
+                            at,
+                            &leaf.function_id,
+                            curve,
+                            limits,
+                            local,
+                            None,
+                            &self.view,
+                            cx,
+                        )
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn link_edits(
+    at: &Address,
+    target: &str,
+    blend: Blend,
+    lo: f32,
+    hi: f32,
+    weight: f32,
+    id: String,
+) -> Vec<FunctionEdit> {
+    let axis = at.axis();
+    let Domain::Control(domain) = axis.domain else {
+        return vec![];
+    };
+    let call = guid();
+    let unit = if blend == Blend::Multiply {
+        Unit::Ratio
+    } else {
+        Unit::Control
+    };
+    vec![
+        point(&call, &axis.id, unit, domain.minimum, lo),
+        point(&call, &axis.id, unit, domain.maximum, hi),
+        FunctionEdit::ApplyControl {
+            id,
+            call,
+            output: "value".into(),
+            parameter: target.into(),
+            blend,
+            weight: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: weight,
+            },
+        },
+    ]
+}
+
+pub(super) struct LinkForm {
+    at: Address,
+    target: String,
+    label: String,
+    blend: Blend,
+    inputs: [Entity<InputState>; 3],
+    _events: Vec<Subscription>,
+    preview: Result<
+        (
+            zipzi_editor_core::EditPreview<zipzi_editor_core::FunctionTarget>,
+            String,
+        ),
+        String,
+    >,
+}
+impl FunctionEditor {
+    fn create_link_form(
+        &mut self,
+        at: Address,
+        target: String,
+        label: String,
+        blend: Blend,
+        lo: f32,
+        hi: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.owner.upgrade().is_some_and(|h| at.valid(h.read(cx))) {
+            return;
+        }
+        let inputs = [lo, hi, 1.]
+            .map(|value| cx.new(|cx| InputState::new(w, cx).default_value(value.to_string())));
+        let events = inputs
+            .iter()
+            .map(|input| {
+                cx.subscribe(input, |this, _, event, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.refresh_link(cx);
+                    }
+                })
+            })
+            .collect();
+        self.call_form = None;
+        self.output_form = None;
+        self.link_form = Some(LinkForm {
+            at,
+            target,
+            label,
+            blend,
+            inputs,
+            _events: events,
+            preview: Err(String::new()),
+        });
+        self.refresh_link(cx);
+    }
+    #[cfg(test)]
+    pub(crate) fn mapping_review(&self, cx: &App) -> ([String; 3], Result<&str, &str>) {
+        let form = self.link_form.as_ref().unwrap();
+        (
+            form.inputs
+                .each_ref()
+                .map(|v| v.read(cx).value().to_string()),
+            form.preview
+                .as_ref()
+                .map(|(_, s)| s.as_str())
+                .map_err(String::as_str),
+        )
+    }
+    fn refresh_link(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.link_form.as_mut() else {
+            return;
+        };
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let o = host.read(cx);
+        form.preview = (|| -> anyhow::Result<_> {
+            anyhow::ensure!(form.at.valid(o), "{}", t!("timeline.call_stale"));
+            let [Some(lo), Some(hi), Some(weight)] = form.inputs.each_ref().map(|s| {
+                s.read(cx)
+                    .value()
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+            }) else {
+                anyhow::bail!("{}", t!("timeline.invalid_number"))
+            };
+            anyhow::ensure!(
+                (0. ..=1.).contains(&weight),
+                "{} 0 … 1",
+                t!("timeline.control_weight")
+            );
+            let id = guid();
+            let doc = o.editor.document().unwrap();
+            let plan = doc.plan_functions(link_edits(
+                &form.at,
+                &form.target,
+                form.blend,
+                lo,
+                hi,
+                weight,
+                id.clone(),
+            ))?;
+            let (before, after) = doc.planned_control_values(&plan, &id)?;
+            Ok((
+                plan,
+                format!(
+                    "{} → {}",
+                    axis::number(before.into()),
+                    axis::number(after.into())
+                ),
+            ))
+        })()
+        .map_err(|e| e.to_string());
+        cx.notify();
+    }
+    pub(super) fn link_preview(&mut self, cx: &Context<Self>) -> Option<AnyElement> {
+        use gpui_kit::component::input::Input;
+        if !self.link_form.as_ref().is_some_and(|f| {
+            self.owner
+                .upgrade()
+                .is_some_and(|host| f.at.valid(host.read(cx)))
+        }) {
+            self.link_form = None;
+            return None;
+        }
+        let form = self.link_form.as_ref()?;
+        let mut row = div()
+            .id("link-preview")
+            .test_support()
+            .capture_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Escape, w, cx| {
+                    this.dismiss_add(w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .w_full()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap_3()
+            .child(format!(
+                "{} → {}  ·  {}",
+                form.at.axis().name,
+                form.label,
+                mode(form.blend)
+            ));
+        let Domain::Control(domain) = form.at.axis().domain else {
+            return None;
+        };
+        for (i, id, label) in [
+            (0, "link-min", format!("{} →", domain.minimum)),
+            (1, "link-max", format!("{} →", domain.maximum)),
+            (2, "link-weight", t!("timeline.control_weight").into_owned()),
+        ] {
+            row = row.child(
+                super::add::tool_group()
+                    .w_full()
+                    .gap_3()
+                    .child(div().w(relative(0.34)).truncate().child(label))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&form.inputs[i]).id(id)),
+                    ),
+            );
+        }
+        let hint = match &form.preview {
+            Ok((_, text)) => text,
+            Err(error) => error,
+        };
+        Some(
+            row.child(
+                div()
+                    .text_color(if form.preview.is_err() {
+                        cx.theme().red
+                    } else {
+                        cx.theme().primary
+                    })
+                    .child(hint.clone()),
+            )
+            .child(
+                super::add::tool_group()
+                    .w_full()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("link-cancel")
+                            .small()
+                            .label(t!("project.cancel"))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.dismiss_add(w, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("link-apply")
+                            .small()
+                            .primary()
+                            .label(t!("timeline.apply_change"))
+                            .disabled(form.preview.is_err())
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                let Some(form) = this.link_form.take() else {
+                                    return;
+                                };
+                                this.dismiss_add(w, cx);
+                                if let Ok((plan, _)) = form.preview {
+                                    form.at.publish(this.owner.clone(), plan, w, cx);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element(),
+        )
+    }
+}

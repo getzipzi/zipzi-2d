@@ -126,21 +126,13 @@ impl Model<'_> {
             if binding.keyforms.len() != total {
                 return Status::error("INCOMPLETE_KEYFORMS", &glue.id);
             }
-            let active: Vec<_> = binding
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .collect();
-            for (mut slot, f) in binding.keyforms.iter().enumerate() {
-                let expected: Vec<_> = active
-                    .iter()
-                    .map(|a| {
-                        let i = slot % a.samples.len();
-                        slot /= a.samples.len();
-                        &a.samples[i].id
-                    })
-                    .collect();
-                if f.samples.iter().ne(expected.into_iter()) {
+            let layout = crate::function::GridLayout::new(&binding.axes);
+            for (slot, f) in binding.keyforms.iter().enumerate() {
+                if layout
+                    .coordinates_at(slot)
+                    .map(|(_, s)| &s.id)
+                    .ne(&f.samples)
+                {
                     return Status::error("INVALID_SAMPLE_REFERENCE", &glue.id);
                 }
             }

@@ -2,14 +2,26 @@ use super::super::{
     document_fixture, setup_with_document,
     slide_number_input::{press, release, slide},
 };
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 
 #[derive(Clone, Copy)]
 enum BoneInput {
     Canvas,
+    Auto,
+    Scalar,
     Properties,
     SetupProperties,
+}
+
+#[gpui_kit::test]
+fn parameter_canvas_bone_adds_first_key_on_release(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::Auto, cx)
+}
+
+#[gpui_kit::test]
+fn parameter_canvas_bone_drags_local_x_curve(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::Scalar, cx)
 }
 
 #[gpui_kit::test]
@@ -33,9 +45,7 @@ fn modeling_bone_setup_properties_x_scrub_keeps_unrelated_views_retained(cx: &mu
 
 fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{
-        EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope,
-    };
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction};
 
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter_id = document.parameters()[0].id.clone();
@@ -72,10 +82,41 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             return None;
         }
         view.editor
-            .execute(EditorCommand::EditSelectedParameterKeyforms {
-                parameter_id: parameter_id.clone(),
-                action: ParameterKeyformAction::AddEndpointsAndMidpoint,
-            })
+            .open_character_axis(doc_id, &parameter_id)
+            .unwrap();
+        view.editor
+            .inspect_authoring_object(doc_id, bone_obj.clone())
+            .unwrap();
+        let doc = view.editor.document().unwrap();
+        if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
+            if matches!(input, BoneInput::Scalar) {
+                let source = doc.parameter_timeline().unwrap().source();
+                view.editor
+                    .add_parameter_property(
+                        doc_id,
+                        source,
+                        &zipzi_editor_core::TimelineChannelId::Property(
+                            zipzi_core::function::PropertyKey::Bone {
+                                bone: bone_id,
+                                channel: zipzi_core::skeleton::BoneChannel::X,
+                            },
+                        ),
+                    )
+                    .unwrap();
+                view.editor.locate_function_input(doc_id, 0.5).unwrap();
+            }
+            view.redraw(cx);
+            return None;
+        }
+        let plan = doc
+            .plan_parameter_sampling(
+                doc.parameter_timeline().unwrap().source(),
+                &doc.context().selections,
+                SamplingAction::Three,
+            )
+            .unwrap();
+        view.editor
+            .execute_parameter_sampling(doc_id, &plan)
             .unwrap();
         view.editor
             .execute(EditorCommand::SetPreviewParameter {
@@ -117,42 +158,54 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
         };
 
-    if matches!(input, BoneInput::SetupProperties) {
+    if matches!(
+        input,
+        BoneInput::SetupProperties | BoneInput::Scalar | BoneInput::Auto
+    ) {
         super::super::scene_creation_commands::expand_bone_section(
             &h,
             crate::properties::bone::TRANSFORM_SECTION,
             cx,
         );
     }
-    if !matches!(input, BoneInput::Canvas) {
+    if matches!(input, BoneInput::Properties | BoneInput::SetupProperties) {
         super::super::properties::show(&h, "property-input-x", cx);
     }
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            h.view.update(cx, |view, cx| {
-                view.request_preview_for_input(0);
-                deliver_modeling(view, Some(window), cx);
-            });
-            window.render_frame(cx);
-            match input {
-                BoneInput::Canvas => {
-                    let bone = h.view.read(cx).editor.overlay().bones[0].clone();
-                    window.find("canvas-body").bounds().origin
-                        + point(px(bone.origin.x), px(bone.origin.y))
-                }
-                BoneInput::Properties | BoneInput::SetupProperties => window
-                    .within("property-input-x")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center(),
+    let origin = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        h.view.update(cx, |view, cx| {
+            view.request_preview_for_input(0);
+            deliver_modeling(view, Some(window), cx);
+        });
+        window.render_frame(cx);
+        match input {
+            BoneInput::Canvas | BoneInput::Auto | BoneInput::Scalar => {
+                let bone = h.editor(cx).overlay().bones[0].clone();
+                window.find("canvas-body").bounds().origin
+                    + point(px(bone.origin.x), px(bone.origin.y))
             }
-        })
-        .unwrap();
+            BoneInput::Properties | BoneInput::SetupProperties => window
+                .within("property-input-x")
+                .find("slide-number-input")
+                .bounds()
+                .center(),
+        }
+    });
     let position = |step: usize| origin + point(px(8. * step as f32), px(0.));
     let candidate_x = |view: &crate::EditorView| {
         let model = view.editor.document().unwrap().skeletal_document();
+        if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
+            return zipzi_core::evaluation::sample_bone_base(&model, |_| {
+                Some(if matches!(input, BoneInput::Auto) {
+                    0.
+                } else {
+                    0.5
+                })
+            })
+            .unwrap()[0]
+                .x;
+        }
         let Some(binding_id) = &binding_id else {
             return model.bone(&model.bone_order()[0]).unwrap().setup.x;
         };
@@ -184,26 +237,23 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         )
     });
     let start = |cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             press(window, origin, cx);
             slide(window, position(2), false, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     };
     start(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
         window.render_frame(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 
     // Flush deferred invalidations from entering the gesture before counting value-only moves.
-    cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
     let (properties, status_bar) = h.view.read_with(cx, |view, _| {
         let dock = view.dock.as_ref().unwrap();
         (dock.properties.clone(), view.feedback.bar.clone())
@@ -225,12 +275,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         .view
         .read_with(cx, |view, _| view.editor.overlay().bones[0].origin.x);
     for step in 3..=8 {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             slide(window, position(step), false, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view
                 .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
             window.draw(cx).clear(cx);
@@ -244,7 +293,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             if binding_id.is_some() {
                 assert_eq!(layout_ids(view), baseline_layout);
-            } else {
+            } else if matches!(input, BoneInput::SetupProperties) {
                 assert_eq!(layout_ids(view).1, baseline_layout.1);
             }
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
@@ -253,7 +302,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 [&zipzi_editor_core::property::bone::X.key];
             assert!((field.parsed.as_ref().unwrap().number().unwrap() - f64::from(x)).abs() < 1e-3);
             let expected_baseline = match input {
-                BoneInput::Canvas => x,
+                BoneInput::Canvas | BoneInput::Auto | BoneInput::Scalar => x,
                 BoneInput::Properties | BoneInput::SetupProperties => original_x,
             };
             assert!((field.baseline.number().unwrap() - f64::from(expected_baseline)).abs() < 1e-3);
@@ -267,8 +316,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             last_x = x;
             last_origin = visible_x;
-        })
-        .unwrap();
+        });
     }
     cx.run_until_parked();
 
@@ -293,10 +341,17 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         status_after, status_before,
         "StatusBar re-rendered during continuous bone keyform drag"
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
+        if matches!(input, BoneInput::Scalar) {
+            // Diagonal motion adds an ordinary Y sample alongside the X curve.
+            // Coming back to horizontal removes just that provisional shape.
+            slide(window, position(8) + point(px(0.), px(12.)), false, cx);
+            let model = h.document(cx).skeletal_document();
+            assert!(model.binding_for_scene(&model.bone_order()[0]).is_some());
+            slide(window, position(8), false, cx);
+        }
         release(window, position(8), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |view, cx| {
         assert_eq!(
@@ -304,6 +359,15 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             history.0 + 1
         );
         assert_eq!(candidate_x(view), last_x);
+        if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
+            let model = view.editor.document().unwrap().skeletal_document();
+            let id = &model.bone_order()[0];
+            assert_eq!(
+                model.binding_for_scene(id).is_some(),
+                matches!(input, BoneInput::Auto)
+            );
+            assert_eq!(model.bone(id).unwrap().setup.x, original_x);
+        }
         view.editor.execute(EditorCommand::Undo).unwrap();
         assert_eq!(candidate_x(view), original_x);
         assert_eq!(
@@ -312,12 +376,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         );
         view.redraw(cx);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let before_cancel = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
@@ -326,13 +389,12 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         h.view.read_with(cx, |view, _| candidate_x(view)),
         original_x
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("escape", cx);
         release(window, position(2), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let view = h.view.read(cx);
         assert_eq!(candidate_x(view), original_x);
@@ -345,6 +407,266 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             .read(cx)
             .field_input(zipzi_editor_core::property::bone::X.key);
         assert!((field.read(cx).value().parse::<f32>().unwrap() - original_x).abs() < 1e-3);
-    })
+    });
+    if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
+        h.in_window(cx, |window, cx| {
+            let doc = h.document(cx);
+            let model = doc.skeletal_document();
+            let object = ObjectRef::new(ObjectKind::Bone, &model.bone_order()[0]);
+            assert!(
+                doc.ordinary_binding(&object).is_none(),
+                "Cancelled binding remained in the object index"
+            );
+            window.press("k", cx);
+            window.render_frame(cx);
+            window.press("k", cx);
+            let doc = h.document(cx);
+            assert_eq!(
+                doc.history_lengths().0,
+                before_cancel.0 + 1,
+                "{:?}",
+                h.view.read(cx).feedback.error
+            );
+            let model = doc.skeletal_document();
+            assert_eq!(
+                model.binding_for_scene(&model.bone_order()[0]).is_some(),
+                matches!(input, BoneInput::Auto)
+            );
+            assert_eq!(candidate_x(h.view.read(cx)), original_x);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
+    cx: &mut TestAppContext,
+) {
+    use super::super::{canvas::common::present_canvas, setup_function_document};
+    use zipzi_core::{function::PropertyKey, skeleton::BoneChannel};
+    use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef, TimelineChannelId};
+
+    let assets = tempfile::tempdir().unwrap();
+    let path = assets.path().join("blink.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/blink-v53.zipzi"),
+    )
     .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let bone = ObjectRef::new(ObjectKind::Bone, &model.bone_order()[0]);
+    let h = setup_function_document(cx, doc, assets);
+    h.view.update(cx, |v, cx| {
+        let id = v.editor.active_id().unwrap();
+        v.editor
+            .open_character_axis(id, &model.parameter_order()[1])
+            .unwrap();
+        let source = v
+            .editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .source();
+        v.editor
+            .add_parameter_property(
+                id,
+                source,
+                &TimelineChannelId::Property(PropertyKey::Bone {
+                    bone: bone.id.clone(),
+                    channel: BoneChannel::Rotation,
+                }),
+            )
+            .unwrap();
+        v.editor
+            .open_character_axis(id, &model.parameter_order()[0])
+            .unwrap();
+        v.editor.inspect_authoring_object(id, bone.clone()).unwrap();
+        v.redraw(cx);
+    });
+    present_canvas(&h, cx);
+    let history = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths().0);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(zipzi_editor_core::PanelKind::FunctionEditor, w, cx)
+        });
+        w.render_frame(cx);
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        assert_ne!(w.find("grid-cell-key").disabled(), Some(true));
+        w.click("grid-cell-key", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths().0, history + 1);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .binding_for_scene(&bone.id)
+                .is_some()
+        );
+        assert!(w.try_find("grid-cell-key").is_none());
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths().0, history);
+        w.press("k", cx);
+        w.render_frame(cx);
+        w.press("k", cx);
+        assert_eq!(h.document(cx).history_lengths().0, history + 1);
+    });
+    present_canvas(&h, cx);
+    // The fixture's root joint lies outside the initial viewport.
+    h.in_window(cx, |w, cx| {
+        let size = w.find("canvas-body").bounds().size;
+        h.view.update(cx, |v, cx| {
+            let p = v.editor.overlay().bone_ring.unwrap().origin;
+            v.editor
+                .pan_viewport(
+                    v.editor.primary_viewport_binding().unwrap(),
+                    zipzi_editor_core::ViewportPoint {
+                        x: f32::from(size.width) * 0.5 - p.x,
+                        y: f32::from(size.height) * 0.5 - p.y,
+                    },
+                )
+                .unwrap();
+            v.redraw(cx);
+        });
+    });
+    present_canvas(&h, cx);
+    let center = h.in_window(cx, |w, cx| {
+        let overlay = h.editor(cx).overlay();
+        assert!(overlay.feedback.bone_handle_restrictions.rotate.is_none());
+        let p = overlay.bone_ring.unwrap().origin;
+        w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y))
+    });
+    let start = center + point(px(22.), px(0.));
+    let end = center + point(px(0.), px(-22.));
+    let rotation = |view: &crate::EditorView| {
+        let model = view.editor.document().unwrap().skeletal_document();
+        zipzi_core::evaluation::sample_bone_base(&model, |_| None).unwrap()[0].rotation
+    };
+    for cancel in [true, false] {
+        h.in_window(cx, |w, cx| press(w, start, cx));
+        for (point, angle) in [(center + point(px(15.), px(-15.)), 45.), (end, 90.)] {
+            let count = std::rc::Rc::new(std::cell::Cell::new(0));
+            let seen = count.clone();
+            let observer =
+                cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+            h.in_window(cx, |w, cx| slide(w, point, false, cx));
+            cx.run_until_parked();
+            drop(observer);
+            if point == end {
+                assert_eq!(count.get(), 0, "continuous rotation notified EditorView");
+            }
+            present_canvas(&h, cx);
+            h.view.read_with(cx, |v, _| {
+                assert!(
+                    (rotation(v) - angle).abs() < 0.01,
+                    "expected {angle}, got {} at {point:?}, {:?}",
+                    rotation(v),
+                    v.feedback.error
+                );
+                let fields = v.editor.canvas_pose_properties(&bone).unwrap().unwrap();
+                let displayed = fields[&zipzi_editor_core::property::bone::ROTATION.key]
+                    .number()
+                    .unwrap();
+                assert!((displayed - f64::from(angle)).abs() < 0.01);
+                let [x, y] = v.editor.overlay().bone_ring.unwrap().direction;
+                assert!((y.atan2(x).to_degrees() + angle).abs() < 0.01);
+                assert_eq!(
+                    v.editor.document().unwrap().history_lengths().0,
+                    history + 1
+                );
+            });
+        }
+        h.in_window(cx, |w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, end, cx);
+            w.render_frame(cx);
+            assert_eq!(
+                h.document(cx).history_lengths().0,
+                history + 1 + usize::from(!cancel)
+            );
+        });
+        if !cancel {
+            h.view.update(cx, |v, cx| {
+                assert!((rotation(v) - 90.).abs() < 0.01);
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+        }
+        present_canvas(&h, cx);
+        assert_eq!(h.view.read_with(cx, |v, _| rotation(v)), 0.);
+    }
+}
+
+#[gpui_kit::test]
+fn parameter_first_k_creates_rotation_and_warp_keyforms(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{EditorCommand, ObjectKind, PanelKind};
+    let (mut doc, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let axis = doc.create_parameter(Default::default()).unwrap();
+    let objects = [501, 502].map(|id| document_fixture::object(ObjectKind::Deformer, id));
+    let h = setup_with_document(cx, doc, assets);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.open_character_axis(id, &axis).unwrap();
+            v.editor
+                .execute(EditorCommand::SelectObjects(objects.to_vec()))
+                .unwrap();
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let history = h.document(cx).history_lengths().0;
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.find("grid-cell-key");
+        w.click("function-add-close", cx);
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        let check = |cx: &gpui_kit::App, count: usize| {
+            let doc = h.document(cx);
+            assert_eq!(doc.history_lengths().0, history + count);
+            for object in &objects {
+                let binding = doc.ordinary_binding(object);
+                if count == 0 {
+                    assert!(binding.is_none());
+                    continue;
+                }
+                let binding = binding.unwrap();
+                assert_eq!(binding.axes[0].parameter_id, axis);
+                assert_eq!(binding.axes[0].keys.len(), count);
+            }
+        };
+        check(cx, 1);
+        w.press("k", cx);
+        w.render_frame(cx);
+        check(cx, 1);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.locate_function_input(id, 0.5).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+        check(cx, 2);
+        for n in [1, 0] {
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            check(cx, n);
+        }
+    });
 }

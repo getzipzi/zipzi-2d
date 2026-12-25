@@ -91,11 +91,11 @@ impl Document {
                 .all(|uv| (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y)),
             "UV mesh extends beyond the complete source image"
         );
-        // A dedicated source-image plane. Runtime UVs have Y up.
+        // A dedicated source-image plane. Top-left UVs map into a Y-up plane.
         let mapping = AffineUvMap {
-            origin: zipzi_core::Vec2::default(),
+            origin: zipzi_core::Vec2::new(0., texture.height as f32),
             u: zipzi_core::Vec2::new(texture.width as f32, 0.),
-            v: zipzi_core::Vec2::new(0., texture.height as f32),
+            v: zipzi_core::Vec2::new(0., -(texture.height as f32)),
         };
         Ok(ManualMeshTarget {
             object: object.clone(),
@@ -134,8 +134,8 @@ impl Document {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        self.context.selection = selection.contains(active).then(|| active.clone());
-        self.context.selections = selection;
+        let primary = selection.contains(active).then(|| active.clone());
+        self.context.set_selection(selection, primary);
         self.context.inspected = self.context.selection.clone();
         self.context.active_binding = None;
         self.context.parameter_focus = None;

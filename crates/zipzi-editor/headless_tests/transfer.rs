@@ -1,6 +1,6 @@
 use super::{Harness, setup};
 use gpui_kit::component::WindowExt;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::CommandId;
 fn settle(cx: &mut TestAppContext) {
     cx.run_until_parked();
@@ -10,14 +10,13 @@ fn settle(cx: &mut TestAppContext) {
 }
 fn open(harness: &Harness, id: CommandId, cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         harness
             .view
             .update(cx, |view, cx| view.run_command(id, window, cx));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     settle(cx);
 }
 #[gpui_kit::test]
@@ -27,34 +26,31 @@ fn cancel_export_settings_keeps_the_project_unchanged(cx: &mut TestAppContext) {
         view.editor.document().unwrap().export_settings()
     });
     open(&harness, CommandId::ExportRuntime, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
         assert!(window.find("export-settings").visible());
         window.click("export-ppu", cx);
         window.press("cmd-a", cx);
         window.input("64", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("export-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(!window.has_active_dialog(cx));
-        let doc = harness.view.read(cx).editor.document().unwrap();
+        let doc = harness.document(cx);
         assert_eq!(doc.export_settings(), before);
         assert_eq!(doc.history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn invalid_ppu_blocks_export_and_manual_mode_exposes_canvas(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    open(&harness, CommandId::ExportCubism, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    open(&harness, CommandId::ExportRuntime, cx);
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("export-manual", cx);
         window.render_frame(cx);
@@ -63,31 +59,19 @@ fn invalid_ppu_blocks_export_and_manual_mode_exposes_canvas(cx: &mut TestAppCont
         window.click("export-ppu", cx);
         window.press("cmd-a", cx);
         window.input("0", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
         window.click("export-cancel", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
 }
 #[gpui_kit::test]
@@ -97,16 +81,15 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
     let harness = setup(cx);
     open(&harness, CommandId::ExportRuntime, cx);
     assert!(!cx.did_prompt_for_new_path());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("export-ppu", cx);
         window.press("cmd-a", cx);
         window.input("64.12345", cx);
         window.blur(cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let origin = window
             .within("export-ppu")
             .find("slide-number-input")
@@ -118,8 +101,7 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
         release(window, end, cx);
         window.render_frame(cx);
         window.click("export-continue", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     assert!(cx.did_prompt_for_new_path());
     harness.view.read_with(cx, |view, _| {
@@ -148,34 +130,9 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
         );
     });
 }
-#[gpui_kit::test]
-fn cubism_export_exposes_allow_loss_checkbox(cx: &mut TestAppContext) {
-    let harness = setup(cx);
-    open(&harness, CommandId::ExportCubism, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.find("export-allow-loss").visible());
-        assert_eq!(window.find("export-allow-loss").checked(), Some(false));
-        window.click("export-allow-loss", cx);
-        window.render_frame(cx);
-        assert_eq!(window.find("export-allow-loss").checked(), Some(true));
-        window.click("export-cancel", cx);
-    })
-    .unwrap();
-    settle(cx);
-
-    open(&harness, CommandId::ExportRuntime, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.try_find("export-allow-loss").is_none());
-        window.click("export-cancel", cx);
-    })
-    .unwrap();
-    settle(cx);
-}
 fn open_settings_menu(harness: &Harness, cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         let action = cx.get_menus().unwrap()[0]
@@ -197,8 +154,7 @@ fn open_settings_menu(harness: &Harness, cx: &mut TestAppContext) {
             })
             .expect("Preferences in application menu");
         window.dispatch_action(action, cx);
-    })
-    .unwrap();
+    });
     settle(cx);
 }
 
@@ -232,41 +188,43 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
     )
     .unwrap();
 
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.replace_editor(Editor::empty(), cx);
-            view.show_welcome(window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.replace_editor(Editor::empty(), cx);
+        view.show_welcome(window, cx);
+    });
     settle(cx);
-    for (merge, alpha, alpha_index, rgba) in [
+    for (merge, alpha, label, rgba) in [
         (
             false,
             UnmarkedAtlasAlpha::SpineDefault,
-            0_usize,
+            "settings.spine_alpha_default",
             [255, 64, 0, 128],
         ),
-        (true, UnmarkedAtlasAlpha::Straight, 1_usize, raw),
+        (
+            true,
+            UnmarkedAtlasAlpha::Straight,
+            "settings.spine_alpha_straight",
+            raw,
+        ),
     ] {
         open_settings_menu(&harness, cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find("settings-import").visible());
             assert!(window.try_find("settings-project-tab").is_none());
             assert!(window.try_find("settings-export").is_none());
             assert_eq!(window.find("settings-merge-spine").checked(), Some(false));
+            let option = gpui_kit::SharedString::from(crate::t!(label).into_owned());
             if merge {
                 window.click("settings-merge-spine", cx);
-                window.within("settings-spine-alpha").click(alpha_index, cx);
+                window
+                    .within("settings-spine-alpha")
+                    .click(option.clone(), cx);
                 window.render_frame(cx);
             }
             assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
             assert_eq!(
-                window
-                    .within("settings-spine-alpha")
-                    .find(alpha_index)
-                    .checked(),
+                window.within("settings-spine-alpha").find(option).checked(),
                 Some(true),
             );
             let restored = Settings::from_store(
@@ -276,8 +234,7 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             assert_eq!(restored.import.spine_merge_single_mesh_slots, merge);
             assert_eq!(restored.import.spine_unmarked_atlas_alpha, alpha);
             window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx);
-        })
-        .unwrap();
+        });
         settle(cx);
         open(&harness, CommandId::ImportSpine, cx);
         cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
@@ -302,12 +259,7 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             );
         });
     }
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.save(false, window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.save(false, window, cx));
     let path = dir.join("merged.zipzi");
     cx.simulate_new_path_selection(|_| Some(path.clone()));
     settle(cx);
@@ -326,21 +278,11 @@ fn spine_preflight_uses_review_without_requesting_a_destination(cx: &mut TestApp
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
     open(&harness, CommandId::PreflightSpine, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("spine-preflight-summary").visible());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            before
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), before);
+    });
     assert!(!cx.did_prompt_for_new_path());
 }
 
@@ -351,7 +293,7 @@ fn spine_preflight_rechecks_after_the_blocking_mesh_is_deleted(cx: &mut TestAppC
     let mesh = document.skeletal_document().mesh_order()[0].clone();
     let harness = super::setup_with_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PreflightSpine, window, cx);
@@ -378,25 +320,22 @@ fn spine_preflight_rechecks_after_the_blocking_mesh_is_deleted(cx: &mut TestAppC
                 .unwrap();
             rt.publish(client, draft, "Remove mesh").unwrap();
         });
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("spine-export-issue-0").visible());
         window.click("spine-export-issue-0", cx);
         assert!(window.has_active_dialog(cx));
         window.click("spine-recheck", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("spine-preflight-summary").visible());
         assert!(window.try_find("spine-recheck").is_none());
         assert!(window.try_find("spine-export-issue-0").is_none());
-    })
-    .unwrap();
+    });
     assert!(!cx.did_prompt_for_new_path());
 }
 
@@ -404,7 +343,7 @@ fn spine_preflight_rechecks_after_the_blocking_mesh_is_deleted(cx: &mut TestAppC
 fn stale_spine_export_without_blockers_reexports_from_recheck_button(cx: &mut TestAppContext) {
     let harness = setup(cx);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::ExportSpine, window, cx);
@@ -429,17 +368,15 @@ fn stale_spine_export_without_blockers_reexports_from_recheck_button(cx: &mut Te
                 .unwrap();
             rt.publish(client, draft, "Add part").unwrap();
         });
-    })
-    .unwrap();
+    });
     settle(cx);
     assert!(!cx.did_prompt_for_new_path());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("spine-preflight-summary").visible());
         assert!(window.find("spine-recheck").visible());
         window.click("spine-recheck", cx);
-    })
-    .unwrap();
+    });
     settle(cx);
     assert!(cx.did_prompt_for_new_path());
     cx.simulate_new_path_selection(|_| None);
@@ -458,15 +395,14 @@ fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppCo
     let target = snapshot.spine_issues()[row].object_id.clone();
     let harness = super::setup_with_document(cx, document, assets);
     open(&harness, CommandId::ExportSpine, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("spine-export-issues").visible());
         window.click(
             gpui_kit::SharedString::from(format!("spine-export-issue-{row}")),
             cx,
         );
-    })
-    .unwrap();
+    });
     settle(cx);
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -481,4 +417,93 @@ fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppCo
             target
         );
     });
+}
+
+#[gpui_kit::test]
+fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    check_function_upgrade(
+        cx,
+        48,
+        include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi"),
+    );
+}
+
+#[gpui_kit::test]
+fn function_fixtures_open_without_an_upgrade_prompt(cx: &mut TestAppContext) {
+    for bytes in [
+        include_bytes!("../../../fixtures/function/calls/shared-v53.zipzi").as_slice(),
+        include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/controls/joy-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/playback/strands-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.zipzi");
+        std::fs::write(&path, bytes).unwrap();
+        let h =
+            super::setup_with_document(cx, zipzi_editor_core::Document::open(&path).unwrap(), dir);
+        h.view.read_with(cx, |view, _| {
+            assert_eq!(
+                view.editor
+                    .pending_project_upgrade(view.editor.active_id().unwrap()),
+                None
+            );
+        });
+    }
+}
+
+fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
+    use std::fs;
+    use zipzi_editor_core::Document;
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("blink.zipzi");
+    let copy = dir.path().join("copy.zipzi");
+    fs::write(&original, bytes).unwrap();
+    let h = super::setup_with_document(cx, Document::open(&original).unwrap(), dir);
+    let host = h.view.read_with(cx, |view, _| view.editor.runtime_host());
+    let io = host.read().project_io().clone();
+    let save = |cx: &mut TestAppContext| {
+        h.update_view(cx, |view, window, cx| view.save(false, window, cx));
+        settle(cx);
+    };
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.editor
+                .pending_project_upgrade(view.editor.active_id().unwrap()),
+            Some((version, zipzi_project::codec::CURRENT_DOCUMENT_VERSION))
+        );
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
+    });
+    save(cx);
+    cx.simulate_prompt_answer("Cancel");
+    settle(cx);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    save(cx);
+    cx.simulate_prompt_answer("Save a Copy");
+    settle(cx);
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    settle(cx);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    assert_eq!(
+        io.load(&copy, || true).unwrap().document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.editor
+                .pending_project_upgrade(view.editor.active_id().unwrap()),
+            None
+        );
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
+        assert_eq!(
+            view.editor.document().unwrap().path(),
+            Some(copy.canonicalize().unwrap().as_path())
+        );
+        assert!(!view.modal);
+    });
+    save(cx);
+    assert_eq!(
+        io.load(&copy, || true).unwrap().document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
 }

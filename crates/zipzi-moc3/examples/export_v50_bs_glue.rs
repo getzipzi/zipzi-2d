@@ -157,6 +157,7 @@ fn main() {
     doc.create_blend_constraint(constraint).unwrap();
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(10),
         target_id: id(7),
         target_kind: BlendShapeTargetKind::Glue,

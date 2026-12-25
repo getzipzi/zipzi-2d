@@ -476,3 +476,70 @@ fn save_progress_counts_payload_and_only_reports_published_after_commit() {
         }
     }
 }
+
+#[test]
+fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("upgrade.zipzi");
+    let original = include_bytes!("../../../../fixtures/function/legacy/blink-v48.zipzi");
+    fs::write(&target, original).unwrap();
+    let reader = io(dir.path());
+    let opened = reader.load(&target, || true).unwrap();
+    assert_eq!(opened.document_version, 48);
+    let expected = Some(&opened.metadata.fingerprint);
+    assert!(reader
+        .save(
+            &opened.document,
+            &Default::default(),
+            &target,
+            expected,
+            || true
+        )
+        .is_err());
+    assert_eq!(fs::read(&target).unwrap(), original);
+    for fault in [
+        Fault::Create,
+        Fault::Write,
+        Fault::Finalize,
+        Fault::Sync,
+        Fault::Publish,
+        Fault::Directory,
+    ] {
+        let injected = Injected {
+            fault,
+            target: target.clone(),
+            cancelled: Arc::default(),
+        };
+        let io = reader.clone().with_filesystem(Arc::new(injected));
+        let result = io.save(
+            &opened.document,
+            &opened.resources,
+            &target,
+            expected,
+            || true,
+        );
+        assert_eq!(stage_count(dir.path()), 0);
+        if fault == Fault::Directory {
+            let receipt = result.unwrap();
+            assert!(receipt.published);
+            assert!(!receipt.durable);
+            let loaded = reader.load(&target, || true).unwrap();
+            assert_eq!(
+                loaded.document_version,
+                crate::codec::CURRENT_DOCUMENT_VERSION
+            );
+            assert_eq!(loaded.metadata.fingerprint, receipt.fingerprint);
+            assert_eq!(
+                loaded.document.function_data().unwrap(),
+                opened.document.function_data().unwrap()
+            );
+        } else {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&target).unwrap(), original);
+            assert_eq!(
+                reader.fingerprint(&target, || true).unwrap(),
+                opened.metadata.fingerprint
+            );
+        }
+    }
+}

@@ -39,14 +39,13 @@ mod references;
 pub(crate) struct Model<'a> {
     pub content: ModelContent<'a>,
     organization_index: OnceLock<Arc<organization::OrganizationIndex>>,
-    motion_lookup: OnceLock<Arc<motion_authoring::MotionLookup>>,
+    motion_lookup: OnceLock<motion_authoring::MotionLookup>,
     prepared: OnceLock<Result<crate::evaluation::PreparedEvaluation, Status>>,
     projection: OnceLock<Arc<SceneProjection>>,
     binding_ids: OnceLock<Vec<BindingIdentity>>,
     binding_id_index: OnceLock<HashMap<String, usize>>,
     reference_ids: OnceLock<Vec<ReferenceIdentity>>,
     base_ids: OnceLock<HashSet<String>>,
-    local_motion_child_ids: OnceLock<HashSet<String>>,
 }
 impl<'a> Model<'a> {
     pub fn new(content: ModelContent<'a>) -> Self {
@@ -60,7 +59,6 @@ impl<'a> Model<'a> {
             binding_id_index: OnceLock::new(),
             reference_ids: OnceLock::new(),
             base_ids: OnceLock::new(),
-            local_motion_child_ids: OnceLock::new(),
         }
     }
 }

@@ -1,34 +1,14 @@
 use super::{
+    drag::TrackPress,
     view::{LinkedPadState, LinkedRole},
     *,
 };
+use crate::ui::{compact, keyframe_mark::KeyframeMark};
 
 const TRACK_HEIGHT: f32 = 2.;
 const MARKER_SIZE: f32 = 10.;
 const HANDLE_HIT_SIZE: f32 = 16.;
 pub(super) const PAD_VERTICAL_INSET: f32 = 6.;
-
-pub(super) fn parameter_step(parameter: &ParameterValue) -> f32 {
-    let span = parameter.maximum - parameter.minimum;
-    10_f32
-        .powi(-(parameter.decimal_places as i32))
-        .min(span)
-        .max(span / 1000.)
-        .max(f32::EPSILON)
-}
-
-pub(super) fn value_from_fraction(parameter: &ParameterValue, fraction: f32) -> f32 {
-    let fraction = fraction.clamp(0., 1.);
-    if fraction <= 0. {
-        return parameter.minimum;
-    }
-    if fraction >= 1. {
-        return parameter.maximum;
-    }
-    let raw = parameter.minimum + (parameter.maximum - parameter.minimum) * fraction;
-    let step = parameter_step(parameter);
-    ((raw / step).round() * step).clamp(parameter.minimum, parameter.maximum)
-}
 
 pub(super) fn pad_full_bounds(row_bounds: Bounds<Pixels>, role: LinkedRole) -> Bounds<Pixels> {
     let origin = match role {
@@ -44,9 +24,7 @@ pub(super) fn pad_full_bounds(row_bounds: Bounds<Pixels>, role: LinkedRole) -> B
     )
 }
 
-pub(super) fn pad_values_at_position(
-    top: &ParameterValue,
-    bottom: &ParameterValue,
+pub(super) fn pad_fractions(
     full_bounds: Bounds<Pixels>,
     position: Point<Pixels>,
     cx: &App,
@@ -57,10 +35,7 @@ pub(super) fn pad_values_at_position(
     let grid_height = (full_bounds.size.height - inset * 2.).max(px(1.));
     let x_fraction = ((position.x - full_bounds.left()) / width).clamp(0., 1.);
     let y_fraction = (1. - (position.y - grid_top) / grid_height).clamp(0., 1.);
-    (
-        value_from_fraction(top, x_fraction),
-        value_from_fraction(bottom, y_fraction),
-    )
+    (x_fraction, y_fraction)
 }
 
 pub(super) fn parameter_track(
@@ -89,7 +64,7 @@ pub(super) fn parameter_track(
         .when(!disabled && !animation, |this| {
             let snap_slider = slider.clone();
             let snap_panel = panel.clone();
-            let snap_keys = visual.keys.clone();
+            let snap_keys = visual.keys.iter().map(|key| key.value).collect::<Vec<_>>();
             let snap_parameter = parameter.clone();
             this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 let bounds = snap_slider.read(cx).bounds();
@@ -104,16 +79,11 @@ pub(super) fn parameter_track(
                     document_id,
                     snap_keys
                         .iter()
-                        .min_by(|a, b| (a.value - value).abs().total_cmp(&(b.value - value).abs())),
+                        .min_by(|&a, &b| (a - value).abs().total_cmp(&(b - value).abs())),
                 ) {
                     cx.stop_propagation();
                     let _ = snap_panel.update(cx, |panel, cx| {
-                        panel.apply_values(
-                            id,
-                            &[(snap_parameter.id.clone(), key.value)],
-                            window,
-                            cx,
-                        )
+                        panel.apply_values(id, vec![(snap_parameter.id.clone(), *key)], window, cx)
                     });
                 }
             })
@@ -138,7 +108,7 @@ pub(super) fn parameter_track(
                                             id,
                                             &slider,
                                             event.position,
-                                            true,
+                                            TrackPress::Bar,
                                             window,
                                             cx,
                                         );
@@ -179,73 +149,133 @@ fn track_marks(
     } else {
         0.
     };
-    let cursor_color = cursor_color(visual.repeat, !animation && !visual.keys.is_empty(), theme);
+    let cursor_color = cursor_color(
+        visual.repeat,
+        !visual.keys.is_empty() || !visual.function_sources.is_empty(),
+        theme,
+    );
+    let hint = |key: &zipzi_editor_core::ParameterKey| {
+        let mut label = format!("{} = {}", parameter.name, key.value);
+        if key.base {
+            label.push_str(&format!(" · {}", t!("parameter.base_sample")));
+        }
+        for property in &key.properties {
+            label.push('\n');
+            label.push_str(property);
+        }
+        label
+    };
     // Animation uses model keyforms as value references. Pointer input on the
     // marks follows the same motion edit path as the rest of the track.
-    let key_interaction = interaction.as_ref().filter(|_| !animation);
+
+    let marker_at = |kind: &str, at: f32| {
+        let position = if span > 0. {
+            ((at - parameter.minimum) / span).clamp(0., 1.)
+        } else {
+            0.
+        };
+        div()
+            .id(SharedString::from(format!(
+                "parameter-{kind}-{}-{at}",
+                parameter.id
+            )))
+            .test_support()
+            .absolute()
+            .left(relative(position))
+            .top(compact::rem((TRACK_HEIGHT - MARKER_SIZE) / 2.))
+            .ml(compact::rem(-MARKER_SIZE / 2.))
+    };
     let mut marks: Vec<AnyElement> = visual
         .keys
         .iter()
         .map(|key| {
-            let position = if span > 0. {
-                ((key.value - parameter.minimum) / span).clamp(0., 1.)
-            } else {
-                0.
-            };
-            div()
-                .id(SharedString::from(format!(
-                    "parameter-key-{}-{}",
-                    parameter.id, key.value
-                )))
-                .test_support()
-                .absolute()
-                .left(relative(position))
-                .top(crate::ui::compact::rem((TRACK_HEIGHT - MARKER_SIZE) / 2.))
-                .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
+            marker_at("key", key.value)
                 .map(|marker| {
-                    key_marker_style(
-                        marker,
-                        visual.kind,
-                        key.base,
-                        key.selected,
-                        key.partial,
-                        animation,
-                        theme,
-                    )
+                    let label = hint(key);
+                    key_marker_style(marker, key.selected, theme)
+                        .aria_selected(key.selected)
+                        .aria_label(label.clone())
+                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
                 })
-                .when_some(key_interaction, |this, (_, panel, document_id)| {
-                    let panel = panel.clone();
-                    let document_id = *document_id;
-                    let key_value = key.value;
-                    let parameter_id = parameter.id.clone();
-                    this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        if let Some(id) = document_id {
-                            let _ = panel.update(cx, |panel, cx| {
-                                panel.apply_values(
-                                    id,
-                                    &[(parameter_id.clone(), key_value)],
-                                    window,
-                                    cx,
-                                )
-                            });
-                        }
-                    })
-                })
+                .when_some(
+                    interaction.as_ref(),
+                    |this, (slider, panel, document_id)| {
+                        let slider = slider.clone();
+                        let panel = panel.clone();
+                        let document_id = *document_id;
+                        let key_value = key.value;
+                        let parameter_id = parameter.id.clone();
+                        this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(id) = document_id {
+                                let _ = panel.update(cx, |panel, cx| {
+                                    if animation {
+                                        panel.begin_slider_drag(
+                                            id,
+                                            &slider,
+                                            event.position,
+                                            TrackPress::Key(key_value),
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        panel.apply_values(
+                                            id,
+                                            vec![(parameter_id.clone(), key_value)],
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                });
+                            }
+                        })
+                    },
+                )
                 .into_any_element()
         })
         .collect();
-    let at_key = visual.keys.iter().any(|key| key.value == value);
+    // Source keys are visual references. Leave pointer input to the slider
+    // and give the editable key priority at a shared coordinate.
+    let mut positions = visual
+        .function_sources
+        .iter()
+        .flat_map(|s| s.values.iter().copied())
+        .collect::<Vec<_>>();
+    positions.sort_by(f32::total_cmp);
+    positions.dedup();
+    for &at in &positions {
+        if visual
+            .keys
+            .binary_search_by(|key| key.value.total_cmp(&at))
+            .is_ok()
+        {
+            continue;
+        }
+        marks.push(source_key_marker(marker_at("source", at), theme).into_any_element());
+    }
+    let current = visual.keys.iter().find(|key| key.value == value);
+    let at_key = current.is_some() || positions.contains(&value);
+
     marks.push(
         div()
             .id(("slider-thumb", 0_u32))
+            .when_some(current.map(hint), |thumb, label| {
+                thumb.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            })
             .test_support()
             .when_some(interaction, |this, (slider, panel, document_id)| {
                 this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
                     cx.stop_propagation();
                     if let Some(id) = document_id {
                         let _ = panel.update(cx, |panel, cx| {
-                            panel.begin_slider_drag(id, &slider, event.position, false, window, cx);
+                            panel.begin_slider_drag(
+                                id,
+                                &slider,
+                                event.position,
+                                TrackPress::Thumb,
+                                window,
+                                cx,
+                            );
                         });
                     }
                 })
@@ -260,11 +290,7 @@ fn track_marks(
             .flex()
             .items_center()
             .justify_center()
-            .child(if animation {
-                animation_cursor_marker(cursor_color, at_key)
-            } else {
-                cursor_marker(cursor_color, at_key)
-            })
+            .child(cursor_marker(cursor_color, at_key))
             .into_any_element(),
     );
     marks
@@ -279,46 +305,46 @@ fn track_style<T: Styled>(element: T, theme: &gpui_kit::component::Theme) -> T {
 }
 
 fn track_color(theme: &gpui_kit::component::Theme) -> Hsla {
-    theme.muted_foreground.opacity(0.55)
+    theme.muted_foreground.opacity(0.36)
 }
 
-pub(super) fn key_marker_style<T: Styled + FluentBuilder + ParentElement>(
+pub(super) fn key_marker_style<T: Styled + ParentElement>(
     marker: T,
-    kind: zipzi_core::ParameterKind,
-    base: bool,
-    selected: bool,
-    partial: bool,
-    animation: bool,
+    highlighted: bool,
     theme: &gpui_kit::component::Theme,
 ) -> T {
-    let color = if partial {
-        theme.yellow
-    } else if selected {
-        theme.green
+    let color = if highlighted {
+        theme.primary
     } else {
         theme.muted_foreground
     };
+    marker_style(marker, color)
+}
+
+pub(in crate::panels) fn source_key_marker<T: Styled + ParentElement>(
+    marker: T,
+    theme: &gpui_kit::component::Theme,
+) -> T {
+    marker_style(marker, source_key_color(theme))
+}
+
+fn source_key_color(theme: &gpui_kit::component::Theme) -> Hsla {
+    // Keep the fill opaque over the rail, with less contrast than a local key.
+    theme.background.blend(theme.muted_foreground.opacity(0.58))
+}
+
+fn marker_style<T: Styled + ParentElement>(marker: T, color: Hsla) -> T {
     marker
-        .size(crate::ui::compact::rem(MARKER_SIZE))
-        .border_1()
-        .border_color(color)
-        .when(!base && kind == zipzi_core::ParameterKind::Normal, |this| {
-            this.rounded_full()
-        })
-        .bg(if base && selected && !animation {
-            theme.foreground
-        } else if selected && !base {
-            color
-        } else {
-            theme.background
-        })
-        .when(animation && base, |marker| {
-            marker
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(crate::ui::compact::rem(4.)).bg(theme.foreground))
-        })
+        .size(compact::rem(MARKER_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            KeyframeMark::AtPlayhead
+                .icon()
+                .size(compact::rem(12.))
+                .text_color(color),
+        )
 }
 
 pub(super) fn cursor_color(
@@ -328,10 +354,12 @@ pub(super) fn cursor_color(
 ) -> Hsla {
     if repeat {
         theme.magenta
-    } else if has_keys {
-        theme.red
-    } else {
+    } else if !has_keys {
         theme.foreground
+    } else if theme.is_dark() {
+        gpui::white()
+    } else {
+        gpui::black()
     }
 }
 
@@ -342,12 +370,6 @@ pub(super) fn cursor_marker(color: Hsla, at_key: bool) -> Div {
         .border_1()
         .border_color(color)
         .when(!at_key, |this| this.bg(color))
-}
-
-pub(super) fn animation_cursor_marker(color: Hsla, at_key: bool) -> Div {
-    cursor_marker(color, at_key).when(at_key, |marker| {
-        marker.size(crate::ui::compact::rem(MARKER_SIZE + 4.))
-    })
 }
 
 pub(super) fn parameter_pad_track(
@@ -383,8 +405,7 @@ pub(super) fn parameter_pad_track(
     let snap_panel = panel.clone();
     let snap_top = linked.top_parameter.clone();
     let snap_bottom = linked.bottom_parameter.clone();
-    let snap_top_keys = linked.top_visual.keys.clone();
-    let snap_bottom_keys = linked.bottom_visual.keys.clone();
+    let points = linked.points.clone();
 
     div()
         .w_full()
@@ -396,35 +417,43 @@ pub(super) fn parameter_pad_track(
                     return;
                 }
                 let full_bounds = pad_full_bounds(row_bounds, role);
-                let (x_val, y_val) = pad_values_at_position(
-                    &snap_top,
-                    &snap_bottom,
-                    full_bounds,
-                    event.position,
-                    cx,
-                );
-                let nearest_x = snap_top_keys
-                    .iter()
-                    .min_by(|a, b| (a.value - x_val).abs().total_cmp(&(b.value - x_val).abs()))
-                    .map(|k| k.value);
-                let nearest_y = snap_bottom_keys
-                    .iter()
-                    .min_by(|a, b| (a.value - y_val).abs().total_cmp(&(b.value - y_val).abs()))
-                    .map(|k| k.value);
-                if let Some(id) = document_id {
-                    let mut updates = Vec::new();
-                    if let Some(x) = nearest_x {
-                        updates.push((snap_top.id.clone(), x));
-                    }
-                    if let Some(y) = nearest_y {
-                        updates.push((snap_bottom.id.clone(), y));
-                    }
-                    if !updates.is_empty() {
-                        cx.stop_propagation();
-                        let _ = snap_panel.update(cx, |panel, cx| {
-                            panel.apply_values(id, &updates, window, cx);
-                        });
-                    }
+                let (u, v) = pad_fractions(full_bounds, event.position, cx);
+                let Some(controller) = ControllerSample::fractions([Some(u), Some(v)]) else {
+                    return;
+                };
+                let Ok(bindings) = Bindings::new(vec![
+                    Binding::linear(0, &snap_top, Endpoints::Pinned),
+                    Binding::linear(1, &snap_bottom, Endpoints::Pinned),
+                ]) else {
+                    return;
+                };
+                let Some(batch) = bindings.edit(controller) else {
+                    return;
+                };
+                let [(_, x_val), (_, y_val)] = batch.entries() else {
+                    return;
+                };
+                let distance = |point: &zipzi_editor_core::ParameterGridPoint| {
+                    ((point.x - x_val) / top_span).powi(2)
+                        + ((point.y - y_val) / bottom_span).powi(2)
+                };
+                if let Some(id) = document_id
+                    && let Some(point) = points
+                        .iter()
+                        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                {
+                    cx.stop_propagation();
+                    let _ = snap_panel.update(cx, |panel, cx| {
+                        panel.apply_values(
+                            id,
+                            vec![
+                                (snap_top.id.clone(), point.x),
+                                (snap_bottom.id.clone(), point.y),
+                            ],
+                            window,
+                            cx,
+                        );
+                    });
                 }
             })
         })
@@ -585,59 +614,12 @@ fn pad_marks(
         LinkedRole::Bottom => "parameter-pad-bottom-key",
     };
 
-    let mut intersections: Vec<(f32, f32, bool, bool, bool)> = Vec::new();
-    match (
-        linked.top_visual.keys.is_empty(),
-        linked.bottom_visual.keys.is_empty(),
-    ) {
-        (false, false) => {
-            for kx in &linked.top_visual.keys {
-                for ky in &linked.bottom_visual.keys {
-                    let selected = kx.selected && ky.selected;
-                    let partial =
-                        !selected && (kx.selected || kx.partial || ky.selected || ky.partial);
-                    let base = kx.base && ky.base;
-                    intersections.push((kx.value, ky.value, selected, partial, base));
-                }
-            }
-        }
-        (false, true) => {
-            for kx in &linked.top_visual.keys {
-                intersections.push((
-                    kx.value,
-                    bottom.default_value,
-                    kx.selected,
-                    kx.partial,
-                    kx.base,
-                ));
-            }
-        }
-        (true, false) => {
-            for ky in &linked.bottom_visual.keys {
-                intersections.push((
-                    top.default_value,
-                    ky.value,
-                    ky.selected,
-                    ky.partial,
-                    ky.base,
-                ));
-            }
-        }
-        (true, true) => {}
-    }
-
-    for (vx, vy, selected, partial, base) in &intersections {
-        let px_norm = x_norm(*vx);
-        let py_norm = y_norm(*vy);
+    for point in linked.points.iter() {
+        let (vx, vy) = (point.x, point.y);
+        let px_norm = x_norm(vx);
+        let py_norm = y_norm(vy);
         let top_id = top.id.clone();
         let bottom_id = bottom.id.clone();
-        let vx = *vx;
-        let vy = *vy;
-        let kind = if linked.top_visual.kind == zipzi_core::ParameterKind::Normal {
-            linked.bottom_visual.kind
-        } else {
-            linked.top_visual.kind
-        };
         elements.push(
             div()
                 .id(SharedString::from(format!(
@@ -645,13 +627,12 @@ fn pad_marks(
                 )))
                 .test_support()
                 .absolute()
+                .aria_selected(point.selected)
                 .left(relative(px_norm))
                 .top(relative(1. - py_norm))
                 .ml(crate::ui::compact::rem(-MARKER_SIZE / 2.))
                 .mt(crate::ui::compact::rem(-MARKER_SIZE / 2.))
-                .map(|marker| {
-                    key_marker_style(marker, kind, *base, *selected, *partial, false, theme)
-                })
+                .map(|marker| key_marker_style(marker, point.selected, theme))
                 .when_some(interaction.clone(), |this, (_, panel, document_id)| {
                     this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
@@ -659,7 +640,7 @@ fn pad_marks(
                             let _ = panel.update(cx, |panel, cx| {
                                 panel.apply_values(
                                     id,
-                                    &[(top_id.clone(), vx), (bottom_id.clone(), vy)],
+                                    vec![(top_id.clone(), vx), (bottom_id.clone(), vy)],
                                     window,
                                     cx,
                                 )
@@ -679,9 +660,10 @@ fn pad_marks(
         has_keys,
         theme,
     );
-    let at_key = intersections.iter().any(|(vx, vy, _, _, _)| {
-        (*vx - top_value).abs() < 1e-6 && (*vy - bottom_value).abs() < 1e-6
-    });
+    let at_key = linked
+        .points
+        .iter()
+        .any(|point| point.x == top_value && point.y == bottom_value);
     let thumb_id = match linked.role {
         LinkedRole::Top => ("parameter-pad-thumb", 0_u32),
         LinkedRole::Bottom => ("parameter-pad-bottom-thumb", 0_u32),
@@ -726,4 +708,34 @@ fn pad_marks(
             .into_any_element(),
     );
     elements
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cursor_color, source_key_color, track_color};
+    use crate::theme::{self, ColorTheme};
+    use gpui_kit::{TestAppContext, component::ActiveTheme};
+
+    #[gpui_kit::test]
+    fn parameter_key_contrast_follows_the_theme(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for choice in ColorTheme::ALL {
+                theme::change(choice, cx);
+                let theme = cx.theme();
+                let rail = theme.background.blend(track_color(theme));
+                let source = source_key_color(theme);
+                let local = theme.muted_foreground;
+                let cursor = cursor_color(false, true, theme);
+                assert_eq!(source.a, 1.);
+                if theme.is_dark() {
+                    assert!(rail.l < source.l && source.l < local.l);
+                    assert_eq!(cursor, gpui::white());
+                } else {
+                    assert!(rail.l > source.l && source.l > local.l);
+                    assert_eq!(cursor, gpui::black());
+                }
+            }
+        });
+    }
 }

@@ -185,9 +185,9 @@ impl ObjectClipboard {
         if !parameters.is_empty() {
             let mut runtime: HashSet<_> = builder
                 .content
-                .parameters
+                .character_inputs
                 .ordered()
-                .map(|p| p.runtime_id.clone())
+                .map(|p| p.runtime_id().to_owned())
                 .collect();
             let mut group_runtime: HashSet<_> = info
                 .parameter_groups

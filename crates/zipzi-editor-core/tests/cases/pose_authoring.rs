@@ -154,7 +154,7 @@ fn pose_structure_updates_do_not_activate_motion_or_expression() -> anyhow::Resu
     );
     let mut editor = super::support::editor_from_document(d);
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let plan = editor.plan_pose_authoring(
         doc,
         E::CreateEntry {

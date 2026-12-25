@@ -1,13 +1,13 @@
 use super::*;
 use std::collections::HashSet;
 
-pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
+pub(super) fn clip_ids(clip: &MotionClipView) -> impl Iterator<Item = &str> {
     std::iter::once(clip.id.as_str()).chain(clip.child_ids())
 }
 
 /// The base owns a valid, unique ID set. A point edit usually detaches
 /// exactly one segment array. Other arrays still contain the very same IDs.
-fn same_track_ids(old: &MotionClip, next: &MotionClip) -> bool {
+fn same_track_ids(old: &MotionClipView, next: &MotionClipView) -> bool {
     old.tracks.len() == next.tracks.len()
         && old.tracks.iter().zip(&next.tracks).all(|(a, b)| {
             a.id == b.id
@@ -28,7 +28,7 @@ pub(super) struct MotionIdentityCheck {
 }
 
 impl DocumentState {
-    pub fn skeletal_motion_by_name(&self, name: &str) -> Option<&MotionClip> {
+    pub fn skeletal_motion_by_name(&self, name: &str) -> Option<&MotionClipView> {
         self.motion_order()
             .iter()
             .filter_map(|id| self.motion(id))
@@ -40,7 +40,7 @@ impl DocumentState {
             })
     }
 
-    fn expression_source_scenes(&self) -> impl Iterator<Item = &MotionClip> {
+    fn expression_source_scenes(&self) -> impl Iterator<Item = &MotionClipView> {
         self.content
             .expressions
             .shared_map()
@@ -79,7 +79,7 @@ impl DocumentState {
     }
 }
 
-fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
+pub(super) fn normalize_motion(clip: &mut MotionClipView) -> Result<(), Status> {
     for index in 0..clip.tracks.len() {
         if clip.tracks[index]
             .segments
@@ -94,16 +94,14 @@ fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
             }
         }
     }
-    Ok(())
-}
 
-fn assign_missing_skeletal_ids(clip: &mut MotionClip) {
     if let Some(skeletal) = &mut clip.skeletal {
         if skeletal.channels.timeline_ids().any(str::is_empty) {
             Arc::make_mut(&mut skeletal.channels)
                 .assign_timeline_ids(false, || uuid::Uuid::new_v4().to_string());
         }
     }
+    Ok(())
 }
 
 impl DocumentBuilder {
@@ -183,10 +181,7 @@ impl DocumentBuilder {
                     return Ok(false);
                 }
                 if old != new {
-                    let status = model.validate_motion_registration(new);
-                    if !status.is_ok() {
-                        return Err(status);
-                    }
+                    model.validate_motion_registration(new).into_result()?;
                 }
             }
             Ok(true)
@@ -214,12 +209,12 @@ impl DocumentBuilder {
     /// tracks whose key sequence may have changed, including newly added tracks.
     fn check_bone_curves<'a>(
         &self,
-        before: &'a MotionClip,
-        after: &'a MotionClip,
+        before: &'a MotionClipView,
+        after: &'a MotionClipView,
         old_ids: &mut Vec<&'a str>,
         new_ids: &mut Vec<&'a str>,
     ) -> Option<Result<(), Status>> {
-        use crate::skeleton::{animation::curve_duration, Channel, ScalarTrack};
+        use crate::skeleton::{animation::curve_duration, BoundChannel, Channel};
         let Some(motion) = &after.skeletal else {
             return before.skeletal.is_none().then_some(Ok(()));
         };
@@ -237,6 +232,7 @@ impl DocumentBuilder {
                 || old.draw_order != new.draw_order
                 || old.sequences != new.sequences
                 || old.physics_resets != new.physics_resets
+                || old.warps != new.warps
                 || old.deforms != new.deforms
                 || old.source_deforms != new.source_deforms
             {
@@ -250,6 +246,7 @@ impl DocumentBuilder {
                 || !new.draw_order.keys.is_empty()
                 || !new.sequences.is_empty()
                 || !new.physics_resets.is_empty()
+                || !new.warps.is_empty()
                 || !new.deforms.is_empty()
                 || !new.source_deforms.is_empty()
                 || self
@@ -261,7 +258,7 @@ impl DocumentBuilder {
             }
             &[]
         };
-        let collect_ids = |ids: &mut Vec<&'a str>, track: &'a ScalarTrack| {
+        let collect_ids = |ids: &mut Vec<&'a str>, track: &'a BoundChannel| {
             ids.push(&track.id);
             ids.extend(track.keys().map(|(id, _)| id));
         };
@@ -330,7 +327,7 @@ impl DocumentBuilder {
     }
 
     /// Check a replacement against the admitted clip and its dependents.
-    pub(super) fn scoped_motion_validation(&self, clip: &MotionClip) -> Option<Status> {
+    pub(super) fn scoped_motion_validation(&self, clip: &MotionClipView) -> Option<Status> {
         if self.setup_touched
             || !self.roots_touched.is_empty()
             || !self.scene_initializations.is_empty()
@@ -348,10 +345,61 @@ impl DocumentBuilder {
         }
         let old = self.base.motion(&clip.id)?;
         let (mut old_ids, mut new_ids) = (Vec::new(), Vec::new());
-        if let Err(status) = self.check_bone_curves(old, clip, &mut old_ids, &mut new_ids)? {
+        // Deform keys are part of the clip ID namespace. Validate their full
+        // timeline against the unchanged rig and mesh layouts, then apply the
+        // ordinary identity checks to all tracks (not just scalar channels).
+        let deforms_changed = clip.skeletal.as_ref().is_some_and(|new| {
+            old.skeletal
+                .as_ref()
+                .map_or(!new.channels.deforms.is_empty(), |prior| {
+                    !Arc::ptr_eq(&prior.channels, &new.channels)
+                        && prior.channels.deforms != new.channels.deforms
+                })
+        });
+        if deforms_changed {
+            let new = clip.skeletal.as_ref()?;
+            let empty = crate::skeleton::SkeletalChannels::default();
+            let before = if let Some(prior) = &old.skeletal {
+                if prior.binding_name != new.binding_name {
+                    return None;
+                }
+                prior.channels.as_ref()
+            } else {
+                if self
+                    .base
+                    .skeletal_motion_by_name(&new.binding_name)
+                    .is_some()
+                {
+                    return None;
+                }
+                &empty
+            };
+            let after = &new.channels;
+            if before.scalars != after.scalars
+                || before.attachments != after.attachments
+                || before.draw_order != after.draw_order
+                || before.sequences != after.sequences
+                || before.physics_resets != after.physics_resets
+                || before.warps != after.warps
+                || before.source_deforms != after.source_deforms
+            {
+                return None;
+            }
+            if let Err(status) = crate::skeleton::animation::validate_timelines(
+                std::iter::once(Ok(new.channels.as_ref())),
+                self.rig(),
+                |id| self.mesh(id),
+                |id| self.transform(id),
+            ) {
+                return Some(status);
+            }
+        } else if let Err(status) = self.check_bone_curves(old, clip, &mut old_ids, &mut new_ids)? {
             return Some(status);
         }
-        if std::ptr::eq(&*old.tracks, &*clip.tracks) && std::ptr::eq(&*old.events, &*clip.events) {
+        if !deforms_changed
+            && std::ptr::eq(&*old.tracks, &*clip.tracks)
+            && std::ptr::eq(&*old.events, &*clip.events)
+        {
             if old_ids != new_ids
                 && !self.valid_motion_id_changes(old_ids.into_iter(), new_ids.into_iter())
             {
@@ -369,7 +417,7 @@ impl DocumentBuilder {
                 return None;
             }
         }
-        // CAN3 expression source scenes are also validated as motions on load.
+        // Expression source scenes are also validated as motions on load.
         if old.name != clip.name
             && self
                 .base
@@ -381,22 +429,96 @@ impl DocumentBuilder {
         Some(self.content.model().validate_motion_replacement(old, clip))
     }
 
-    pub fn create_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
+    pub fn create_motion(&mut self, mut clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
-            normalize_frame_steps(&mut clip)?;
-            assign_missing_skeletal_ids(&mut clip);
+            normalize_motion(&mut clip)?;
             this.create_motion_record(clip)
         })
     }
-    pub fn replace_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
+    pub fn replace_motion(&mut self, mut clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
-            normalize_frame_steps(&mut clip)?;
-            assign_missing_skeletal_ids(&mut clip);
-            this.replace_motion_record(clip)
+            if this.content.has_linked_curves {
+                this.replace_linked_motions([clip])
+            } else {
+                normalize_motion(&mut clip)?;
+                // A preceding graph edit (e.g. splitting off an indirect
+                // reader) can change a call without changing its projected
+                // keys. Publishing against the base would undo that split.
+                let draft = this.content.motions.source_at(&clip.id).filter(|source| {
+                    this.base
+                        .motion_source(&clip.id)
+                        .is_none_or(|base| !std::ptr::eq(base, source.as_ref()))
+                });
+                this.replace_motion_record(clip)?;
+                if let Some(source) = draft {
+                    this.content
+                        .motions
+                        .publish(&source.id, Some(source.clone()));
+                }
+                Ok(())
+            }
         })
     }
-    pub fn create_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    // Imported tracks retain their authored ordering. Only a newly routed
+    // track may introduce a conflict between two spellings of one input.
+    pub(super) fn check_part_aliases(&self, clip: &MotionClipView) -> Result<(), Status> {
+        use crate::document::MotionTrackTarget::Property;
+        use crate::function::PropertyKey as K;
+        if !clip.tracks.iter().any(|t| {
+            matches!(
+                t.target,
+                Property {
+                    key: K::PartOpacity { .. }
+                }
+            )
+        }) {
+            return Ok(());
+        }
+        let old = self.motion(&clip.id);
+        let previous = old
+            .into_iter()
+            .flat_map(|c| &c.tracks)
+            .map(|t| (&t.id, &t.target))
+            .collect::<std::collections::HashMap<_, _>>();
+        #[derive(Default)]
+        struct Writers {
+            direct: bool,
+            part: bool,
+            changed: bool,
+        }
+        let mut writers = std::collections::HashMap::<_, Writers>::new();
+        for t in &clip.tracks {
+            let (p, via_part) = match &t.target {
+                Property {
+                    key: K::Parameter { parameter },
+                } => (parameter, false),
+                Property {
+                    key: K::PartOpacity { part },
+                } => {
+                    let Some(parameter) = self
+                        .part(part)
+                        .and_then(|part| self.content.parameter_runtime_ids.get(&part.runtime_id))
+                    else {
+                        continue;
+                    };
+                    (parameter, true)
+                }
+                _ => continue,
+            };
+            let entry = writers.entry(p).or_default();
+            entry.direct |= !via_part;
+            entry.part |= via_part;
+            entry.changed |= previous.get(&t.id).copied() != Some(&t.target);
+            if entry.changed && entry.part && entry.direct {
+                return Err(Status::error("BINDING_CONFLICT", p));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn create_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
+            this.check_part_aliases(&clip)?;
             this.content.model().validate_motion_unlocked(&clip)?;
             let id = clip.id.clone();
             this.create_motion(clip)?;
@@ -412,11 +534,12 @@ impl DocumentBuilder {
             this.set_motion_roots(roots)
         })
     }
-    pub fn replace_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
+    pub fn replace_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             let old = this
                 .motion(&clip.id)
                 .ok_or_else(|| Status::error("MISSING_MOTION", &clip.id))?;
+            this.check_part_aliases(&clip)?;
             this.content.model().validate_motion_unlocked(&clip)?;
             if !this.editor_state().objects.is_empty() {
                 let mut candidates: HashSet<_> = clip_ids(old)
@@ -479,10 +602,16 @@ impl DocumentBuilder {
                 }
                 _ => {}
             }
+            let duplicate = match &edit {
+                MotionEdit::DuplicateClip { source, id, .. } => Some((source.clone(), id.clone())),
+                _ => None,
+            };
+            let moved = this.moved_curves(&edit)?;
             let changes = this.content.model().motion_changes(edit)?;
             // A domain operation knows its affected records; publication never
             // reconstructs a global document diff to discover these writes.
             let mut removed = Vec::new();
+            let mut replacements = Vec::new();
             let retained_clips: std::collections::HashSet<_> =
                 changes.clips.values().flat_map(|c| clip_ids(c)).collect();
             for id in &changes.affected {
@@ -495,14 +624,31 @@ impl DocumentBuilder {
                 }
                 match (this.motion(id), changes.clips.get(id)) {
                     (Some(_), None) => {
+                        this.remove_caller(id);
                         this.remove_motion(id)?;
                     }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
                     (Some(old), Some(clip)) if old != clip.as_ref() => {
-                        this.replace_motion(clip.as_ref().clone())?
+                        this.check_part_aliases(clip)?;
+                        replacements.push(clip.as_ref().clone());
                     }
                     _ => {}
                 }
+            }
+            if let Some((source, copy)) = duplicate {
+                this.duplicate_calls(&source, &copy)?;
+            }
+            if !replacements.is_empty() {
+                if this.content.has_linked_curves {
+                    this.replace_linked_motions(replacements)?;
+                } else {
+                    for clip in replacements {
+                        this.replace_motion(clip)?;
+                    }
+                }
+            }
+            if let Some((id, uses)) = moved {
+                this.restore_moved_curves(&id, uses)?;
             }
             let retained: std::collections::HashSet<_> = changes
                 .groups
@@ -570,10 +716,7 @@ impl DocumentBuilder {
         if current == entry {
             return Ok(());
         }
-        let status = model.validate_motion_registration(entry);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        model.validate_motion_registration(entry).into_result()?;
         let state = self.editor_state();
         if let MotionContainer::Group(group) = &owner {
             if state.get(group).locked {

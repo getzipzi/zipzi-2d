@@ -69,10 +69,7 @@ impl Model<'_> {
                     }
                     let mut proposed = os.clone();
                     proposed.part_id = parent.into();
-                    let status = self.validate_offscreen(&proposed);
-                    if !status.is_ok() {
-                        return Err(status);
-                    }
+                    self.validate_offscreen(&proposed).into_result()?;
                 }
                 plan.delta.parents.push((id.clone(), parent.into()));
                 plan.effects.visibility_may_change = true;
@@ -96,15 +93,6 @@ impl Model<'_> {
         };
         if members(&original) != members(&order) || !plan.delta.parents.is_empty() {
             let mut hierarchy = self.hierarchy_order().clone();
-            for (id, new_part) in &plan.delta.parents {
-                if hierarchy
-                    .mesh_bone_owners
-                    .get(id)
-                    .is_some_and(|bone| self.bone_part(bone) != Some(new_part.as_str()))
-                {
-                    hierarchy.mesh_bone_owners.remove(id);
-                }
-            }
             hierarchy.organization = order;
             plan.delta.hierarchy = Some(hierarchy);
         }
@@ -112,43 +100,5 @@ impl Model<'_> {
             plan.delta.drawing = Some(self.resolved_drawing_groups());
         }
         Ok(())
-    }
-}
-impl Delta {
-    pub(crate) fn runtime_changed(&self, d: &Model<'_>) -> bool {
-        !self.parameters.is_empty()
-            || !self.parts.is_empty()
-            || !self.parents.is_empty()
-            || !self.meshes.is_empty()
-            || !self.transforms.is_empty()
-            || !self.offscreens.is_empty()
-            || !self.bindings.is_empty()
-            || !self.scene_bindings.is_empty()
-            || !self.blends.is_empty()
-            || !self.glues.is_empty()
-            || self
-                .removed
-                .iter()
-                .any(|id| d.get_parameter_group(id).is_none())
-    }
-    pub(crate) fn changed(&self, d: &Model<'_>) -> bool {
-        self.runtime_changed(d)
-            || !self.rotation_bone_copies.is_empty()
-            || self
-                .model3
-                .as_ref()
-                .is_some_and(|v| v != d.model3_settings())
-            || self
-                .groups
-                .as_ref()
-                .is_some_and(|info| info != d.display_info())
-            || self
-                .hierarchy
-                .as_ref()
-                .is_some_and(|v| v != d.hierarchy_order())
-            || self
-                .drawing
-                .as_ref()
-                .is_some_and(|v| Some(v.as_slice()) != d.draw_order_groups())
     }
 }

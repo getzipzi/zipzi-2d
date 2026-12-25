@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Row {
+    MapDiscrete(String),
     Driver(ObjectRef, String),
     TextureAction {
         object: ObjectRef,
@@ -167,6 +168,12 @@ impl PropertiesPanel {
         let index = view.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
+        if target.context == zipzi_editor_core::EditingContext::Modeling
+            && target.timeline().is_none()
+            && view.model().slot(&inspected.id).is_some()
+        {
+            rows.push(Row::MapDiscrete(inspected.id.clone()));
+        }
         if target.motion_object() && role == R::Deformer {
             let drivers = index
                 .bindings

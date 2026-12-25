@@ -57,7 +57,8 @@ impl Model<'_> {
             }
         }
         for m in self.content.mesh_order {
-            if self.content.meshes.get(m).unwrap().texture_asset_id == id {
+            let mesh = self.content.meshes.get(m).unwrap();
+            if meshes::texture_ids(mesh).any(|asset| asset == id) {
                 refs.push(m.clone());
             }
         }
@@ -185,7 +186,7 @@ impl Model<'_> {
                 }
             }
         }
-        let skeletal_refers = |clip: &MotionClip| {
+        let skeletal_refers = |clip: &MotionClipView| {
             clip.skeletal.as_ref().is_some_and(|motion| {
             motion.channels.tracks().any(|track| {
                 let mut found = false;
@@ -206,9 +207,7 @@ impl Model<'_> {
                     refs.push(expression.id.clone());
                 }
                 for (index, track) in scene.tracks.iter().enumerate() {
-                    if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                        || matches!(&track.target, MotionTrackTarget::PartOpacity { part_id } if part_id == id)
-                    {
+                    if track.target.property().and_then(|key| key.object()) == Some(id) {
                         refs.push(format!(
                             "expression {} source scene track {index}",
                             expression.id
@@ -222,9 +221,7 @@ impl Model<'_> {
                 refs.push(motion.id.clone());
             }
             for (index, track) in motion.tracks.iter().enumerate() {
-                if matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                    || matches!(&track.target, MotionTrackTarget::PartOpacity { part_id } if part_id == id)
-                {
+                if track.target.property().and_then(|key| key.object()) == Some(id) {
                     refs.push(format!("motion {} track {index}", motion.id));
                 }
             }

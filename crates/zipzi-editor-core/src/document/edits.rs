@@ -28,10 +28,12 @@ impl Document {
         })
     }
 
-    /// The candidate changes the local pose of an existing, selected bone keyform.
+    /// Both gestures can update inspector inputs in place. Only existing
+    /// keyforms preserve the binding index across cancellation.
     pub fn previews_bone_keyform_values(&self) -> bool {
-        self.gesture()
-            .is_some_and(PendingEdit::edits_bone_keyform_values)
+        self.gesture().is_some_and(|pending| {
+            pending.edits_bone_keyform_values() || matches!(pending.kind, Gesture::ParameterBone(_))
+        })
     }
 
     pub(crate) fn begin_rotation_length_edit(&mut self, object: &crate::ObjectRef) -> Result<()> {
@@ -105,7 +107,15 @@ impl Document {
     }
 
     fn begin_mesh_gesture(&mut self, kind: Gesture, mesh: &str) -> Result<()> {
-        self.ensure_editable(&[crate::ObjectRef::new(crate::ObjectKind::Mesh, mesh)])?;
+        let warp = kind == Gesture::BoneWeights && self.model().transform(mesh).is_some();
+        self.ensure_editable(&[crate::ObjectRef::new(
+            if warp {
+                crate::ObjectKind::Deformer
+            } else {
+                crate::ObjectKind::Mesh
+            },
+            mesh,
+        )])?;
         if self
             .gesture()
             .is_some_and(|pending| pending.kind == kind && pending.original.id() == mesh)
@@ -113,22 +123,33 @@ impl Document {
             return Ok(());
         }
         self.finish_edit()?;
-        let original = self
-            .session
-            .mesh(mesh)
-            .ok_or_else(|| anyhow!("Select a layer first"))?;
+        let original = if warp {
+            crate::control_edit::EditOriginal::Transform(
+                self.model().transform(mesh).unwrap().clone(),
+            )
+        } else {
+            crate::control_edit::EditOriginal::Mesh(
+                self.session
+                    .mesh(mesh)
+                    .ok_or_else(|| anyhow!("Select a layer first"))?,
+            )
+        };
         let label = match kind {
             Gesture::Rename => "Rename layer",
             Gesture::Opacity => "Change opacity",
             Gesture::BoneWeights => "Edit bone weights",
             Gesture::Controls => "Edit canvas controls",
-            Gesture::Properties(_) | Gesture::ExpressionEntry(_) | Gesture::GlueWeights => {
+            Gesture::Properties(_)
+            | Gesture::ExpressionEntry(_)
+            | Gesture::ScalarCurve(..)
+            | Gesture::ParameterBone(_)
+            | Gesture::GlueWeights => {
                 unreachable!()
             }
         };
         self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind,
-            original: PendingOriginal::Controls(crate::control_edit::EditOriginal::Mesh(original)),
+            original: PendingOriginal::Controls(original),
             edit: self.session.begin_draft(label, None)?.interactive()?,
             preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
@@ -155,16 +176,21 @@ impl Document {
             .and_then(ActiveCandidate::gesture_mut)
             .unwrap();
         let before = pending.edit.read_snapshot()?;
+        let grid = before
+            .snapshot
+            .document()
+            .transform(mesh)
+            .and_then(|t| t.warp())
+            .map(|w| [w.rows, w.columns]);
         let same_relations = before
             .snapshot
             .document()
-            .mesh(mesh)
-            .and_then(|m| m.skinning.as_deref())
+            .geometry_skinning(mesh)
             .is_some_and(|old| old.referenced_bones() == binding.referenced_bones());
         ensure!(pending.original.id() == mesh, "Weight target changed");
         pending
             .edit
-            .apply(|c| Ok(c.set_mesh_skinning(mesh, Some(binding))?))?;
+            .apply(|c| Ok(c.set_geometry_weights(mesh, Some(binding), grid)?))?;
         pending.changed.take();
         let after = pending.edit.read_snapshot()?;
         self.invalidate_projection(false);
@@ -174,9 +200,18 @@ impl Document {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_control_edit(
         &mut self,
         targets: &[crate::control_edit::ControlEdit],
+    ) -> Result<()> {
+        self.begin_sampled_control_edit(targets, None)
+    }
+
+    pub(crate) fn begin_sampled_control_edit(
+        &mut self,
+        targets: &[crate::control_edit::ControlEdit],
+        sampled: Option<crate::runtime_host::HostedDraft>,
     ) -> Result<()> {
         self.ensure_editable(&self.context.selections)?;
         self.ensure_editable(&targets.iter().map(|t| t.object.clone()).collect::<Vec<_>>())?;
@@ -189,10 +224,13 @@ impl Document {
                     .map(|t| t.kept_children.as_ref().unwrap_or(&t.original).clone())
                     .collect(),
             )),
-            edit: self
-                .session
-                .begin_draft("Edit canvas controls", None)?
-                .interactive()?,
+            edit: match sampled {
+                Some(draft) => draft,
+                None => self
+                    .session
+                    .begin_draft("Edit canvas controls", None)?
+                    .interactive()?,
+            },
             preview: PreviewState::with_rig_pose(),
             changed: OnceLock::new(),
             topology_changed: false,
@@ -463,6 +501,7 @@ impl Document {
             return;
         };
         if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor)
+            || matches!(pending.kind, Gesture::ScalarCurve(..))
             || pending.edits_bone_keyform_values()
         {
             self.update_object_index(draft, &after, |_, _| true);

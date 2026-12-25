@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::{fixture, harness::Harness};
 use super::common::save;
 use crate::{i18n, theme};
@@ -54,7 +55,7 @@ pub(crate) fn timeline_screenshots(directory: &std::path::Path) -> anyhow::Resul
             view.replace_editor(Editor::from_document(document), cx);
             view.redraw(cx);
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -238,7 +239,7 @@ pub(crate) fn timeline_screenshots(directory: &std::path::Path) -> anyhow::Resul
 
 fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     use zipzi_editor_core::{
-        NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode,
+        ParameterDraft, TimelineChannelId, TimelineCommand, TimelineDisplayMode,
     };
     let (mut document, assets) = fixture::animation_document()?;
     let parameter = document.parameters()[0].id.clone();
@@ -246,7 +247,7 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     draft.minimum = -30.;
     draft.maximum = 30.;
     document.update_parameter(&parameter, draft, document.parameter_model_revision())?;
-    let second = document.create_parameter(NewParameter {
+    let second = document.create_parameter(ParameterDraft {
         name: "Wide range".into(),
         runtime_id: "ParamWide".into(),
         minimum: 0.,
@@ -260,7 +261,7 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
             view.replace_editor(Editor::from_document(document), cx);
             view.redraw(cx);
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
@@ -282,7 +283,9 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
                     .execute_timeline(
                         document,
                         TimelineCommand::WriteValue {
-                            channel: TimelineChannelId::Parameter(second.clone()),
+                            channel: TimelineChannelId::Property(StateProperty::Parameter {
+                                parameter: second.clone(),
+                            }),
                             track_id: None,
                             selected_key: None,
                             value,
@@ -295,7 +298,10 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
                 .rows
                 .iter()
                 .find(|row| {
-                    row.channel.as_ref() == Some(&TimelineChannelId::Parameter(parameter.clone()))
+                    row.channel.as_ref()
+                        == Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                            parameter: parameter.clone(),
+                        }))
                         && row.track_id.is_some()
                 })
                 .unwrap()
@@ -337,7 +343,10 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
             .rows
             .iter()
             .find(|row| {
-                row.channel.as_ref() == Some(&TimelineChannelId::Parameter(parameter.clone()))
+                row.channel.as_ref()
+                    == Some(&TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter: parameter.clone(),
+                    }))
                     && row.track_id.is_some()
             })
             .unwrap();

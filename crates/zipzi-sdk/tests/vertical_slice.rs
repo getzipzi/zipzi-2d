@@ -83,16 +83,9 @@ fn shared_authoring_contract_matches_expected_results() {
     )
     .unwrap();
     let before = sdk.version();
-    let failure = {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.create_mesh(invalid))
-            .and_then(|value| {
-                let prepared = draft.prepare("invalid")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap_err();
+    let failure = sdk
+        .edit("invalid", |edit| edit.create_mesh(invalid))
+        .unwrap_err();
     assert_eq!(failure.code.as_str(), text("invalid_create_code"));
     assert_eq!(sdk.version(), before);
     assert_eq!(
@@ -112,38 +105,22 @@ fn shared_authoring_contract_matches_expected_results() {
         point("maximum"),
     )
     .unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                edit.create_mesh(mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("create")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("create", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        edit.create_mesh(mesh)
+    })
     .unwrap();
     let frame = crate::support::frame(sdk.snapshot(), &PreviewValues::new()).unwrap();
     assert_eq!(
         frame.drawables[0].positions[0],
         point("evaluated_first_position")
     );
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.rename(
-                    zipzi_sdk::NameTarget::Mesh(text("mesh_id")),
-                    text("updated_name").into(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rename")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("rename", |edit| {
+        edit.rename(
+            zipzi_sdk::NameTarget::Mesh(text("mesh_id")),
+            text("updated_name").into(),
+        )
+    })
     .unwrap();
     assert_eq!(
         sdk.snapshot()
@@ -228,25 +205,17 @@ fn creates_png_rectangle_evaluates_and_undoes_all_content() {
         .iter()
         .map(|p| Vec2::new(p.x + 10.0, p.y))
         .collect();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.set_vertex_positions(
-                    MESH_ID,
-                    &geometry
-                        .vertex_ids
-                        .iter()
-                        .copied()
-                        .zip(moved.iter().copied())
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("move")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("move", |edit| {
+        edit.set_vertex_positions(
+            MESH_ID,
+            &geometry
+                .vertex_ids
+                .iter()
+                .copied()
+                .zip(moved.iter().copied())
+                .collect::<Vec<_>>(),
+        )
+    })
     .unwrap();
     assert_eq!(
         crate::support::frame(sdk.snapshot(), &PreviewValues::new())
@@ -333,30 +302,11 @@ fn failed_or_abandoned_edit_never_publishes_or_clears_redo() {
         .unwrap();
     draft.cancel();
     assert!(sdk.snapshot().document().asset_order().is_empty());
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("asset")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    sdk.edit("asset", |edit| crate::support::insert_image(edit, asset))
+        .unwrap();
     sdk.undo(sdk.version()).unwrap();
     let redo_version = sdk.version();
-    let (_, noop) = {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |_edit| Ok(()))
-            .and_then(|value| {
-                let prepared = draft.prepare("noop")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, noop) = sdk.edit("noop", |_edit| Ok(())).unwrap();
     assert!(noop.writes.is_empty());
     assert_eq!(sdk.version(), redo_version);
     assert_eq!(
@@ -384,18 +334,10 @@ fn stale_version_and_invalid_position_are_rejected_without_partial_write() {
     .unwrap();
     let mut sdk = session();
     let stale = sdk.begin_draft().prepare("stale").unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                edit.create_mesh(mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("create")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("create", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        edit.create_mesh(mesh)
+    })
     .unwrap();
     assert_eq!(sdk.publish(stale).unwrap_err().code, "STALE_SOURCE");
     let version = sdk.version();

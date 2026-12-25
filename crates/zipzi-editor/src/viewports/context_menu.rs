@@ -263,6 +263,10 @@ impl ViewportSurface {
         if candidates.is_empty() {
             menu = menu.item(PopupMenuItem::new(t!("editor.no_canvas_objects")).disabled(true));
         }
+        let target = candidates
+            .iter()
+            .find(|c| matches!(c.object.kind, ObjectKind::Mesh | ObjectKind::Deformer))
+            .map(|c| c.object.clone());
         let mut candidate_items = Vec::new();
         for candidate in candidates {
             let label = frame.as_ref().map_or_else(
@@ -319,6 +323,9 @@ impl ViewportSurface {
         }
         menu = menu.separator();
         let state = owner.read(cx);
+        if let Some(object) = target {
+            menu = crate::panels::bone_binding::menu(menu, &owner, &object, cx);
+        }
         if state.editor.original_points()
             || state.editor.document().is_some_and(|d| {
                 d.context()

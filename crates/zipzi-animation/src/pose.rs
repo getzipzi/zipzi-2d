@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use crate::parameter_values::set_value;
 use zipzi_core::document::PosePartRef;
 use zipzi_core::state::DocumentState;
-use zipzi_core::Parameter;
 
 #[derive(Clone)]
 pub(crate) struct PoseRuntime {
@@ -81,8 +80,8 @@ impl PoseRuntime {
         real: &BTreeMap<String, f32>,
         virtual_controls: &BTreeMap<String, f32>,
         dt: f32,
-        coverage: &mut Vec<String>,
         diagnostics: &mut Vec<crate::diagnostics::AnimationIssue>,
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(pose) = document.pose().as_deref() else {
             return;
@@ -92,88 +91,40 @@ impl PoseRuntime {
             return;
         };
         for disabled in &projection.disabled {
-            crate::diagnostics::emit(
-                crate::diagnostics::pose_issue(&pose.id, &disabled.id, &disabled.reason),
-                coverage,
-                diagnostics,
-            );
+            diagnostics.push(crate::diagnostics::pose_issue(
+                &pose.id,
+                &disabled.id,
+                &disabled.reason,
+            ));
         }
-        for (group_index, group) in projection.groups.iter().enumerate() {
-            if group.entries.is_empty() {
-                continue;
-            }
-            let mut visible = None;
-            let mut new_opacity = 1.0;
-            for (index, entry) in group.entries.iter().enumerate() {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    coverage.push(format!(
-                        "pose group {group_index} entry {index} has unresolved Part"
-                    ));
-                    continue;
-                };
-                if control(document, real, virtual_controls, part_id) > 0.001 {
-                    if visible.is_some() {
-                        break;
-                    }
-                    visible = Some(index);
-                    if fade == 0.0 {
-                        new_opacity = 1.0;
-                        continue;
-                    }
-                    new_opacity = (self.opacities.get(part_id).copied().unwrap_or(1.0)
-                        + dt.max(0.0) / fade)
-                        .min(1.0);
+        zipzi_eval::parameters::pose(
+            &projection.groups,
+            &mut self.opacities,
+            fade,
+            dt,
+            |part| control(document, real, virtual_controls, part),
+            |link, group, id, before, value, after| {
+                if let Some(observer) = trace.as_deref_mut() {
+                    use zipzi_core::function::SourceKind;
+                    observer.write(
+                        if link {
+                            SourceKind::PoseLink
+                        } else {
+                            SourceKind::PoseEntry
+                        },
+                        group,
+                        id,
+                        crate::Contribution {
+                            before,
+                            value: Some(value),
+                            after: Some(after),
+                            ..Default::default()
+                        },
+                    );
                 }
-            }
-            let visible = visible.unwrap_or(0);
-            if group.entries.iter().all(|entry| match &entry.part {
-                PosePartRef::Resolved { part_id } => {
-                    control(document, real, virtual_controls, part_id) <= 0.001
-                }
-                PosePartRef::Unspecified | PosePartRef::Unresolved { .. } => true,
-            }) {
-                new_opacity = 1.0;
-            }
-            for (index, entry) in group.entries.iter().enumerate() {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    continue;
-                };
-                if index == visible {
-                    self.opacities.insert(part_id.clone(), new_opacity);
-                } else {
-                    // Framework's two Phi = 0.5 branches reduce to 1 - newOpacity.
-                    let mut alpha = 1.0 - new_opacity;
-                    let back = (1.0 - alpha) * (1.0 - new_opacity);
-                    if back > 0.15 {
-                        alpha = 1.0 - 0.15 / (1.0 - new_opacity);
-                    }
-                    let previous = self.opacities.get(part_id).copied().unwrap_or(1.0);
-                    self.opacities.insert(part_id.clone(), previous.min(alpha));
-                }
-            }
-        }
-        for group in &projection.groups {
-            for entry in &group.entries {
-                let PosePartRef::Resolved { part_id } = &entry.part else {
-                    continue;
-                };
-                let alpha = self.opacities.get(part_id).copied().unwrap_or(1.0);
-                for link in entry.links.iter().flatten() {
-                    if let PosePartRef::Resolved { part_id } = &link.target {
-                        self.opacities.insert(part_id.clone(), alpha);
-                    }
-                }
-            }
-        }
+            },
+        );
     }
-}
-
-pub(crate) fn real_parameter_for_part<'a>(
-    document: &'a DocumentState,
-    part_id: &str,
-) -> Option<&'a Parameter> {
-    let part = document.part(part_id)?;
-    document.parameter_by_runtime_id(&part.runtime_id)
 }
 
 fn control(
@@ -182,7 +133,7 @@ fn control(
     virtual_controls: &BTreeMap<String, f32>,
     part_id: &str,
 ) -> f32 {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
+    if let Some(parameter) = document.real_parameter_for_part(part_id) {
         real.get(&parameter.id).copied().unwrap_or(0.0)
     } else {
         virtual_controls.get(part_id).copied().unwrap_or(0.0)
@@ -196,7 +147,7 @@ fn set_control(
     part_id: &str,
     value: f32,
 ) {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
+    if let Some(parameter) = document.real_parameter_for_part(part_id) {
         set_value(real, &parameter.id, value);
     } else {
         set_value(virtual_controls, part_id, value);

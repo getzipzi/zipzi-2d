@@ -25,20 +25,16 @@ impl Document {
         action: zipzi_core::WarpShapeAction,
     ) -> Result<()> {
         self.finish_edit()?;
-        let target = match self.property_scope(object) {
-            crate::PropertyScope::Object => zipzi_core::document::ShapeTarget::Base,
-            crate::PropertyScope::DeformerKeyform { binding, samples } => {
-                zipzi_core::document::ShapeTarget::Ordinary {
-                    binding_id: binding,
-                    samples,
-                }
-            }
-            _ => anyhow::bail!("Select a stored Warp shape before shaping the controller"),
-        };
         let snapshot = self.snapshot()?;
         let scene = self.geometry(&snapshot);
-        let prepared = crate::control_edit::ControlEdit::prepare(self, &scene, object)?;
-        self.begin_control_edit(&[prepared])?;
+        let (targets, sampled) = crate::control_edit::ControlEdit::prepare_targets(
+            self,
+            &scene,
+            std::slice::from_ref(object),
+            false,
+        )?;
+        let target = targets[0].warp_shape_target()?;
+        self.begin_sampled_control_edit(&targets, sampled)?;
         let result = (|| {
             self.active_candidate
                 .as_mut()

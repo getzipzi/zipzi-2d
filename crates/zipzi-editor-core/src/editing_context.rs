@@ -1,20 +1,11 @@
-//! Authoring contexts are document state; workspace layouts only choose which to activate.
-use crate::{AnimationSession, ToolController, WorkspaceKind};
+//! Document editing contexts are independent of workspace layouts.
+use crate::{AnimationSession, ToolController};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EditingContext {
     Modeling,
     Animation,
 }
-impl From<WorkspaceKind> for EditingContext {
-    fn from(workspace: WorkspaceKind) -> Self {
-        match workspace {
-            WorkspaceKind::Modeling => Self::Modeling,
-            WorkspaceKind::Animation => Self::Animation,
-        }
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct ModelingContext {
     pub(crate) tools: ToolController,

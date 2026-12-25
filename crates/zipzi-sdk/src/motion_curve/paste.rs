@@ -24,19 +24,28 @@ impl CurveWorkspace {
             let mut track = match existing {
                 Some(i) if clip.tracks[i].target == target => clip.tracks[i].clone(),
                 Some(_) => return Err(error("INCOMPATIBLE_MOTION_TARGET", &track_id)),
-                None if matches!(target, MotionTrackTarget::Parameter { .. }) => MotionTrack {
-                    id: track_id.clone(),
+                None if matches!(
                     target,
-                    initial: MotionKey {
-                        id: captured[0].id.clone(),
-                        time: shifted(captured[0].point.time),
-                        value: captured[0].point.value,
-                    },
-                    segments: Default::default(),
-                    fade_in: None,
-                    fade_out: None,
-                    extensions: Default::default(),
-                },
+                    MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { .. }
+                    }
+                ) =>
+                {
+                    MotionTrack {
+                        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+                        id: track_id.clone(),
+                        target,
+                        initial: MotionKey {
+                            id: captured[0].id.clone(),
+                            time: shifted(captured[0].point.time),
+                            value: captured[0].point.value,
+                        },
+                        segments: Default::default(),
+                        fade_in: None,
+                        fade_out: None,
+                        extensions: Default::default(),
+                    }
+                }
                 None => return Err(error("MISSING_MOTION_TRACK", &track_id)),
             };
             editable(&track)?;
@@ -47,6 +56,7 @@ impl CurveWorkspace {
             };
             let mut previous: Option<MotionKey> = None;
             let mut intervals = BTreeMap::new();
+            let mix = motion_mix(doc, clip);
             for captured in captured {
                 let key = MotionKey {
                     id: captured.id,
@@ -54,7 +64,7 @@ impl CurveWorkspace {
                     value: captured.point.value,
                 };
                 time_in_clip(clip, key.time)?;
-                value_in_track(doc, &track, key.value)?;
+                value_in_track(doc, mix, &track, key.value)?;
                 if let Some(prev) = &previous {
                     validate_motion_interval_times(prev.time, key.time)?;
                 }

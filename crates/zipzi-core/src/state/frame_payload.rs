@@ -34,10 +34,7 @@ impl DocumentBuilder {
                 if layout != *old {
                     return Ok(None);
                 }
-                let status = model.validate_mesh_properties(new);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                model.validate_mesh_properties(new).into_result()?;
             }
         } else if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
             if !self
@@ -53,17 +50,11 @@ impl DocumentBuilder {
                 };
                 if old.mesh_id != new.mesh_id
                     || old.axes != new.axes
-                    || old.keyforms.len() != new.keyforms.len()
-                    || !old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
-                        a.keys == b.keys && a.samples == b.samples && a.positions == b.positions
-                    })
+                    || old.columns.positions != new.columns.positions
                 {
                     return Ok(None);
                 }
-                let status = model.validate_admitted_binding(new);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                model.validate_admitted_binding(new).into_result()?;
             }
         } else {
             return Ok(None);
@@ -130,8 +121,8 @@ impl DocumentBuilder {
         if !self.content.assets.shares_order(&self.base.content.assets)
             || !self
                 .content
-                .parameters
-                .shares_order(&self.base.content.parameters)
+                .character_inputs
+                .shares_order(&self.base.content.character_inputs)
         {
             return Ok(false);
         }
@@ -232,10 +223,7 @@ impl DocumentBuilder {
                         {
                             return Ok(false);
                         }
-                        let status = model.validate_expression_fields(new);
-                        if !status.is_ok() {
-                            return Err(status);
-                        }
+                        model.validate_expression_fields(new).into_result()?;
                     }
                 }
                 _ => return Ok(false),
@@ -318,7 +306,7 @@ impl DocumentBuilder {
                         if layout != *old || !same_mesh_skinning_layout(old, new) {
                             return Ok(false);
                         }
-                        let status = model.validate_mesh_snapshot(new);
+                        let status = model.validate_mesh_frame(new);
                         if status.is_ok() && !mesh_bind_positions_finite(old, new) {
                             return Err(Status::error(
                                 "INVALID_SKINNING",
@@ -338,6 +326,19 @@ impl DocumentBuilder {
                         }
                         let mut layout = new.clone();
                         layout.data.clone_from(&old.data);
+                        // Core reads weights from the current snapshot. The prepared
+                        // plan only fixes the influence slots and their bone indices.
+                        match (&old.warp_skinning, &new.warp_skinning) {
+                            (Some(a), Some(b))
+                                if Arc::ptr_eq(a, b)
+                                    || (a.setup == b.setup
+                                        && same_binding_layout(&a.binding, &b.binding)) =>
+                            {
+                                layout.warp_skinning.clone_from(&old.warp_skinning);
+                            }
+                            (None, None) => {}
+                            _ => return Ok(false),
+                        }
                         layout.appearance = old.appearance;
                         if layout != *old {
                             return Ok(false);
@@ -351,12 +352,7 @@ impl DocumentBuilder {
                         if old.id != new.id
                             || old.mesh_id != new.mesh_id
                             || old.axes != new.axes
-                            || old.keyforms.len() != new.keyforms.len()
-                            || !old.keyforms.iter().zip(&new.keyforms).all(|(a, b)| {
-                                a.keys == b.keys
-                                    && a.samples == b.samples
-                                    && a.draw_order == b.draw_order
-                            })
+                            || old.columns.order != new.columns.order
                         {
                             return Ok(false);
                         }
@@ -390,24 +386,29 @@ impl DocumentBuilder {
 fn same_mesh_skinning_layout(old: &Mesh, new: &Mesh) -> bool {
     match (&old.skinning, &new.skinning) {
         (None, None) => true,
-        (Some(a), Some(b)) => {
-            Arc::ptr_eq(a, b)
-                || (a.vertices.len() == b.vertices.len()
-                    && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
-                        a.vertex_id == b.vertex_id
-                            && a.influences.len() == b.influences.len()
-                            && a.influences.iter().zip(&b.influences).all(|(a, b)| {
-                                a.id == b.id
-                                    && a.bind.bone_id == b.bind.bone_id
-                                    // The prepared table may retain positive bone dependencies.
-                                    && b.bind.weight.is_finite()
-                                    && b.bind.weight >= 0.
-                                    && (a.bind.weight > 0.) == (b.bind.weight > 0.)
-                            })
-                    }))
-        }
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || same_binding_layout(a, b),
         _ => false,
     }
+}
+
+fn same_binding_layout(
+    a: &crate::skeleton::MeshSkinning,
+    b: &crate::skeleton::MeshSkinning,
+) -> bool {
+    a.reference == b.reference
+        && a.vertices.len() == b.vertices.len()
+        && a.vertices.iter().zip(&b.vertices).all(|(a, b)| {
+            a.vertex_id == b.vertex_id
+                && a.influences.len() == b.influences.len()
+                && a.influences.iter().zip(&b.influences).all(|(a, b)| {
+                    a.id == b.id
+                        && a.bind.bone_id == b.bind.bone_id
+                        // The prepared table may retain positive bone dependencies.
+                        && b.bind.weight.is_finite()
+                        && b.bind.weight >= 0.
+                        && (a.bind.weight > 0.) == (b.bind.weight > 0.)
+                })
+        })
 }
 
 fn mesh_bind_positions_finite(old: &Mesh, new: &Mesh) -> bool {

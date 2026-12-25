@@ -1,4 +1,5 @@
 use super::common::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_editor_core::*;
 
 fn retime_through_sdk(editor: &mut Editor, moving_time: f64) -> anyhow::Result<()> {
@@ -65,9 +66,10 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let motion_id = imported.document.motion_order()[0].clone();
     let mut clip = imported.document.motion(&motion_id).unwrap().clone();
     clip.tracks.push(MotionTrack {
+        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
         id: id(8),
-        target: MotionTrackTarget::Parameter {
-            parameter_id: id(2),
+        target: MotionTrackTarget::Property {
+            key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
         },
         initial: MotionKey {
             id: id(10),
@@ -113,7 +115,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     assert!(segments[0].has_samples());
     editor_state
         .objects
-        .entry(segments[1].key_id.clone())
+        .entry(segments[1].end.id.clone())
         .or_default()
         .locked = true;
     let channels = &clip.skeletal.as_ref().unwrap().channels;
@@ -162,7 +164,6 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
         || true,
     )?;
     let mut editor = Editor::from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,
@@ -288,7 +289,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
         .channels
         .scalars[0]
         .curve;
-    let controls = curve.segments[0].spine_bezier.unwrap();
+    let controls = curve.segments[0].handles().unwrap();
     assert_eq!(controls.map(|p| p.value), [1.1, 14.]);
     assert!((controls[0].time - 0.27).abs() < 1e-6);
     assert!((controls[1].time - 0.465).abs() < 1e-6);
@@ -369,7 +370,7 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
                 destination: MotionContainer::Root,
             })?;
             commands.edit_motion(MotionEdit::DeleteClip {
-                id: motion_id.clone(),
+                clip: motion_id.clone(),
             })
         },
     )?;
@@ -391,7 +392,6 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     assert_eq!(copied_key.time, 0.75);
     assert_ne!(copied_key.id, deform.key_id);
     let mut editor = Editor::from_document(reopened);
-    editor.set_workspace(WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,
@@ -441,7 +441,7 @@ fn editing_a_spine_clip_keeps_the_raw_playhead_at_an_imported_tail_key() -> anyh
     assert!(clip.tracks.is_empty());
     let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0].id;
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
@@ -524,15 +524,15 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let reset = recorded.physics_resets.values().next().unwrap();
 
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     let projection = editor.timeline_projection().unwrap();
     let original_view = editor.document().unwrap().view();
     let row_keys = |id: &str| &projection.tracks[id].keys;
+    assert!(!projection.tracks.contains_key(&sequence.id));
     let moving = [
         row_keys(&recorded.draw_order.id)[0].reference.clone(),
-        row_keys(&sequence.id)[1].reference.clone(),
         row_keys(&deform.id)[1].reference.clone(),
         row_keys(&reset.id)[0].reference.clone(),
     ];
@@ -564,8 +564,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let snapshot = editor.document().unwrap().skeletal_document();
     let after_clip = snapshot.motion(&motion_id).unwrap();
     let channels = &after_clip.skeletal.as_ref().unwrap().channels;
-    let after_sequence = &channels.sequences[attachment].keys[1];
-    assert_eq!(after_sequence.delay, sequence.keys[1].delay);
+    assert_eq!(&channels.sequences[attachment], sequence);
     assert!(recorded.timeline_ids().eq(channels.timeline_ids()));
     assert_eq!(
         deform.keys[1].values.as_ptr(),
@@ -581,7 +580,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
             .abs()
             < 1e-5
     );
-    assert_eq!(after_pose.channels.sequences[attachment], 0);
+    assert_eq!(after_pose.channels.sequences[attachment], 1);
     assert!(after_pose.channels.draw_order.is_empty());
     let switched = after.sample(0.75)?;
     assert_eq!(switched.channels.sequences[attachment], 1);
@@ -678,7 +677,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
 #[test]
 fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::Result<()> {
     use zipzi_core::document::{MotionContainer, MotionEdit};
-    use zipzi_editor_core::{TimelineCategory, TimelineRowId};
+    use zipzi_editor_core::TimelineRowId;
     use zipzi_sdk::MotionCurveEdit;
 
     let (doc, _assets) = crate::support::rectangle_document(false)?;
@@ -716,7 +715,7 @@ fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::R
         },
     )?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {
@@ -799,7 +798,9 @@ fn skeletal_track_objects_agree_with_their_targets_and_keys() -> anyhow::Result<
                 .any(|r| r.source == motion && r.kind == RelationKind::Contains)
         );
         let targets: Vec<_> = match track {
-            MotionTrackView::Scalar(t) => vec![ObjectRef::new(ObjectKind::Bone, &t.target)],
+            MotionTrackView::Numeric(NumericBinding::Rig(t)) => {
+                vec![ObjectRef::new(ObjectKind::Bone, &t.target)]
+            }
             MotionTrackView::PhysicsReset(id, _) => {
                 vec![ObjectRef::new(ObjectKind::RigConstraint, id)]
             }

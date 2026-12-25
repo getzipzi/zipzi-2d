@@ -1,14 +1,12 @@
 //! Scene lifecycle and collections. Organization, deformation, drawing and
 //! connection management have independent, explicit commands.
-use super::conversion::{
-    reparent::ReparentChanges, ConversionControl, ConversionLimits, ConversionWork,
-};
+use super::conversion::{ConversionControl, ConversionLimits, ConversionOutcome, ConversionWork};
 use super::organization::lifecycle::{mapped, new_id};
 use super::organization::{Delta, OrganizationChanges};
 use super::*;
 use crate::draw_order::DrawOrderGroup;
 use crate::{RotationTransform, TransformData, Vec2, WarpTransform};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 mod drawing;
 mod fields;
 mod grouping;
@@ -21,32 +19,15 @@ pub use zipzi_contract::document::{
 pub struct SceneChanges {
     pub(crate) domain: OrganizationChanges,
     pub(crate) patches: Vec<(String, SceneFieldValue, bool)>,
-    pub(crate) reparent: Option<ReparentChanges>,
-    pub(crate) metadata_only: bool,
+    pub(crate) conversion: Option<ConversionOutcome>,
     pub(crate) cost: Option<ConversionWork>,
-}
-impl SceneChanges {
-    pub fn affected_ids(&self) -> &[String] {
-        &self.domain.affected
-    }
 }
 impl Model<'_> {
     fn empty_scene_plan(&self) -> SceneChanges {
         SceneChanges {
-            domain: OrganizationChanges {
-                delta: Delta::default(),
-                affected: vec![],
-                copied: BTreeMap::new(),
-                effects: OrganizationEffects {
-                    drawing_preserved: true,
-                    deformation_preserved: true,
-                    ..Default::default()
-                },
-                no_op: true,
-            },
+            domain: OrganizationChanges::preserving_scene(),
             patches: vec![],
-            reparent: None,
-            metadata_only: false,
+            conversion: None,
             cost: None,
         }
     }
@@ -184,7 +165,6 @@ impl Model<'_> {
                     || (clear_glue_pairs && self.get_glue(&id).is_some_and(|g| !g.pairs.is_empty()))
                 {
                     self.validate_scene_field(&id, &value, clear_glue_pairs)?;
-                    plan.metadata_only = matches!(value, SceneFieldValue::Label(_));
                     plan.domain.effects.visibility_may_change = matches!(
                         value,
                         SceneFieldValue::Enabled(_)
@@ -193,7 +173,7 @@ impl Model<'_> {
                             | SceneFieldValue::Masks(_)
                     );
                     plan.domain.effects.composition_may_change = self.get_offscreen(&id).is_some()
-                        && !plan.metadata_only
+                        && !matches!(value, SceneFieldValue::Label(_))
                         || matches!(
                             value,
                             SceneFieldValue::Masks(_) | SceneFieldValue::Texture(_)
@@ -222,7 +202,6 @@ impl Model<'_> {
                         destination: OrganizationCollection::PartMembers { part_id },
                         before,
                     })?;
-                    plan.metadata_only = !plan.domain.delta.runtime_changed(self);
                 }
                 SceneCollection::Drawing { owner } => {
                     self.plan_drawing_move(&mut plan, &ids, &owner, &before)?
@@ -269,16 +248,20 @@ impl Model<'_> {
                         plan.domain.delta.hierarchy = Some(order);
                         plan.domain.affected = ordered;
                     }
-                    plan.metadata_only = true;
                 }
             },
             SceneEdit::Reparent { edit } => {
                 let reparent = self.plan_reparent_with_control(edit, limits, control)?;
-                plan.domain.affected = reparent.affected_ids().to_vec();
+                plan.domain.affected = reparent.affected;
+                plan.domain.delta = reparent.delta;
                 plan.domain.effects.deformation_preserved =
-                    reparent.guarantee().strategy != ReparentStrategy::KeepLocalData;
+                    reparent.guarantee.strategy != ReparentStrategy::KeepLocalData;
                 plan.domain.effects.visibility_may_change = true;
-                plan.reparent = Some(reparent);
+                plan.cost = Some(reparent.cost);
+                plan.conversion = Some(ConversionOutcome {
+                    report: reparent.report,
+                    work: reparent.cost,
+                });
             }
             SceneEdit::Duplicate {
                 ids,
@@ -307,7 +290,7 @@ impl Model<'_> {
                     .clone();
                 os.part_id = part_id;
                 os.part_keyform_indices = part_keyform_indices;
-                check(self.validate_offscreen(&os))?;
+                self.validate_offscreen(&os).into_result()?;
                 if self.get_offscreen(&id) != Some(&os) {
                     plan.domain.affected = vec![id];
                     plan.domain.delta.offscreens.push(os);
@@ -354,7 +337,6 @@ impl Model<'_> {
         }
         plan.domain.affected.sort();
         plan.domain.affected.dedup();
-        plan.domain.no_op = !plan.domain.delta.changed(self);
         control.check()?;
         Ok(plan)
     }
@@ -404,13 +386,6 @@ impl Model<'_> {
             .filter(|id| seen.insert(id.as_str()))
             .cloned()
             .collect()
-    }
-}
-fn check(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
     }
 }
 fn ordered_selection(members: &[String], ids: &[String]) -> Result<Vec<String>, Status> {

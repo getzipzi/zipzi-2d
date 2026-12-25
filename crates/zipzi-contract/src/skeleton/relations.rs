@@ -16,6 +16,7 @@ pub enum SkeletalNode<'a> {
     Control(&'a str),
     Skin(&'a str),
     Constraint(&'a str),
+    Motion(&'a str),
 }
 
 impl<'a> SkeletalNode<'a> {
@@ -23,7 +24,7 @@ impl<'a> SkeletalNode<'a> {
         use SkeletalNode::*;
         match self {
             Bone(id) | Slot(id) | Placeholder(id) | Mesh(id) | Texture(id) | Control(id)
-            | Skin(id) | Constraint(id) => id,
+            | Skin(id) | Constraint(id) | Motion(id) => id,
         }
     }
 
@@ -79,18 +80,6 @@ impl Skeleton {
                 visit(Slot(&slot.id), Placeholder(id), "setup placeholder");
             }
             for member in &slot.members {
-                if let Some(sequence) = member.sequence() {
-                    let mut assets = HashSet::new();
-                    for frame in &sequence.frames {
-                        if assets.insert(&frame.asset) {
-                            visit(
-                                Mesh(member.target_id()),
-                                Texture(&frame.asset),
-                                "sequence frame",
-                            );
-                        }
-                    }
-                }
                 if let Some(source) = member.timeline_source() {
                     visit(
                         Mesh(member.target_id()),
@@ -123,8 +112,23 @@ impl Skeleton {
         }
         for constraint in &self.constraints {
             let source = Constraint(&constraint.id);
-            if !constraint.target.is_empty() {
-                let target = if matches!(constraint.kind, ConstraintKind::Path { .. }) {
+            if let ConstraintKind::Function { inputs, after, .. } = &constraint.kind {
+                for arg in inputs.values() {
+                    if let super::SolverSource::LocalRotation { bone } = arg {
+                        visit(source, Bone(bone), "driver");
+                    }
+                }
+                if let Some(id) = after {
+                    visit(source, Constraint(id), "after");
+                }
+            } else if !constraint.target.is_empty() {
+                let target = if let ConstraintKind::Slider { source: input, .. } = &constraint.kind
+                {
+                    if let super::SliderSource::Bone { bone, .. } = input {
+                        visit(source, Bone(bone), "driver");
+                    }
+                    Motion(&constraint.target)
+                } else if matches!(constraint.kind, ConstraintKind::Path { .. }) {
                     Slot(&constraint.target)
                 } else {
                     Bone(&constraint.target)
@@ -195,24 +199,27 @@ impl<'a> MotionTrackView<'a> {
     ) {
         use SkeletalNode::*;
         match self {
-            Self::Curve(_) => {}
-            Self::Scalar(track) => visit(match track.channel {
-                Channel::Bone(_) => Bone(&track.target),
-                Channel::Constraint(_) => Constraint(&track.target),
-                Channel::SlotRed
-                | Channel::SlotGreen
-                | Channel::SlotBlue
-                | Channel::SlotAlpha
-                | Channel::SlotDarkRed
-                | Channel::SlotDarkGreen
-                | Channel::SlotDarkBlue => Slot(&track.target),
-            }),
+            Self::Numeric(crate::document::NumericBinding::Motion(_)) => {}
+            Self::Numeric(crate::document::NumericBinding::Rig(track)) => {
+                visit(match track.channel {
+                    Channel::Bone(_) => Bone(&track.target),
+                    Channel::Constraint(_) => Constraint(&track.target),
+                    Channel::SlotRed
+                    | Channel::SlotGreen
+                    | Channel::SlotBlue
+                    | Channel::SlotAlpha
+                    | Channel::SlotDarkRed
+                    | Channel::SlotDarkGreen
+                    | Channel::SlotDarkBlue => Slot(&track.target),
+                })
+            }
             Self::Attachment(track) => visit(Slot(&track.slot)),
             Self::DrawOrder(track) => track.draw_order_targets().for_each(visit),
             Self::PhysicsReset(id, _) => visit(Constraint(id)),
             Self::Sequence(id, _) | Self::SourceDeform(id, _) => {
                 visit(SkeletalNode::member(id, &is_mesh))
             }
+            Self::Warp(_, _) => {} // Scene deformer references are indexed outside the rig.
             Self::MeshDeform(id, _) => visit(Mesh(id)),
         }
     }

@@ -44,6 +44,7 @@ fn test_glue_blendshape_asymmetric_weights() {
     builder.create_blend_key_table(bkt).unwrap();
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -159,6 +160,7 @@ fn test_glue_blendshape_ordered_multiple_glues() {
 
     // Blend binding on Glue 1 (delta 1.0)
     let b1 = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: glue1_id.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -180,6 +182,7 @@ fn test_glue_blendshape_ordered_multiple_glues() {
     // Blend binding on Glue 2 (delta 1.0)
     let b2_id = "99999999-9999-4999-8999-999999999998";
     let b2 = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: b2_id.to_string(),
         target_id: glue2_id.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -267,6 +270,7 @@ fn test_glue_blendshape_faceless_endpoints() {
     builder.create_blend_key_table(bkt).unwrap();
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -344,6 +348,7 @@ fn test_glue_blendshape_seam_a_b_a() {
     builder.create_blend_key_table(bkt).unwrap();
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,

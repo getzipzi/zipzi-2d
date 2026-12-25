@@ -24,6 +24,7 @@ impl Model<'_> {
     fn analyze_deletion(
         &self,
         request: &DeletionRequest,
+        has_linked_curves: bool,
         limit: usize,
         control: &ConversionControl,
     ) -> Result<(DeletionReport, index::DeletionIndex, usize), Status> {
@@ -34,6 +35,9 @@ impl Model<'_> {
         let mut builder = index::IndexBuilder::new(limit);
         builder.visit(self, control)?;
         let (mut removed, mut report) = self.deletion_scope(request, &builder.index, control)?;
+        if has_linked_curves {
+            self.expand_linked_keys(&mut removed, control)?;
+        }
         // Only a requested or scoped Part/parameter can acquire curve
         // dependencies. Index those curves and explicitly requested curves.
         builder.curves(self, removed.keys(), control)?;
@@ -186,8 +190,12 @@ impl DocumentState {
         control: &ConversionControl,
     ) -> Result<DeletionReport, Status> {
         let model = self.content.model();
-        let (report, _, _) =
-            model.analyze_deletion(request, limits.max_workspace_bytes / 2, control)?;
+        let (report, _, _) = model.analyze_deletion(
+            request,
+            self.content.has_linked_curves,
+            limits.max_workspace_bytes / 2,
+            control,
+        )?;
         Ok(report)
     }
 }
@@ -213,14 +221,11 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<DeletionOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             let outcome = this.review_deletion(request, limits, control)?;
             ready(&outcome.report)?;
-            result = Some(outcome);
-            Ok(())
-        })?;
-        Ok(result.unwrap())
+            Ok(outcome)
+        })
     }
     fn prepare_deletion(
         &mut self,
@@ -228,20 +233,22 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<DeletionOutcome, Status> {
-        let mut outcome = None;
         self.write(|candidate| {
             // A source root retains immutable record blocks while this Builder writes;
             // it contains no saved baseline, session, history or publication machinery.
             let source = candidate.content.clone();
             let model = source.model();
-            let (mut report, index, index_bytes) =
-                model.analyze_deletion(request, limits.max_workspace_bytes / 2, control)?;
+            let (mut report, index, index_bytes) = model.analyze_deletion(
+                request,
+                source.has_linked_curves,
+                limits.max_workspace_bytes / 2,
+                control,
+            )?;
             if ready(&report).is_err() {
-                outcome = Some(DeletionOutcome {
+                return Ok(DeletionOutcome {
                     report,
                     work: Default::default(),
                 });
-                return Ok(());
             }
             let payload = super::cost::deletion_payload(&model, &report);
             // Conversion needs room for input and output payloads, alongside
@@ -264,11 +271,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             if !model.install_parameter_deletion(
@@ -280,11 +286,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             if !model.install_leaf_deletion(
@@ -297,11 +302,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             let ids: BTreeSet<_> = report
@@ -421,11 +425,10 @@ impl DocumentBuilder {
                 control,
             )?;
             if ready(&report).is_err() {
-                outcome = Some(DeletionOutcome {
+                return Ok(DeletionOutcome {
                     report,
                     work: include_index(cost, index_bytes),
                 });
-                return Ok(());
             }
             candidate.validate_candidate()?;
             drop(index);
@@ -444,12 +447,10 @@ impl DocumentBuilder {
                 }
             }
             control.check()?;
-            outcome = Some(DeletionOutcome {
+            Ok(DeletionOutcome {
                 report,
                 work: include_index(cost, index_bytes.max(retained_bytes)),
-            });
-            Ok(())
-        })?;
-        Ok(outcome.unwrap())
+            })
+        })
     }
 }

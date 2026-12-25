@@ -118,10 +118,7 @@ impl Model<'_> {
     }
     pub(crate) fn physics_changes(&self, intent: PhysicsEdit) -> Result<PhysicsChanges, Status> {
         if let PhysicsEdit::Patch { patch } = intent {
-            let status = self.validate_physics_patch(&patch);
-            if !status.is_ok() {
-                return Err(status);
-            }
+            self.validate_physics_patch(&patch).into_result()?;
             return Ok(PhysicsChanges {
                 change: PhysicsChange::Patch(patch),
             });
@@ -548,18 +545,17 @@ impl Model<'_> {
                     if g.vertices.first().is_some_and(|v| ids.contains(&v.id)) {
                         return Err(Status::error("PHYSICS_ROOT_NODE", "root cannot be deleted"));
                     }
-                    g.inputs.retain(|v| !ids.contains(&v.id));
-                    g.outputs.retain(|v| !ids.contains(&v.id));
-                    for v in &mut g.outputs {
-                        if ids.contains(&v.node_id) {
-                            v.node_id = node_replacements
-                                .get(&v.node_id)
-                                .cloned()
-                                .ok_or_else(|| Status::error("PHYSICS_NODE_IN_USE", &v.node_id))?;
-                        }
-                    }
                     let previous_node_count = g.vertices.len();
-                    g.vertices.retain(|v| !ids.contains(&v.id));
+                    // Explicit edits validate supplied destinations with the complete
+                    // rig below. A missing mapping is a distinct edit error.
+                    let unresolved = super::physics_model::remove_rig_members(
+                        g,
+                        |_, id| ids.contains(id),
+                        |node, _| node_replacements.get(node),
+                    );
+                    if let Some(node) = unresolved.first() {
+                        return Err(Status::error("PHYSICS_NODE_IN_USE", node));
+                    }
                     if g.vertices.len() < previous_node_count && g.vertices.len() < 2 {
                         return Err(Status::error(
                             "PHYSICS_CHAIN_TOO_SHORT",
@@ -572,10 +568,7 @@ impl Model<'_> {
         }
         asset.reconcile_counts();
         self.validate_physics_replacement_unlocked(&asset)?;
-        let status = self.validate_physics(&asset, true);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        self.validate_physics(&asset, true).into_result()?;
         Ok(PhysicsChanges {
             change: PhysicsChange::Replace(Some(asset)),
         })

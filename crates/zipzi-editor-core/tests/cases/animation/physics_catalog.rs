@@ -13,8 +13,8 @@ fn combined_physics_pose_expression_replay_matches_continuous_and_cancelled_seek
         .unwrap()
         .id
         .clone();
-    let mut editor = crate::support::editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(document);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
@@ -111,7 +111,8 @@ fn catalog_preserves_registration_fades_and_reuses_only_the_current_model_revisi
         &first,
         &editor.document().unwrap().animation_catalog()
     ));
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectProperty {
         object: ObjectRef::new(ObjectKind::Expression, first.expressions[0].id.clone()),
         field: "fade_in".into(),
@@ -133,10 +134,10 @@ fn catalog_preserves_registration_fades_and_reuses_only_the_current_model_revisi
 }
 
 #[test]
-fn diagnostics_are_available_before_play_and_do_not_duplicate_sdk_coverage() -> anyhow::Result<()> {
+fn static_and_playback_diagnostics_are_merged_by_identity() -> anyhow::Result<()> {
     let (document, _assets) = support::diagnostic_animation_document()?;
-    let mut editor = crate::support::editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(document);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -166,23 +167,37 @@ fn diagnostics_are_available_before_play_and_do_not_duplicate_sdk_coverage() -> 
     )?;
     let mut evaluator = AnimationEvaluator::default();
     let evaluated = evaluate(&mut editor, &mut evaluator)?;
-    assert_eq!(evaluated.snapshot.coverage.len(), 2);
+    assert_eq!(evaluated.snapshot.diagnostics.len(), 2);
     assert_eq!(
         catalog.diagnostics_for(Some(&evaluated.snapshot)),
         catalog.diagnostics
     );
     let mut snapshot = (*evaluated.snapshot).clone();
-    snapshot.coverage.extend([
-        "Physics: step limit reached".into(),
-        "Future coverage".into(),
-        "Future coverage".into(),
+    use zipzi_animation::diagnostics::{AnimationIssue, Code, Scope};
+    let failure = AnimationIssue {
+        code: Code::ControlEvaluation,
+        scope: Scope::Playback,
+        owner_id: "character".into(),
+        object_id: "character".into(),
+        category: "MISSING_PARAMETER".into(),
+        reference: "Smile".into(),
+    };
+    snapshot.diagnostics.extend([
+        AnimationIssue {
+            code: Code::PhysicsStepLimit,
+            scope: Scope::Playback,
+            owner_id: "physics".into(),
+            object_id: "physics".into(),
+            category: String::new(),
+            reference: String::new(),
+        },
+        failure.clone(),
+        failure.clone(),
     ]);
     let diagnostics = catalog.diagnostics_for(Some(&snapshot));
     assert_eq!(diagnostics.len(), 7);
     assert!(diagnostics.contains(&AnimationDiagnostic::PhysicsStepLimit));
-    assert!(diagnostics.contains(&AnimationDiagnostic::RuntimeCoverage {
-        detail: "Future coverage".into()
-    }));
+    assert!(diagnostics.contains(&AnimationDiagnostic::RuntimeIssue(failure)));
     let view = editor.document().unwrap().view();
     let index = view.object_index();
     for object in &index.objects {

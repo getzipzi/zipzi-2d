@@ -5,6 +5,95 @@ run the Python blocks in order in one script with the installed SDK. The pose
 checks run on CPU. The final section saves the project and writes the outputs
 the host supports.
 
+For `shot.parameter()`, see [easing with sparse keys](functions.md#ease-a-parameter-track).
+For an image flipbook, start with [slot attachments](frame-animation.md).
+
+## Find a blink
+
+Local and Connected, CPU. Start with the [inventory](guide.md#inventory-an-unfamiliar-project)
+on an existing Session. A separate Blink can have zero direct tracks. Check
+`motion.calls`, `motion.applications` and `motion.presets`. For an eye parameter
+sample its extremes and check the visible change. For attachment tracks inspect
+**each** slot, including left and right eyes, and verify the selected mesh.
+
+<!-- example: discover-switches -->
+```python
+from zipzi import values as v
+from zipzi.docs import recipes
+
+model = session.model
+sequences = recipes.inspect_sequences(model)
+for motion, track, mesh in sequences:
+    print(motion.name, track.id, mesh.name, mesh.id, mesh.sequence_frame_count)
+    for key in track.keys:
+        print(key.frame, key.sequence.mode, key.sequence.index, key.sequence.delay)
+switches = []
+for motion in model.motions:
+    for track in motion.tracks.filter(kind=v.MotionTrackKind.ATTACHMENT):
+        slot = model.slots.by_id(track.target_id)
+        print(motion.name, slot.name, slot.options())
+        keys = tuple(track.keys)
+        if keys:
+            switches.append((motion, track, slot, keys))
+            frames = motion.at([k.frame for k in keys]).sample(slots=[slot])
+            for key, frame in zip(keys, frames, strict=True):
+                print(key.id, key.frame, key.placeholder_id, frame.slots[slot.id])
+```
+
+If `sequences` contains the blink, [inspect its images and keys](frame-animation.md#inspect-an-imported-sequence).
+One playback key can generate many image changes. Sample between keys too.
+If both lists are empty, check [functions and parameter tracks](functions.md).
+When none exist, verify available artwork or controls before creating a blink.
+With multiple switches choose by the printed slot and track IDs. The next
+fragment uses the single switch track created in [Functions](functions.md).
+It writes only to a trial Draft and cancels it.
+
+<!-- example: copy-switches -->
+```python
+(source, track, slot, keys), = switches
+edit = model.edit()
+trial = edit.motion("Blink copy", fps=24, end_frame=48)
+trial.copy_attachment(track, source_frames=(keys[0].frame, keys[-1].frame), at=8)
+with session.draft("Check independent blink", expected=model.version) as draft:
+    edit.apply(draft)
+    copy = draft.model.motions.by_id(trial.id)
+    first, = copy.at(8).sample()
+    assert first.slots[slot.id].placeholder_id == keys[0].placeholder_id
+    draft.cancel()
+```
+
+For repeated checks, [recipes.py](recipes.py) provides
+`inspect_switches(model)` for slot switches, `inspect_sequences(model)` for
+direct mesh image tracks and
+`compare_motion(before, after, tuple(range(91)))` for a publication and a
+live candidate. This includes sequence states when available. Use matched PNG
+previews to detect UV changes or new pixels under the same asset ID.
+Capture the earlier frames before publishing if their source
+will expire.
+
+Choose a shorter source interval to start mid-blink. The held selection at
+the start is copied once, including hidden state. Elapsed seconds are preserved
+across frame rates, so retain fractional destination frames. The last selection
+holds until another key. A second direct track on the same slot is rejected.
+For live updates [reference a preset](functions.md#retime-one-occurrence).
+
+### Native route
+
+For a client without `session.model`, pin `source = session.source` and page
+`QueryMotionSummaries`, then `QueryMotionTracks(clip=..., kind=v.MotionTrackKind.ATTACHMENT, ...)`.
+Decode with `records(v.MotionSummary)` and `records(v.MotionTrackSummary)`.
+Follow `next_offset` until None. Read `QueryMotionKeys` as `v.AttachmentKey`
+and resolve `track.target_id` through `QueryObjects` with `ObjectKind.SLOT`.
+Use `QueryMeshSummaries` for names. For bone hierarchy, slots and skin
+mappings use `QueryCollection` and decode `BoneRecord.bone`, `Slot` and
+`SkinRecord.skin` respectively. The [slot command](rig.md#read-and-edit-slot-animation)
+writes a switch. [Functions](functions.md#native-wiring) shows the native
+equivalents of a shared angle and weight. The triangle below shows motion
+creation, sampling and delivery.
+
+For image sequences use `MotionTrackKind.SEQUENCE`, `v.SequenceKey` and
+`ObjectKind.MESH` instead. Read the ordered table from `mesh.sequence`.
+
 ## Start with a keyed bone
 
 For the demo, create a Part, attach the triangle to a root bone and key its X
@@ -94,14 +183,14 @@ Use `sample_animation` for layered preview playback with activation times in sec
 Use `QueryMotionTracks` and `QueryMotionKeys` to discover authored key times.
 A final key has no outgoing interval. Imported sample-only intervals and locked
 tracks can reject conversion. Imported curves that fold back in time allow
-value edits at the existing control time. To read that time, query the clip by
-its `ObjectKind.MOTION` address with `QueryObjects` at the same source. Decode
-it with `.records(v.MotionClip)`. In `clip.skeletal.channels.scalars`, find the
-track by ID. In `track.curve.segments`, match `key_id` to the interval report's
-`end`. A Bézier segment's `spine_bezier[0]` and `spine_bezier[1]` hold the two
-`MotionPoint` controls with their authored times and values.
-Easing presets and Frame Step apply
-to ordinary curves. The host reports its reason for a rejected bone edit.
+value edits at the existing control time. To read that time, use
+`track.data().content.segments` on the same source. Match `segment.end.id`
+to the interval report's `end`. A Bézier segment's `segment.curve.control1`
+and `segment.curve.control2` hold the authored times and values.
+Easing presets apply to ordinary curves and editable bone channels. A
+bone preset writes a Spine uniform cubic with ten parameter steps and
+explicit handles. Frame Step remains specific to ordinary curves. The
+host reports its reason for a rejected bone edit.
 
 ### Read the solved bone axes
 
@@ -232,3 +321,53 @@ after success. If a reply is lost, retain `runtime` and `session`, recover the
 original call, then finish cleanup as described in the lifecycle guide.
 For an existing native project, select its session with `open_or_attach`.
 [Session ownership and recovery](lifecycle.md) · [Render method signatures](reference/runtime.md#zipzi-session-plan_render)
+
+## Batch curve edits
+
+For a fitted curve, pass consecutive commands to one `draft.apply`. The example
+uses an existing clip ID (`clip`) and bone ID (`bone`) with a new rotation
+channel. The clip must be at least one second long. Use seconds for time
+and degrees for rotation. Use the start key for interpolation and the end
+key for handles, with absolute time and value coordinates.
+
+<!-- example: batch-curve-edits -->
+```python
+from uuid import uuid4
+from zipzi import values as v
+
+track_id, first, last = (str(uuid4()) for _ in range(3))
+start = v.MotionKeyRef(track_id=track_id, key_id=first)
+end = v.MotionKeyRef(track_id=track_id, key_id=last)
+edits = [
+    v.MotionCurveEditWriteBoneKey(
+        bone=bone, channel=v.BoneChannel.ROTATION, track_id=track_id,
+        key_id=key, time=t, value=value,
+    )
+    for key, t, value in ((first, 0, 0), (last, 1, 20))
+]
+edits.append(v.MotionCurveEditInterpolation(
+    keys=(start,), kind=v.MotionInterpolation.BEZIER))
+edits.extend([
+    v.MotionCurveEditBezierHandle(
+        end=end, handle=v.MotionBezierHandle.CONTROL1,
+        point=v.MotionPoint(time=0.25, value=2)),
+    v.MotionCurveEditBezierHandle(
+        end=end, handle=v.MotionBezierHandle.CONTROL2,
+        point=v.MotionPoint(time=0.75, value=18)),
+])
+results = draft.apply(*(v.CommandMotionCurve(clip=clip, edit=e) for e in edits))
+```
+
+Consecutive writes to bone keys and consecutive skeletal handle edits on
+one clip each share validation. Interpolation changes separate these runs.
+Each batch accepts up to 4,096 commands. Use multiple batches in one Draft
+for larger edits and publish once for a single undo step.
+
+When you own the entire animation, build `MotionClip.tracks` from
+complete `TrackData` records in execution order. Set `skeletal_binding` to the
+lookup name when a clip contains skeletal channels. Keep that name even when
+removing the last channel. Use
+`CommandCreateMotion(value=clip_record)` or
+`CommandPutMotion(value=clip_record)`. A full replacement must include all
+tracks, events and metadata you want to keep. To delete a clip and its
+registrations, use `CommandMotion(edit=MotionEditDeleteClip(clip=clip))`.

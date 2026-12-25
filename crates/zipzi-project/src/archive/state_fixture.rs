@@ -31,8 +31,8 @@ fn mesh(n: u32) -> Mesh {
         ..Default::default()
     }
 }
-fn clip() -> MotionClip {
-    MotionClip {
+fn clip() -> MotionClipView {
+    MotionClipView {
         id: id(30),
         name: "motion".into(),
         duration: 1.,
@@ -41,11 +41,13 @@ fn clip() -> MotionClip {
         restricted_beziers: false,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(31),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(4),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(4) },
             },
             initial: MotionKey {
                 id: id(32),
@@ -112,18 +114,12 @@ pub(super) fn owned() -> OwnedDocument {
         id: id(8),
         mesh_id: id(6),
         axes: vec![BindingAxis::new(id(4), vec![0., 1.])],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![0.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-        ],
+        columns: vec![
+            (mesh(6).base_positions, Default::default(), None),
+            (mesh(6).base_positions, Default::default(), None),
+        ]
+        .into_iter()
+        .collect(),
     });
     input.scene_bindings.push(SceneBinding {
         id: id(9),
@@ -149,6 +145,7 @@ pub(super) fn owned() -> OwnedDocument {
         samples: vec![],
     });
     input.blend_bindings.push(BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(12),
         target_kind: BlendShapeTargetKind::Mesh,
         target_id: id(6),

@@ -268,7 +268,7 @@ impl MeshGenerationSource {
             let limits = self.limits;
             let padded = padded_texture.clone();
             let resources = self.source.resource_store();
-            let plan = crate::EditPreview::convert(
+            crate::EditPreview::convert(
                 &self.source,
                 "Generate mesh",
                 limits,
@@ -283,25 +283,14 @@ impl MeshGenerationSource {
                             .remesh_with_texture_uvs(&mesh_id, sampled, target_uvs, limits, control)
                     }
                 },
-            )?;
-            if self.manual_target.is_none() {
-                geometry.positions = plan
-                    .snapshot()
-                    .snapshot
-                    .document()
-                    .mesh(&self.target.id)
-                    .unwrap()
-                    .base_positions
-                    .clone();
-            }
-            Some(plan)
+            )?
         } else {
             let MeshGenerationOptions::Grid(grid) = options else {
                 unreachable!()
             };
             let id = self.target.id.clone();
             let limits = self.limits;
-            Some(crate::EditPreview::convert(
+            crate::EditPreview::convert(
                 &self.source,
                 "Generate grid mesh",
                 limits,
@@ -309,8 +298,20 @@ impl MeshGenerationSource {
                 move |commands, control| {
                     commands.remesh_rectangle_grid(&id, grid.columns, grid.rows, limits, control)
                 },
-            )?)
+            )?
         };
+        // The transfer samples rounded UVs. Show those exact positions for grids
+        // too, even when a grid fraction cannot be represented exactly in f32.
+        if self.manual_target.is_none() {
+            geometry.positions = plan
+                .snapshot()
+                .snapshot
+                .document()
+                .mesh(&self.target.id)
+                .unwrap()
+                .base_positions
+                .clone();
+        }
         let positions: std::collections::HashMap<_, _> = geometry
             .vertex_ids
             .iter()
@@ -372,7 +373,7 @@ impl MeshGenerationSource {
                 .texture
                 .as_ref()
                 .map(|texture| (texture.cache_key.clone(), texture.width, texture.height)),
-            plan,
+            plan: Some(plan),
             generation: self.generation.clone(),
             generation_id,
         })
@@ -691,7 +692,10 @@ impl Document {
                 .uvs
                 .iter()
                 .map(|uv| {
-                    zipzi_core::Vec2::new(uv.x * texture.width as f32, uv.y * texture.height as f32)
+                    zipzi_core::Vec2::new(
+                        uv.x * texture.width as f32,
+                        (1. - uv.y) * texture.height as f32,
+                    )
                 })
                 .collect();
             TextureTransform::from_geometry(&geometry)

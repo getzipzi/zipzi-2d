@@ -18,6 +18,32 @@ pub(crate) struct AnimationSelectionGesture {
     current: ViewportPoint,
     dragged: bool,
     lasso: Option<LassoPath>,
+    brush: Option<AnimationBrush>,
+    resize: Option<BrushSelectionSettings>,
+}
+
+struct AnimationBrush {
+    settings: BrushSelectionSettings,
+    stroke: crate::tools::SelectionStroke,
+    points: Vec<(ComponentRef, ViewportPoint, f32)>,
+}
+
+impl AnimationBrush {
+    fn dab(&mut self, point: ViewportPoint, operation: SelectionOperation) {
+        if let Some(sample) = self.stroke.sample(point, self.settings, operation) {
+            for (_, position, weight) in &mut self.points {
+                if let Some(value) = sample(*position, *weight) {
+                    // Function vertices are a binary selection. A soft erase
+                    // must clear a touched vertex even at the default 20% strength.
+                    *weight = if operation == SelectionOperation::Remove {
+                        0.
+                    } else {
+                        value
+                    };
+                }
+            }
+        }
+    }
 }
 
 impl AnimationSelectionGesture {
@@ -34,6 +60,29 @@ impl AnimationSelectionGesture {
 
     pub(super) fn overlay(&self, identity: AnimationViewportIdentity, out: &mut OverlaySnapshot) {
         if !self.matches_frame(identity) {
+            return;
+        }
+        if let Some(settings) = self.resized_brush() {
+            out.feedback.active_gesture = Some(CanvasGestureKind::BrushResize);
+            out.selection_brush = Some(OverlaySelectionBrush {
+                position: self.start,
+                radius: settings.diameter / 2.,
+                shape: settings.shape,
+                angle: settings.angle,
+                operation: CanvasSelectionOperation::Replace,
+            });
+            return;
+        }
+        if let Some(brush) = &self.brush {
+            out.feedback.active_gesture = Some(CanvasGestureKind::BrushSelect);
+            out.feedback.selection_operation = Some(self.operation.into());
+            out.selection_brush = Some(OverlaySelectionBrush {
+                position: self.current,
+                radius: brush.settings.diameter / 2.,
+                shape: brush.settings.shape,
+                angle: brush.settings.angle,
+                operation: self.operation.into(),
+            });
             return;
         }
         out.feedback.active_gesture = Some(if self.lasso.is_some() {
@@ -59,6 +108,28 @@ impl AnimationSelectionGesture {
                 out.marquee = Some((self.start, self.current));
             }
         }
+    }
+
+    fn resized_brush(&self) -> Option<BrushSelectionSettings> {
+        let mut s = self.resize?;
+        s.diameter = (s.diameter + 2. * (self.current.x - self.start.x)).clamp(
+            BrushSelectionSettings::MIN_DIAMETER,
+            BrushSelectionSettings::MAX_DIAMETER,
+        );
+        Some(s)
+    }
+    pub(super) fn brush_preview(
+        &self,
+        id: AnimationViewportIdentity,
+    ) -> Option<impl Iterator<Item = &ComponentRef>> {
+        let brush = self.brush.as_ref().filter(|_| self.matches_frame(id))?;
+        Some(
+            brush
+                .points
+                .iter()
+                .filter(|(_, _, weight)| *weight > 0.)
+                .map(|(c, _, _)| c),
+        )
     }
 
     fn click(self, editor: &mut Editor) -> Result<()> {
@@ -97,8 +168,10 @@ impl Editor {
 
     pub(super) fn animation_region_scope(&self) -> SelectionScope {
         let target = self.canvas_object_target();
-        if matches!(self.active_tool(), ToolId::Select | ToolId::Lasso)
-            && self.animation().is_some_and(|a| a.shows_pose_handles())
+        if matches!(
+            self.active_tool(),
+            ToolId::Select | ToolId::Lasso | ToolId::BrushSelect
+        ) && self.animation().is_some_and(|a| a.shows_pose_handles())
         {
             SelectionScope::resolve(self.workspace_selection(), target)
         } else {
@@ -158,6 +231,32 @@ impl Editor {
             }
             SelectionScope::Points => {
                 let mut hits = Vec::new();
+                if self.active_tool() == ToolId::BoneWeights {
+                    for object in objects {
+                        if object.kind != ObjectKind::Deformer
+                            || states.is_locked(object)
+                            || !frame.geometry.in_isolation_scope(object)
+                        {
+                            continue;
+                        }
+                        if let Some(grid) = frame
+                            .geometry
+                            .control(&object.id)
+                            .filter(|c| c.enabled && c.visible)
+                        {
+                            for (i, &point) in grid.points.iter().enumerate() {
+                                if region
+                                    .is_none_or(|r| r.contains(frame.transform.to_viewport(point)))
+                                {
+                                    hits.push(ComponentRef {
+                                        object: object.clone(),
+                                        id: i as u32,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
                 frame.geometry.visit_mesh_points(
                     objects,
                     frame.transform,
@@ -186,16 +285,68 @@ impl Editor {
         hit: Option<ObjectRef>,
         shift: bool,
         alt: bool,
+        resizing: bool,
     ) -> Result<ViewportInputUpdate> {
         let binding = identity.binding;
+        let operation = SelectionOperation::from_modifiers(shift, alt);
+        let brush = if !resizing && self.active_tool() == ToolId::BrushSelect {
+            let Some(frame) = self.animation_object_frame(identity) else {
+                return Ok(Default::default());
+            };
+            if self.animation_region_scope() != SelectionScope::Points {
+                let hit = self
+                    .animation_pick(&frame, point, false)
+                    .map(|p| p.object().clone());
+                if let Some(objects) =
+                    operation.object_click(self.workspace_selection(), false, hit.as_ref())
+                {
+                    self.select_workspace_objects(binding.document, objects)?;
+                }
+                return Ok(Default::default());
+            }
+            let settings = self.brush_selection_settings();
+            let mut brush = AnimationBrush {
+                settings,
+                stroke: crate::tools::SelectionStroke::new(point, settings),
+                points: Vec::new(),
+            };
+            let previous: std::collections::HashSet<_> = self.canvas_components().iter().collect();
+            frame.geometry.visit_mesh_points(
+                self.workspace_selection(),
+                frame.transform,
+                &self.document().unwrap().object_state_index(),
+                |object, id, pos| {
+                    let c = ComponentRef {
+                        object: object.clone(),
+                        id,
+                    };
+                    let weight =
+                        if operation != SelectionOperation::Replace && previous.contains(&c) {
+                            1.
+                        } else {
+                            0.
+                        };
+                    brush.points.push((c, pos, weight));
+                },
+            );
+            if brush.points.is_empty() {
+                return Ok(Default::default());
+            }
+            brush.dab(point, operation);
+            Some(brush)
+        } else {
+            None
+        };
         let gesture = AnimationSelectionGesture {
+            resize: resizing.then(|| self.brush_selection_settings()),
+            brush,
             identity,
             states: self.document().unwrap().object_state_index(),
             objects: self.workspace_selection().to_vec(),
             scope: self.animation_region_scope(),
             vertices: self.canvas_components().to_vec(),
             hit,
-            operation: SelectionOperation::from_modifiers(shift, alt),
+            operation,
             start: point,
             current: point,
             dragged: false,
@@ -207,7 +358,9 @@ impl Editor {
             .animation()
             .is_some_and(|a| a.playing || a.is_scrubbing())
         {
-            gesture.click(self)?;
+            if !resizing {
+                gesture.click(self)?;
+            }
             return Ok(Default::default());
         }
         let owner = self
@@ -254,6 +407,9 @@ impl Editor {
         }
         let gesture = self.animation_selection.as_mut().unwrap();
         gesture.current = point;
+        if let Some(brush) = &mut gesture.brush {
+            brush.dab(point, gesture.operation);
+        }
         gesture.dragged |= crate::picking::distance2(gesture.start, point)
             >= crate::tools::SELECTION_DRAG_DISTANCE.powi(2);
         if !finish {
@@ -290,7 +446,17 @@ impl Editor {
         {
             return Ok(Default::default());
         }
-        if gesture.dragged {
+        if let Some(settings) = gesture.resized_brush() {
+            self.execute(EditorCommand::SetBrushSelectionSettings(settings))?;
+        } else if let Some(brush) = gesture.brush.take() {
+            self.set_animation_vertices(
+                brush
+                    .points
+                    .into_iter()
+                    .filter_map(|(c, _, w)| (w > 0.).then_some(c))
+                    .collect(),
+            );
+        } else if gesture.dragged {
             let region = if let Some(path) = &mut gesture.lasso {
                 let Some(region) = path.finish(point) else {
                     return Ok(Default::default());

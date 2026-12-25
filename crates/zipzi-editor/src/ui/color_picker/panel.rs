@@ -551,7 +551,7 @@ pub(super) fn render(
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture {
                             let _ = moving.update(cx, |this, cx| {
-                                #[cfg(feature = "test-support")]
+                                #[cfg(all(feature = "benchmark", feature = "test-support"))]
                                 if this.benchmark_pointer
                                     && crate::benchmark::ignore_native_pointer_event()
                                 {

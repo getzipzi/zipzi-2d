@@ -13,6 +13,7 @@ pub struct WgpuRenderer {
     pub(crate) device: wgpu::Device,
     pub(crate) state: RetainedScene<WgpuTargetConfig>,
     pub(crate) pipelines: Pipelines,
+    pub(crate) static_streams: Vec<Option<(u64, usize)>>,
     pub(crate) geometry: Vec<Option<MeshBuffers>>,
     pub(crate) next_geometry_revision: u64,
     pub(crate) pending_uploads: u64,
@@ -68,6 +69,7 @@ impl WgpuRenderer {
             state: RetainedScene::new(target),
             pipelines: Pipelines::new(device, target.format),
             geometry: Vec::new(),
+            static_streams: vec![],
             next_geometry_revision: 1,
             pending_uploads: 0,
             pending_vertex_bytes: 0,
@@ -90,6 +92,7 @@ impl WgpuRenderer {
     pub fn clear_model(&mut self) {
         self.state.clear();
         self.geometry.clear();
+        self.static_streams.clear();
         self.pending_uploads = 0;
         self.pending_vertex_bytes = 0;
         self.pending_index_bytes = 0;
@@ -118,7 +121,7 @@ impl WgpuRenderer {
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
         let size = (self.target().width, self.target().height);
-        self.state.update_view(view, size, |scene, frame| {
+        self.state.update_view(view, size, |scene, _| {
             zipzi_render::gpu::inverse_affine(view.transform)?;
             let layout = zipzi_render::color_layout(
                 scene,
@@ -126,7 +129,7 @@ impl WgpuRenderer {
                 size,
                 true,
                 cfg!(feature = "benchmark-global-surfaces"),
-                |item| zipzi_render::item_reads_destination(scene, frame, item),
+                |item| zipzi_render::item_reads_destination(scene, item),
             )?;
             Self::validate_layouts(device, &layout)
         })

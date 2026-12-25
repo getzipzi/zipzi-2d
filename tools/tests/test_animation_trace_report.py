@@ -28,6 +28,7 @@ class AnimationTraceTests(unittest.TestCase):
         self.assertEqual(result["playback"]["0"]["requests"],3)
         self.assertEqual(result["outcomes_all_phases"],dict(accepted=1,animation_coalesced=1,animation_cancelled=1))
         self.assertEqual(result["playback"]["0"]["enqueue_to_accept_ms"]["max"],13)
+        self.assertEqual(result["playback"]["0"]["enqueue_to_present_ms"], {"n": 0})
         self.assertEqual(result["playback"]["0"]["evaluate_ms"]["max"],4)
 
     def test_presented_textures_follow_publication_lifetimes(self):
@@ -39,6 +40,8 @@ class AnimationTraceTests(unittest.TestCase):
         result = report.report(events+[dict(type="end",lost_events=0)])
         self.assertEqual(result["playback"]["0"]["presented"],2)
         self.assertEqual(result["playback"]["0"]["presented_interval_ms"]["p50"],4)
+        latency = result["playback"]["0"]["enqueue_to_present_ms"]
+        self.assertEqual((latency["n"], latency["p50"], latency["max"]), (2, 3, 11))
 
     def test_correlates_cpu_accounting_composition_and_long_intervals(self):
         events = [event(100, "animation_workload", 0, model=0, phase=1)]

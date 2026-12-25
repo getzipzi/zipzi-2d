@@ -61,6 +61,17 @@ pub enum MotionCurve {
     Stepped {},
     /// Use the endpoint value until the next outgoing segment takes over.
     InverseStepped {},
+    /// Ten equal parameter steps, retaining only the two source controls.
+    UniformCubic {
+        control1: MotionPoint,
+        control2: MotionPoint,
+    },
+    /// Ordered interior points of a sampled interval. A stepped interval keeps
+    /// its source samples even though playback holds the preceding value.
+    Sampled {
+        interior: Vec<MotionPoint>,
+        stepped: bool,
+    },
 }
 
 /// An interval from the preceding key to its stable endpoint. Settings belong to
@@ -98,7 +109,7 @@ impl MotionSegment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
-/// Select the model, parameter or Part channel driven by a motion track.
+/// Select a scalar channel driven by a motion track.
 pub enum MotionTrackTarget {
     /// No track target is specified.
     Unspecified,
@@ -107,16 +118,8 @@ pub enum MotionTrackTarget {
         /// Imported/exported runtime label, distinct from the document object UUID.
         runtime_id: String,
     },
-    /// Target a stable document parameter.
-    Parameter {
-        /// Stable document parameter UUID; evaluation uses its declared range and default.
-        parameter_id: String,
-    },
-    /// Target a stable Part opacity channel.
-    PartOpacity {
-        /// Stable document Part UUID whose opacity channel is driven.
-        part_id: String,
-    },
+    /// A state property in the document. The curve stores local seconds.
+    Property { key: crate::function::PropertyKey },
     /// Preserve a source category and runtime ID that did not resolve.
     Unresolved {
         /// Imported motion target category retained with the unresolved runtime ID.
@@ -126,6 +129,38 @@ pub enum MotionTrackTarget {
     },
 }
 
+impl MotionTrackTarget {
+    pub fn property(&self) -> Option<&crate::function::PropertyKey> {
+        match self {
+            Self::Property { key } => Some(key),
+            _ => None,
+        }
+    }
+
+    pub fn model(runtime_id: String) -> Self {
+        if runtime_id == "Opacity" {
+            Self::Property {
+                key: crate::function::PropertyKey::ModelOpacity,
+            }
+        } else {
+            Self::Model { runtime_id }
+        }
+    }
+
+    pub fn model_channel(&self) -> Option<&str> {
+        match self {
+            Self::Model { runtime_id } => Some(runtime_id),
+            Self::Property {
+                key: crate::function::PropertyKey::ModelOpacity,
+            } => Some("Opacity"),
+            _ => None,
+        }
+    }
+}
+
+/// Only the first 64 reference rows participate in motion effects.
+/// Automatic blinking uses the complete list.
+pub const MOTION_EFFECT_MEMBER_LIMIT: usize = 64;
 pub const MOTION_EFFECT_GROUPS: [&str; 2] = ["EyeBlink", "LipSync"];
 
 pub fn supported_model_motion_channel(id: &str) -> bool {
@@ -137,6 +172,7 @@ pub fn supported_model_motion_channel(id: &str) -> bool {
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 /// Ordered motion curve targeting one channel, with persistent key identities.
 pub struct MotionTrack {
+    pub before_first: crate::function::BeforeFirst,
     /// Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
     pub id: String,
     /// Typed target reference; unresolved imported runtime labels remain explicit.
@@ -210,7 +246,50 @@ pub struct MotionClip {
     /// Display order only; tracks retain their execution order. Empty uses execution order.
     pub track_order: Vec<String>,
     /// Ordered persistent motion tracks; playback state is owned separately.
+    pub tracks: crate::SharedVec<TrackData>,
+    /// Ordered owned events in the motion clip; reading them does not advance playback.
+    pub events: crate::SharedVec<MotionEvent>,
+    /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
+    pub extensions: BTreeMap<String, Value>,
+    /// Owned opaque motion metadata fields preserved for format roundtrips.
+    pub meta_extensions: MotionMetadata,
+    /// Original runtime-ID namespace used to validate preservation of opaque imported fields.
+    pub opaque_source_ids: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Original imported-content hash used to detect unsupported changes to opaque fields.
+    pub opaque_source_content_hash: Option<String>,
+    /// Name used to resolve skeletal animation, retained even when the last track is removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeletal_binding: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Typed sampling and validation projection. Never serialized as a command or project.
+pub struct MotionClipView {
+    /// Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
+    pub id: String,
+    /// Human-readable display or registration name; distinct from persistent object identity.
+    pub name: String,
+    /// Motion playback duration in seconds; authoring keys may retain source-range provenance.
+    pub duration: f32,
+    /// Nominal motion frames per second, including the native loop-tail convention.
+    pub fps: f32,
+    /// Whether motion playback repeats after its duration.
+    pub looping: bool,
+    /// Whether motion Bezier export follows the restricted control-time convention.
+    pub restricted_beziers: bool,
+    /// Optional fade-in duration in seconds; None retains the format/runtime default.
+    pub fade_in: Option<f32>,
+    /// Optional fade-out duration in seconds; None retains the format/runtime default.
+    pub fade_out: Option<f32>,
+    /// Display order only; tracks retain their execution order. Empty uses execution order.
+    pub track_order: Vec<String>,
+    /// Ordered persistent motion tracks; playback state is owned separately.
     pub tracks: crate::SharedVec<MotionTrack>,
+    /// Direct call order when the sampling tables have grouped different track kinds.
+    #[serde(skip)]
+    pub execution_order: Vec<String>,
     /// Ordered owned events in the motion clip; reading them does not advance playback.
     pub events: crate::SharedVec<MotionEvent>,
     /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
@@ -227,7 +306,7 @@ pub struct MotionClip {
     pub skeletal: Option<crate::skeleton::SkeletalMotion>,
 }
 
-impl MotionClip {
+impl MotionClipView {
     /// One playback cycle in seconds, including a looping clip's final held frame.
     pub fn playback_period(&self) -> f32 {
         if self.looping {
@@ -291,7 +370,7 @@ pub struct MotionSourceRange {
 
 const SPINE_ZERO_DURATION: &str = "ZipziSpineZeroDuration";
 
-impl MotionClip {
+impl MotionClipView {
     pub fn runtime_meta_extensions(&self) -> BTreeMap<String, Value> {
         self.meta_extensions
             .opaque_fields()
@@ -369,4 +448,150 @@ pub struct ExpressionAsset {
     /// cannot silently change the meaning of those fields.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opaque_source_content_hash: Option<String>,
+}
+
+/// An independently keyed local appearance component, in offset array order.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshAppearanceChannel {
+    Opacity,
+    MultiplyRed,
+    MultiplyGreen,
+    MultiplyBlue,
+    ScreenRed,
+    ScreenGreen,
+    ScreenBlue,
+}
+impl MeshAppearanceChannel {
+    pub const ALL: [Self; 7] = [
+        Self::Opacity,
+        Self::MultiplyRed,
+        Self::MultiplyGreen,
+        Self::MultiplyBlue,
+        Self::ScreenRed,
+        Self::ScreenGreen,
+        Self::ScreenBlue,
+    ];
+
+    pub fn label(self) -> &'static str {
+        [
+            "Opacity",
+            "Multiply R",
+            "Multiply G",
+            "Multiply B",
+            "Screen R",
+            "Screen G",
+            "Screen B",
+        ][self as usize]
+    }
+    pub fn get(self, a: crate::model::Appearance) -> f32 {
+        match self as usize {
+            0 => a.opacity,
+            i @ 1..=3 => a.multiply[i - 1],
+            i => a.screen[i - 4],
+        }
+    }
+    pub fn get_mut(self, a: &mut crate::model::Appearance) -> &mut f32 {
+        match self as usize {
+            0 => &mut a.opacity,
+            i @ 1..=3 => &mut a.multiply[i - 1],
+            i => &mut a.screen[i - 4],
+        }
+    }
+    pub fn set(self, a: &mut crate::model::Appearance, value: f32) {
+        *self.get_mut(a) = value;
+    }
+}
+
+impl MotionCurve {
+    pub fn valid_samples(&self) -> bool {
+        let finite = |p: &MotionPoint| p.time.is_finite() && p.value.is_finite();
+        match self {
+            Self::Sampled { interior, .. } => interior.iter().all(finite),
+            Self::UniformCubic { control1, control2 }
+            | Self::Bezier {
+                control1, control2, ..
+            } => finite(control1) && finite(control2),
+            _ => true,
+        }
+    }
+}
+
+impl MotionSegment {
+    pub fn handles(&self) -> Option<[MotionPoint; 2]> {
+        match self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            }
+            | MotionCurve::UniformCubic { control1, control2 } => Some([control1, control2]),
+            _ => None,
+        }
+    }
+    pub fn continuous(&self) -> bool {
+        matches!(self.curve, MotionCurve::Bezier { .. })
+    }
+    pub fn stepped(&self) -> bool {
+        matches!(
+            self.curve,
+            MotionCurve::Stepped {} | MotionCurve::Sampled { stepped: true, .. }
+        )
+    }
+    pub fn interior(&self) -> &[MotionPoint] {
+        match &self.curve {
+            MotionCurve::Sampled { interior, .. } => interior,
+            _ => &[],
+        }
+    }
+    pub fn has_samples(&self) -> bool {
+        self.handles().is_some() || !self.interior().is_empty()
+    }
+    pub fn samples(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
+        let end = self.end.point();
+        self.handles()
+            .into_iter()
+            .flat_map(move |controls| crate::skeleton::spine_bezier_samples(start, controls, end))
+            .chain(self.interior().iter().copied())
+    }
+    pub fn controls_or_samples_mut(&mut self) -> impl Iterator<Item = &mut MotionPoint> {
+        let (a, b, points): (_, _, &mut [MotionPoint]) = match &mut self.curve {
+            MotionCurve::Bezier {
+                control1, control2, ..
+            }
+            | MotionCurve::UniformCubic { control1, control2 } => {
+                (Some(control1), Some(control2), &mut [])
+            }
+            MotionCurve::Sampled { interior, .. } => (None, None, interior),
+            _ => (None, None, &mut []),
+        };
+        a.into_iter().chain(b).chain(points)
+    }
+}
+
+impl MotionSegment {
+    pub fn channel_compatible(&self) -> bool {
+        matches!(
+            self.frame_step,
+            crate::motion_curve::MotionFrameStep::Off {}
+        ) && match &self.curve {
+            MotionCurve::Linear {}
+            | MotionCurve::Stepped {}
+            | MotionCurve::Bezier { preset: None, .. }
+            | MotionCurve::UniformCubic { .. } => true,
+            MotionCurve::Sampled { .. } => true,
+            _ => false,
+        }
+    }
 }

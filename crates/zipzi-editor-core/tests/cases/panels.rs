@@ -86,13 +86,10 @@ fn independent_parameter_bindings_stay_separate_and_target_counts_are_deduplicat
     let targets = [id(), id()];
     crate::support::publish_fixture(&mut sdk, "independent bindings", |edit| {
         for i in 0..2 {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: params[i].clone(),
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: params[i].clone(),
+                ..Default::default()
+            })?;
             crate::support::insert_fixture_part(
                 edit,
                 Part {
@@ -156,13 +153,10 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     let binding = id();
     let mesh = sdk.snapshot().document().mesh_order()[0].clone();
     crate::support::publish_fixture(&mut sdk, "deformer chain", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: p.clone(),
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: p.clone(),
+            ..Default::default()
+        })?;
         for (r, ancestor) in [(&parent, None), (&child, Some(parent.clone().into()))] {
             crate::support::insert_transform(
                 edit,
@@ -407,19 +401,16 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     let physics_text = std::fs::read_to_string(fixture.join("thirty.physics3.json"))?;
     crate::support::publish_fixture(&mut sdk, "special content", |edit| {
         for (i, r) in parameters.iter().enumerate() {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: r.clone(),
-                    runtime_id: format!("Param{}", ["X", "Y", "Blend"][i]),
-                    kind: if i == 2 {
-                        ParameterKind::BlendShape
-                    } else {
-                        ParameterKind::Normal
-                    },
-                    ..Default::default()
+            edit.create_parameter(Parameter {
+                id: r.clone(),
+                runtime_id: format!("Param{}", ["X", "Y", "Blend"][i]),
+                kind: if i == 2 {
+                    ParameterKind::BlendShape
+                } else {
+                    ParameterKind::Normal
                 },
-            )?;
+                ..Default::default()
+            })?;
         }
         for (i, r) in parts.iter().enumerate() {
             crate::support::insert_fixture_part(
@@ -515,6 +506,7 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
         crate::support::insert_blend_binding(
             edit,
             BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: blend.clone(),
                 target_id: meshes[0].clone(),
                 target_kind: BlendShapeTargetKind::Mesh,
@@ -578,6 +570,18 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
     let mut doc = Document::open(&saved.path)?;
+    let marks = doc.parameter_visuals_for_targets(&[ObjectRef::new(K::Mesh, &meshes[0])]);
+    for axis in &parameters[1..] {
+        assert!(marks[axis].directly_related && marks[axis].matches_filter());
+        assert_eq!(marks[axis].keys.iter().filter(|k| k.selected).count(), 2);
+    }
+    assert_eq!(
+        marks[&parameters[0]].indirect_source,
+        Some(ObjectRef::new(K::Glue, &glue))
+    );
+    let unused =
+        doc.parameter_visuals_for_targets(&[ObjectRef::new(K::BlendKeyTable, &unused_table)]);
+    assert!(!unused[&parameters[2]].matches_filter());
     let view = doc.view();
     let index = view.object_index();
     let contains_edge = |source: ObjectRef, kind: R, target: ObjectRef| {

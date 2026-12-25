@@ -50,10 +50,6 @@ fn mesh_failure(err: MeshError) -> Status {
     )
 }
 
-pub(super) fn generate(input: Value) -> Result<MeshGeometry, Status> {
-    admit(input)?.run(|| true)
-}
-
 pub(crate) fn admit(mut input: Value) -> Result<Input, Status> {
     if let Some((request, preset)) = input
         .as_object_mut()

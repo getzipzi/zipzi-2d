@@ -108,9 +108,9 @@ pub struct Owner {
 }
 impl Owner {
     pub fn listen(self) -> io::Result<(Server, async_channel::Receiver<Inbound>)> {
-        let budget = zipzi_project::ImageMemoryBudget::new(usize::MAX);
-        budget.bind_host_budget(0, 2 << 30);
-        self.listen_with_budget(budget)
+        self.listen_with_budget(zipzi_project::ImageMemoryBudget::with_system_headroom(
+            crate::runtime::system_headroom(),
+        ))
     }
     pub fn listen_with_budget(
         self,

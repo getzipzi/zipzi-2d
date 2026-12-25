@@ -1,3 +1,5 @@
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 mod support;
 use support::*;
 use zipzi_core::state::DocumentState;
@@ -72,7 +74,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
     let first = &original.data.settings[0];
     let second = &original.data.settings[1];
     let native = native_bytes(&doc);
-    let mut json = project_json(&native);
+    let mut json = legacy_wire::v48(&native);
     let group_path = "/document/physics/data/settings/1";
     assert!(json.pointer(&format!("{group_path}/enabled")).is_none());
 
@@ -88,7 +90,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
             })
         })
     };
-    support::legacy_layout::group_v38_fields(&mut json);
+    support::legacy_layout::group_v24_fields(&mut json);
     for version in [22, 23, 24] {
         json["format_version"] = version.into();
         let legacy = load_native(&replace_project_json(&native, &json)).unwrap();
@@ -101,7 +103,10 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
             zipzi_project::codec::CURRENT_DOCUMENT_VERSION
         );
         assert_eq!(
-            saved_json.pointer(&format!("{group_path}/enabled")),
+            saved_json.pointer(&format!(
+                "/document/physics/registrations/{}/enabled",
+                second.id
+            )),
             Some(&serde_json::Value::Bool(false))
         );
         let reopened = load_native(&saved).unwrap();
@@ -130,24 +135,6 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
         assert!(export_physics3(&all_disabled).unwrap().is_none());
         assert!(export_available_physics3(&all_disabled).unwrap().is_none());
     }
-
-    let disabled = disable(&doc, &second.id);
-    let cubism = zipzi_cmo3::encode_cmo3(
-        &disabled,
-        &|_: &zipzi_core::state::AssetRecord| unreachable!("document has no image assets"),
-        &Default::default(),
-    )
-    .unwrap();
-    let imported = zipzi_cmo3::import_model(&cubism.bytes).unwrap();
-    let groups = &imported
-        .document
-        .physics()
-        .as_deref()
-        .unwrap()
-        .data
-        .settings;
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].external_id, first.external_id);
 }
 
 #[test]

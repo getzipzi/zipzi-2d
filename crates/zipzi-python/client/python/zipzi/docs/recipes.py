@@ -3,6 +3,7 @@
 Open an existing document with open_or_attach. Build textured geometry with
 create_scene or adapt a PSD layer with psd_layer_remesh (docs/guide.md).
 For rig setup, skin switching and binding, see docs/rig.md and docs/skinning.md.
+For image animation use inspect_sequences and docs/frame-animation.md.
 
 For a bone animation, edit_bone_bezier changes one outgoing key interval in a
 Draft. sample_clip_frames reads the solved pose on the authored frame grid.
@@ -20,7 +21,6 @@ import json
 import math
 import os
 from pathlib import Path
-import struct
 import sys
 import time
 from typing import Any, Literal
@@ -32,7 +32,8 @@ from zipzi import results as r
 from zipzi import values as v
 from zipzi._kernel import _run_steps
 
-CHUNK = 1 << 20
+from zipzi._kernel import _BLOB_CHUNK_BYTES as CHUNK
+from zipzi._bulk import observation_packets as observation_packets, read_all as read_all
 
 
 def _wait_steps[T](job: zipzi.Job[T], timeout: float | None = None) -> Generator[Callable[[], Any], Any, T]:
@@ -162,6 +163,60 @@ def open_or_attach(
     return _run_steps(steps())
 
 
+def rectangle_grid_geometry(
+    bounds: tuple[float, float, float, float],
+    *,
+    columns: int = 1,
+    rows: int = 1,
+) -> v.MeshGeometry:
+    """Build a subdivided quad grid in Zipzi's native Y-down UV convention.
+
+    bounds is (min_x, min_y, max_x, max_y) in authoring space. UVs follow Zipzi's
+    Y-down convention: u=0 at min_x to u=1 at max_x, and v=1 at min_y (bottom) to
+    v=0 at max_y (top).
+    """
+    x0, y0, x1, y1 = bounds
+    if any(type(n) is not int or n < 1 for n in (columns, rows)):
+        raise ValueError("columns and rows must be positive integers")
+    if (columns + 1) * (rows + 1) > 65_536:
+        raise ValueError("grid cannot exceed 65536 vertices")
+    if not all(math.isfinite(val) for val in bounds) or x1 <= x0 or y1 <= y0:
+        raise ValueError("bounds must be finite (min_x, min_y, max_x, max_y) with max > min")
+    vertex_ids: list[int] = []
+    positions: list[v.Vec2] = []
+    uvs: list[v.Vec2] = []
+    triangles: list[tuple[int, int, int]] = []
+    stride = columns + 1
+    for row in range(rows + 1):
+        vf = row / rows
+        y = y0 + vf * (y1 - y0)
+        for col in range(columns + 1):
+            uf = col / columns
+            x = x0 + uf * (x1 - x0)
+            vertex_ids.append(row * stride + col)
+            positions.append(v.Vec2(x=x, y=y))
+            uvs.append(v.Vec2(x=uf, y=1.0 - vf))
+    for row in range(rows):
+        for col in range(columns):
+            a = row * stride + col
+            b = a + 1
+            c = a + stride + 1
+            d = a + stride
+            triangles.append((a, b, c))
+            triangles.append((a, c, d))
+    if columns == rows == 1:
+        # CommandRectangleGrid expects corners in perimeter order, starting at bottom left.
+        positions[2], positions[3] = positions[3], positions[2]
+        uvs[2], uvs[3] = uvs[3], uvs[2]
+        triangles = [(0, 1, 2), (0, 2, 3)]
+    return v.MeshGeometry(
+        vertex_ids=tuple(vertex_ids),
+        positions=tuple(positions),
+        uvs=tuple(uvs),
+        triangles=tuple(triangles),
+    )
+
+
 def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
                       geometry: v.MeshGeometry) -> str:
     """Create a Mesh under a Part, Bone or Slot and return its published identity.
@@ -176,24 +231,6 @@ def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
         mesh = result["created"]
         assert isinstance(mesh, str)
     return mesh
-
-
-def read_all(blob: zipzi.Blob) -> bytes:
-    """Read owned bulk data without exceeding the per-call transfer bound."""
-    if blob.length == 0:
-        return b""
-
-    def steps() -> Generator[Callable[[], Any], Any, bytes]:
-        payload = bytearray()
-        while len(payload) < blob.length:
-            offset = len(payload)
-            chunk: bytes = yield partial(blob.read, offset, min(CHUNK, blob.length - offset))
-            if not chunk:
-                raise ValueError("Unexpected end of Blob")
-            payload.extend(chunk)
-        return bytes(payload)
-
-    return _run_steps(steps())
 
 
 def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) -> Mapping[str, Any]:
@@ -237,6 +274,7 @@ def psd_layer_remesh(
     stage: Literal["edges", "interior", "full"] = "full",
     extend_outline: bool = False,
     preset: Literal["soft_alpha"] | None = None,
+    spine_compatible: bool = False,
 ) -> v.CommandRemesh:
     """Build a remesh candidate for a PSD layer with its own texture.
 
@@ -244,15 +282,20 @@ def psd_layer_remesh(
     against the source triangles to recover authored positions and dependencies.
     The interior stage retains all existing vertex IDs, including animated or
     Glue endpoints. Set extend_outline=True to extrapolate beyond the previous
-    UV boundary. Preview or apply the result to a Draft based on the same source.
+    UV boundary. With spine_compatible=True, edges and full cover enclosed
+    alpha holes without modifying the texture. Separate islands are allowed.
+    Interior preserves the existing contours and rejects holes in this mode.
+    Preview or apply the result to a Draft based on the same source.
     """
+    if spine_compatible:
+        settings = {**settings, "spine_compatible": True}
+
     def steps() -> Generator[Callable[[], Any], Any, v.CommandRemesh]:
         asset_id, start = yield from _psd_layer_source(session, mesh_id, source)
         pixels: zipzi.Blob = yield partial(session.image_blob, asset_id, source=source)
         try:
             width, height = pixels.info["width"], pixels.info["height"]
-            if stage != "interior":
-                alpha = (yield partial(read_all, pixels))[3::4]
+            alpha = b"" if stage == "interior" else (yield partial(read_all, pixels))[3::4]
         finally:
             if not isinstance(sys.exception(), GeneratorExit):
                 yield pixels.close
@@ -262,7 +305,7 @@ def psd_layer_remesh(
             mesh, = page.records(v.Mesh)
             contour = v.MeshGeometry(
                 vertex_ids=mesh.vertex_ids, triangles=mesh.triangles, meshing=mesh.meshing, uvs=mesh.uvs,
-                positions=tuple(v.Vec2(x=uv.x * width, y=uv.y * height) for uv in mesh.uvs),
+                positions=tuple(v.Vec2(x=uv.x * width, y=(1.0 - uv.y) * height) for uv in mesh.uvs),
             )
             filled = yield partial(session.runtime.generate_mesh, width, height, stage=stage,
                                    geometry=contour, settings=settings)
@@ -378,7 +421,7 @@ def create_scene(session: zipzi.Session) -> tuple[str, str, str]:
     geometry = v.MeshGeometry(
         vertex_ids=(0, 1, 2),
         positions=points,
-        uvs=points,
+        uvs=tuple(v.Vec2(x=p.x, y=1.0 - p.y) for p in points),
         triangles=((0, 1, 2),),
     )
     with session.runtime.blob(4) as upload:
@@ -407,6 +450,57 @@ def create_scene(session: zipzi.Session) -> tuple[str, str, str]:
             )
             draft.replace_image_blob(asset, upload, width=1, height=1)
     return parameter, mesh, asset
+
+
+def inspect_switches(model: zipzi.animation.Model) -> tuple[tuple[str, str, str, float, zipzi.animation.SlotPose], ...]:
+    """List direct slot switches. Check inspect_sequences separately for image changes."""
+    rows: list[tuple[str, str, str, float, zipzi.animation.SlotPose]] = []
+    slots = model.slots
+    for motion in model.describe().motions:
+        for track in motion.tracks.filter(kind=v.MotionTrackKind.ATTACHMENT):
+            if track.target_id is None:
+                raise ValueError(f"Missing slot for attachment track {track.id}")
+            slot = slots.by_id(track.target_id)
+            times = tuple(k.frame for k in track.keys)
+            if times:
+                for frame in motion.at(times).sample(slots=[slot], parameters=()):
+                    rows.append((motion.id, track.id, slot.id, frame.stamp.frame, frame.slots[slot.id]))
+    return tuple(rows)
+
+
+def inspect_sequences(
+    model: zipzi.animation.Model,
+) -> tuple[tuple[zipzi.animation.Motion, zipzi.animation.Track, zipzi.animation.Mesh], ...]:
+    """Find direct image tracks and their source meshes without fetching geometry.
+
+    Inspect motion.calls and model.applications separately for reused outputs.
+    """
+    meshes = model.meshes
+    rows: list[tuple[zipzi.animation.Motion, zipzi.animation.Track, zipzi.animation.Mesh]] = []
+    for motion in model.motions:
+        for track in motion.tracks.filter(kind=v.MotionTrackKind.SEQUENCE):
+            if track.target_id is None:
+                raise ValueError(f"Missing mesh for sequence track {track.id}")
+            rows.append((motion, track, meshes.by_id(track.target_id)))
+    return tuple(rows)
+
+
+def compare_motion(before: zipzi.animation.Motion, after: zipzi.animation.Motion,
+                   frames: tuple[float, ...]) -> zipzi.animation.Difference | None:
+    """Compare pose data including sequence states on hosts that return them.
+
+    Includes unselected sequence members. Compare rendered pixels separately
+    for UV edits or changes to image content under the same asset ID.
+    """
+    left = before.at(frames).sample(bones=None, drawables=True)
+    right = after.at(frames).sample(bones=None, drawables=True)
+    for a, b in zip(left, right, strict=True):
+        fields = ["bones", "slots", "drawables"]
+        if a.sequences or b.sequences:
+            fields.append("sequences")
+        if difference := a.compare(b, fields=fields):
+            return difference
+    return None
 
 
 def list_parameters(
@@ -457,13 +551,19 @@ def create_linear_motion(session: zipzi.Session, parameter_id: str) -> str:
     Clip and track fades are zero so the curve is visible without blending.
     """
     clip_id, track_id, first_key, last_key = (str(uuid4()) for _ in range(4))
-    track = v.MotionTrack(
+    track = v.TrackData(
         id=track_id,
-        target=v.MotionTrackTargetParameter(parameter_id=parameter_id),
-        initial=v.MotionKey(id=first_key, time=0, value=-20),
-        segments=(
-            v.MotionSegment(end=v.MotionKey(id=last_key, time=1, value=20),
-                            curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff()),
+        binding=v.TrackBindingProperty(
+            key=v.PropertyKeyParameter(parameter=parameter_id),
+            contribution=v.Contribution.ABSOLUTE,
+        ),
+        content=v.TrackContentNumeric(
+            before_first=v.BeforeFirst.EVALUATE,
+            initial=v.MotionKey(id=first_key, time=0, value=-20),
+            segments=(
+                v.MotionSegment(end=v.MotionKey(id=last_key, time=1, value=20),
+                                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff()),
+            ),
         ),
         fade_in=0,
         fade_out=0,
@@ -507,7 +607,7 @@ def edit_bone_bezier(
         track_ids: list[str] = []
         offset = 0
         while True:
-            tracks = v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.SCALAR, offset=offset, limit=64)
+            tracks = v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.NUMERIC, offset=offset, limit=64)
             page: zipzi.Snapshot[r.Collection] = yield partial(query, tracks)
             track_ids.extend(
                 track.id for track in page.records(v.MotionTrackSummary)
@@ -571,6 +671,15 @@ def _sample(session: zipzi.Session, request: v.SampleRequest, source: v.QuerySou
         return result
 
     return _run_steps(steps())
+
+
+def sample_parameters(
+    session: zipzi.Session, values: tuple[Mapping[str, float], ...], *,
+    source: v.QuerySource | None = None,
+) -> Mapping[str, Any]:
+    """Solve Character inputs by parameter ID without starting a motion player."""
+    request = v.SampleRequest(input=v.SampleInputParameters(values=values))
+    return _sample(session, request, source)
 
 
 def sample_clip_frames(
@@ -641,27 +750,6 @@ def render_clip(
         return (yield from finish(job))
 
     return _run_steps(steps())
-
-
-def observation_packets(payload: bytes) -> tuple[tuple[Mapping[str, Any], bytes], ...]:
-    """Decode observation headers and PNGs; reject incomplete or trailing packets."""
-    packets: list[tuple[Mapping[str, Any], bytes]] = []
-    offset = 0
-    while offset < len(payload):
-        if len(payload) - offset < 4:
-            raise ValueError("Incomplete observation header length")
-        (header_length,) = struct.unpack_from(">I", payload, offset)
-        offset += 4
-        end = offset + header_length
-        if end > len(payload):
-            raise ValueError("Incomplete observation header")
-        header = json.loads(payload[offset:end])
-        size = header["png_bytes"]
-        if type(size) is not int or size < 0 or end + size > len(payload):
-            raise ValueError("Invalid observation PNG length")
-        packets.append((header, payload[end : end + size]))
-        offset = end + size
-    return tuple(packets)
 
 
 def observe(session: zipzi.Session) -> tuple[tuple[Mapping[str, Any], bytes], ...]:

@@ -1,6 +1,5 @@
 use crate::evaluation::EvaluationModel;
-
-use zipzi_core::SceneTrackEvaluation;
+use crate::function::MixMode;
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
@@ -19,29 +18,36 @@ pub(super) fn evaluate(
         let mut enabled = p.enabled
             && prepared.part_parents[slot].is_none_or(|parent| state.enabled_parts[parent]);
         let mut order = p.draw_order;
-        if let Some(b) = doc
-            .binding_for_scene(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+        if let Some(crate::SceneSamples::Part(forms)) = doc
+            .scene_samples(id)
+            .filter(|_| state.exclusions.includes_shape(id))
         {
             let s = &state.selections[prepared.scene_selections[id]];
             enabled &= s.enabled;
             if s.enabled {
                 order = 0.0;
                 for k in 0..s.indices.len() {
-                    order += b.track.sample(s.indices[k]).draw_order * s.weights[k];
+                    order += forms[s.indices[k]].draw_order * s.weights[k];
                 }
             }
         }
-        let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
+        for change in [
+            state.scene.get(id),
+            state.motion_scene.and_then(|m| m.get(id)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            order = MixMode::Additive.apply(order, change.order, 1.);
+        }
+        let mut bs_list = prepared.deltas(doc, id).peekable();
         if bs_list.peek().is_some() {
             order = sampled_order(order) as f32;
-            for bs in bs_list {
-                if let DeltaKeyforms::Part(ref forms) = bs.keyforms {
-                    for &(kf_idx, eff_w) in
-                        state.blend_selections[prepared.blend_binding_selections[&bs.id]].as_slice()
-                    {
+            for (_, rows, slot) in bs_list {
+                if let DeltaKeyforms::Part(forms) = rows {
+                    for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                         if kf_idx < forms.len() {
-                            order += forms[kf_idx].draw_order * eff_w;
+                            order = MixMode::Additive.apply(order, forms[kf_idx].draw_order, eff_w);
                         }
                     }
                 }

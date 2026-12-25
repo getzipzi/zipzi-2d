@@ -57,16 +57,13 @@ fn rectangle_with_texture(
         )?;
         super::insert_fixture_mesh(edit, mesh.clone())?;
         if bound {
-            super::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(904),
-                    name: "Pose".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(904),
+                name: "Pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
             edit.create_binding(MeshBinding {
                 id: id(905),
                 mesh_id: mesh.id.clone(),
@@ -76,34 +73,28 @@ fn rectangle_with_texture(
                     parameter_id: id(904),
                     keys: vec![0., 1.],
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: mesh
-                            .base_positions
+                columns: vec![
+                    (mesh.base_positions.clone(), Default::default(), None),
+                    (
+                        mesh.base_positions
                             .iter()
                             .map(|p| Vec2::new(p.x + 10., p.y + 5.))
                             .collect(),
-                        ..Default::default()
-                    },
-                ],
+                        Default::default(),
+                        None,
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             })?;
-            super::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(906),
-                    name: "Blend".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    kind: ParameterKind::BlendShape,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(906),
+                name: "Blend".into(),
+                minimum: 0.,
+                maximum: 1.,
+                kind: ParameterKind::BlendShape,
+                ..Default::default()
+            })?;
             insert_blend_table(
                 edit,
                 BlendShapeKeyTable {
@@ -118,6 +109,7 @@ fn rectangle_with_texture(
             insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(908),
                     target_id: mesh.id.clone(),
                     target_kind: BlendShapeTargetKind::Mesh,

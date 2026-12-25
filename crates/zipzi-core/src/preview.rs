@@ -1,5 +1,5 @@
 //! Session-owned preview evaluation. Published frames are immutable snapshots.
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use crate::{
     evaluation::EvaluatedRigPose, state::DocumentState, DrawableFrame, FrameEvaluator,
@@ -11,6 +11,24 @@ struct FrameKey {
     generation: u64,
     inputs: crate::state::ContentId,
     preview_revision: u64,
+}
+
+/// Session-local exclusions from the character pose. An ordinary shape is a
+/// single binding even when it supplies several columns of the same table.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CharacterExclusions {
+    pub applications: HashSet<String>,
+    pub shape_targets: HashSet<String>,
+}
+
+impl CharacterExclusions {
+    pub(crate) fn includes(&self, app: &crate::function::Application) -> bool {
+        !self.applications.contains(&app.id)
+    }
+
+    pub(crate) fn includes_shape(&self, target: &str) -> bool {
+        !self.shape_targets.contains(target)
+    }
 }
 
 /// One instance per editing session. Call `reset` when replacing a document,
@@ -40,6 +58,31 @@ impl PreviewState {
         self.rig_pose.clone()
     }
 
+    /// Local, post-control grid coordinates. Never part of the authored inputs.
+    pub fn shape_slice(&self) -> &PreviewValues {
+        &self.evaluator.shape_slice
+    }
+
+    pub fn set_shape_slice(&mut self, slice: PreviewValues) {
+        if self.evaluator.shape_slice != slice {
+            self.evaluator.shape_slice = slice;
+            self.revision += 1;
+            self.invalidate();
+        }
+    }
+
+    pub fn character_exclusions(&self) -> &CharacterExclusions {
+        &self.evaluator.exclusions
+    }
+
+    pub fn set_character_exclusions(&mut self, exclusions: CharacterExclusions) {
+        if self.evaluator.exclusions != exclusions {
+            self.evaluator.exclusions = exclusions;
+            self.revision += 1;
+            self.invalidate();
+        }
+    }
+
     pub fn values(&self) -> &PreviewValues {
         &self.values
     }
@@ -60,15 +103,21 @@ impl PreviewState {
     }
 
     pub fn reset(&mut self) {
+        self.evaluator.shape_slice.clear();
+        self.evaluator.exclusions = Default::default();
         self.values.clear();
         self.revision += 1;
         self.invalidate();
     }
 
     pub fn retain_parameters(&mut self, doc: &DocumentState) {
-        let before = self.values.len();
-        self.values.retain(|id, _| doc.parameter(id).is_some());
-        if before != self.values.len() {
+        let before = self.values.len() + self.evaluator.shape_slice.len();
+        self.evaluator
+            .shape_slice
+            .retain(|id, _| doc.character_input(id).is_some());
+        self.values
+            .retain(|id, _| doc.character_input(id).is_some());
+        if before != self.values.len() + self.evaluator.shape_slice.len() {
             self.revision += 1;
             self.invalidate();
         }

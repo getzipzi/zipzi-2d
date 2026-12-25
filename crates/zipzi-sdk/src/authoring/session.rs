@@ -115,6 +115,20 @@ impl AuthoringSession {
     pub fn begin_draft(&self) -> Draft {
         Draft::new(self.version, self.current.clone())
     }
+    /// Apply one synchronous batch to a private draft and publish it as one step.
+    /// A failed batch leaves the session and its redo history untouched.
+    /// Use `begin_draft` for multiple batches, previews or deferred publication.
+    pub fn edit<T>(
+        &mut self,
+        description: impl Into<String>,
+        run: impl FnOnce(&mut Commands<'_>) -> Result<T, Status>,
+    ) -> Result<(T, Publication), Status> {
+        let mut draft = self.begin_draft();
+        let value = draft.batch(draft.source(), run)?;
+        let receipt = self.publish(draft.prepare(description)?)?;
+        Ok((value, receipt))
+    }
+
     pub fn history_state(&self) -> HistoryState {
         self.history.state()
     }

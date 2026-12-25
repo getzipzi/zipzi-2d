@@ -50,6 +50,11 @@ impl Commands<'_> {
                         doc.binding_for_mesh(id).map(|b| (&b.id, &b.axes)),
                         BindingGridTarget::Mesh(id.clone()),
                     )
+                } else if let Some(glue) = doc.glue(id) {
+                    (
+                        glue.binding.as_ref().map(|b| (&glue.id, &b.axes)),
+                        BindingGridTarget::Glue(id.clone()),
+                    )
                 } else if doc.part(id).is_some()
                     || doc.bone(id).is_some()
                     || doc.transform(id).is_some()
@@ -62,13 +67,35 @@ impl Commands<'_> {
                     return Err(error("INVALID_BINDING_TARGET", id));
                 };
                 let (owner, axis) = match existing {
+                    Some((owner, axes))
+                        if matches!(action, DeleteCurrent)
+                            && (doc.mesh(id).is_some() || doc.transform(id).is_some())
+                            && axes.iter().all(|a| a.samples.len() == 1)
+                            && axes.iter().any(|a| {
+                                a.parameter_id == parameter && a.samples[0].value == value
+                            }) =>
+                    {
+                        this.edit_binding_grid(
+                            BindingGridEdit::Delete {
+                                owner: owner.clone(),
+                            },
+                            limits,
+                            control,
+                        )?;
+                        changes += 1;
+                        continue;
+                    }
                     Some((owner, axes)) => (
                         owner.clone(),
                         axes.iter().find(|a| a.parameter_id == parameter),
                     ),
                     None if samples.is_empty() => continue,
                     None => {
-                        let owner = uuid::Uuid::new_v4().to_string();
+                        let owner = if matches!(target, BindingGridTarget::Glue(_)) {
+                            id.clone()
+                        } else {
+                            uuid::Uuid::new_v4().to_string()
+                        };
                         this.edit_binding_grid(
                             BindingGridEdit::Create {
                                 id: owner.clone(),

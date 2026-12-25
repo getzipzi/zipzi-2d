@@ -7,8 +7,8 @@ use zipzi_core::{RotationTransform, TransformData, WarpTransform};
 use serde::Serialize;
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame};
 use zipzi_core::types::{
-    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part,
-    RotationPose, SceneBinding, Transform, Vec2,
+    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose,
+    SceneBinding, Transform, Vec2,
 };
 
 use zipzi_moc3::encode_moc3;
@@ -135,50 +135,46 @@ fn build_1d_case() -> (DocumentState, Vec<Vec<f32>>) {
             parameter_id: p_id,
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        keyforms: vec![
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![-1.0],
-                positions: vec![
+        columns: vec![
+            (
+                vec![
                     Vec2::new(-40.0, 30.0),
                     Vec2::new(-40.0, -30.0),
                     Vec2::new(20.0, -30.0),
                     Vec2::new(20.0, 30.0),
                 ],
-                appearance: Appearance {
+                Appearance {
                     opacity: 0.5,
                     ..Default::default()
                 },
-                draw_order: None,
-            },
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![0.0],
-                positions: vec![
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(-30.0, 30.0),
                     Vec2::new(-30.0, -30.0),
                     Vec2::new(30.0, -30.0),
                     Vec2::new(30.0, 30.0),
                 ],
-                appearance: Appearance::default(),
-                draw_order: None,
-            },
-            MeshKeyform {
-                samples: Default::default(),
-                keys: vec![1.0],
-                positions: vec![
+                Appearance::default(),
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(-20.0, 30.0),
                     Vec2::new(-20.0, -30.0),
                     Vec2::new(40.0, -30.0),
                     Vec2::new(40.0, 30.0),
                 ],
-                appearance: Appearance {
+                Appearance {
                     opacity: 0.9,
                     ..Default::default()
                 },
-                draw_order: None,
-            },
-        ],
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect(),
     })
     .unwrap();
 
@@ -227,6 +223,7 @@ fn build_2d_case() -> (DocumentState, Vec<Vec<f32>>) {
     })
     .unwrap();
 
+    let mut cells = Vec::new();
     let mut b = MeshBinding {
         id: id(31),
         mesh_id: m_id,
@@ -244,24 +241,23 @@ fn build_2d_case() -> (DocumentState, Vec<Vec<f32>>) {
                 keys: vec![-1.0, 1.0],
             },
         ],
-        keyforms: Vec::new(),
+        columns: zipzi_core::MeshSamples::full(),
     };
 
     for &y in &[-1.0f32, 1.0] {
         for &x in &[-1.0f32, 1.0] {
-            b.keyforms.push(MeshKeyform {
-                samples: Default::default(),
-                keys: vec![x, y],
-                positions: vec![
+            cells.push((
+                vec![
                     Vec2::new(x * 10.0, 40.0 + y * 10.0),
                     Vec2::new(-30.0 + x * 10.0, -20.0 + y * 10.0),
                     Vec2::new(30.0 + x * 10.0, -20.0 + y * 10.0),
                 ],
-                appearance: Appearance::default(),
-                draw_order: None,
-            });
+                Appearance::default(),
+                None,
+            ));
         }
     }
+    b.columns = cells.into_iter().collect();
     doc.create_binding(b).unwrap();
 
     let mut samples = Vec::new();
@@ -563,7 +559,7 @@ fn export_case(
                 },
                 masks: d.masks,
                 positions: d.positions,
-                uvs: d.uvs.to_vec(),
+                uvs: d.uvs.iter().map(|p| Vec2::new(p.x, 1. - p.y)).collect(),
                 indices: d.indices.to_vec(),
                 opacity: d.opacity,
                 multiply_color: d.multiply_color,

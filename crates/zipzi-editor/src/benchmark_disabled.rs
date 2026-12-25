@@ -28,16 +28,6 @@ pub(crate) mod parameter_overlay {
     pub(crate) fn ui_span(_: &'static str) {}
 
     #[inline(always)]
-    pub(crate) fn parameter_input() -> &'static str {
-        "track"
-    }
-
-    #[inline(always)]
-    pub(crate) fn track_parameter() -> Option<&'static str> {
-        None
-    }
-
-    #[inline(always)]
     pub(crate) fn paint_edges() -> bool {
         true
     }

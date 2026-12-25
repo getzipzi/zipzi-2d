@@ -320,7 +320,7 @@ fn unavailable_or_stale_creation_preserves_redo_and_never_creates_unsupported_ty
 
 #[test]
 fn deformation_commands_expose_their_projection_and_native_destination_availability() {
-    use zipzi_editor_core::{CommandEffect, CommandId as C, EditorCommand, WorkspaceKind};
+    use zipzi_editor_core::{CommandEffect, CommandId as C, EditorCommand, LayoutTemplate};
     let mut d = Document::new_blank().unwrap();
     let part = create(&mut d, P::Organization, T::Part, &[]);
     let parent = create(
@@ -356,7 +356,8 @@ fn deformation_commands_expose_their_projection_and_native_destination_availabil
         assert!(!editor.command_available(editor.command(id)));
     }
     editor.execute(EditorCommand::Undo).unwrap();
-    editor.set_workspace(WorkspaceKind::Animation).unwrap();
+    editor.set_workspace(LayoutTemplate::Animation).unwrap();
+    editor.resume_function(editor.active_id().unwrap()).unwrap();
     for id in commands {
         assert!(!editor.command_available(editor.command(id)));
     }

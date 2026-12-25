@@ -1,6 +1,7 @@
 //! Read-only inputs to the shared evaluation algorithms.
 use crate::document::SceneProjection;
 use crate::draw_order::DrawOrderGroup;
+use crate::function::ControlDomain;
 use crate::*;
 use std::sync::Arc;
 
@@ -8,8 +9,118 @@ use std::sync::Arc;
 thread_local! {
     static INDEXED_BLEND_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+/// Only the axes are needed when interning interpolation layouts. In particular,
+/// preparing a frozen grid should never clone vertex or controller data.
+#[derive(Clone, Copy)]
+pub enum GridAxes<'a> {
+    Binding(&'a [BindingAxis]),
+    Function(&'a [crate::function::GridAxis], &'a crate::function::Call),
+}
+
+#[derive(Clone, Copy)]
+pub struct MeshRows<'a> {
+    pub id: &'a str,
+    pub axes: GridAxes<'a>,
+    pub columns: crate::function::MeshColumns<'a>,
+}
+
+impl<'a> MeshRows<'a> {
+    pub fn positions(&self, i: usize, mesh: &'a crate::Mesh) -> &'a [crate::Vec2] {
+        self.columns
+            .positions
+            .map_or(mesh.base_positions.as_slice(), |p| &p[i])
+    }
+    pub fn appearance(&self, i: usize, mesh: &crate::Mesh) -> crate::Appearance {
+        self.columns.appearance(i, mesh.appearance)
+    }
+    pub fn order(&self, i: usize) -> Option<f32> {
+        self.columns.order.and_then(|v| v[i])
+    }
+    pub fn orders(&self) -> impl Iterator<Item = Option<f32>> + 'a {
+        self.columns.order.unwrap_or_default().iter().copied()
+    }
+    pub fn samples(&self, slot: usize) -> Vec<String> {
+        match self.axes {
+            GridAxes::Binding(axes) => crate::function::GridLayout::new(axes)
+                .coordinates_at(slot)
+                .map(|(_, s)| s.id.clone())
+                .collect(),
+            GridAxes::Function(axes, _) => crate::function::GridLayout::new(axes)
+                .coordinates_at(slot)
+                .map(|(_, s)| s.id.clone())
+                .collect(),
+        }
+    }
+}
+
+impl GridAxes<'_> {
+    pub(crate) fn visit_parameters(&self, mut visit: impl FnMut(&str)) {
+        match self {
+            Self::Binding(axes) => {
+                for axis in crate::function::GridLayout::new(*axes).active() {
+                    visit(&axis.parameter_id);
+                }
+            }
+            Self::Function(axes, call) => {
+                for axis in crate::function::GridLayout::new(*axes).active() {
+                    visit(
+                        call.arguments[&axis.id]
+                            .input()
+                            .expect("projected binding input"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+pub struct DeltaRows<'a> {
+    pub target: &'a str,
+    pub table: Option<&'a str>,
+    pub mix: crate::BlendConstraintMix,
+    pub constraints: &'a [String],
+    pub rows: &'a DeltaKeyforms,
+}
+
+pub struct GlueView<'a> {
+    pub id: &'a str,
+    pub mesh_a_id: &'a SceneReference,
+    pub mesh_b_id: &'a SceneReference,
+    pub pairs: &'a [GlueVertexPair],
+    pub intensity: f32,
+    pub binding: Option<(GridAxes<'a>, &'a [GlueKeyform])>,
+}
+
+pub struct SceneLayout<'a> {
+    pub target: &'a str,
+    pub bone: bool,
+    pub axes: GridAxes<'a>,
+}
+
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
+    /// Runtime function applications belong to a published scene snapshot.
+    fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+        None
+    }
+    fn slider_motion(&self, _id: &str) -> Option<&crate::document::MotionClipView> {
+        None
+    }
+    fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+        Ok(None)
+    }
+    /// A validation view contains only direct tracks. Its missing nested
+    /// outputs can only be checked after the function graph is assembled.
+    fn rig_is_projection(&self) -> bool {
+        false
+    }
+    fn has_character_bone_calls(&self) -> bool {
+        self.character_calls().is_some_and(|model| {
+            model
+                .function_applications(crate::function::CHARACTER_INSTANCE)
+                .any(super::bones::is_bone_application)
+        })
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         None
     }
@@ -26,7 +137,8 @@ pub trait EvaluationModel {
                 .any(|member| member.timeline_source() == Some(id))
             || self.skeletal_motions().any(|motion| {
                 motion.channels.source_deforms.contains_key(id)
-                    || motion.channels.sequences.contains_key(id)
+                    || (motion.channels.sequences.contains_key(id)
+                        && self.get_mesh(id).is_none_or(|m| m.sequence.is_none()))
             })
     }
 
@@ -42,17 +154,76 @@ pub trait EvaluationModel {
                     .contains_key(member.target_id())
         })
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter>;
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain>;
     fn get_part(&self, id: &str) -> Option<&Part>;
     fn get_transform(&self, id: &str) -> Option<&Transform>;
     fn get_mesh(&self, id: &str) -> Option<&Mesh>;
     fn get_binding(&self, id: &str) -> Option<&MeshBinding>;
     fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding>;
     fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding>;
+    fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+        let binding = self.get_blend_binding(id)?;
+        Some(DeltaRows {
+            target: &binding.target_id,
+            table: (!binding.key_table_id.is_empty()).then_some(binding.key_table_id.as_str()),
+            constraints: &binding.constraint_ids,
+            mix: binding.constraint_mix,
+            rows: &binding.keyforms,
+        })
+    }
     fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable>;
     fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint>;
     fn get_glue(&self, id: &str) -> Option<&Glue>;
+    fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+        let glue = self.get_glue(id)?;
+        Some(GlueView {
+            id: &glue.id,
+            mesh_a_id: &glue.mesh_a_id,
+            mesh_b_id: &glue.mesh_b_id,
+            pairs: &glue.pairs,
+            intensity: glue.intensity,
+            binding: glue
+                .binding
+                .as_ref()
+                .map(|b| (GridAxes::Binding(&b.axes), b.keyforms.as_slice())),
+        })
+    }
     fn get_offscreen(&self, id: &str) -> Option<&Offscreen>;
+    fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+        self.get_offscreen(id).map(OffscreenView::from)
+    }
+    fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+        let binding = self.binding_for_mesh(mesh)?;
+        binding
+            .axes
+            .iter()
+            .any(|a| !a.parameter_id.is_empty())
+            .then_some(MeshRows {
+                id: &binding.id,
+                axes: GridAxes::Binding(&binding.axes),
+                columns: crate::function::MeshColumns {
+                    positions: binding.columns.positions.as_ref().map(|v| v.as_slice()),
+                    order: binding.columns.order.as_ref().map(|v| v.as_slice()),
+                    components: binding
+                        .columns
+                        .components
+                        .each_ref()
+                        .map(|c| c.as_ref().map(|v| v.as_slice())),
+                },
+            })
+    }
+    fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+        let binding = self.get_scene_binding(id)?;
+        Some(SceneLayout {
+            target: binding.target_id(),
+            bone: matches!(binding.track, SceneTrack::Bone { .. }),
+            axes: GridAxes::Binding(&binding.axes),
+        })
+    }
+    fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+        let samples = SceneSamples::from(&self.binding_for_scene(target)?.track);
+        (!samples.is_empty()).then_some(samples)
+    }
     fn asset_order(&self) -> &[String];
     fn parameter_order(&self) -> &[String];
     fn part_order(&self) -> &[String];
@@ -188,6 +359,12 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
+    fn rig_is_projection(&self) -> bool {
+        true
+    }
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
+        self.get_motion(id)
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig
     }
@@ -197,8 +374,11 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
             .values()
             .filter_map(|motion| motion.skeletal.as_ref())
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.get_parameter(id)
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(crate::state::CharacterInput::domain)
     }
     fn get_part(&self, id: &str) -> Option<&Part> {
         self.get_part(id)
@@ -289,6 +469,56 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
+        self.motion(id)
+    }
+    fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+        if self.function_program().is_some() {
+            self.function_snapshot().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+    fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+        self.function_applications(crate::function::CHARACTER_INSTANCE)
+            .next()
+            .map(|_| self)
+    }
+    fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+        let delta = self.delta_function(id)?;
+        let crate::function::Target::Delta { target_id, .. } = &delta.application.target else {
+            return None;
+        };
+        let links = delta.call.weights.as_ref()?;
+        Some(DeltaRows {
+            target: target_id,
+            table: links.table.as_deref(),
+            constraints: &links.constraints,
+            mix: links.mix,
+            rows: &delta.definition.rows,
+        })
+    }
+    fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+        self.glue_view(id)
+    }
+    fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+        let source = self.mesh_shape_for_target(mesh)?;
+        (source.definition.axes.iter().any(|a| !a.unassigned)).then_some(MeshRows {
+            id: &source.application.id,
+            axes: GridAxes::Function(&source.definition.axes, &source.call),
+            columns: source.columns(),
+        })
+    }
+    fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+        self.scene_function(id)
+            .map(crate::state::SceneFunction::layout)
+    }
+    fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+        self.scene_samples(target)
+    }
+    fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+        self.offscreen_view(id)
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.rig()
     }
@@ -308,8 +538,12 @@ impl EvaluationModel for crate::state::DocumentState {
             .map(|key| self.blend_binding(key).unwrap())
             .filter(|binding| self.blend_binding_active(binding))
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.parameter(id)
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+        self.character_input(id)
+            .and_then(|(input, _)| match &input.domain {
+                crate::function::Domain::Control(domain) => Some(domain),
+                _ => None,
+            })
     }
     fn get_part(&self, id: &str) -> Option<&Part> {
         self.part(id)
@@ -403,6 +637,18 @@ impl EvaluationModel for crate::state::DocumentState {
 // Preserve specialized lookups on the wrapped model as well as required methods.
 macro_rules! forward_evaluation_model {
     () => {
+        fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
+            self.as_ref().slider_motion(id)
+        }
+        fn ordered_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+            self.as_ref().ordered_program()
+        }
+        fn rig_is_projection(&self) -> bool {
+            self.as_ref().rig_is_projection()
+        }
+        fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+            self.as_ref().character_calls()
+        }
         fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
             self.as_ref().rig()
         }
@@ -415,8 +661,8 @@ macro_rules! forward_evaluation_model {
         ) -> impl Iterator<Item = &'a BlendShapeBinding> {
             self.as_ref().iter_active_blend_bindings_for_target(id)
         }
-        fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-            self.as_ref().get_parameter(id)
+        fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+            self.as_ref().control_domain(id)
         }
         fn get_part(&self, id: &str) -> Option<&Part> {
             self.as_ref().get_part(id)
@@ -433,6 +679,9 @@ macro_rules! forward_evaluation_model {
         fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding> {
             self.as_ref().get_scene_binding(id)
         }
+        fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+            self.as_ref().delta_rows(id)
+        }
         fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
             self.as_ref().get_blend_binding(id)
         }
@@ -442,8 +691,23 @@ macro_rules! forward_evaluation_model {
         fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
             self.as_ref().get_blend_constraint(id)
         }
+        fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+            self.as_ref().glue_view(id)
+        }
         fn get_glue(&self, id: &str) -> Option<&Glue> {
             self.as_ref().get_glue(id)
+        }
+        fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+            self.as_ref().mesh_rows(mesh)
+        }
+        fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+            self.as_ref().scene_layout(id)
+        }
+        fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+            self.as_ref().scene_samples(target)
+        }
+        fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+            self.as_ref().offscreen_view(id)
         }
         fn get_offscreen(&self, id: &str) -> Option<&Offscreen> {
             self.as_ref().get_offscreen(id)

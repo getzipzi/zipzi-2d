@@ -22,7 +22,7 @@ pub enum SkinMappingTarget {
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RigEdit {
-    /// Create a slot on a bone with one placeholder selected in setup.
+    /// Create a slot with named choices and an optional setup selection.
     CreateSlot {
         /// Stable ID to assign to the new record.
         id: String,
@@ -30,8 +30,10 @@ pub enum RigEdit {
         bone: String,
         /// Display name for this record.
         name: String,
-        /// New ID for the slot’s initial placeholder.
-        placeholder: String,
+        /// Named choices available to skins and animation.
+        placeholders: Vec<crate::skeleton::Placeholder>,
+        /// Select one of the supplied IDs, or None to start hidden.
+        setup_placeholder_id: Option<String>,
     },
     /// Add a named choice to an existing slot.
     CreatePlaceholder {
@@ -76,6 +78,16 @@ pub enum RigEdit {
         slot: String,
         /// Setup draw priority in the owning Part’s drawing group.
         value: i32,
+    },
+    /// Place a slot or independent mesh immediately before or after another
+    /// slot or independent mesh in the same setup drawing group.
+    MoveDrawing {
+        /// Slot or independent mesh ID to move.
+        id: String,
+        /// Slot or independent mesh ID used as the reference.
+        anchor: String,
+        /// True draws above the anchor, false below it.
+        after: bool,
     },
     /// Move a Slot among the setup priorities of the other slots.
     SetSlotOrder {
@@ -205,4 +217,20 @@ pub enum RigEdit {
         /// Allow removal of references. False rejects a referenced constraint.
         remove_references: bool,
     },
+}
+
+impl RigEdit {
+    /// Create a slot with one same-named, selected placeholder.
+    pub fn single_slot(id: String, bone: String, name: String, placeholder: String) -> Self {
+        Self::CreateSlot {
+            id,
+            bone,
+            placeholders: vec![crate::skeleton::Placeholder {
+                id: placeholder.clone(),
+                name: name.clone(),
+            }],
+            name,
+            setup_placeholder_id: Some(placeholder),
+        }
+    }
 }

@@ -12,7 +12,7 @@ fn apply(d: &mut Document, a: A) -> anyhow::Result<OrdinaryBindingPlan> {
 fn fixture(
     (mut d, assets): (Document, tempfile::TempDir),
 ) -> anyhow::Result<(Document, tempfile::TempDir)> {
-    d.create_parameter(zipzi_editor_core::NewParameter {
+    d.create_parameter(zipzi_editor_core::ParameterDraft {
         name: "Drive".into(),
         runtime_id: "Drive".into(),
         minimum: 0.,
@@ -63,7 +63,7 @@ fn mesh_binding_workflow_edits_stored_shape_interpolates_and_roundtrips() -> any
     d.execute_scene_content(&p)?;
     d.set_preview_parameter(&parameter, last.value)?;
     assert!(
-        matches!(d.property_scope(&mesh), zipzi_editor_core::PropertyScope::MeshKeyform { samples, .. } if samples == vec![last.id.clone()])
+        matches!(d.property_scope(&mesh), zipzi_editor_core::PropertyScope::MeshCell { samples, .. } if samples == vec![last.id.clone()])
     );
     let after = d.snapshot()?.viewport_frame.drawables.clone();
     d.set_preview_parameter(&parameter, b.axes[0].samples[0].value)?;
@@ -278,7 +278,7 @@ fn parameter_panel_shortcut_creates_extends_and_removes_an_axis_atomically() -> 
     d.set_preview_parameter(&parameter, 1.)?;
     let before_reduction = d.snapshot()?.viewport_frame.drawables.clone();
     d.edit_selected_parameter_keyforms(&parameter, ParameterKeyformAction::DeleteCurrent)?;
-    assert!(d.ordinary_binding(&mesh).unwrap().axes.is_empty());
+    assert!(d.ordinary_binding(&mesh).is_none());
     assert_eq!(before_reduction, d.snapshot()?.viewport_frame.drawables);
     d.undo()?;
     assert_eq!(d.ordinary_binding(&mesh).unwrap().axes[0].keys, vec![1.]);
@@ -339,6 +339,69 @@ fn parameter_panel_shortcut_rolls_back_every_target_when_one_is_locked() -> anyh
 }
 
 #[test]
+fn part_nearby_samples_require_an_unambiguous_stored_form() -> anyhow::Result<()> {
+    use zipzi_editor_core::PropertyScope;
+
+    let (mut d, assets) = support::sample_document_with_scene_objects()?;
+    let parameter = d.create_parameter(zipzi_editor_core::ParameterDraft {
+        minimum: 0.,
+        maximum: 1.,
+        decimal_places: 7,
+        ..Default::default()
+    })?;
+    let part = support::object(K::Part, 102);
+    let binding = apply(&mut d, A::Create(part.clone()))?.binding;
+    let axis = apply(
+        &mut d,
+        A::AddAxis {
+            binding: binding.clone(),
+            parameter: parameter.clone(),
+        },
+    )?
+    .selection;
+    let value = 0.0000005;
+    let sample = apply(&mut d, A::InsertSample { axis, value })?.selection;
+    let orders = |d: &Document| {
+        let doc = d.skeletal_document();
+        let zipzi_core::SceneTrack::Part { keyforms, .. } =
+            &doc.scene_binding(&binding.id).unwrap().track
+        else {
+            panic!("expected Part binding");
+        };
+        keyforms.iter().map(|f| f.draw_order).collect::<Vec<_>>()
+    };
+    let edit = A::PartDrawOrder {
+        binding: binding.clone(),
+        value: 12.,
+    };
+    let expected = PropertyScope::DeformerKeyform {
+        binding: binding.id.clone(),
+        samples: vec![sample.id],
+    };
+    d.set_preview_parameter(&parameter, value)?;
+    let scope = d.property_scope(&part);
+    apply(&mut d, edit.clone())?;
+    assert_eq!(orders(&d), [0., 12., 0.]);
+    assert_eq!(scope, expected);
+    d.undo()?;
+    assert_eq!(orders(&d), [0., 0., 0.]);
+    d.redo()?;
+    assert_eq!(orders(&d), [0., 12., 0.]);
+
+    let saved = d.save(&assets.path().join("nearby.zipzi"))?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.set_preview_parameter(&parameter, value)?;
+    assert_eq!(reopened.property_scope(&part), expected);
+    assert_eq!(orders(&reopened), [0., 12., 0.]);
+    let history = reopened.history_lengths();
+    reopened.set_preview_parameter(&parameter, value / 2.)?;
+    assert_eq!(reopened.property_scope(&part), PropertyScope::Interpolated);
+    assert!(reopened.plan_ordinary_binding(&edit).is_err());
+    assert_eq!(reopened.history_lengths(), history);
+    Ok(())
+}
+
+#[test]
 fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> anyhow::Result<()> {
     let (mut d, _) = fixture(support::sample_document_with_scene_objects()?)?;
     let parameter = d.parameters()[0].id.clone();
@@ -371,6 +434,7 @@ fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> a
             let base = d.skeletal_document().part(&target.id).unwrap().draw_order;
             d.select_object(target.clone())?;
             let mut editor = support::editor_from_document(d);
+            editor.open_character_axis(editor.active_id().unwrap(), &parameter)?;
             let mut nudge = editor
                 .begin_draw_order_nudge(10)?
                 .expect("editable Part keyform");
@@ -409,9 +473,11 @@ fn editor_context_rechecks_and_offscreen_coupled_delete_is_rejected() -> anyhow:
     })?;
     let mut editor = support::editor_from_document(d);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.execute_ordinary_binding(document, &p).is_err());
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute_ordinary_binding(document, &p)?;
     Ok(())
 }
@@ -425,7 +491,7 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     let b = d.ordinary_binding(&mesh).unwrap().reference;
     let base = d.selected_vertex_positions();
     for name in ["Drive2", "Drive3"] {
-        let parameter = d.create_parameter(zipzi_editor_core::NewParameter {
+        let parameter = d.create_parameter(zipzi_editor_core::ParameterDraft {
             name: name.into(),
             runtime_id: name.into(),
             minimum: 0.,
@@ -446,6 +512,10 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     control.cancel();
     assert!(capture.plan(&control).is_err());
     let mut editor = support::editor_from_document(d);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -486,5 +556,80 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     assert_eq!(editor.document().unwrap().selected_vertex_positions(), base);
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(editor.document().unwrap().history_lengths(), (history.0, 1));
+    Ok(())
+}
+
+#[test]
+fn offscreen_mapping_keeps_shared_and_neutral_slots_until_explicitly_detached() -> anyhow::Result<()>
+{
+    use zipzi_editor_core::{
+        Editor, EditorCommand, SampleAction as Change, SampleState, SamplingAction,
+    };
+    let (d, dir) = fixture(support::sample_document_with_scene_objects()?)?;
+    let axis = d.parameters()[0].id.clone();
+    let part = support::object(K::Part, 101);
+    let owner = support::object(K::Offscreen, 601);
+    let mut e = support::editor_from_document(d);
+    let doc = e.active_id().unwrap();
+    e.open_character_axis(doc, &axis)?;
+    e.execute(EditorCommand::SelectObject(part.clone()))?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let plan = |e: &Editor, action| {
+        e.document()
+            .unwrap()
+            .plan_parameter_sample(view(e).source(), &owner, action)
+    };
+    let os = |e: &Editor| {
+        e.document()
+            .unwrap()
+            .skeletal_document()
+            .offscreen(&owner.id)
+            .unwrap()
+            .clone()
+    };
+    let create = e.document().unwrap().plan_parameter_sampling(
+        view(&e).source(),
+        &[part],
+        SamplingAction::Endpoints,
+    )?;
+    e.execute_parameter_sampling(doc, &create)?;
+    assert_eq!(view(&e).shared[0].owner, owner);
+    e.locate_function_input(doc, 0.25)?;
+    assert!(plan(&e, Change::MakeLocal).is_err());
+    e.key_parameter_rows(doc, view(&e).source())?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, -1, -1]);
+    assert!(os(&e).keyforms.is_empty());
+    e.execute_parameter_sample(doc, &plan(&e, Change::MakeLocal)?)?;
+    e.execute_parameter_sample(doc, &plan(&e, Change::Opacity(0.6))?)?;
+    let stale = plan(&e, Change::Map(None))?;
+    e.locate_function_input(doc, 1.)?;
+    assert!(e.execute_parameter_sample(doc, &stale).is_err());
+    e.execute_parameter_sample(doc, &plan(&e, Change::Map(Some(0)))?)?;
+    e.locate_function_input(doc, 0.5)?;
+    e.key_parameter_rows(doc, view(&e).source())?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, 0, 0]);
+    let local = plan(&e, Change::MakeLocal)?;
+    assert!(matches!(
+        local.before,
+        SampleState::Offscreen { references: 3, .. }
+    ));
+    e.execute_parameter_sample(doc, &local)?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, 1, 0]);
+    assert_eq!(os(&e).keyforms[1], os(&e).keyforms[0]);
+    e.execute_parameter_sample(doc, &plan(&e, Change::Opacity(0.3))?)?;
+    assert_eq!(os(&e).keyforms[0].opacity, 0.6);
+    e.execute_parameter_sample(doc, &plan(&e, Change::Map(None))?)?;
+    assert_eq!(os(&e).part_keyform_indices, [-1, 0, -1, 0]);
+    e.execute(EditorCommand::Undo)?;
+    let task = e.prepare_save(doc, &dir.path().join("mapped.zipzi"), false)?;
+    let saved = e.finish_save(&mut task.run())?;
+    let reopened = Document::open(&saved.path)?;
+    let expected = os(&e);
+    assert_eq!(expected.part_keyform_indices, [-1, 0, 1, 0]);
+    assert_eq!(expected.keyforms[1].opacity, 0.3);
+    assert_eq!(
+        reopened.skeletal_document().offscreen(&owner.id),
+        Some(&expected)
+    );
     Ok(())
 }

@@ -6,15 +6,17 @@ use gpui_kit::{
     AppContext as _, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
-use zipzi_editor_core::{CommandId, PanelKind, ToolId, WorkspaceKind};
+use zipzi_editor_core::{CommandId, LayoutTemplate, PanelKind, ToolId};
 
 #[gpui_kit::test]
-fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut TestAppContext) {
+fn changing_layout_without_a_brush_does_not_create_brush_controls(cx: &mut TestAppContext) {
     let _setup = setup(cx);
+    let config = tempfile::tempdir().unwrap();
     let (window, editor) = cx.update(|cx| {
-        cx.global_mut::<crate::settings::Settings>()
-            .set_workspace(WorkspaceKind::Animation)
-            .unwrap();
+        cx.set_global(crate::settings::Settings::from_store(
+            zipzi_editor_core::ConfigStore::new(config.path()),
+            cx.keyboard_mapper().as_ref(),
+        ));
         crate::host::open_test_window(
             crate::workspace::title_bar::window_options(),
             cx,
@@ -25,8 +27,13 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         let view = editor.read(cx);
-        assert_eq!(view.editor.workspace(), WorkspaceKind::Animation);
+        assert_eq!(
+            view.editor.layout_id(),
+            zipzi_editor_core::LayoutId::BuiltIn(LayoutTemplate::Animation)
+        );
         let dock = view.dock.as_ref().unwrap();
+        assert!(dock.contains(PanelKind::FunctionEditor, cx));
+        assert!(dock.contains(PanelKind::Assets, cx));
         assert!(
             dock.viewport_surfaces()
                 .all(|surface| surface.read(cx).brush_bar_id().is_none())
@@ -34,7 +41,7 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
         let animation = dock.active_viewport().clone();
 
         editor.update(cx, |view, cx| {
-            view.switch_workspace(WorkspaceKind::Modeling, window, cx);
+            view.switch_workspace(LayoutTemplate::Modeling, window, cx);
         });
         let modeling = editor
             .read(cx)
@@ -43,11 +50,11 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
             .unwrap()
             .active_viewport()
             .clone();
-        let bar = modeling.read(cx).brush_bar_id().unwrap();
+        assert!(modeling.read(cx).brush_bar_id().is_none());
         editor.update(cx, |view, cx| {
-            view.switch_workspace(WorkspaceKind::Animation, window, cx);
+            view.switch_workspace(LayoutTemplate::Animation, window, cx);
         });
-        assert_eq!(modeling.read(cx).brush_bar_id(), Some(bar));
+        assert!(modeling.read(cx).brush_bar_id().is_none());
         assert!(animation.read(cx).brush_bar_id().is_none());
     })
     .unwrap();
@@ -59,8 +66,8 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
     use gpui_kit::{Bounds, WindowBounds, WindowOptions, size};
     use zipzi_editor_core::PanelKind;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         let area = harness.view.read(cx).dock.as_ref().unwrap().area.clone();
@@ -69,8 +76,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
-    })
-    .unwrap();
+    });
     let open = |cx: &mut gpui_kit::App| {
         crate::host::open_test_window(
             WindowOptions {
@@ -90,14 +96,14 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         let dock = second.read(cx).dock.as_ref().unwrap();
-        assert!(dock.contains(PanelKind::AnimationTimeline, cx));
+        assert!(dock.contains(PanelKind::FunctionEditor, cx));
         assert_eq!(
             dock.area.read(cx).dock_size(DockPlacement::Bottom),
             Some(px(330.))
         );
         second.update(cx, |view, cx| {
             view.dismiss_welcome(window, cx);
-            view.run_command(CommandId::AnimationTimeline, window, cx)
+            view.run_command(CommandId::FunctionEditor, window, cx)
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
@@ -107,37 +113,35 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
                 .dock
                 .as_ref()
                 .unwrap()
-                .contains(PanelKind::AnimationTimeline, cx)
+                .contains(PanelKind::FunctionEditor, cx)
         );
     })
     .unwrap();
     let (third_window, third) = cx.update(open);
     cx.update_window(third_window, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(third.read(cx).editor.workspace(), WorkspaceKind::Animation);
+        assert_eq!(third.read(cx).editor.workspace(), LayoutTemplate::Animation);
         assert!(
             !third
                 .read(cx)
                 .dock
                 .as_ref()
                 .unwrap()
-                .contains(PanelKind::AnimationTimeline, cx)
+                .contains(PanelKind::FunctionEditor, cx)
         );
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         third.update(cx, |view, cx| {
             view.dismiss_welcome(window, cx);
-            view.run_command(CommandId::AnimationTimeline, window, cx)
+            view.run_command(CommandId::FunctionEditor, window, cx)
         });
         window.render_frame(cx);
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
-    cx: &mut TestAppContext,
-) {
+fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let (document, canvas) = harness.view.read_with(cx, |view, _| {
         (
@@ -145,55 +149,57 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
             view.dock.as_ref().unwrap().active_viewport().entity_id(),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::GlueTool, window, cx)
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find("tool_select").is_some());
         assert!(window.try_find("tool_lasso").is_some());
-        assert!(window.try_find("tool_brush_select").is_none());
-        assert!(window.try_find("tool_glue").is_none());
-        assert!(window.try_find("tool_generate_mesh").is_none());
-        assert!(window.try_find("tool_hand").is_none());
-        assert!(window.try_find("animation-timeline").is_some());
-        assert!(window.try_find("AnimationMotions").is_some());
+        assert!(window.try_find("tool_brush_select").is_some());
+        assert!(window.try_find("tool_glue").is_some());
+        assert!(window.try_find("tool_manual_mesh").is_some());
+        assert!(window.try_find("draw-bone-chain").is_some());
+        assert!(window.try_find("function-editor").is_some());
+        assert!(window.try_find("workspace-assets").is_some());
         assert!(window.try_find("properties-panel").is_some());
         assert!(window.try_find("animation-open-parameters").is_none());
-        let motions = window.find("AnimationMotions").bounds();
-        assert!(window.try_find("AnimationExpressions").is_none());
+        let motions = window.find("workspace-assets").bounds();
+        assert!(window.find("workbench-assets-tools").visible());
         let info = window.find("properties-panel").bounds();
         let canvas_bounds = window.find("canvas-body").bounds();
-        let playback = window.find("animation-timeline").bounds();
+        let playback = window.find("function-editor").bounds();
         assert!(motions.right() <= playback.left());
         assert!(canvas_bounds.bottom() <= motions.top());
         assert!(playback.right() >= info.right());
         assert!(info.bottom() <= playback.top());
         assert!(canvas_bounds.bottom() <= playback.top());
-        assert!(window.find("AnimationMotions").visible());
+        assert!(window.find("workspace-assets").visible());
         assert!(playback.left() + px(40.) < canvas_bounds.left());
         assert!(info.left() >= canvas_bounds.right());
         assert!(info.size.width <= px(308.));
-        let deformer = window.find("deformer-tree-panel").bounds();
+        let bones = window.find("bone-tree-panel").bounds();
         let parameters = window.find("parameters-panel").bounds();
-        assert_eq!(deformer.left(), parameters.left());
-        assert_eq!(deformer.right(), parameters.right());
-        assert!(deformer.bottom() <= parameters.top());
-        assert!(parameters.right() <= canvas_bounds.left());
-        let timeline_header = window.find("timeline-header").bounds();
+        assert!(bones.right() <= canvas_bounds.left());
+        assert_eq!(info.left(), parameters.left());
+        assert_eq!(info.right(), parameters.right());
+        assert!(info.bottom() <= parameters.top());
+        assert!(parameters.left() >= canvas_bounds.right());
         let collapse = window.find("dock-toggle-Bottom").bounds();
-        assert!(timeline_header.right() <= collapse.left());
+        let tabs = window.find("function-tabs").bounds();
+        assert!(tabs.right() <= collapse.left());
+        assert!(tabs.bottom() <= playback.top());
         assert!((playback.right() - collapse.right()).abs() < px(10.));
         window.click("dock-toggle-Bottom", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         let dock = window.find("editor-bottom-dock").bounds();
         let expand = window.find("dock-toggle-Bottom").bounds();
         assert!((dock.right() - expand.right()).abs() < px(10.));
         window.click("dock-toggle-Bottom", cx);
         window.render_frame(cx);
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
         harness.view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
@@ -204,7 +210,7 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
             assert!(dock.area.read(cx).layout(DockPlacement::Right).is_none());
         });
         harness.view.read_with(cx, |view, _| {
-            assert_eq!(view.editor.workspace(), WorkspaceKind::Animation);
+            assert_eq!(view.editor.workspace(), LayoutTemplate::Animation);
             assert_eq!(view.editor.active_id(), document);
             assert_eq!(view.editor.document_count(), 1);
             assert_ne!(
@@ -214,14 +220,14 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
             assert!(view.modeling_frame().is_none());
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         });
-        window.click("animation-play-pause", cx);
+        assert!(window.try_find("animation-play-pause").is_none());
         window.press("space", cx);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         assert!(window.try_find("tool_select").is_some());
         harness.view.read_with(cx, |view, _| {
-            assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(view.editor.workspace(), LayoutTemplate::Modeling);
             assert_eq!(view.editor.active_id(), document);
             assert_eq!(view.editor.active_tool(), ToolId::Glue);
             assert_eq!(
@@ -231,74 +237,62 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
             assert!(!view.editor.document().unwrap().modified());
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn project_select_restores_mode_tools_and_layout(cx: &mut TestAppContext) {
+fn project_select_restores_tools_without_replacing_the_window_layout(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    let second = cx
-        .update_window(harness.window, |_, window, cx| {
-            let first = harness.view.read(cx).editor.active_id().unwrap();
-            harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::GlueTool, window, cx)
-            });
-            harness
-                .view
-                .update(cx, |view, cx| view.run_command(CommandId::New, window, cx));
-            let second = harness.view.read(cx).editor.active_id().unwrap();
-            assert_ne!(first, second);
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.click("project-select", cx);
-            window.click(format!("project-select-{first:?}"), cx);
-            window.render_frame(cx);
-            harness.view.read_with(cx, |view, _| {
-                assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
-                assert_eq!(view.editor.active_tool(), ToolId::Glue);
-            });
-            assert!(window.try_find("tool_glue").is_some());
-            assert!(window.try_find("tool_select").is_some());
-            assert!(window.try_find("animation-timeline").is_none());
-            second
-        })
-        .unwrap();
+    let second = harness.in_window(cx, |window, cx| {
+        let first = harness.editor(cx).active_id().unwrap();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::GlueTool, window, cx)
+        });
+        harness
+            .view
+            .update(cx, |view, cx| view.run_command(CommandId::New, window, cx));
+        let second = harness.editor(cx).active_id().unwrap();
+        assert_ne!(first, second);
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click("project-select", cx);
+        window.click(format!("project-select-{first:?}"), cx);
+        window.render_frame(cx);
+        harness.view.read_with(cx, |view, _| {
+            assert_eq!(view.editor.workspace(), LayoutTemplate::Animation);
+            assert_eq!(view.editor.active_tool(), ToolId::Glue);
+        });
+        assert!(window.try_find("tool_glue").is_some());
+        assert!(window.try_find("tool_select").is_some());
+        assert!(window.try_find("function-editor").is_some());
+        second
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        let first = harness.view.read(cx).editor.active_id().unwrap();
+    harness.in_window(cx, |window, cx| {
+        let first = harness.editor(cx).active_id().unwrap();
         window.click("project-select", cx);
         window.click(format!("project-select-{second:?}"), cx);
         window.render_frame(cx);
-        assert_eq!(
-            harness.view.read(cx).editor.workspace(),
-            WorkspaceKind::Animation
-        );
-        assert!(window.try_find("AnimationMotions").is_some());
-        assert!(window.try_find("animation-timeline").is_some());
+        assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Animation);
+        assert!(window.try_find("workspace-assets").is_some());
+        assert!(window.try_find("function-editor").is_some());
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::Close, window, cx)
         });
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.active_id(), Some(first));
-        assert_eq!(
-            harness.view.read(cx).editor.workspace(),
-            WorkspaceKind::Modeling
-        );
+        assert_eq!(harness.editor(cx).active_id(), Some(first));
+        assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Animation);
         assert!(window.try_find("tool_glue").is_some());
         assert!(window.try_find("tool_select").is_some());
-        assert!(window.try_find("animation-timeline").is_none());
-    })
-    .unwrap();
+        assert!(window.try_find("function-editor").is_some());
+    });
 }
 
 #[gpui_kit::test]
-fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeling(
-    cx: &mut TestAppContext,
-) {
+fn middle_button_trackpad_and_hand_tool_pan_both_layouts_in_setup(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
-        cx.update_window(harness.window, |_, window, cx| {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
+        harness.in_window(cx, |window, cx| {
             harness
                 .view
                 .update(cx, |view, cx| view.switch_workspace(workspace, window, cx));
@@ -350,7 +344,7 @@ fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeli
                 x: initial_pan.x + 50.,
                 y: initial_pan.y + 15.,
             };
-            assert_eq!(harness.view.read(cx).editor.view().pan, navigated);
+            assert_eq!(harness.editor(cx).view().pan, navigated);
             window.hover("canvas-body", cx);
             window.press("h", cx);
             window.render_frame(cx);
@@ -359,20 +353,15 @@ fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeli
             harness.view.read_with(cx, |view, _| {
                 assert_eq!(
                     view.editor.view().pan,
-                    if workspace == WorkspaceKind::Modeling {
-                        zipzi_editor_core::ViewportPoint {
-                            x: navigated.x + 12.,
-                            y: navigated.y + 8.,
-                        }
-                    } else {
-                        navigated
+                    zipzi_editor_core::ViewportPoint {
+                        x: navigated.x + 12.,
+                        y: navigated.y + 8.
                     }
                 );
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
                 assert!(!view.editor.document().unwrap().modified());
             });
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -382,7 +371,7 @@ fn old_pan_and_wheel_callbacks_cannot_continue_after_switching(cx: &mut TestAppC
     let initial_zoom = harness
         .view
         .read_with(cx, |view, _| view.editor.view().zoom);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let from = window.find("canvas-body").bounds().center();
         window.dispatch_event(
             ScrollEvent {
@@ -399,7 +388,7 @@ fn old_pan_and_wheel_callbacks_cannot_continue_after_switching(cx: &mut TestAppC
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.view().zoom, initial_zoom);
+        assert_eq!(harness.editor(cx).view().zoom, initial_zoom);
         let from = window.find("canvas-body").bounds().center();
         window.dispatch_event(
             MouseDownEvent {
@@ -417,7 +406,7 @@ fn old_pan_and_wheel_callbacks_cannot_continue_after_switching(cx: &mut TestAppC
             view.run_command(CommandId::AnimationWorkspace, window, cx)
         });
         window.render_frame(cx);
-        let initial_pan = harness.view.read(cx).editor.view().pan;
+        let initial_pan = harness.editor(cx).view().pan;
         window.dispatch_event(
             MouseMoveEvent {
                 position: from + point(px(100.), px(20.)),
@@ -427,13 +416,14 @@ fn old_pan_and_wheel_callbacks_cannot_continue_after_switching(cx: &mut TestAppC
             .to_platform_input(),
             cx,
         );
-        assert_eq!(harness.view.read(cx).editor.view().pan, initial_pan);
-    })
-    .unwrap();
+        assert_eq!(harness.editor(cx).view().pan, initial_pan);
+    });
 }
 
 #[gpui_kit::test]
-fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut TestAppContext) {
+fn resetting_the_default_layout_keeps_other_docks_and_rejects_stale_measurements(
+    cx: &mut TestAppContext,
+) {
     let harness = setup(cx);
     let store = harness.view.read_with(cx, |_, cx| {
         cx.global::<crate::settings::Settings>().store.clone()
@@ -441,7 +431,7 @@ fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut Tes
     let mesh = harness.view.read_with(cx, |view, _| {
         PanelId::from(view.dock.as_ref().unwrap().part_tree.entity_id())
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.simulate_next_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PartsTree, window, cx)
@@ -459,11 +449,11 @@ fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut Tes
                 .panel(mesh)
                 .is_none()
         );
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        harness.view.update(cx, |view, cx| {
-            view.run_command(CommandId::ResetLayout, window, cx)
-        });
+        harness
+            .view
+            .update(cx, |view, cx| view.reset_layout(window, cx));
         // Switch before the reset's measurement callback. It must not write
         // the Modeling layout into the Animation config (or vice versa).
         harness.view.update(cx, |view, cx| {
@@ -479,32 +469,31 @@ fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut Tes
                     .area
                     .read(cx)
                     .panel(mesh)
-                    .is_some()
+                    .is_none()
             );
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         harness.view.read_with(cx, |view, cx| {
             let area = view.dock.as_ref().unwrap().area.read(cx);
             assert!(area.layout(DockPlacement::Left).is_none());
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Animation).unwrap();
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Animation).unwrap();
         });
-    })
-    .unwrap();
+    });
     let modeling = store
-        .read::<LayoutConfig>("layout-modeling.json")
+        .read::<LayoutConfig>("layout-function-modeling.json")
         .unwrap()
         .unwrap();
     let animation = store
-        .read::<LayoutConfig>("layout-animation.json")
+        .read::<LayoutConfig>("layout-function-animation.json")
         .unwrap()
         .unwrap();
-    assert_eq!(modeling.workspace, WorkspaceKind::Modeling);
-    assert_eq!(animation.workspace, WorkspaceKind::Animation);
-    crate::docking::validate_layout(&modeling.layout, WorkspaceKind::Modeling).unwrap();
-    crate::docking::validate_layout(&animation.layout, WorkspaceKind::Animation).unwrap();
+    assert_eq!(modeling.id.template(), LayoutTemplate::Modeling);
+    assert_eq!(animation.id.template(), LayoutTemplate::Animation);
+    crate::docking::validate_layout(&modeling.layout, LayoutTemplate::Modeling).unwrap();
+    crate::docking::validate_layout(&animation.layout, LayoutTemplate::Animation).unwrap();
     assert_ne!(modeling.layout, animation.layout);
     assert!(!store.root().join("layout.json").exists());
 }
@@ -515,23 +504,29 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
     let store = harness.view.read_with(cx, |_, cx| {
         cx.global::<crate::settings::Settings>().store.clone()
     });
-    std::fs::write(store.root().join("layout-animation.json"), "{").unwrap();
+    std::fs::write(store.root().join("layout-function-animation.json"), "{").unwrap();
     // The retired layout is ignored, even when malformed.
     std::fs::write(store.root().join("layout.json"), "{").unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.simulate_next_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PartsTree, window, cx)
         });
         window.render_frame(cx);
-        window.click("workspace-animation", cx);
+        window.click("edit-function", cx);
+        window.render_frame(cx);
+        let target = harness.editor(cx).edit_target();
+        assert_eq!(target, zipzi_editor_core::EditTarget::ChooseFunction);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         assert!(harness.view.read(cx).feedback.error.is_some());
-        assert!(window.try_find("animation-timeline").is_some());
-        window.click("workspace-modeling", cx);
+        assert_eq!(harness.editor(cx).edit_target(), target);
+        assert!(window.try_find("function-editor").is_some());
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         harness.view.read_with(cx, |view, cx| {
+            assert_eq!(view.editor.edit_target(), target);
             let dock = view.dock.as_ref().unwrap();
             assert!(
                 dock.area
@@ -540,8 +535,7 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
                     .is_none()
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -550,27 +544,25 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
 ) {
     use gpui_kit::{Bounds, WindowBounds, WindowOptions, size};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.simulate_next_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PartsTree, window, cx)
         });
         window.render_frame(cx);
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
-            view.dock.as_ref().unwrap().show(
-                zipzi_editor_core::PanelKind::AnimationPhysics,
-                None,
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
                 window,
                 cx,
             );
-            view.run_command(CommandId::Expressions, window, cx);
+            view.run_command(CommandId::Assets, window, cx);
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
-    })
-    .unwrap();
+    });
     let (window, view) = cx.update(|cx| {
         crate::host::open_test_window(
             WindowOptions {
@@ -587,38 +579,41 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).editor.workspace(), WorkspaceKind::Animation);
+        assert_eq!(view.read(cx).editor.workspace(), LayoutTemplate::Animation);
         view.update(cx, |view, cx| view.dismiss_welcome(window, cx));
         view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let area = dock.area.read(cx);
+            assert!(area.panel(PanelId::from(dock.assets.entity_id())).is_none());
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Animation).unwrap();
             assert!(
-                area.panel(PanelId::from(
-                    dock.animation_inspectors[&zipzi_editor_core::PanelKind::AnimationPhysics]
-                        .entity_id()
-                ))
-                .is_some()
-            );
-            assert!(
-                area.panel(PanelId::from(dock.animation_expressions.entity_id()))
-                    .is_none()
-            );
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Animation).unwrap();
-            assert!(
-                crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Modeling).is_err()
+                crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Modeling).is_err()
             );
         });
-        for id in [
-            "workspace-modeling",
-            "workspace-animation",
-            "animation-play-pause",
-        ] {
+        let (document, _assets) = super::document_fixture::animation_document().unwrap();
+        let mut editor = zipzi_editor_core::Editor::from_document(document);
+        editor.set_workspace(LayoutTemplate::Animation).unwrap();
+        let motion = editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone();
+        editor
+            .select_motion(editor.active_id().unwrap(), motion)
+            .unwrap();
+        view.update(cx, |view, cx| {
+            view.replace_editor(editor, cx);
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        let tabs = window.find("function-tabs").bounds();
+        let play = window.find("animation-play-pause").bounds();
+        assert!(tabs.bottom() <= play.top());
+        for id in ["workspace-layout-menu", "animation-play-pause"] {
             let button = window.find(id);
             assert!(button.visible());
             assert!(button.bounds().right() <= px(640.));
             assert!(button.bounds().bottom() <= px(480.));
         }
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
@@ -635,27 +630,15 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
                     .is_some()
             );
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        view.update(cx, |view, cx| {
-            view.run_command(CommandId::ResetLayout, window, cx)
-        });
+        view.update(cx, |view, cx| view.reset_layout(window, cx));
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let area = dock.area.read(cx);
-            assert!(
-                area.panel(PanelId::from(
-                    dock.animation_inspectors[&zipzi_editor_core::PanelKind::AnimationPhysics]
-                        .entity_id()
-                ))
-                .is_some()
-            );
-            assert!(
-                area.panel(PanelId::from(dock.animation_expressions.entity_id()))
-                    .is_some()
-            );
+            assert!(area.panel(PanelId::from(dock.assets.entity_id())).is_some());
             assert!(
                 area.panel(PanelId::from(dock.properties.entity_id()))
                     .is_some()
@@ -669,8 +652,8 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
 fn modal_blocks_space_workspace_switch_and_clears_pan_capture(cx: &mut TestAppContext) {
     use gpui_kit::component::WindowExt;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let from = window.find("canvas-body").bounds().center();
         window.dispatch_event(
@@ -691,13 +674,10 @@ fn modal_blocks_space_workspace_switch_and_clears_pan_capture(cx: &mut TestAppCo
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::ModelingWorkspace, window, cx)
         });
-        assert_eq!(
-            harness.view.read(cx).editor.workspace(),
-            WorkspaceKind::Animation
-        );
+        assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Animation);
         window.close_dialog(cx);
         window.render_frame(cx);
-        let initial_pan = harness.view.read(cx).editor.view().pan;
+        let initial_pan = harness.editor(cx).view().pan;
         window.dispatch_event(
             MouseMoveEvent {
                 position: from + point(px(100.), px(20.)),
@@ -707,74 +687,41 @@ fn modal_blocks_space_workspace_switch_and_clears_pan_capture(cx: &mut TestAppCo
             .to_platform_input(),
             cx,
         );
-        assert_eq!(harness.view.read(cx).editor.view().pan, initial_pan);
-    })
-    .unwrap();
-}
-
-pub(super) fn reset_from_window_menu(
-    command: CommandId,
-    window: &mut gpui_kit::Window,
-    cx: &mut gpui_kit::App,
-) {
-    let menus = cx.get_menus().expect("application menus");
-    let menu = menus
-        .iter()
-        .find(|menu| menu.name == crate::t!("menu.window").as_ref())
-        .expect("Window menu");
-    let label = crate::t!(command.spec().label);
-    let action = menu
-        .items
-        .iter()
-        .find_map(|item| {
-            if let gpui_kit::OwnedMenuItem::Action {
-                name,
-                action,
-                disabled: false,
-                ..
-            } = item
-                && name == label.as_ref()
-            {
-                Some(action.boxed_clone())
-            } else {
-                None
-            }
-        })
-        .expect("enabled layout reset in Window menu");
-    window.dispatch_action(action, cx);
+        assert_eq!(harness.editor(cx).view().pan, initial_pan);
+    });
 }
 
 #[gpui_kit::test]
-fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppContext) {
+fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppContext) {
     use crate::docking::LayoutPreset;
     use crate::settings::Settings;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         // Initialize both workspaces before choosing a preset.
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     for (choice, preset) in [
         (CommandId::ApplySpineLayout, LayoutPreset::Spine),
         (CommandId::ApplyLive2dLayout, LayoutPreset::Live2d),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             assert!(window.try_find("workspace-layout-picker").is_none());
-            reset_from_window_menu(choice, window, cx);
-        })
-        .unwrap();
-        cx.update_window(harness.window, |_, window, cx| {
+            harness
+                .view
+                .update(cx, |view, cx| view.run_command(choice, window, cx));
+        });
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let settings = cx.global::<Settings>();
             assert_eq!(settings.layout_preset, Some(preset));
             let store = settings.store.clone();
-            for workspace in WorkspaceKind::ALL {
+            for workspace in LayoutTemplate::ALL {
                 let name = match workspace {
-                    WorkspaceKind::Animation => "layout-animation.json",
-                    WorkspaceKind::Modeling => "layout-modeling.json",
+                    LayoutTemplate::Animation => "layout-function-animation.json",
+                    LayoutTemplate::Modeling => "layout-function-modeling.json",
                 };
                 let layout = store.read::<LayoutConfig>(name).unwrap().unwrap().layout;
                 crate::docking::validate_layout(&layout, workspace).unwrap();
@@ -784,52 +731,53 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
                     "Deformers"
                 };
                 let left = &layout.center.children[0];
-                if workspace == WorkspaceKind::Modeling {
+                if workspace == LayoutTemplate::Modeling {
                     assert_eq!(left.children[0].children[0].panel_name, driver);
                     assert_eq!(left.children[1].children[0].panel_name, "PartsTree");
                 } else {
-                    let hierarchy = if preset == LayoutPreset::Live2d {
-                        assert_eq!(left.info.axis(), Some(gpui_kit::Axis::Vertical));
-                        assert_eq!(left.children[1].children[0].panel_name, "Parameters");
-                        assert_eq!(layout.center.children[2].children.len(), 1);
-                        &left.children[0]
-                    } else {
-                        left
-                    };
-                    assert_eq!(hierarchy.info.active_index(), Some(0));
-                    assert_eq!(
-                        hierarchy
-                            .children
-                            .iter()
-                            .map(|panel| panel.panel_name.as_str())
-                            .collect::<Vec<_>>(),
-                        [driver, "PartsTree", "DrawOrder"],
-                    );
+                    let right = &layout.center.children[2];
+                    assert_eq!(right.info.axis(), Some(gpui_kit::Axis::Vertical));
+                    assert_eq!(right.children.len(), 2);
+                    for (group, expected) in [
+                        (
+                            left,
+                            &["BoneTree", "Deformers", "PartsTree", "DrawOrder"][..],
+                        ),
+                        (&right.children[0], &["Properties", "Relations"]),
+                        (
+                            &right.children[1],
+                            if preset == LayoutPreset::Spine {
+                                &["Constraints", "Parameters"]
+                            } else {
+                                &["Parameters", "Constraints"]
+                            },
+                        ),
+                    ] {
+                        assert_eq!(group.info.active_index(), Some(0));
+                        assert_eq!(
+                            group
+                                .children
+                                .iter()
+                                .map(|panel| panel.panel_name.as_str())
+                                .collect::<Vec<_>>(),
+                            expected
+                        );
+                    }
                     let bottom = layout.bottom_dock.as_ref().unwrap().panel();
                     assert_eq!(bottom.info.axis(), Some(gpui_kit::Axis::Horizontal));
                     let widths = bottom.info.sizes().unwrap();
                     let window_width = window.viewport_size().width;
                     assert!((widths[0] - window_width * 0.16).abs() < px(1.));
-                    assert_eq!(
-                        bottom.children[0].children[0].panel_name,
-                        "AnimationMotions"
-                    );
-                    assert_eq!(
-                        bottom.children[1].children[0].panel_name,
-                        "AnimationTimeline"
-                    );
+                    assert_eq!(bottom.children[0].children[0].panel_name, "Assets");
+                    assert_eq!(bottom.children[1].children[0].panel_name, "FunctionEditor");
                 }
             }
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             let (area, driver, draw_order) = harness.view.read_with(cx, |view, cx| {
                 let dock = view.dock.as_ref().unwrap();
-                let (driver, kind) = if preset == LayoutPreset::Spine {
-                    (&dock.bone_tree, PanelKind::BoneTree)
-                } else {
-                    (&dock.deformer_tree, PanelKind::Deformers)
-                };
-                assert!(dock.displayed(kind, cx));
+                let driver = &dock.bone_tree;
+                assert!(dock.displayed(PanelKind::BoneTree, cx));
                 assert!(!dock.displayed(PanelKind::PartsTree, cx));
                 assert!(window.try_find("dock-fold-PartsTree").is_none());
                 assert!(window.try_find("dock-fold-Constraints").is_none());
@@ -877,7 +825,7 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
                 tree.find_panel_node(driver)
             );
 
-            window.click("workspace-modeling", cx);
+            crate::workspace::choose_layout(window, "layout-modeling", cx);
             window.render_frame(cx);
             let dock = harness.view.read(cx).dock.as_ref().unwrap();
             assert!(dock.displayed(
@@ -892,13 +840,12 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
                 Settings::from_store(store, cx.keyboard_mapper().as_ref()).layout_preset,
                 Some(preset)
             );
-        })
-        .unwrap();
+        });
     }
 }
 
 #[gpui_kit::test]
-fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut TestAppContext) {
+fn function_editor_draw_order(cx: &mut TestAppContext) {
     use super::canvas::common::present_motion;
     use zipzi_editor_core::{AnimationEvaluator, Document, ObjectKind, ObjectRef};
 
@@ -912,12 +859,12 @@ fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut Tes
     let slots: Vec<_> = rig.slots.iter().map(|slot| slot.id.clone()).collect();
     let sprite = format!("draw-order-{}", slots[0]);
     let empty = format!("draw-order-{}", slots[1]);
-    let harness = super::setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    let harness = super::setup_function_document(cx, document, tempfile::tempdir().unwrap());
     let mut evaluator = AnimationEvaluator::default();
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        let document = harness.view.read(cx).editor.active_id().unwrap();
+        let document = harness.editor(cx).active_id().unwrap();
         harness.view.update(cx, |view, cx| {
             view.editor.select_motion(document, motion.clone()).unwrap();
             view.editor.seek_animation(document, 0.25).unwrap();
@@ -985,8 +932,7 @@ fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut Tes
                 base.evaluation_layout_id()
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1007,12 +953,12 @@ fn camera_and_display_settings_follow_document_and_workspace_across_presets(
             .unwrap();
         view.editor.view()
     };
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let modeling = harness
             .view
             .update(cx, |view, _| change_view(view, 3., 36.));
         window.click("btn_transparency_grid", cx);
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert_eq!(window.find("btn_transparency_grid").checked(), Some(false));
         window.click("btn_transparency_grid", cx);
@@ -1022,26 +968,316 @@ fn camera_and_display_settings_follow_document_and_workspace_across_presets(
             animation
         });
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.view(), animation);
+        assert_eq!(harness.editor(cx).view(), animation);
         assert_eq!(window.find("btn_transparency_grid").checked(), Some(true));
 
         harness
             .view
             .update(cx, |view, cx| view.run_command(CommandId::New, window, cx));
         window.render_frame(cx);
-        assert_ne!(harness.view.read(cx).editor.active_id(), Some(first));
+        assert_ne!(harness.editor(cx).active_id(), Some(first));
         assert_eq!(window.find("btn_transparency_grid").checked(), Some(false));
-        assert_eq!(harness.view.read(cx).editor.view(), ViewState::default());
+        assert_eq!(harness.editor(cx).view(), ViewState::default());
         harness
             .view
             .update(cx, |view, cx| view.activate_document(first, window, cx));
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.view(), animation);
+        assert_eq!(harness.editor(cx).view(), animation);
         assert_eq!(window.find("btn_transparency_grid").checked(), Some(true));
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.view(), modeling);
+        assert_eq!(harness.editor(cx).view(), modeling);
         assert_eq!(window.find("btn_transparency_grid").checked(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, WindowBounds, WindowOptions, size};
+    use zipzi_editor_core::EditTarget;
+    let _setup = setup(cx);
+    let open = |cx: &mut gpui_kit::App| {
+        crate::host::open_test_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(820.), px(540.)),
+                ))),
+                ..crate::workspace::title_bar::window_options()
+            },
+            cx,
+            |w, cx| cx.new(|cx| crate::EditorView::new(w, cx)),
+        )
+        .unwrap()
+    };
+    let store = cx.update(|cx| cx.global::<crate::settings::Settings>().store.clone());
+    let mut retired_files = Vec::new();
+    for pass in 0..3 {
+        // The second window sees only retired files. Customize both defaults
+        // again, then verify that the third window restores the current files.
+        let restore = pass == 2;
+        if pass == 1 {
+            for layout in ["modeling", "animation"] {
+                let saved = store.root().join(format!("layout-function-{layout}.json"));
+                let retired = store.root().join(format!("layout-{layout}.json"));
+                retired_files.push((retired.clone(), std::fs::read(&saved).unwrap()));
+                std::fs::rename(saved, retired).unwrap();
+            }
+        }
+        let (window, view) = cx.update(open);
+        cx.update_window(window, |_, w, cx| {
+            w.activate_window();
+            view.update(cx, |v, cx| {
+                v.dismiss_welcome(w, cx);
+                v.editor.new_document().unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.simulate_next_frame(cx);
+            assert_eq!(view.read(cx).editor.workspace(), LayoutTemplate::Modeling);
+            assert_eq!(
+                view.read(cx).editor.edit_target(),
+                EditTarget::ChooseFunction
+            );
+            assert!(w.try_find("edit-choose-function").is_none());
+            for id in ["edit-setup", "edit-function"] {
+                let button = w.find(id);
+                assert!(
+                    button.visible() && button.bounds().right() <= px(820.),
+                    "{id}"
+                );
+            }
+            assert_eq!(
+                view.read(cx)
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .contains(PanelKind::FunctionEditor, cx),
+                restore
+            );
+            if !restore {
+                view.update(cx, |v, cx| v.show_panel(PanelKind::FunctionEditor, w, cx));
+                w.render_frame(cx);
+                w.simulate_next_frame(cx);
+            }
+            w.click("edit-setup", cx);
+            w.render_frame(cx);
+            assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
+            crate::workspace::choose_layout(w, "layout-default", cx);
+            w.render_frame(cx);
+            assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
+            assert_eq!(view.read(cx).editor.workspace(), LayoutTemplate::Animation);
+            assert_eq!(
+                view.read(cx)
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .contains(PanelKind::AnimationPose, cx),
+                restore
+            );
+            if !restore {
+                view.update(cx, |v, cx| v.show_panel(PanelKind::AnimationPose, w, cx));
+                w.render_frame(cx);
+                w.simulate_next_frame(cx);
+            }
+            w.click("edit-function", cx);
+            w.render_frame(cx);
+            crate::workspace::choose_layout(w, "layout-modeling", cx);
+            w.render_frame(cx);
+            w.simulate_next_frame(cx);
+            assert_eq!(
+                view.read(cx).editor.edit_target(),
+                EditTarget::ChooseFunction
+            );
+            assert_eq!(
+                view.read(cx).editor.document().unwrap().history_lengths(),
+                (0, 0)
+            );
+            assert!(view.read(cx).feedback.error.is_none());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for (file, original) in &retired_files {
+            assert_eq!(&std::fs::read(file).unwrap(), original);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
+    cx: &mut TestAppContext,
+) {
+    use crate::{settings::Settings, workspace::choose_layout};
+    use zipzi_editor_core::{EditTarget, LayoutId};
+    let h = setup(cx);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        choose_layout(w, "layout-default", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.find("function-editor").visible());
+        assert!(w.try_find("workspace-animation").is_none());
+        assert!(w.try_find("workspace-modeling").is_none());
+        w.click("dock-toggle-Bottom", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.try_find("function-editor").is_none());
+        choose_layout(w, "layout-save", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("layout-name", cx);
+        w.input("Faces", cx);
+        w.click("layout-submit", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        let named = h.editor(cx).layout_id();
+        assert!(matches!(named, LayoutId::Named { .. }));
+        assert_eq!(
+            cx.global::<Settings>().layouts.named,
+            vec![(named, "Faces".to_string())]
+        );
+        assert!(w.try_find("function-editor").is_none());
+        w.click("dock-toggle-Bottom", cx);
+        w.render_frame(cx);
+        choose_layout(w, "layout-rename", cx);
+    });
+    cx.run_until_parked();
+    let (named, store) = h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let named = h.editor(cx).layout_id();
+        w.click("layout-name", cx);
+        w.press("cmd-a", cx);
+        w.input("Default Layout", cx);
+        w.click("layout-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(cx.global::<Settings>().layouts.named[0].1, "Faces");
+        w.click("layout-name", cx);
+        w.press("cmd-a", cx);
+        w.input("Expressions", cx);
+        w.click("layout-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            cx.global::<Settings>().layouts.named[0],
+            (named, "Expressions".to_string())
+        );
+        choose_layout(w, "layout-default", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("function-editor").is_none());
+        let LayoutId::Named { id, .. } = named else {
+            unreachable!()
+        };
+        choose_layout(w, &format!("layout-{id}"), cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.find("function-editor").visible());
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.edit_target(), EditTarget::Setup);
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+        (named, cx.global::<Settings>().store.clone())
+    });
+    cx.run_until_parked();
+    let (window, view) = cx.update(|cx| {
+        cx.set_global(Settings::from_store(
+            store.clone(),
+            cx.keyboard_mapper().as_ref(),
+        ));
+        crate::host::open_test_window(
+            crate::workspace::title_bar::window_options(),
+            cx,
+            |w, cx| cx.new(|cx| crate::EditorView::new(w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.activate_window();
+        view.update(cx, |v, cx| {
+            v.dismiss_welcome(w, cx);
+            v.editor.new_document().unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert_eq!(view.read(cx).editor.layout_id(), named);
+        assert!(w.find("function-editor").visible());
+        choose_layout(w, "layout-delete", cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("layout-cancel", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).editor.layout_id(), named);
+        choose_layout(w, "layout-delete", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("layout-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).editor.layout_id(), LayoutId::default());
+        assert!(cx.global::<Settings>().layouts.named.is_empty());
+        let LayoutId::Named { id, .. } = named else {
+            unreachable!()
+        };
+        assert!(!store.root().join(format!("layout-{id}.json")).exists());
+        assert!(w.try_find("function-editor").is_none());
+        choose_layout(w, "layout-restore", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("layout-submit", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.find("function-editor").visible());
+        assert_eq!(
+            view.read(cx).editor.edit_target(),
+            EditTarget::ChooseFunction
+        );
+        assert_eq!(
+            view.read(cx).editor.document().unwrap().history_lengths(),
+            (0, 0)
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn restore_default_asks_before_leaving_modeling_and_window_menu_has_no_resets(
+    cx: &mut TestAppContext,
+) {
+    let harness = setup(cx);
+    harness.in_window(cx, |window, cx| {
+        let menus = cx.get_menus().unwrap();
+        let menu = menus.iter().find(|m| m.name == crate::t!("menu.window").as_ref()).unwrap();
+        for label in [
+            crate::t!("dock.restore_layout"),
+            crate::t!("menu.apply_live2d_layout"),
+            crate::t!("menu.apply_spine_layout"),
+        ] {
+            assert!(!menu.items.iter().any(|item| matches!(item, gpui_kit::OwnedMenuItem::Action { name, .. } if name == label.as_ref())));
+        }
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ModelingWorkspace, window, cx);
+        });
+        window.render_frame(cx);
+        crate::workspace::choose_layout(window, "layout-restore", cx);
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Modeling);
+        window.click("layout-submit", cx);
+        window.render_frame(cx);
+        assert_eq!(harness.editor(cx).workspace(), LayoutTemplate::Animation);
+        assert!(window.find("bone-tree-panel").visible());
+    });
 }

@@ -1,12 +1,13 @@
 //! Shared-form acceptance for transient animation selections.
 use super::*;
 use form::{PropertyForm, PropertyForms};
-use zipzi_editor_core::{EditorCommand, TimelineCommand, WorkspaceKind};
+use zipzi_core::function::PropertyKey as StateProperty;
+use zipzi_editor_core::{EditorCommand, LayoutTemplate, TimelineCommand};
 
 fn fixture() -> (Editor, tempfile::TempDir) {
     let (document, assets) = crate::test_fixture::animation_document().unwrap();
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation).unwrap();
+    editor.set_workspace(LayoutTemplate::Animation).unwrap();
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().animation_catalog().motions[0]
         .selection
@@ -23,7 +24,9 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
     let model = editor.document().unwrap().skeletal_document();
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
     let row = zipzi_editor_core::TimelineRowId::Channel(
-        zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.id.clone()),
+        zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+            mesh: mesh.id.clone(),
+        }),
     );
     let vertex = mesh.vertex_ids[1];
     editor.seek_timeline(document, 0.5).unwrap();
@@ -131,6 +134,57 @@ fn select_key(editor: &mut Editor) -> zipzi_editor_core::TimelineKeyRef {
 }
 
 #[test]
+fn key_inspector_links_a_curve_and_can_restore_the_previous_source() {
+    let (mut editor, _assets) = fixture();
+    let key = select_key(&mut editor);
+    let set_source = |editor: &mut Editor, source: String| {
+        let target = target(editor).unwrap();
+        let mut form = PropertyForm::default();
+        form.sync_definition(target.definition(editor), target.values(editor).unwrap());
+        form.set_value(&timeline::CURVE_SOURCE, PropertyValue::Text(source));
+        let patch = form
+            .patch(ObjectKind::Motion, timeline::CURVE_SOURCE.key)
+            .unwrap();
+        target.commit(editor, patch).unwrap();
+    };
+    let current = target(&editor).unwrap();
+    let choices = current
+        .timeline()
+        .unwrap()
+        .choices(editor.document().unwrap(), timeline::CURVE_SOURCE.key)
+        .unwrap();
+    assert_eq!(choices.len(), 2);
+    let peer = choices[1].value.clone();
+    set_source(&mut editor, peer.clone());
+    let state = |editor: &Editor| editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        state(&editor).motion_curve_peer(&key.track_id),
+        Some(peer.as_str())
+    );
+    select_key(&mut editor);
+    assert_eq!(
+        target(&editor).unwrap().values(&editor).unwrap()[&timeline::CURVE_SOURCE.key],
+        PropertyValue::Text(peer.clone())
+    );
+    let rows = timeline::details(&target(&editor).unwrap(), &editor);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row, DetailRow::Value {value, ..}
+        if value.contains("Once") && value.contains("Loop")))
+    );
+    set_source(&mut editor, choices[0].value.clone());
+    assert_eq!(state(&editor).motion_curve_peer(&key.track_id), None);
+    editor.execute(EditorCommand::Undo).unwrap();
+    assert_eq!(
+        state(&editor).motion_curve_peer(&key.track_id),
+        Some(peer.as_str())
+    );
+    editor.execute(EditorCommand::Undo).unwrap();
+    assert_eq!(state(&editor).motion_curve_peer(&key.track_id), None);
+    assert_eq!(select_key(&mut editor), key);
+}
+
+#[test]
 fn interval_form_preserves_mixed_fields_and_previews_integer_n_and_explicit_handles() {
     use zipzi_contract::{
         kernel_commands::MotionInterpolation,
@@ -176,11 +230,14 @@ fn interval_form_preserves_mixed_fields_and_previews_integer_n_and_explicit_hand
     apply(&mut editor, timeline::FRAME_STEP, PropertyValue::Double(7.)).unwrap();
     let target = target(&editor).unwrap();
     let definition = target.definition(&editor);
-    for spec in definition
-        .fields
-        .iter()
-        .filter(|f| f.binding.key != timeline::TIME.key && f.binding.key != timeline::VALUE.key)
-    {
+    for spec in definition.fields.iter().filter(|f| {
+        ![
+            timeline::TIME.key,
+            timeline::VALUE.key,
+            timeline::CURVE_SOURCE.key,
+        ]
+        .contains(&f.binding.key)
+    }) {
         assert_eq!(spec.section, Some("timeline.interval_curve"));
     }
     assert_eq!(

@@ -1,8 +1,9 @@
 use super::super::canvas::common::present_motion;
 use super::super::{document_fixture, setup_with_document};
 use gpui_kit::test::{ClickOptions, TestWindowExt};
-use gpui_kit::{AppContext as _, Focusable as _, Modifiers, TestAppContext, point, px};
+use gpui_kit::{Focusable as _, Modifiers, TestAppContext, point, px};
 use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_editor_core::{
     AnimationEvaluator, Document, ModelPoint, ObjectKind, PanelKind, TimelineChannelId,
@@ -40,6 +41,8 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
                     },
                     parent_id: None,
                     length: 48.,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: BoneLocal {
                         x: 64.,
@@ -68,85 +71,81 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
     let target = document_fixture::object(ObjectKind::Bone, 19);
     let row = format!("timeline-row-{:?}", TimelineRowId::Object(target.clone()));
     let mut evaluator = AnimationEvaluator::default();
-    let (click, mesh_click, selected) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.click(("animation-motion", 0usize), cx);
-            window.render_frame(cx);
-            let (click, mesh_click, selected) = h.view.update(cx, |view, cx| {
-                let editor = &mut view.editor;
-                let document = editor.active_id().unwrap();
-                let initial_row = editor
-                    .timeline_rows()
-                    .unwrap()
-                    .iter()
-                    .find(|row| !row.keys.is_empty())
-                    .unwrap();
-                let selected = (initial_row.id.clone(), initial_row.keys[0].clone());
-                editor.seek_timeline(document, 0.5).unwrap();
-                editor
-                    .update_timeline_view(document, |state| {
-                        state.channels.insert(selected.0.clone());
-                        state.keys.insert(selected.1.clone());
-                        state.time_range = (0.25, 0.75);
-                    })
-                    .unwrap();
-                let (_, transform, _) = present_motion(view, cx, &mut evaluator);
-                let joint = transform.to_viewport(ModelPoint { x: 64., y: 128. });
-                let mesh = transform.to_viewport(ModelPoint { x: 156., y: 138. });
-                (
-                    point(px(joint.x), px(joint.y)),
-                    point(px(mesh.x), px(mesh.y)),
-                    selected,
-                )
-            });
-            window.render_frame(cx);
-            assert!(window.try_find(row.clone()).is_none());
-            window.click_at("canvas-body", click, cx);
-            window.render_frame(cx);
-            (click, mesh_click, selected)
-        })
-        .unwrap();
+    let (click, mesh_click, selected) = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        let (click, mesh_click, selected) = h.view.update(cx, |view, cx| {
+            let editor = &mut view.editor;
+            let document = editor.active_id().unwrap();
+            let initial_row = editor
+                .timeline_rows()
+                .unwrap()
+                .iter()
+                .find(|row| !row.keys.is_empty())
+                .unwrap();
+            let selected = (initial_row.id.clone(), initial_row.keys[0].clone());
+            editor.seek_timeline(document, 0.5).unwrap();
+            editor
+                .update_timeline_view(document, |state| {
+                    state.channels.insert(selected.0.clone());
+                    state.keys.insert(selected.1.clone());
+                    state.time_range = (0.25, 0.75);
+                })
+                .unwrap();
+            let (_, transform, _) = present_motion(view, cx, &mut evaluator);
+            let joint = transform.to_viewport(ModelPoint { x: 64., y: 128. });
+            let mesh = transform.to_viewport(ModelPoint { x: 156., y: 138. });
+            (
+                point(px(joint.x), px(joint.y)),
+                point(px(mesh.x), px(mesh.y)),
+                selected,
+            )
+        });
+        window.render_frame(cx);
+        assert!(window.try_find(row.clone()).is_none());
+        window.click_at("canvas-body", click, cx);
+        window.render_frame(cx);
+        (click, mesh_click, selected)
+    });
     cx.run_until_parked();
 
-    let scroll = cx
-        .update_window(h.window, |_, window, cx| {
-            window.render_frame(cx);
-            let view = h.view.read(cx);
-            assert_eq!(
-                view.editor.workspace_selection(),
-                std::slice::from_ref(&target)
-            );
-            let state = view.editor.timeline_view().unwrap();
-            let graph = window.find("timeline-rows").bounds();
-            let located = window.find(row.clone()).bounds();
-            assert!((located.bottom() - graph.bottom()).abs() <= px(1.));
-            assert_eq!(state.channels, [selected.0].into());
-            assert_eq!(state.keys, [selected.1].into());
-            assert_eq!(state.time_range, (0.25, 0.75));
-            assert_eq!(view.editor.animation().unwrap().edit_time, 0.5);
-            assert!(
-                view.dock
-                    .as_ref()
-                    .unwrap()
-                    .active_viewport()
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window)
-            );
-            assert!(state.reveal_row.is_none());
-            assert!(state.scroll > 0.);
-            let scroll = state.scroll;
-            window.click_at("canvas-body", click, cx);
-            window.render_frame(cx);
-            scroll
-        })
-        .unwrap();
+    let scroll = h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.workspace_selection(),
+            std::slice::from_ref(&target)
+        );
+        let state = view.editor.timeline_view().unwrap();
+        let graph = window.find("timeline-rows").bounds();
+        let located = window.find(row.clone()).bounds();
+        assert!((located.bottom() - graph.bottom()).abs() <= px(1.));
+        assert_eq!(state.channels, [selected.0].into());
+        assert_eq!(state.keys, [selected.1].into());
+        assert_eq!(state.time_range, (0.25, 0.75));
+        assert_eq!(view.editor.animation().unwrap().edit_time, 0.5);
+        assert!(
+            view.dock
+                .as_ref()
+                .unwrap()
+                .active_viewport()
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        assert!(state.reveal_row.is_none());
+        assert!(state.scroll > 0.);
+        let scroll = state.scroll;
+        window.click_at("canvas-body", click, cx);
+        window.render_frame(cx);
+        scroll
+    });
     cx.run_until_parked();
 
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let editor = &mut view.editor;
             assert_eq!(editor.timeline_view().unwrap().scroll, scroll);
@@ -155,12 +154,19 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
             editor
                 .update_timeline_view(document, |state| {
                     state.search = "other bone".into();
+                })
+                .unwrap();
+            // Filtering can reset the list. Scroll after applying the search
+            // so the next assertion measures only the effect of the click.
+            editor
+                .update_timeline_view(document, |state| {
                     state.scroll = 30.;
                 })
                 .unwrap();
             view.redraw(cx);
         });
         window.render_frame(cx);
+        assert_eq!(h.editor(cx).timeline_view().unwrap().scroll, 30.);
         window.click_with_options(
             "canvas-body",
             ClickOptions::new()
@@ -179,14 +185,13 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
         assert_eq!(state.search, "other bone");
         assert_eq!(state.scroll, 30.);
         assert!(state.reveal_row.is_none());
-    })
-    .unwrap();
+    });
 
     let mesh = document_fixture::object(ObjectKind::Mesh, 902);
     let mesh_row = TimelineRowId::Object(mesh.clone());
     let mesh_element = format!("timeline-row-{mesh_row:?}");
     for from_tree in [false, true] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 let document = view.editor.active_id().unwrap();
                 view.editor
@@ -227,10 +232,9 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
                 window.click_at("canvas-body", mesh_click, cx);
             }
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let editor = &h.view.read(cx).editor;
             assert_eq!(editor.workspace_selection(), std::slice::from_ref(&mesh));
@@ -246,11 +250,10 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
             assert!(editor.timeline_view().unwrap().scroll > 0.);
             assert!(window.find(mesh_element.clone()).visible());
             assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
-        })
-        .unwrap();
+        });
     }
 
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let editor = &mut view.editor;
             let document = editor.active_id().unwrap();
@@ -263,15 +266,14 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
         assert!(window.try_find(mesh_element.clone()).is_none());
         window.click("motion-key-mesh_local_x", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find(mesh_element).visible());
         let editor = &h.view.read(cx).editor;
         let projection = editor.timeline_projection().unwrap();
-        let channel = TimelineChannelId::MeshDeform(mesh.id);
+        let channel = TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.id });
         assert!(
             window
                 .find(format!(
@@ -287,8 +289,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
         assert!((state.time_range.0..=state.time_range.1).contains(&key.time));
         assert_eq!(editor.animation().unwrap().edit_time, 0.5);
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -299,9 +300,9 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
     // The bound fixture also contains a second, overlapping mesh on top.
     let mesh = document_fixture::object(ObjectKind::Mesh, 909);
     let mut evaluator = AnimationEvaluator::default();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -331,7 +332,7 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
         let click = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
         window.simulate_mouse_move(click, cx);
         window.render_frame(cx);
-        let hover = h.view.read(cx).editor.animation_object_overlay(first);
+        let hover = h.editor(cx).animation_object_overlay(first);
         assert_eq!(
             hover.feedback.hovered_object_label.as_deref(),
             Some("Other")
@@ -351,7 +352,7 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
         assert_eq!(editor.workspace_selection(), std::slice::from_ref(&mesh));
         assert_eq!(crate::properties::target(editor).unwrap().object, mesh);
         assert!(editor.timeline_view().unwrap().keys.contains(&key));
-        window.hover("workspace-modeling", cx);
+        window.hover("window-titlebar-drag-region", cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         let selected = editor.animation_object_overlay(refreshed);
@@ -388,6 +389,5 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
             vertex.id
         );
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-    })
-    .unwrap();
+    });
 }

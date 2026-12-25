@@ -8,7 +8,8 @@ bind point by its bone, multiplies by its weight, and sums the results.
 
 ## Bind existing meshes at a reference pose
 
-Use the stable mesh and bone IDs in the same Part. Pass a native parameter map
+Use stable mesh and bone IDs. Rigid bindings and weighted influences can span
+Parts. Each mesh keeps its Part and drawing order. Pass a native parameter map
 for the modeling pose, using `{}` for document defaults. The host captures
 geometry before Glue. A clip frame or a running physics simulation cannot be
 supplied as this reference. The rigid conversion preserves this pose to the
@@ -43,7 +44,7 @@ parent to child. Weights vary with projected arc length along the chain.
 from full root weight within the given radius of the first joint. Applying
 this mode to an existing binding recalculates the weights.
 
-To synchronize overlapping artwork in the same Part, pass
+To synchronize overlapping artwork across or within Parts, pass
 `MeshBindingEditTransferWeights(source_mesh=base_mesh, vertices=vertex_ids)`
 as the edit in `CommandEditMeshBinding(mesh=overlay, edit=..., parameter_values=reference)`.
 At each selected target vertex, the command samples the source triangle's weights
@@ -99,7 +100,7 @@ The slot mapping attached the initially unbound sleeve to the upper arm. Clear
 that geometry parent when applying weights. The upper arm has an identity setup
 transform here, so the existing base positions are already in model space.
 On a transformed parent, convert the geometry into model space before binding.
-All influence bones must belong to the mesh's Part.
+The Slot and its mesh share a Part. Influence bones can come from any Part.
 
 <!-- example: weight-sleeve -->
 ```python

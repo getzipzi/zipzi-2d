@@ -9,8 +9,8 @@ use zipzi_core::state::DocumentState;
 use zipzi_core::{RotationTransform, TransformData, WarpTransform};
 
 use zipzi_core::{
-    BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, MeshKeyform, Parameter,
-    Part, RotationPose, SceneBinding, Transform, Vec2, VertexId,
+    BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, Parameter, Part,
+    RotationPose, SceneBinding, Transform, Vec2, VertexId,
 };
 
 fn make_id(kind: u32, n: u32) -> String {
@@ -220,6 +220,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
 
         doc.create_mesh(mesh.clone()).unwrap();
 
+        let mut cells = Vec::new();
         let mut mb = MeshBinding {
             id: make_id(0x0008, m + 1),
             mesh_id: mesh_id.clone(),
@@ -229,20 +230,17 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
                 parameter_id: out_params[1].clone(),
                 keys: vec![-1.0, 0.0, 1.0],
             }],
-            keyforms: Vec::new(),
+            columns: zipzi_core::MeshSamples::full(),
         };
         for key in [-1.0f32, 0.0, 1.0] {
-            let mut mkf = MeshKeyform {
-                keys: vec![key],
-                positions: mesh.base_positions.clone(),
-                ..Default::default()
-            };
-            for (vi, p) in mkf.positions.iter_mut().enumerate() {
+            let mut mkf = (mesh.base_positions.clone(), Default::default(), None);
+            for (vi, p) in mkf.0.iter_mut().enumerate() {
                 p.x += key * 10.0 * ((vi % 4) as f32 / 3.0);
                 p.y += key * 5.0;
             }
-            mb.keyforms.push(mkf);
+            cells.push(mkf);
         }
+        mb.columns = cells.into_iter().collect();
         doc.create_binding(mb).unwrap();
     }
 

@@ -1,75 +1,67 @@
 //! Framework-compatible fixed-step physics state for detached previews.
-mod solver;
 
-use crate::parameter_values::set_value;
-use crate::AnimationError;
-use solver::write_output;
+mod stage;
+pub(crate) use stage::PhysicsStage;
+pub use stage::{CallState, StateAddress};
+
+use crate::{diagnostics::AnimationIssue, AnimationError};
+
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_core::state::{DocumentState, PhysicsProjection};
 
-#[derive(Clone, Copy, Default)]
-struct Vector {
-    x: f32,
-    y: f32,
-}
-impl Vector {
-    fn add(self, rhs: Self) -> Self {
-        Self {
-            x: self.x + rhs.x,
-            y: self.y + rhs.y,
-        }
-    }
-    fn sub(self, rhs: Self) -> Self {
-        Self {
-            x: self.x - rhs.x,
-            y: self.y - rhs.y,
-        }
-    }
-    fn mul(self, scalar: f32) -> Self {
-        Self {
-            x: self.x * scalar,
-            y: self.y * scalar,
-        }
-    }
-    fn normalized(self) -> Self {
-        let length = (self.x * self.x + self.y * self.y).sqrt();
-        if length == 0.0 {
-            Self::default()
-        } else {
-            self.mul(1.0 / length)
-        }
+use zipzi_eval::particles::{Observer, Source, System};
+struct Read<'a>(&'a DocumentState);
+impl Source for Read<'_> {
+    fn parameter(&self, id: &str) -> Option<&zipzi_core::Parameter> {
+        self.0.parameter(id)
     }
 }
-
-#[derive(Clone, Copy, Default)]
-struct Particle {
-    position: Vector,
-    last_position: Vector,
-    velocity: Vector,
-    last_gravity: Vector,
+struct Trace<'a> {
+    trace: Option<&'a mut crate::FunctionTrace>,
+    projection: &'a PhysicsProjection,
 }
-
-#[derive(Clone)]
-struct RigState {
-    particles: Vec<Particle>,
-    input_angle: f32,
-    current: Vec<f32>,
-    previous: Vec<f32>,
-    inputs: Vec<f32>,
-    outputs: Vec<Option<PhysicsOutputSnapshot>>,
+impl Observer for Trace<'_> {
+    fn input(&mut self, group: usize, index: usize, substep: u32, value: f32, weight: f32) {
+        if let Some(t) = &mut self.trace {
+            let slots = &self.projection.groups[group];
+            t.write(
+                zipzi_core::function::SourceKind::PhysicsInput,
+                &slots.group_id,
+                &slots.inputs.runtime_to_native[index],
+                crate::Contribution {
+                    substep: Some(substep),
+                    value: Some(value),
+                    weight: Some(weight),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    fn output(
+        &mut self,
+        group: usize,
+        index: usize,
+        substep: Option<u32>,
+        weight: f32,
+        result: &PhysicsOutputSnapshot,
+    ) {
+        if let Some(t) = &mut self.trace {
+            t.physics_output(
+                &self.projection.groups[group],
+                index,
+                substep,
+                weight,
+                result,
+            );
+        }
+    }
 }
-
 pub use zipzi_contract::animation::{PhysicsOutputSnapshot, PhysicsRigSnapshot};
 
 #[derive(Clone)]
 pub(crate) struct PhysicsRuntime {
     projection: Option<Arc<PhysicsProjection>>,
-    solved: bool,
-    remaining: f32,
-    initialized_inputs: bool,
-    parameter_cache: BTreeMap<String, f32>,
-    input_cache: BTreeMap<String, f32>,
-    rigs: Vec<RigState>,
+    solver: System,
 }
 
 /// Detached Physics-only state for rig editing and reference traces.
@@ -77,7 +69,7 @@ pub struct PhysicsPreview {
     document: DocumentState,
     state: PhysicsRuntime,
     parameters: BTreeMap<String, f32>,
-    diagnostics: Vec<String>,
+    diagnostics: Vec<AnimationIssue>,
 }
 
 impl PhysicsPreview {
@@ -104,8 +96,8 @@ impl PhysicsPreview {
     pub fn parameters(&self) -> &BTreeMap<String, f32> {
         &self.parameters
     }
-    /// Borrow coverage messages from the last advance; reset clears them.
-    pub fn diagnostics(&self) -> &[String] {
+    /// Borrow issues from the last advance; reset clears them.
+    pub fn diagnostics(&self) -> &[AnimationIssue] {
         &self.diagnostics
     }
     /// Return the immutable content captured by this preview.
@@ -141,6 +133,7 @@ impl PhysicsPreview {
             &mut self.parameters,
             dt,
             &mut self.diagnostics,
+            None,
         );
         Ok(&self.parameters)
     }
@@ -176,10 +169,11 @@ impl PhysicsRuntime {
     pub(crate) fn heap_bytes(&self) -> usize {
         use crate::seek_cache::{map_bytes, vec_bytes};
         self.projection.as_ref().map_or(0, |p| p.estimated_bytes())
-            + map_bytes(&self.parameter_cache)
-            + map_bytes(&self.input_cache)
-            + vec_bytes(&self.rigs)
+            + map_bytes(&self.solver.parameter_cache)
+            + map_bytes(&self.solver.input_cache)
+            + vec_bytes(&self.solver.rigs)
             + self
+                .solver
                 .rigs
                 .iter()
                 .map(|v| {
@@ -207,53 +201,8 @@ impl PhysicsRuntime {
                 )
             })
             .collect::<BTreeMap<_, _>>();
-        let rigs = projection
-            .as_ref()
-            .map(|p| &p.executable)
-            .map(|asset| {
-                asset
-                    .data
-                    .settings
-                    .iter()
-                    .map(|setting| {
-                        let mut position = Vector::default();
-                        let particles = setting
-                            .vertices
-                            .iter()
-                            .enumerate()
-                            .map(|(index, vertex)| {
-                                if index > 0 {
-                                    position.y += vertex.radius;
-                                }
-                                Particle {
-                                    position,
-                                    last_position: position,
-                                    velocity: Vector::default(),
-                                    last_gravity: Vector { x: 0.0, y: 1.0 },
-                                }
-                            })
-                            .collect();
-                        RigState {
-                            particles,
-                            input_angle: 0.,
-                            current: vec![0.0; setting.outputs.len()],
-                            previous: vec![0.0; setting.outputs.len()],
-                            inputs: Vec::with_capacity(setting.inputs.len()),
-                            outputs: vec![None; setting.outputs.len()],
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Self {
-            projection,
-            solved: false,
-            remaining: 0.0,
-            initialized_inputs: false,
-            input_cache: parameter_cache.clone(),
-            parameter_cache,
-            rigs,
-        }
+        let solver = System::new(projection.as_ref().map(|p| &p.executable), parameter_cache);
+        Self { projection, solver }
     }
 
     pub(crate) fn reset(&mut self, document: &DocumentState) {
@@ -267,42 +216,44 @@ impl PhysicsRuntime {
                 .groups
                 .iter()
                 .map(|slots| slots.group_id.as_str())
-                .zip(std::mem::take(&mut self.rigs))
+                .zip(std::mem::take(&mut self.solver.rigs))
                 .collect();
-            for (slots, rig) in new.groups.iter().zip(&mut next.rigs) {
+            for (slots, rig) in new.groups.iter().zip(&mut next.solver.rigs) {
                 if let Some(previous) = rigs.remove(slots.group_id.as_str()) {
                     *rig = previous;
-                    next.solved = self.solved;
+                    next.solver.solved = self.solver.solved;
                 }
             }
-            next.remaining = self.remaining;
-            next.initialized_inputs = self.initialized_inputs;
-            std::mem::swap(&mut next.parameter_cache, &mut self.parameter_cache);
-            std::mem::swap(&mut next.input_cache, &mut self.input_cache);
+            next.solver.remaining = self.solver.remaining;
+            next.solver.initialized_inputs = self.solver.initialized_inputs;
+            std::mem::swap(
+                &mut next.solver.parameter_cache,
+                &mut self.solver.parameter_cache,
+            );
+            std::mem::swap(&mut next.solver.input_cache, &mut self.solver.input_cache);
         }
         *self = next;
     }
 
-    pub(crate) fn reapply_outputs(
+    fn reapply_outputs(
         &mut self,
         document: &DocumentState,
         parameters: &mut BTreeMap<String, f32>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(projection) = &self.projection else {
             return;
         };
-        let alpha = projection
-            .executable
-            .data
-            .meta
-            .fps
-            .filter(|fps| *fps > 0.)
-            .map_or(0., |fps| self.remaining / (1. / fps));
-        self.apply_outputs(document, parameters, alpha, true);
+        self.solver.reapply(
+            &Read(document),
+            &projection.executable,
+            parameters,
+            &mut Trace { trace, projection },
+        );
     }
 
     pub(crate) fn snapshot(&self, _document: &DocumentState) -> Vec<PhysicsRigSnapshot> {
-        if !self.solved {
+        if !self.solver.solved {
             return Vec::new();
         }
         let Some(projection) = &self.projection else {
@@ -313,7 +264,7 @@ impl PhysicsRuntime {
             .data
             .settings
             .iter()
-            .zip(&self.rigs)
+            .zip(&self.solver.rigs)
             .zip(&projection.groups)
             .map(|((_setting, rig), slots)| PhysicsRigSnapshot {
                 id: slots.group_id.clone(),
@@ -337,17 +288,8 @@ impl PhysicsRuntime {
         document: &DocumentState,
         parameters: &mut BTreeMap<String, f32>,
         dt: f32,
-        diagnostics: &mut Vec<String>,
-    ) {
-        self.evaluate_with_diagnostics(document, parameters, dt, diagnostics, &mut Vec::new());
-    }
-    pub(crate) fn evaluate_with_diagnostics(
-        &mut self,
-        document: &DocumentState,
-        parameters: &mut BTreeMap<String, f32>,
-        dt: f32,
-        diagnostics: &mut Vec<String>,
-        issues: &mut Vec<crate::diagnostics::AnimationIssue>,
+        diagnostics: &mut Vec<AnimationIssue>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(projection) = &self.projection else {
             return;
@@ -355,73 +297,20 @@ impl PhysicsRuntime {
         let asset = &projection.executable;
         let owner = &document.physics().as_ref().expect("prepared physics").id;
         for disabled in &projection.disabled {
-            crate::diagnostics::emit(
-                crate::diagnostics::physics_issue(owner, &disabled.id, &disabled.reason),
-                diagnostics,
-                issues,
-            );
+            diagnostics.push(crate::diagnostics::physics_issue(
+                owner,
+                &disabled.id,
+                &disabled.reason,
+            ));
         }
-        if dt <= 0.0 {
-            return;
-        }
-        if !self.initialized_inputs {
-            self.input_cache = parameters.clone();
-            self.initialized_inputs = true;
-        }
-        self.remaining += dt;
-        if self.remaining > 5.0 {
-            self.remaining = 0.0;
-        }
-        let step = asset
-            .data
-            .meta
-            .fps
-            .filter(|fps| *fps > 0.0)
-            .map_or(dt, |fps| 1.0 / fps);
-        // The official routine performs one or more fixed steps followed by
-        // an interpolation of previous/current rig outputs.
-        let mut count = 0;
-        while self.remaining >= step && count < 100_000 {
-            self.solved = true;
-            count += 1;
-            let weight = step / self.remaining;
-            for (id, value) in parameters.iter() {
-                let previous = self.input_cache.get(id).copied().unwrap_or(*value);
-                let blended = previous * (1.0 - weight) + *value * weight;
-                set_value(&mut self.parameter_cache, id, blended);
-                set_value(&mut self.input_cache, id, blended);
-            }
-            for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-                rig.step(document, asset, setting, &mut self.parameter_cache, step);
-            }
-            self.remaining -= step;
-        }
-        if count >= 100_000 {
-            crate::diagnostics::emit(crate::diagnostics::step_limit(owner), diagnostics, issues);
-        }
-        self.apply_outputs(document, parameters, self.remaining / step, false);
-    }
-
-    fn apply_outputs(
-        &mut self,
-        document: &DocumentState,
-        parameters: &mut BTreeMap<String, f32>,
-        alpha: f32,
-        reuse_only: bool,
-    ) {
-        let asset = &self
-            .projection
-            .as_ref()
-            .expect("physics projection")
-            .executable;
-        for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-            for (index, output) in setting.outputs.iter().enumerate() {
-                if output.vertex_index == 0 || (reuse_only && rig.outputs[index].is_none()) {
-                    continue;
-                }
-                let value = rig.previous[index] * (1.0 - alpha) + rig.current[index] * alpha;
-                rig.outputs[index] = write_output(document, asset, output, value, parameters);
-            }
+        if !self.solver.evaluate(
+            &Read(document),
+            asset,
+            parameters,
+            dt,
+            &mut Trace { trace, projection },
+        ) {
+            diagnostics.push(crate::diagnostics::step_limit(owner));
         }
     }
 
@@ -430,16 +319,9 @@ impl PhysicsRuntime {
         document: &DocumentState,
         parameters: &mut BTreeMap<String, f32>,
     ) {
-        let Some(projection) = &self.projection else {
-            return;
-        };
-        let asset = &projection.executable;
-        self.parameter_cache = parameters.clone();
-        self.solved = true;
-        self.input_cache = parameters.clone();
-        self.initialized_inputs = true;
-        for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-            rig.stabilize(document, asset, setting, parameters);
+        if let Some(p) = &self.projection {
+            self.solver
+                .stabilize(&Read(document), &p.executable, parameters);
         }
     }
 }
@@ -523,15 +405,15 @@ mod tests {
         let mut preview = PhysicsPreview::new(&doc);
         preview.set_parameter(X, 1.).unwrap();
         preview.stabilize();
-        let pointer = preview.state.rigs[0].inputs.as_ptr();
+        let pointer = preview.state.solver.rigs[0].inputs.as_ptr();
         let initial = preview.state.snapshot(&doc);
         for _ in 0..100 {
             preview.advance(1. / 30.).unwrap();
-            assert_eq!(preview.state.rigs[0].inputs.as_ptr(), pointer);
+            assert_eq!(preview.state.solver.rigs[0].inputs.as_ptr(), pointer);
         }
         preview.set_parameter(X, -1.).unwrap();
         preview.stabilize();
-        assert_eq!(preview.state.rigs[0].inputs.as_ptr(), pointer);
+        assert_eq!(preview.state.solver.rigs[0].inputs.as_ptr(), pointer);
         assert_ne!(preview.state.snapshot(&doc)[0].inputs, initial[0].inputs);
         preview.reset();
         assert!(preview.state.snapshot(&doc).is_empty());
@@ -694,7 +576,7 @@ mod tests {
             .enumerate()
             {
                 let mut values = BTreeMap::from([(X.into(), input), (Y.into(), 0.0)]);
-                physics.evaluate(&doc, &mut values, dt, &mut Vec::new());
+                physics.evaluate(&doc, &mut values, dt, &mut Vec::new(), None);
                 assert!(
                     (values[Y] - expected[index]).abs() < 0.0001,
                     "fps={:?} frame={index} actual={} expected={}",

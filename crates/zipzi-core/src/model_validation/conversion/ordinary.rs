@@ -1,8 +1,8 @@
 use super::lattice::{self, active};
 use super::*;
 use crate::{
-    BoneKeyform, GlueBinding, GlueKeyform, MeshKeyform, OffscreenKeyform, PartKeyform,
-    RotationKeyform, SceneTrack, WarpKeyform,
+    BoneKeyform, GlueBinding, GlueKeyform, OffscreenKeyform, PartKeyform, RotationKeyform,
+    SceneTrack, WarpKeyform,
 };
 use zipzi_core::OffscreenLookup;
 use zipzi_core::SceneTrackEvaluation;
@@ -16,7 +16,7 @@ pub(crate) enum GridFragment {
         scene: bool,
     },
     Mesh {
-        binding: MeshBinding,
+        source: crate::state::MeshFunction,
         base: Option<Mesh>,
         create: bool,
     },
@@ -33,18 +33,11 @@ pub(crate) enum GridFragment {
 
 #[derive(Debug, Clone)]
 pub struct GridChanges {
-    report: ConversionReport,
+    pub(crate) report: ConversionReport,
     pub(crate) fragment: GridFragment,
-    cost: ConversionWork,
+    pub(crate) cost: ConversionWork,
 }
-impl GridChanges {
-    pub fn report(&self) -> &ConversionReport {
-        &self.report
-    }
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-}
+
 impl Model<'_> {
     pub fn plan_binding_grid_with_control(
         &self,
@@ -150,9 +143,11 @@ impl Model<'_> {
                     BindingGridTarget::Scene(t) => {
                         if let Some(w) = self.get_transform(t).and_then(Transform::warp) {
                             w.points.len().checked_mul(16).and_then(|n| {
-                                n.checked_add(w.bezier.as_ref().map_or(0, |b| {
-                                    b.nodes.len() * std::mem::size_of::<crate::WarpBezierNode>()
-                                }))
+                                n.checked_add(
+                                    w.bezier
+                                        .as_ref()
+                                        .map_or(0, |b| std::mem::size_of_val(b.nodes.as_slice())),
+                                )
                             })
                         } else if self.get_transform(t).is_some()
                             || self.get_part(t).is_some()
@@ -180,25 +175,38 @@ impl Model<'_> {
         report_sources.sort();
         report_sources.dedup();
         let grid_limits = self.reserve_report_limits(&report_sources, limits)?;
-        let lattice = if let Some(op) = op {
-            self.convert_lattice(old_axes, op, bytes_per_form, grid_limits, control)?
+        let inserting = matches!(
+            &op,
+            Some(
+                crate::document::GridOperation::InsertSamples { .. }
+                    | crate::document::GridOperation::InsertSample { .. }
+            )
+        );
+        let conversion = if let Some(op) = op {
+            lattice::BindingConversion::convert(
+                |id| self.get_parameter(id),
+                old_axes,
+                op,
+                bytes_per_form,
+                grid_limits,
+                control,
+            )?
         } else {
-            lattice::Lattice {
-                axes: vec![],
-                weights: vec![vec![(0, 1.)]],
-                coordinates: vec![vec![]],
+            lattice::BindingConversion {
+                plan: grid_plan::GridEditPlan::new(&[], vec![], None, 1)?,
                 cost: grid_limits.check_grid(&[], bytes_per_form)?,
                 guarantee: GridGuarantee::BaseShape,
             }
         };
+        let plan = &conversion.plan;
         self.check_binding_ids(
             &id,
-            lattice.axes.iter().flat_map(|a| {
+            plan.axes.iter().flat_map(|a| {
                 std::iter::once(a.id.clone()).chain(a.samples.iter().map(|s| s.id.clone()))
             }),
         )?;
-        let driven = !active(&lattice.axes).is_empty();
-        let old_driven = !active(old_axes).is_empty();
+        let driven = active(&plan.axes).next().is_some();
+        let old_driven = active(old_axes).next().is_some();
         let mut affected = vec![id.clone(), target_id.clone()];
         let report_owner = id.clone();
         let report_target = target_id.clone();
@@ -208,74 +216,33 @@ impl Model<'_> {
                 if create && self.binding_for_mesh(&t).is_some() {
                     return Err(Status::error("BINDING_CONFLICT", t));
                 }
-                let old = (!create).then(|| self.get_binding(&id).unwrap());
+                use crate::state::{FunctionPayload, FunctionRecord};
+                let source = if let Some(FunctionRecord::Published { source, .. }) =
+                    self.content.bindings.stored(&id)
+                {
+                    source.as_ref().clone()
+                } else {
+                    let binding = if create {
+                        MeshBinding {
+                            id: id.clone(),
+                            mesh_id: t.clone(),
+                            axes: vec![],
+                            columns: crate::MeshSamples::full(),
+                        }
+                    } else {
+                        self.get_binding(&id).unwrap().clone()
+                    };
+                    binding.into_source((mesh.vertex_ids.clone(), None))
+                };
                 let fallback = mesh.draw_order.unwrap_or_else(|| {
                     self.mesh_order().iter().position(|id| id == &t).unwrap() as f32
                 });
-                let base_form = MeshKeyform {
-                    positions: if old_driven {
-                        vec![]
-                    } else {
-                        mesh.base_positions.clone()
-                    },
-                    appearance: mesh.appearance,
-                    draw_order: mesh.draw_order,
-                    ..Default::default()
-                };
-                let form = |slot: usize| {
-                    if old_driven {
-                        &old.unwrap().keyforms[slot]
-                    } else {
-                        &base_form
-                    }
-                };
-                let mut forms = Vec::new();
-                for (w, coordinates) in lattice.weights.iter().zip(&lattice.coordinates) {
-                    control.checkpoint()?;
-                    let f = if w.len() == 1 {
-                        form(w[0].0).clone()
-                    } else {
-                        MeshKeyform {
-                            positions: lattice::points(w, |i| form(i).positions.as_slice())?,
-                            appearance: lattice::appearance(w, |i| form(i).appearance),
-                            draw_order: if w.iter().all(|(i, _)| form(*i).draw_order.is_none()) {
-                                None
-                            } else {
-                                Some(
-                                    w.iter()
-                                        .map(|(i, w)| form(*i).draw_order.unwrap_or(fallback) * w)
-                                        .sum(),
-                                )
-                            },
-                            ..Default::default()
-                        }
-                    };
-                    forms.push(MeshKeyform {
-                        keys: vec![],
-                        samples: coordinates.clone(),
-                        ..f
-                    });
+                let (source, base) = source.convert(mesh, plan, fallback, control)?;
+                if let Some(m) = &base {
+                    self.validate_mesh_properties(m).into_result()?;
                 }
-                let base = if !driven && old_driven {
-                    let f = &forms[0];
-                    let mut m = mesh.clone();
-                    m.base_positions = f.positions.clone();
-                    m.appearance = f.appearance;
-                    m.draw_order = f.draw_order;
-                    require_ok(self.validate_mesh_properties(&m))?;
-                    Some(m)
-                } else {
-                    None
-                };
-                let mut binding = MeshBinding {
-                    id,
-                    mesh_id: t,
-                    axes: lattice.axes.clone(),
-                    keyforms: if driven { forms } else { vec![] },
-                };
-                require_ok(self.canonicalize_binding(&mut binding))?;
                 GridFragment::Mesh {
-                    binding,
+                    source,
                     base,
                     create,
                 }
@@ -314,24 +281,41 @@ impl Model<'_> {
                                 &base_form
                             }
                         };
-                        let mut forms = Vec::new();
-                        for (w, coordinates) in lattice.weights.iter().zip(&lattice.coordinates) {
+                        let mut forms = Vec::with_capacity(plan.count);
+                        for (slot, source) in plan.sources().enumerate() {
+                            let pair = source.weights();
+                            let w = pair.slice();
+                            let coordinates = plan.coordinates(slot);
                             control.checkpoint()?;
                             let f = if w.len() == 1 {
-                                form(w[0].0).clone()
+                                let f = form(w[0].0);
+                                WarpKeyform {
+                                    positions: f.positions.clone(),
+                                    appearance: f.appearance,
+                                    bezier: f.bezier.clone(),
+                                    ..Default::default()
+                                }
                             } else {
                                 WarpKeyform {
                                     positions: lattice::points(w, |i| {
                                         form(i).positions.as_slice()
                                     })?,
                                     appearance: lattice::appearance(w, |i| form(i).appearance),
-                                    bezier: lattice::bezier(w, |i| form(i).bezier.as_ref())?,
+                                    // A mixed segment is displayed as a lattice. Keep the
+                                    // evaluated points without inventing handles for the new key.
+                                    bezier: if inserting
+                                        && w.iter().any(|(i, _)| form(*i).bezier.is_none())
+                                    {
+                                        None
+                                    } else {
+                                        lattice::bezier(w, |i| form(i).bezier.as_ref())?
+                                    },
                                     ..Default::default()
                                 }
                             };
                             forms.push(WarpKeyform {
                                 keys: vec![],
-                                samples: coordinates.clone(),
+                                samples: coordinates,
                                 ..f
                             });
                         }
@@ -340,7 +324,7 @@ impl Model<'_> {
                             b.warp_mut().unwrap().points = forms[0].positions.clone();
                             b.warp_mut().unwrap().bezier = forms[0].bezier.clone();
                             b.appearance = forms[0].appearance;
-                            require_ok(self.validate_transform(&b))?;
+                            self.validate_transform(&b).into_result()?;
                             transform = Some(b);
                         }
                         SceneTrack::Warp {
@@ -363,11 +347,19 @@ impl Model<'_> {
                                 &base_form
                             }
                         };
-                        let mut forms = Vec::new();
-                        for (w, coordinates) in lattice.weights.iter().zip(&lattice.coordinates) {
+                        let mut forms = Vec::with_capacity(plan.count);
+                        for (slot, source) in plan.sources().enumerate() {
+                            let pair = source.weights();
+                            let w = pair.slice();
+                            let coordinates = plan.coordinates(slot);
                             control.checkpoint()?;
                             let f = if w.len() == 1 {
-                                form(w[0].0).clone()
+                                let f = form(w[0].0);
+                                RotationKeyform {
+                                    rotation: f.rotation,
+                                    appearance: f.appearance,
+                                    ..Default::default()
+                                }
                             } else {
                                 RotationKeyform {
                                     rotation: lattice::rotation(w, |i| form(i).rotation)?,
@@ -377,7 +369,7 @@ impl Model<'_> {
                             };
                             forms.push(RotationKeyform {
                                 keys: vec![],
-                                samples: coordinates.clone(),
+                                samples: coordinates,
                                 ..f
                             });
                         }
@@ -385,7 +377,7 @@ impl Model<'_> {
                             let mut b = base.clone();
                             b.rotation_mut().unwrap().pose = forms[0].rotation;
                             b.appearance = forms[0].appearance;
-                            require_ok(self.validate_transform(&b))?;
+                            self.validate_transform(&b).into_result()?;
                             transform = Some(b);
                         }
                         SceneTrack::Rotation {
@@ -404,18 +396,25 @@ impl Model<'_> {
                             base.setup
                         }
                     };
-                    let mut forms = Vec::new();
-                    for (weights, samples) in lattice.weights.iter().zip(&lattice.coordinates) {
+                    let mut forms = Vec::with_capacity(plan.count);
+                    for (slot, source) in plan.sources().enumerate() {
+                        let pair = source.weights();
+                        let weights = pair.slice();
+                        let samples = plan.coordinates(slot);
                         control.checkpoint()?;
-                        let local = crate::evaluation::bones::blend_locals(
-                            weights.iter().map(|&(slot, weight)| (form(slot), weight)),
-                        );
+                        let local = if weights.len() == 1 {
+                            form(weights[0].0)
+                        } else {
+                            crate::evaluation::bones::blend_locals(
+                                weights.iter().map(|&(slot, weight)| (form(slot), weight)),
+                            )
+                        };
                         if !local.is_finite() {
                             return Err(Status::error("INVALID_BONE_KEYFORM", &id));
                         }
                         forms.push(BoneKeyform {
                             keys: vec![],
-                            samples: samples.clone(),
+                            samples,
                             local,
                         });
                     }
@@ -438,20 +437,25 @@ impl Model<'_> {
                             base.draw_order
                         }
                     };
-                    let forms: Vec<_> = lattice
-                        .weights
-                        .iter()
-                        .zip(&lattice.coordinates)
-                        .map(|(w, c)| PartKeyform {
+                    let mut forms = Vec::with_capacity(plan.count);
+                    for (slot, src) in plan.sources().enumerate() {
+                        control.checkpoint()?;
+                        let pair = src.weights();
+                        let w = pair.slice();
+                        forms.push(PartKeyform {
                             keys: vec![],
-                            samples: c.clone(),
-                            draw_order: w.iter().map(|(i, w)| form(*i) * w).sum(),
-                        })
-                        .collect();
+                            samples: plan.coordinates(slot),
+                            draw_order: if w.len() == 1 {
+                                form(w[0].0)
+                            } else {
+                                w.iter().map(|(i, w)| form(*i) * w).sum()
+                            },
+                        });
+                    }
                     if !driven && old_driven {
                         let mut b = base.clone();
                         b.draw_order = forms[0].draw_order;
-                        require_ok(validate_draw_order(b.draw_order, &b.id))?;
+                        validate_draw_order(b.draw_order, &b.id).into_result()?;
                         part = Some(b);
                     }
                     SceneTrack::Part {
@@ -465,37 +469,31 @@ impl Model<'_> {
                     }
                     affected.push(os.id.clone());
                     let mut out = os.clone();
-                    let mut mapping = Vec::new();
-                    for weights in &lattice.weights {
+                    let mut mapping = Vec::with_capacity(plan.count);
+                    for src in plan.sources() {
+                        let pair = src.weights();
+                        let weights = pair.slice();
                         control.checkpoint()?;
-                        if weights.len() == 1 {
-                            let index = os.keyform_index(
-                                weights[0].0,
-                                if old_driven {
-                                    Some(source.unwrap().track.len())
-                                } else {
-                                    None
-                                },
-                            )?;
-                            mapping.push(index.map_or(-1, |i| i as i32));
+                        // A split inside a constant mapping must preserve the slot
+                        // identity, including the neutral mapping.
+                        let bound = old_driven.then(|| source.unwrap().track.len());
+                        let index = |slot| os.keyform_index(slot, bound);
+                        let first = index(weights[0].0)?;
+                        if weights
+                            .iter()
+                            .skip(1)
+                            .all(|&(i, _)| index(i).is_ok_and(|s| s == first))
+                        {
+                            mapping.push(first.map_or(-1, |i| i as i32));
                         } else {
                             let get = |slot| -> Result<OffscreenKeyform, Status> {
-                                Ok(os
-                                    .keyform_index(
-                                        slot,
-                                        if old_driven {
-                                            Some(source.unwrap().track.len())
-                                        } else {
-                                            None
-                                        },
-                                    )?
-                                    .map_or(
-                                        OffscreenKeyform {
-                                            opacity: 1.,
-                                            ..Default::default()
-                                        },
-                                        |i| os.keyforms[i].clone(),
-                                    ))
+                                Ok(index(slot)?.map_or(
+                                    OffscreenKeyform {
+                                        opacity: 1.,
+                                        ..Default::default()
+                                    },
+                                    |i| os.keyforms[i].clone(),
+                                ))
                             };
                             let mut f = OffscreenKeyform {
                                 opacity: 0.,
@@ -523,7 +521,7 @@ impl Model<'_> {
                 };
                 let mut binding = SceneBinding {
                     id,
-                    axes: lattice.axes.clone(),
+                    axes: plan.axes.clone(),
                     track,
                 };
                 let mut transforms = self.content.transforms.shared_clones();
@@ -543,12 +541,14 @@ impl Model<'_> {
                 content.parts = RecordView::Shared(&parts);
                 content.offscreens = RecordView::Shared(&offscreens);
                 let view = Model::new(content);
-                require_ok(view.canonicalize_scene_binding(&mut binding))?;
+                view.canonicalize_scene_binding(&mut binding)
+                    .into_result()?;
                 if let Some(os) = &offscreen {
-                    require_ok(view.validate_offscreen_key_count(
+                    view.validate_offscreen_key_count(
                         os,
                         if driven { binding.track.len() } else { 1 },
-                    ))?;
+                    )
+                    .into_result()?;
                 }
                 GridFragment::Scene {
                     binding,
@@ -575,34 +575,39 @@ impl Model<'_> {
                         original.intensity
                     }
                 };
-                let forms: Vec<_> = lattice
-                    .weights
-                    .iter()
-                    .zip(&lattice.coordinates)
-                    .map(|(w, c)| GlueKeyform {
-                        samples: c.clone(),
-                        intensity: w.iter().map(|(i, w)| form(*i) * w).sum(),
-                    })
-                    .collect();
+                let mut forms = Vec::with_capacity(plan.count);
+                for (slot, src) in plan.sources().enumerate() {
+                    control.checkpoint()?;
+                    let pair = src.weights();
+                    let w = pair.slice();
+                    forms.push(GlueKeyform {
+                        samples: plan.coordinates(slot),
+                        intensity: if w.len() == 1 {
+                            form(w[0].0)
+                        } else {
+                            w.iter().map(|(i, w)| form(*i) * w).sum()
+                        },
+                    });
+                }
                 if !driven && old_driven {
                     glue.intensity = forms[0].intensity;
                 }
                 glue.binding = Some(GlueBinding {
-                    axes: lattice.axes.clone(),
+                    axes: plan.axes.clone(),
                     keyforms: if driven { forms } else { vec![] },
                 });
-                require_ok(self.validate_glue(&glue))?;
+                self.validate_glue(&glue).into_result()?;
                 GridFragment::Glue(glue)
             }
         };
         affected.sort();
         affected.dedup();
-        let cost = self.conversion_report_cost(&affected, lattice.cost, limits)?;
+        let cost = self.conversion_report_cost(&affected, conversion.cost, limits)?;
         let before = self.conversion_inventory(&affected, control);
         let mut after = self.conversion_inventory(&affected, control);
         match &fragment {
             GridFragment::Delete { .. } => unreachable!(),
-            GridFragment::Mesh { binding, .. } => after.mesh(binding),
+            GridFragment::Mesh { .. } => after.mesh_layout(&report_owner, &plan.axes),
             GridFragment::Scene {
                 binding, offscreen, ..
             } => {
@@ -619,25 +624,27 @@ impl Model<'_> {
             &affected,
             format!(
                 "{:?}; domain interpolation uses native channel rules; precision snapping is excluded",
-                lattice.guarantee
+                conversion.guarantee
             ),
             vec![],
         );
-        report.grid_guarantee = Some(lattice.guarantee.clone());
+        report.grid_guarantee = Some(conversion.guarantee.clone());
         if matches!(
-            lattice.guarantee,
+            conversion.guarantee,
             GridGuarantee::DimensionRemoved { .. }
                 | GridGuarantee::SamplesRemoved { .. }
                 | GridGuarantee::ParameterPlacementChanged
         ) {
             report.losses.push(format!(
                 "{:?}: parameter behavior changes; removed addresses are listed",
-                lattice.guarantee
+                conversion.guarantee
             ));
         }
-        for (w, c) in lattice.weights.iter().zip(&lattice.coordinates) {
+        for (slot, source) in plan.sources().enumerate() {
+            let pair = source.weights();
+            let w = pair.slice();
             control.checkpoint()?;
-            let mut samples = c.clone();
+            let mut samples = plan.coordinates(slot);
             samples.sort();
             let destination = ConversionAddress {
                 owner: if driven {

@@ -55,9 +55,13 @@ impl Document {
                 DeltaKeyforms::Part(f) => f[i].draw_order,
                 _ => 0.,
             };
-            if zipzi_core::evaluation::evaluate_blend_binding(&model, &values, binding)
-                .iter()
-                .any(|&(i, weight)| weight != 0. && order_sample(i) != 0.)
+            if zipzi_core::evaluation::evaluate_blend_binding(
+                &model,
+                values.as_ref().ok()?,
+                binding,
+            )
+            .iter()
+            .any(|&(i, weight)| weight != 0. && order_sample(i) != 0.)
             {
                 return None;
             }
@@ -66,7 +70,7 @@ impl Document {
             ObjectKind::Mesh => {
                 let base = model.mesh(&object.id)?.draw_order;
                 let form = property::mesh::keyform(&model, &object.id, &scope).ok()?;
-                PropertyValue::OptionalFloat(form.map_or(base, |(_, form)| form.draw_order))
+                PropertyValue::OptionalFloat(form.map_or(base, |(b, i)| b.columns.draw_order(i)))
             }
             ObjectKind::Slot => {
                 PropertyValue::Integer(i64::from(model.slot(&object.id)?.draw_order))

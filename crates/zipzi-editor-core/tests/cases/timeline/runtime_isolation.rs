@@ -18,8 +18,8 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
 -> anyhow::Result<()> {
     for manual_physics in [false, true] {
         let (document, _assets) = crate::support::combined_animation_document()?;
-        let mut editor = crate::support::editor_from_document(document);
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        let mut editor = crate::support::function_editor_from_document(document);
+        editor.set_workspace(LayoutTemplate::Animation)?;
         let document = editor.active_id().unwrap();
         editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
         let motion = editor.document().unwrap().motion_resources()[0]
@@ -41,7 +41,7 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
         editor.set_canvas_metrics(metrics);
         let primary = editor.primary_viewport_binding().unwrap();
         let secondary = ViewportId::new();
-        editor.register_viewport(secondary, ViewportKind::Animation)?;
+        editor.register_viewport(secondary);
         editor.set_viewport_metrics(secondary, metrics);
         let secondary = editor.viewport_binding(secondary).unwrap();
         let host = editor.runtime_host();
@@ -61,6 +61,7 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
             client,
             QuerySource::Published(before.cursor),
             SampleRequest {
+                function_target: None,
                 input: SampleInput::Animation {
                     times: vec![1.5, 0.1, 0.75],
                     motions: vec![(motion.clip_id, 0.)],

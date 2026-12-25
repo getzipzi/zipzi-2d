@@ -1,19 +1,10 @@
 //! Drawing groups are independent of the Part organization hierarchy.
 use crate::Status;
 use std::collections::{HashMap, HashSet};
-use zipzi_core::SceneTrackEvaluation;
 
 pub use zipzi_contract::document::DrawOrderGroup;
 
-/// Quantize sampled priorities while keeping authored integers exact, including negative values.
-pub(crate) fn sampled_order(value: f32) -> i32 {
-    let adjusted = if value.fract() == 0.0 {
-        value
-    } else {
-        value + 0.001
-    };
-    adjusted.clamp(-2147483648.0, 2147483520.0) as i32
-}
+pub(crate) use zipzi_eval::grid::sampled_order;
 
 pub(crate) trait DrawingModel {
     fn get_part(&self, id: &str) -> Option<&crate::Part>;
@@ -192,15 +183,15 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
                     add(min as f32);
                     add(max as f32);
                 }
-                if let Some(binding) = doc.binding_for_mesh(id) {
-                    for form in &binding.keyforms {
-                        add(form.draw_order.unwrap_or(base));
+                if let Some(rows) = doc.mesh_rows(id) {
+                    for order in rows.orders() {
+                        add(order.unwrap_or(base));
                     }
                 }
             } else {
                 add(doc.get_part(id).unwrap().draw_order);
-                if let Some(binding) = doc.binding_for_scene(id) {
-                    for form in binding.track.samples() {
+                if let Some(crate::SceneSamples::Part(forms)) = doc.scene_samples(id) {
+                    for form in forms {
                         add(form.draw_order);
                     }
                 }

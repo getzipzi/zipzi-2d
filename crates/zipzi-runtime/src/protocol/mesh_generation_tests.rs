@@ -4,6 +4,10 @@ use super::*;
 use crate::{JobState, JobValue, QuerySource, Runtime};
 use serde_json::json;
 
+fn generate(input: Value) -> Result<MeshGeometry, Status> {
+    admit(input)?.run(|| true)
+}
+
 fn input(stage: &str) -> Value {
     json!({"width": 64, "height": 64, "stage": stage,
             "alpha_hex": (0..4096).map(|i| if (8..56).contains(&(i%64)) && (8..56).contains(&(i/64)) {"ff"} else {"00"}).collect::<String>(),
@@ -76,7 +80,7 @@ fn failure_categories_and_minimum_spacing_are_explicit() {
 }
 
 #[test]
-fn detached_jobs_yield_the_host_and_return_the_legacy_geometry() {
+fn detached_jobs_yield_the_host_and_preserve_exact_geometry() {
     let mut runtime = Runtime::default();
     let owner = runtime.register_client().unwrap();
     let reader = runtime.register_client().unwrap();

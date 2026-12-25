@@ -193,14 +193,32 @@ impl Inventory {
         }
     }
     pub(crate) fn mesh(&mut self, b: &MeshBinding) {
-        self.clear(&b.id);
-        self.item(
-            &b.id,
-            ConversionElement::Object,
-            ConversionLocation::default(),
-        );
-        self.axes(&b.id, &b.axes);
-        self.forms(&b.id, b.keyforms.iter().map(|f| f.samples.as_slice()));
+        self.mesh_layout(&b.id, &b.axes);
+    }
+
+    pub(crate) fn mesh_layout(&mut self, id: &str, axes: &[BindingAxis]) {
+        self.clear(id);
+        self.item(id, ConversionElement::Object, ConversionLocation::default());
+        self.axes(id, axes);
+        let layout = crate::function::GridLayout::new(axes);
+        for ordinal in 0..layout.row_count().unwrap_or_default() {
+            if self.1.is_cancelled() {
+                return;
+            }
+            let mut samples = layout
+                .coordinates_at(ordinal)
+                .map(|(_, s)| s.id.clone())
+                .collect::<Vec<_>>();
+            samples.sort();
+            self.item(
+                id,
+                ConversionElement::Keyform(samples),
+                ConversionLocation {
+                    ordinal,
+                    ..Default::default()
+                },
+            );
+        }
     }
     pub(crate) fn scene(&mut self, b: &SceneBinding) {
         self.clear(&b.id);
@@ -326,7 +344,7 @@ impl Inventory {
             );
         }
         let samples: Vec<_> = b
-            .filter(|b| !lattice::active(&b.axes).is_empty())
+            .filter(|b| lattice::active(&b.axes).next().is_some())
             .map_or_else(
                 || vec![vec![]],
                 |b| {
@@ -348,7 +366,7 @@ impl Inventory {
                     mapped_slot: Some(
                         o.keyform_index(
                             i,
-                            b.filter(|b| !lattice::active(&b.axes).is_empty())
+                            b.filter(|b| lattice::active(&b.axes).next().is_some())
                                 .map(|b| b.track.len()),
                         )
                         .ok()
@@ -489,8 +507,10 @@ impl Model<'_> {
         slot: usize,
         target: &str,
     ) -> ConversionAddress {
-        let samples = if let Some(b) = self.get_binding(owner).filter(|b| !b.keyforms.is_empty()) {
-            b.keyforms[slot].samples.clone()
+        let samples = if let Some(b) = self.get_binding(owner).filter(|b| !b.columns.is_empty()) {
+            crate::function::GridLayout::new(&b.axes)
+                .sample_ids(slot)
+                .unwrap()
         } else if let Some(b) = self
             .get_scene_binding(owner)
             .filter(|b| !b.track.is_empty())
@@ -552,7 +572,7 @@ impl Model<'_> {
             }
             let forms = self
                 .get_binding(id)
-                .map(|b| b.keyforms.len())
+                .map(|b| b.columns.len())
                 .or_else(|| self.get_scene_binding(id).map(|b| b.track.len()))
                 .or_else(|| {
                     self.get_glue(id)
@@ -567,7 +587,7 @@ impl Model<'_> {
             if let Some(o) = self.get_offscreen(id) {
                 let binding = self
                     .binding_for_scene(&o.part_id)
-                    .filter(|b| !lattice::active(&b.axes).is_empty());
+                    .filter(|b| lattice::active(&b.axes).next().is_some());
                 dimensions = dimensions.max(binding.map_or(0, |b| b.axes.len()));
                 let mappings = binding.map_or(1, |b| b.track.len());
                 count = count

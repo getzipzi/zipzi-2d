@@ -78,6 +78,11 @@ pub(super) struct Tick {
     pub boundary: bool,
 }
 
+pub(crate) fn frame_label(seconds: f32, fps: f32) -> String {
+    let text = format!("{:.4}", seconds * fps);
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 pub(super) fn number(value: f64) -> String {
     let value = value as f32;
     if value == 0. {

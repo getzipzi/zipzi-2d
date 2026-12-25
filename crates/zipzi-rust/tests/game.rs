@@ -1,0 +1,357 @@
+//! Exercises an exported asset with the game's default dependency graph.
+//! This fixture was baked from fixtures/spine_compat/reach-4.2.json.
+use zipzi_rust::{Activation, GameModel};
+
+const ASSET: &[u8] = include_bytes!("data/reach.zzr");
+
+#[test]
+fn standalone_players_share_a_clip_but_keep_separate_clocks() {
+    fn shareable<T: Send + Sync>() {}
+    shareable::<GameModel>();
+    shareable::<zipzi_rust::Instance>();
+    let compiled = GameModel::from_bytes(ASSET).unwrap().model;
+    let h = compiled.motion_by_name("reach").unwrap();
+    let clip = compiled.plan(h).unwrap();
+    assert_eq!(compiled.bones().len(), 2);
+    assert_eq!(compiled.texture_ids().len(), 1);
+    assert_eq!(clip.events_between(None, 0.5)[0].value, "tap");
+    assert!(clip.events_between(Some(0.5), 1.).is_empty());
+    let mut first = compiled.instance();
+    first.select(h).unwrap();
+    let mut second = first.fork().unwrap();
+    drop(compiled);
+    let pose = first.sample_playback(0.5).unwrap();
+    let other = second.sample(0.).unwrap();
+    assert_ne!(pose.positions(), other.positions());
+    let tile = pose.draws().next().unwrap();
+    assert_eq!(
+        (tile.texture, tile.uvs.len(), tile.indices.len()),
+        (0, 4, 6)
+    );
+    assert_eq!(first.time(), 0.5);
+    assert_eq!(second.time(), 0.);
+    for bad in [-1., f64::INFINITY, f64::NAN] {
+        assert!(first.sample_playback(bad).is_err());
+        assert_eq!(first.time(), 0.5);
+    }
+}
+
+#[test]
+fn incompatible_or_truncated_clips_are_rejected() {
+    for end in 0..ASSET.len() {
+        assert!(GameModel::from_bytes(&ASSET[..end]).is_err());
+    }
+    for i in [0, 6, 8, 23] {
+        let mut corrupt = ASSET.to_vec();
+        corrupt[i] ^= 1;
+        assert!(GameModel::from_bytes(&corrupt).is_err());
+    }
+    let mut corrupt = ASSET.to_vec();
+    corrupt.push(0);
+    assert!(GameModel::from_bytes(&corrupt).is_err());
+}
+
+#[test]
+fn progress_counts_grid_steps_without_rounding_up_exact_ticks() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut clock = model.timeline();
+    let tick = 31_f64 / 60.;
+    for (target, total) in [(0., 0), (tick, 31), (tick.next_up(), 32)] {
+        let mut last = None;
+        clock
+            .advance_to_with_progress(target, |step, end| {
+                assert_eq!(end, total);
+                last = Some(step);
+                true
+            })
+            .unwrap();
+        assert_eq!(last, Some(total));
+    }
+    let limit = 1_000_000_f64 / 60.;
+    let error = clock
+        .advance_to_with_progress(limit, |step, end| {
+            assert_eq!((step, end), (32, 1_000_000));
+            false
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "PLAYBACK_CANCELLED");
+    assert_eq!(clock.time(), tick.next_up());
+    let error = clock
+        .advance_to_with_progress(limit.next_up(), |_, _| panic!("invalid time"))
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "INVALID_TIME");
+    assert_eq!(clock.time(), tick.next_up());
+}
+
+#[test]
+fn scheduled_start_distinguishes_realtime_and_grid_and_preserves_delivery() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let h = model.motion_by_name("reach").unwrap();
+    let mut clock = model.timeline();
+    clock.schedule(0.25, Activation::immediate(h)).unwrap();
+    let mut grid = clock.fork().unwrap();
+    clock.advance(0.5).unwrap();
+    assert_eq!(clock.layers()[0].time, 0.);
+    for _ in 0..30 {
+        grid.advance(1. / 60.).unwrap();
+    }
+    assert_eq!(grid.layers()[0].time, 0.25);
+    let mut replay = model.timeline();
+    replay.schedule(0.25, Activation::immediate(h)).unwrap();
+    replay.seek(0.5).unwrap();
+    assert_eq!(replay.layers()[0].time, 0.25);
+    let mut rewind = replay.fork().unwrap();
+    let restore = replay.snapshot();
+    let old = replay.frame().retain();
+    let mut visited = Vec::new();
+    // Tick 45 queues the event. Aborting at tick 46 must not consume it.
+    let error = replay
+        .advance_to_with_progress(0.757, |tick, end| {
+            visited.push(tick);
+            tick != end
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "PLAYBACK_CANCELLED");
+    assert_eq!(visited, (31..=46).collect::<Vec<_>>());
+    assert_eq!(replay.time(), 0.5);
+    assert_eq!(replay.frame().positions(), old.view().positions());
+    assert_eq!(replay.events().count(), 0);
+    let mut hidden = replay.fork().unwrap();
+    hidden.advance_hidden_to(0.757).unwrap();
+    assert_eq!(hidden.events().count(), 1);
+    assert!(!hidden.has_current_frame());
+    let frame = replay.advance_to(0.757).unwrap().positions().to_vec();
+    assert_eq!(hidden.advance_to(0.757).unwrap().positions(), frame);
+    assert!(hidden.has_current_frame());
+    assert_eq!(hidden.events().count(), 0);
+    assert_eq!(replay.events().count(), 1);
+    replay.advance_to(0.76).unwrap();
+    assert_eq!(replay.events().count(), 0);
+    replay.restore(&restore).unwrap();
+    for n in 31..=45 {
+        rewind.advance_to(n as f64 / 60.).unwrap();
+    }
+    assert_eq!(rewind.events().count(), 1);
+    assert_eq!(replay.advance_to(0.757).unwrap().positions(), frame);
+    assert_eq!(rewind.advance_to(0.757).unwrap().positions(), frame);
+    assert_eq!(rewind.events().count(), 0);
+    assert!(rewind.advance_to(f64::NAN).is_err());
+    assert_eq!(rewind.frame().positions(), frame);
+    rewind.seek(0.75).unwrap();
+    assert_eq!(rewind.events().count(), 0);
+    assert_eq!(rewind.frame_events().count(), 1);
+    let saved = rewind.snapshot();
+    rewind.advance_to(0.75).unwrap();
+    assert_eq!(rewind.frame_events().count(), 1);
+    assert_eq!(rewind.events().count(), 0);
+    rewind.advance_to(0.8).unwrap();
+    assert_eq!(rewind.frame_events().count(), 0);
+    rewind.restore(&saved).unwrap();
+    assert_eq!(rewind.frame_events().count(), 1);
+    assert_eq!(rewind.events().count(), 0);
+    let mut actor = model.instance();
+    actor.select(h).unwrap();
+    actor.advance_to(0.5_f64.next_down()).unwrap();
+    assert_eq!(actor.events().count(), 0);
+    actor.advance_to(0.5).unwrap();
+    assert_eq!(actor.events().count(), 1);
+    let other = GameModel::from_bytes(ASSET).unwrap().model;
+    assert!(other.timeline().restore(&restore).is_err());
+}
+
+#[test]
+fn simultaneous_activations_have_distinct_event_owners_and_reversible_overrides() {
+    use zipzi_rust::BoneChannel;
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut clock = model.timeline();
+    let mut start = Activation::immediate(model.motion_by_name("reach").unwrap());
+    let first = clock.schedule(0., start).unwrap();
+    start.lane = 1;
+    let second = clock.schedule(0., start).unwrap();
+    clock.advance(0.).unwrap();
+    clock.advance(0.5).unwrap();
+    assert_eq!(
+        clock.events().map(|e| e.activation).collect::<Vec<_>>(),
+        [first, second]
+    );
+    let mut actor = model.instance();
+    let normal = actor
+        .sample_layers(clock.layers())
+        .unwrap()
+        .positions()
+        .to_vec();
+    assert_eq!(normal, clock.frame().positions());
+    let root = &model.bones()[0].id;
+    actor.set_bone(root, BoneChannel::X, Some(18.)).unwrap();
+    let copy = actor
+        .sample_layers(clock.layers())
+        .unwrap()
+        .positions()
+        .to_vec();
+    assert_ne!(copy, normal);
+    assert_eq!(actor.fork().unwrap().frame().positions(), copy);
+    actor.set_bone(root, BoneChannel::X, None).unwrap();
+    assert_eq!(
+        actor.sample_layers(clock.layers()).unwrap().positions(),
+        normal
+    );
+}
+
+#[test]
+fn host_shards_preserve_draw_order_event_ownership_and_resource_boundaries() {
+    use zipzi_rust::{advance_batch, FrameBuffers};
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let other = GameModel::from_bytes(ASSET).unwrap().model;
+    let create = || {
+        (0..12)
+            .map(|i| {
+                let model = if i < 7 { &model } else { &other };
+                let mut a = model.instance();
+                a.select(model.motion_by_name("reach").unwrap()).unwrap();
+                a
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut serial = create();
+    let mut parallel = create();
+    let times: Vec<_> = (0..12)
+        .map(|i| if i % 2 == 0 { 0.25 } else { 0.5 })
+        .collect();
+    let mut a = vec![Ok(()); 12];
+    let mut b = a.clone();
+    advance_batch(&mut serial, &times, &mut a).unwrap();
+    std::thread::scope(|s| {
+        for ((shard, t), out) in parallel
+            .chunks_mut(3)
+            .zip(times.chunks(3))
+            .zip(b.chunks_mut(3))
+        {
+            s.spawn(move || advance_batch(shard, t, out).unwrap());
+        }
+    });
+    assert!(a.iter().chain(&b).all(Result::is_ok));
+    let collect = |actors: &[zipzi_rust::Instance]| {
+        let mut data = FrameBuffers::default();
+        for (i, actor) in actors.iter().enumerate() {
+            data.append(actor.frame()).unwrap();
+            assert_eq!(actor.events().count(), i % 2);
+        }
+        data
+    };
+    let buffers = collect(&serial);
+    assert_eq!(buffers, collect(&parallel));
+    assert_eq!(buffers.positions.len(), 48);
+    assert_eq!(buffers.indices.len(), 72);
+    assert_eq!(buffers.batches.len(), 2);
+    assert_eq!(buffers.batches[0].indices, 0..42);
+    assert!(advance_batch(&mut serial, &times[..11], &mut a).is_err());
+}
+
+#[test]
+fn reading_frame_zero_does_not_change_canonical_activation_or_dispatch() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut direct = model.timeline();
+    direct
+        .schedule(
+            0.,
+            zipzi_rust::Activation::immediate(model.motion_by_name("reach").unwrap()),
+        )
+        .unwrap();
+    let mut viewed = direct.fork().unwrap();
+    viewed.advance_to(0.).unwrap();
+    for tick in 1..=60 {
+        let t = tick as f64 / 60.;
+        assert_eq!(
+            viewed.advance_to(t).unwrap().positions(),
+            direct.advance_to(t).unwrap().positions()
+        );
+        assert_eq!(viewed.layers()[0].time, direct.layers()[0].time);
+        assert_eq!(viewed.events().count(), direct.events().count());
+    }
+}
+
+#[test]
+fn enqueue_at_current_tick_does_not_redeliver_finished_actions() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let act = Activation::immediate(model.motion_by_name("reach").unwrap());
+    let mut t = model.timeline();
+    t.schedule(0., act).unwrap();
+    t.advance_to(2.).unwrap();
+    assert_eq!(
+        t.events()
+            .map(|e| e.event.value.as_str())
+            .collect::<Vec<_>>(),
+        ["tap"]
+    );
+    assert!(t.layers().is_empty());
+    let second = t.schedule(2., act).unwrap();
+    let mut restored = t.fork().unwrap();
+    t.advance_to(2.).unwrap();
+    assert_eq!(t.events().count(), 0);
+    // Both a repeated display and a direct jump from a saved checkpoint
+    // must deliver exactly the new activation's tap.
+    for clock in [&mut t, &mut restored] {
+        clock.advance_to(2.5).unwrap();
+        assert_eq!(
+            clock
+                .events()
+                .map(|e| (e.activation, e.event.value.as_str()))
+                .collect::<Vec<_>>(),
+            [(second, "tap")]
+        );
+        clock.advance_to(2.5).unwrap();
+        assert_eq!(clock.events().count(), 0);
+        assert_eq!(clock.frame_events().count(), 1);
+    }
+}
+
+#[test]
+fn enqueue_at_current_tick_has_the_same_clock_as_replay() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let act = Activation::immediate(model.motion_by_name("reach").unwrap());
+    let mut t = model.timeline();
+    t.advance_to(0.25).unwrap();
+    t.schedule(0.25, act).unwrap();
+    t.advance_to(0.75).unwrap();
+    let forward = (t.layers()[0].time, t.events().count());
+    t.seek(0.75).unwrap();
+    let replay = (t.layers()[0].time, t.frame_events().count());
+    assert_eq!(t.events().count(), 0);
+    assert_eq!(replay, (0.5, 1));
+    assert_eq!(forward, replay);
+}
+
+#[test]
+fn attachment_holds_until_the_f64_key() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let motion = model.motion_by_name("reach").unwrap();
+    let mut actor = model.instance();
+    actor.select(motion).unwrap();
+    let mut clock = model.timeline();
+    clock.schedule(0., Activation::immediate(motion)).unwrap();
+    // The scheduled activation starts on the first positive grid step.
+    let end = 61_f64 / 60.;
+    for (raw, scheduled, count) in [
+        (
+            1_f32.next_down() as f64,
+            (61_f32 / 60.).next_down() as f64,
+            1,
+        ),
+        (1_f64.next_down(), end.next_down(), 1),
+        (1., end, 0),
+    ] {
+        assert_eq!(actor.advance_to(raw).unwrap().draws().len(), count);
+        assert_eq!(
+            clock.advance_to(scheduled).unwrap().draws().len(),
+            count,
+            "scheduled={scheduled:?}"
+        );
+    }
+    assert_eq!(actor.advance_to(1_f64.next_up()).unwrap().draws().len(), 0);
+    // The scheduled clip retires after the last keyed sample.
+    clock.advance_to(end.next_up()).unwrap();
+    assert!(clock.layers().is_empty());
+}

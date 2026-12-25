@@ -1,7 +1,7 @@
 use super::*;
 use crate::skeleton::{
-    AttachmentSequence, ControlKind, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord,
-    SkinSettings, Slot, SlotMember,
+    ControlKind, ControlShape, RigConstraint, Skeleton, Skin, SkinRecord, SkinSettings, Slot,
+    SlotMember,
 };
 use std::collections::HashSet;
 
@@ -33,7 +33,7 @@ impl Content {
 
 impl DocumentState {
     pub fn skeletal_constraint(&self, id: &str) -> Option<&RigConstraint> {
-        self.content.skeletal_constraints.get(id)
+        self.content.skeletal_constraints.get(id).map(|c| &**c)
     }
     pub fn skeletal_constraint_order(&self) -> &[String] {
         self.content.skeletal_constraints.order()
@@ -80,7 +80,7 @@ impl DocumentState {
 
 impl DocumentBuilder {
     pub fn skeletal_constraint(&self, id: &str) -> Option<&RigConstraint> {
-        self.content.skeletal_constraints.get(id)
+        self.content.skeletal_constraints.get(id).map(|c| &**c)
     }
 
     pub(super) fn admit_drawing_records(
@@ -120,7 +120,9 @@ impl DocumentBuilder {
             this.check_new_id(&constraint.id)?;
             let invalid = || Status::error("INVALID_CONSTRAINT", &constraint.name);
             let bones: HashSet<_> = constraint.bones.iter().collect();
-            if bones.is_empty() || bones.len() != constraint.bones.len() {
+            if bones.is_empty() != matches!(constraint.kind, ConstraintKind::Slider { .. })
+                || bones.len() != constraint.bones.len()
+            {
                 return Err(invalid());
             }
             for id in &constraint.bones {
@@ -129,6 +131,21 @@ impl DocumentBuilder {
             }
             this.authoring_unlocked(&constraint.target)?;
             match &constraint.kind {
+                ConstraintKind::Function { inputs, .. } => {
+                    for source in inputs.values() {
+                        if let crate::skeleton::SolverSource::LocalRotation { bone } = source {
+                            this.bone(bone).ok_or_else(invalid)?;
+                            this.authoring_unlocked(bone)?;
+                        }
+                    }
+                }
+                ConstraintKind::Slider { source, .. } => {
+                    this.motion(&constraint.target).ok_or_else(invalid)?;
+                    if let crate::skeleton::SliderSource::Bone { bone, .. } = source {
+                        this.bone(bone).ok_or_else(invalid)?;
+                        this.authoring_unlocked(bone)?;
+                    }
+                }
                 ConstraintKind::Ik { .. } => {
                     if constraint.bones.len() > 2
                         || (constraint.bones.len() == 2
@@ -286,10 +303,10 @@ impl DocumentBuilder {
 
     pub(super) fn put_skeletal_constraint(&mut self, constraint: RigConstraint) {
         let id = constraint.id.clone();
-        if self.content.skeletal_constraints.get(&id) != Some(&constraint) {
+        if self.skeletal_constraint(&id) != Some(&constraint) {
             self.content
                 .skeletal_constraints
-                .insert(id.clone(), constraint);
+                .insert(id.clone(), constraint.into());
             self.touched
                 .entry(RecordDomain::SkeletalConstraint)
                 .or_default()
@@ -717,7 +734,6 @@ impl DocumentBuilder {
                     mesh_id: mesh.into(),
                     name,
                     region: false,
-                    sequence: None,
                     timeline_source: None,
                 },
             )
@@ -882,30 +898,6 @@ impl DocumentBuilder {
             self.put_slot(slot);
         }
         self.clear_owned_editor_objects(&controls);
-    }
-
-    /// Replace the sequence frames for a Mesh in a Slot.
-    pub fn replace_member_sequence(
-        &mut self,
-        id: &str,
-        sequence: AttachmentSequence,
-    ) -> Result<(), Status> {
-        self.write(|this| {
-            let (slot, member) = this
-                .content
-                .slot_member(id)
-                .ok_or_else(|| Status::error("MISSING_MESH_ATTACHMENT", id))?;
-            let mut member = member.clone();
-            let SlotMember::Mesh {
-                sequence: current, ..
-            } = &mut member
-            else {
-                return Err(Status::error("MISSING_MESH_ATTACHMENT", id));
-            };
-            *current = Some(sequence);
-            let slot = slot.id.clone();
-            this.put_member(&slot, member)
-        })
     }
 
     fn put_member(&mut self, slot: &str, member: SlotMember) -> Result<(), Status> {

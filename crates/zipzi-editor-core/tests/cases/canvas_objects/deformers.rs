@@ -663,6 +663,11 @@ fn unqueried_warp_snapshot_retains_keyform_and_parent_space_after_edits() -> any
             .unwrap()
             .points[0];
         for target in [&parent, &object] {
+            if target == &parent {
+                editor.enter_setup(editor.active_id().unwrap())?;
+            } else {
+                editor.resume_function(editor.active_id().unwrap())?;
+            }
             editor.execute(EditorCommand::AdjustDeformer {
                 object: target.clone(),
                 adjustment: DeformerAdjustment {
@@ -739,24 +744,45 @@ fn nested_deformer_adjustments_write_only_the_exact_keyform_in_both_canvas_direc
                 value: 0.5,
             })?;
             let interpolation = control_points(&mut editor, &object)?;
-            assert!(editor.overlay().feedback.unavailable.is_some());
-            assert!(editor.overlay().vertices.iter().all(|v| !v.editable));
-            assert!(editor.overlay().handles.iter().all(|h| !h.editable));
-
-            assert!(
+            assert!(editor.overlay().feedback.unavailable.is_none());
+            editor.execute(EditorCommand::AdjustDeformer {
+                object: object.clone(),
+                adjustment: DeformerAdjustment {
+                    translation: zipzi_editor_core::ModelVector { x: 3., y: 2. },
+                    angle: 0.,
+                    scale: 1.,
+                },
+            })?;
+            for (a, b) in interpolation
+                .iter()
+                .zip(control_points(&mut editor, &object)?)
+            {
+                assert!((b.x - a.x - 3.).abs() < 0.01 && (b.y - a.y - 2.).abs() < 0.01);
+            }
+            assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
+            assert_eq!(
                 editor
-                    .execute(EditorCommand::AdjustDeformer {
-                        object: object.clone(),
-                        adjustment: DeformerAdjustment {
-                            translation: zipzi_editor_core::ModelVector::default(),
-                            angle: 25.,
-                            scale: 1.2
-                        }
-                    })
-                    .is_err()
+                    .document()
+                    .unwrap()
+                    .ordinary_binding(&object)
+                    .unwrap()
+                    .axes[0]
+                    .keys,
+                vec![0., 0.5, 1.]
+            );
+            editor.execute(EditorCommand::Undo)?;
+            assert_eq!(
+                editor
+                    .document()
+                    .unwrap()
+                    .ordinary_binding(&object)
+                    .unwrap()
+                    .axes[0]
+                    .keys,
+                vec![0., 1.]
             );
             assert_eq!(control_points(&mut editor, &object)?, interpolation);
-            assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+            assert_eq!(editor.document().unwrap().history_lengths(), (1, 1));
             assert!(!editor.document().unwrap().has_pending_edit());
             editor.execute(EditorCommand::SetPreviewParameter {
                 parameter_id,
@@ -1041,7 +1067,7 @@ fn warp_numeric_selection_spans_objects_and_whole_mode_requires_leaving_points()
 #[test]
 fn warp_numeric_destination_expires_when_preview_parameters_change() -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(false)?;
-    editor.execute(EditorCommand::CreateParameter(NewParameter::default()))?;
+    editor.execute(EditorCommand::CreateParameter(ParameterDraft::default()))?;
     let parameter = editor.document().unwrap().parameters()[0].id.clone();
     editor.execute(EditorCommand::SelectObject(object.clone()))?;
     let target = editor.warp_transform_target(&object).unwrap();
@@ -1405,7 +1431,7 @@ fn regular_deformer_visibility_is_independent_between_viewports() -> anyhow::Res
     let (mut editor, _dir, _) = deformer_editor(false)?;
     let binding = shown(&mut editor)?.version.binding;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     let other = editor.viewport_binding(other).unwrap();
     let evaluations = editor.evaluation_count();
     for kind in [ControlKind::Warp, ControlKind::Rotation] {
@@ -1523,5 +1549,103 @@ fn regular_deformer_visibility_groups_bone_and_rotation_display_and_picking() ->
     }
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert_eq!(editor.evaluation_count(), evaluations);
+    Ok(())
+}
+
+#[test]
+fn auto_keyform_cancel_drops_sample_and_last_removal_disconnects() -> anyhow::Result<()> {
+    for rotation in [false, true] {
+        let (mut e, _dir, object, param) = bound_deformer_editor(rotation, false)?;
+        let id = e.active_id().unwrap();
+        let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+        let binding = e
+            .document()
+            .unwrap()
+            .ordinary_binding(&object)
+            .unwrap()
+            .reference
+            .id;
+        if !rotation {
+            e.locate_function_input(id, 0.5)?;
+            shown(&mut e)?;
+            let point = e.overlay().vertices[0].position;
+            click(&mut e, point, false)?;
+            assert!(!e.canvas_components().is_empty());
+            assert_eq!(view(&e).rows[0].size, 2);
+            crate::support::pointer_input(
+                &mut e,
+                CanvasInput::Down {
+                    primary: false,
+                    point,
+                    shift: false,
+                    alt: false,
+                },
+            )?;
+            crate::support::pointer_input(
+                &mut e,
+                CanvasInput::Move {
+                    point: ViewportPoint {
+                        x: point.x + 14.,
+                        y: point.y + 8.,
+                    },
+                    left_down: true,
+                },
+            )?;
+            assert!(e.document().unwrap().has_pending_edit());
+            e.dispatch(e.command(CommandId::CancelGesture))?;
+            assert_eq!(view(&e).rows[0].size, 2);
+            assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+        }
+        for (value, remaining) in [(1., 1), (0., 0)] {
+            e.locate_function_input(id, value)?;
+            e.select_parameter_row(
+                id,
+                view(&e).source(),
+                ParameterRowId::Grid(binding.clone()),
+                false,
+            )?;
+            let plan = view(&e).removal_at_cursor().unwrap();
+            assert_eq!(plan.changes()[0].after, remaining);
+            e.remove_grid_sample(id, &plan)?;
+        }
+        assert!(e.document().unwrap().ordinary_binding(&object).is_none());
+        assert!(
+            e.document()
+                .unwrap()
+                .skeletal_document()
+                .parameter(&param)
+                .is_some()
+        );
+        e.execute(EditorCommand::Undo)?;
+        assert_eq!(
+            e.document()
+                .unwrap()
+                .ordinary_binding(&object)
+                .unwrap()
+                .axes[0]
+                .keys,
+            vec![0.]
+        );
+        e.execute(EditorCommand::Redo)?;
+        e.execute(EditorCommand::AdjustDeformer {
+            object: object.clone(),
+            adjustment: DeformerAdjustment {
+                translation: ModelVector { x: 2., y: 0. },
+                angle: 0.,
+                scale: 1.,
+            },
+        })?;
+        assert_eq!(
+            e.document()
+                .unwrap()
+                .ordinary_binding(&object)
+                .unwrap()
+                .axes[0]
+                .keys,
+            vec![0.]
+        );
+        e.execute(EditorCommand::Undo)?;
+        assert!(e.document().unwrap().ordinary_binding(&object).is_none());
+    }
     Ok(())
 }

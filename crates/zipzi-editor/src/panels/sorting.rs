@@ -7,8 +7,8 @@ mod scroll;
 pub(super) use commands::move_menu;
 pub(crate) use commands::open_resource_destination;
 use scroll::ScrollTarget;
-pub(super) use scroll::{scroll_area, scroll_div};
-mod reparent;
+pub(super) use scroll::scroll_area;
+pub(super) mod reparent;
 use gpui_kit::component::{ActiveTheme, WindowExt};
 use gpui_kit::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -84,7 +84,7 @@ pub(super) fn root_drop_target(
             .items_center()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(crate::t!("editor.tree_drop_root")),
+            .child(crate::t!("editor.drop_ungrouped")),
         state,
         item,
         None,
@@ -133,7 +133,6 @@ enum SortPlan {
     Palette(PaletteMovePlan),
     BoneParent(zipzi_editor_core::BoneReparentPlan),
     Resource(zipzi_editor_core::AnimationLibraryPlan),
-    Business(zipzi_editor_core::BusinessPlan),
 }
 impl SortPlan {
     fn is_noop(&self) -> bool {
@@ -141,7 +140,6 @@ impl SortPlan {
             Self::Palette(p) => p.is_noop(),
             Self::BoneParent(p) => p.is_noop(),
             Self::Resource(p) => p.is_noop(),
-            Self::Business(p) => p.noop,
         }
     }
 }

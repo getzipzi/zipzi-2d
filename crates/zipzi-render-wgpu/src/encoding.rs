@@ -54,7 +54,7 @@ impl WgpuRenderer {
     ) -> Result<WgpuRenderStats, Status> {
         self.ensure_device(target.device)?;
         let view = self.state.view()?;
-        let frame = self.state.frame();
+        let frame = self.state.materials();
         let scene = self.state.plan();
         self.validate_frame_textures(frame, textures)?;
         let output = target.output.texture();
@@ -79,12 +79,11 @@ impl WgpuRenderer {
             && !scene.targets()[0]
                 .items
                 .iter()
-                .any(|&item| zipzi_render::item_reads_destination(scene, frame, item))
+                .any(|&item| zipzi_render::item_reads_destination(scene, item))
             && !zipzi_render::texture_runs(frame)
                 .any(|id| textures.get(id).is_some_and(|t| t.view.texture() == output));
         let color = ColorPlan::new(
             scene,
-            frame,
             view,
             (self.state.target().width, self.state.target().height),
             !direct_main,
@@ -93,7 +92,6 @@ impl WgpuRenderer {
         Self::validate_layouts(&self.device, &color.layout)?;
         let plan = MaskJobs::fit(
             scene,
-            frame,
             view,
             self.device.limits().max_texture_dimension_2d,
             color.layout.bytes_with_output(),
@@ -398,7 +396,9 @@ impl FrameEncoder<'_, '_> {
                 self.stats.destination_copies += 1;
             }
             let clear = batch.clear_on_load;
-            for draw in batch.draws(r.state.frame(), self.mask_jobs, |id| textures.repeats(id)) {
+            for draw in batch.draws(r.state.materials(), self.mask_jobs, |id| {
+                textures.repeats(id)
+            }) {
                 let (input, destination, params) = draw?;
                 let (mesh, source) = match input {
                     DrawSource::Mesh(id, asset) => (

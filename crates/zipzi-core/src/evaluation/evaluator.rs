@@ -10,6 +10,10 @@ use super::transforms::TransformState;
 use super::types::{DrawableFrame, PreviewValues};
 
 pub(super) struct EvalContext<'a> {
+    pub(super) exclusions: &'a crate::preview::CharacterExclusions,
+    pub(super) scene: std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>,
+    pub(super) motion_scene:
+        Option<&'a std::collections::BTreeMap<String, zipzi_contract::animation::SceneDelta>>,
     pub(super) vertex_trace: Option<&'a mut super::VertexTrace>,
     pub(super) frame: &'a mut DrawableFrame,
     pub(super) blend_selections: &'a mut Vec<BlendSelection>,
@@ -27,7 +31,12 @@ pub(super) struct EvalContext<'a> {
 
 #[derive(Debug, Default)]
 pub struct FrameEvaluator {
+    // Only owned by an editing PreviewState. Apply after the control pass,
+    // before any geometry or rig selections consume the parameter slots.
+    pub(crate) shape_slice: PreviewValues,
+    pub(crate) exclusions: crate::preview::CharacterExclusions,
     rig_workspace: RigWorkspace,
+    skin_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_locals: Vec<crate::skeleton::BoneLocal>,
     scratch: DrawableFrame,
@@ -46,9 +55,12 @@ pub struct FrameEvaluator {
 /// Author-order rig data captured by the same evaluation as the drawables.
 #[derive(Clone, Debug, Default)]
 pub struct EvaluatedRigPose {
+    pub skin_worlds: Vec<crate::skeleton::BoneWorld>,
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constraint_effects: Vec<crate::skeleton::BoneConstraintEffect>,
+    /// Explicit sequence frames after constraints. Absence selects the attachment setup frame.
+    pub sequences: std::collections::HashMap<String, usize>,
     /// Animated overrides supplied to the constraint solver for this frame.
     pub constraint_values: std::collections::HashMap<
         String,
@@ -56,10 +68,14 @@ pub struct EvaluatedRigPose {
     >,
     /// Set to Some to capture the geometry consumed by each path solver.
     pub paths: Option<Vec<crate::skeleton::PosedControlPath>>,
+    /// Capture exact per-application values independently from the spatial API.
+    pub function_trace: Option<crate::skeleton::RigFunctionTrace>,
     /// Set to Some before evaluation to capture the executed constraint sequence.
     pub constraint_trace: Option<Vec<zipzi_contract::spatial::AppliedConstraint>>,
     pub active: Vec<bool>,
     pub slot_members: Vec<Option<usize>>,
+    /// Effective choice before skin resolution, including explicit clear and unmapped choices.
+    pub slot_placeholders: Vec<Option<String>>,
 }
 
 /// Wall-clock stages of one successful core frame evaluation. Durations are
@@ -271,6 +287,7 @@ pub fn evaluate_observation_frame(
 }
 
 enum Capture<'a> {
+    Warp(&'a str, &'a mut zipzi_eval::transform::WarpBindingPose),
     Rig(&'a mut EvaluatedRigPose),
     Binding {
         mesh: &'a str,
@@ -310,6 +327,30 @@ pub fn mesh_binding_pose(
     }
 }
 
+/// Capture the skinned lattice immediately before the parent and its constrained bones.
+pub fn warp_binding_pose(
+    doc: &impl EvaluationModel,
+    id: &str,
+    values: &PreviewValues,
+) -> Result<zipzi_eval::transform::WarpBindingPose, Status> {
+    if doc.get_transform(id).and_then(|t| t.warp()).is_none() {
+        return Err(Status::error("NOT_WARP", id));
+    }
+    let mut pose = Default::default();
+    evaluate_into(
+        doc,
+        values,
+        &mut FrameEvaluator::default(),
+        true,
+        RigPoseInput::default(),
+        None,
+        Some(Capture::Warp(id, &mut pose)),
+        None,
+    )
+    .into_result()?;
+    Ok(pose)
+}
+
 fn evaluate_into(
     doc: &impl EvaluationModel,
     preview: &PreviewValues,
@@ -317,7 +358,7 @@ fn evaluate_into(
     include_hidden_geometry: bool,
     pose: RigPoseInput<'_>,
     mut timings: Option<&mut EvaluationTimings>,
-    capture: Option<Capture<'_>>,
+    mut capture: Option<Capture<'_>>,
     vertex_trace: Option<&mut super::VertexTrace>,
 ) -> Status {
     #[cfg(feature = "bench-instrumentation")]
@@ -332,8 +373,11 @@ fn evaluate_into(
         };
     }
     let FrameEvaluator {
+        shape_slice,
+        exclusions,
         rig_workspace,
         bone_worlds,
+        skin_worlds,
         bone_locals,
         scratch: frame,
         blend_selections,
@@ -351,6 +395,14 @@ fn evaluate_into(
     if !doc.initialized() {
         return Status::error("NOT_INITIALIZED", "Initialize Document first");
     }
+    if let Some(controls) = pose.controls {
+        if let Err(e) = controls.validate(
+            doc.character_calls()
+                .and_then(|state| state.function_program()),
+        ) {
+            return e;
+        }
+    }
     if doc.mesh_order().len() > 16777216 || doc.asset_order().len() > (i32::MAX as usize) {
         return Status::error("CAPACITY", "Object count");
     }
@@ -366,6 +418,9 @@ fn evaluate_into(
 
     let layout = &prepared.layout;
     let mut state = EvalContext {
+        exclusions,
+        scene: Default::default(),
+        motion_scene: pose.scene_offsets,
         vertex_trace,
         frame,
         blend_selections,
@@ -385,6 +440,95 @@ fn evaluate_into(
     let status = super::parameters::evaluate(doc, preview, &mut state);
     if !status.is_ok() {
         return status;
+    }
+    let resolved;
+    let controls = if let Some(frame) = pose.controls {
+        Some(frame)
+    } else if let Some(program) = super::parameters::control_program(doc) {
+        let mut args = state
+            .frame
+            .parameters
+            .iter()
+            .map(|p| (p.id.clone(), p.value))
+            .collect();
+        resolved = match program.apply_preview_controls(&mut args, exclusions) {
+            Ok(frame) => frame,
+            Err(e) => return e,
+        };
+        for p in &mut state.frame.parameters {
+            p.value = args[&p.id];
+        }
+        Some(&resolved)
+    } else {
+        None
+    };
+    if !shape_slice.is_empty() {
+        for p in &mut state.frame.parameters {
+            if let Some(value) = shape_slice.get(&p.id) {
+                let domain = doc.control_domain(&p.id).unwrap();
+                if !value.is_finite() || !(domain.minimum..=domain.maximum).contains(value) {
+                    return Status::error("INVALID_SHAPE_COORDINATE", &p.id);
+                }
+                p.value = *value;
+            }
+        }
+    }
+    let mut functions = match &capture {
+        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => {
+            Some(crate::skeleton::RigFunctionTrace::default())
+        }
+        _ => None,
+    };
+    if let Some(model) = doc.character_calls() {
+        use crate::function::CHARACTER_INSTANCE;
+        let include = |app: &crate::function::Application| {
+            exclusions.includes(app)
+                && matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some())
+        };
+        if model.function_applications(CHARACTER_INSTANCE).any(include) {
+            let args = state
+                .frame
+                .parameters
+                .iter()
+                .map(|p| (p.id.clone(), p.value))
+                .collect();
+            let samples = match model.sample_calls_with_controls(
+                CHARACTER_INSTANCE,
+                &args,
+                controls,
+                include,
+            ) {
+                Ok(samples) => samples,
+                Err(s) => return s,
+            };
+            for (app, sample) in samples {
+                if let (crate::function::Target::Property { key, .. }, Some(value)) =
+                    (&app.target, sample.scalar())
+                {
+                    let change = state
+                        .scene
+                        .entry(key.object().unwrap().to_owned())
+                        .or_default()
+                        .mix(
+                            key,
+                            value,
+                            1.,
+                            model
+                                .function_program()
+                                .and_then(|p| p.character_mix(&app.output_id))
+                                .unwrap_or(crate::function::MixMode::Override),
+                        );
+                    if let (Some(t), Some((before, after))) = (&mut functions, change) {
+                        t.shape_scalars.push(crate::skeleton::ShapeScalarWrite {
+                            application: app.id.clone(),
+                            before,
+                            value,
+                            after,
+                        });
+                    }
+                }
+            }
+        }
     }
     record_stage!(parameters);
     state
@@ -406,8 +550,42 @@ fn evaluate_into(
     record_stage!(selections);
     super::parts::evaluate(doc, layout, &mut state);
     record_stage!(parts);
-    let pose = if pose.locals.is_none() && !layout.bone_selections.is_empty() {
-        super::bones::apply_prepared(doc, layout, state.selections, bone_locals);
+    let pose = if pose.locals.is_none()
+        && (!layout.bone_selections.is_empty()
+            || doc.has_character_bone_calls()
+            || prepared
+                .rig
+                .as_ref()
+                .is_some_and(|r| !r.surfaces.is_empty()))
+    {
+        super::bones::apply_prepared(doc, layout, state.selections, bone_locals, exclusions);
+        if let Some(rig) = &prepared.rig {
+            if let Err(status) = rig.surfaces.apply(
+                bone_locals,
+                |id| doc.get_transform(id),
+                |id| {
+                    if !exclusions.includes_shape(id) {
+                        return None;
+                    }
+                    Some((
+                        doc.scene_samples(id)?,
+                        state.selections[*layout.scene_selections.get(id)?].clone(),
+                    ))
+                },
+            ) {
+                return status;
+            }
+        }
+        if let Err(status) = super::bones::apply_calls(
+            doc,
+            state.frame.parameters.iter().map(|p| p.value),
+            bone_locals,
+            controls,
+            exclusions,
+            None,
+        ) {
+            return status;
+        }
         RigPoseInput {
             locals: Some(bone_locals),
             ..pose
@@ -415,6 +593,43 @@ fn evaluate_into(
     } else {
         pose
     };
+    let driven = match super::bones::character_inputs(
+        doc,
+        state.frame.parameters.iter().map(|p| p.value),
+        controls,
+        exclusions,
+        functions.as_mut(),
+    ) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let pose = RigPoseInput {
+        character_inputs: driven.as_ref().or(pose.character_inputs),
+        ..pose
+    };
+    if let Some(t) = &mut functions {
+        for write in &mut t.slot_colors {
+            write.motion_weight = pose
+                .channels
+                .map_or(0., |m| m.color_weight(&write.slot, write.channel as usize));
+        }
+        for write in &mut t.discrete {
+            write.overridden = match write.value {
+                crate::skeleton::DiscreteValue::SlotOrder { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.draw_order.contains_key(&write.target)),
+                crate::skeleton::DiscreteValue::MeshOrder { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.mesh_draw_order.contains_key(&write.target)),
+                crate::skeleton::DiscreteValue::Sequence { .. } => pose
+                    .channels
+                    .is_some_and(|m| m.sequences.contains_key(&write.target)),
+                crate::skeleton::DiscreteValue::Attachment { .. } => {
+                    pose.slots.iter().any(|s| s.slot_id == write.target)
+                }
+            };
+        }
+    }
     let mut trace = match &capture {
         Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),
         _ => None,
@@ -423,58 +638,114 @@ fn evaluate_into(
         Some(Capture::Rig(rig)) if rig.paths.is_some() => Some(Vec::new()),
         _ => None,
     };
+    // Keep the large deform buffers borrowed. Only stage the small appearance
+    // maps when Character writes frames, before any ordered Slider writes.
+    let mut appearance = pose
+        .character_inputs
+        .filter(|c| !c.sequences.is_empty() || !c.slot_colors.is_empty())
+        .map(|c| {
+            let mut out = crate::skeleton::RigPoseChannels {
+                sequences: c.sequences.clone(),
+                ..Default::default()
+            };
+            if let Some(motion) = pose.channels.filter(|_| prepared.rig.is_none()) {
+                out.sequences
+                    .extend(motion.sequences.iter().map(|(k, v)| (k.clone(), *v)));
+            }
+            out
+        });
     let worlds = match &prepared.rig {
         Some(rig) => match rig.frame_worlds(
             pose,
             bone_worlds,
             rig_workspace,
+            functions.as_mut(),
             trace.as_mut(),
             paths.as_mut(),
+            &mut appearance,
         ) {
             Ok(w) => w,
             Err(e) => return e,
         },
         None => &[],
     };
-    let status = super::transforms::evaluate(doc, layout, worlds, &mut state);
+    let skin = match &prepared.rig {
+        Some(rig) => rig
+            .bone_tree()
+            .skin_worlds(worlds, &rig_workspace.solver.locals, skin_worlds),
+        None => worlds,
+    };
+    let appearance = appearance.as_ref().or(pose.channels);
+    let target = match capture.as_mut() {
+        Some(Capture::Warp(id, pose)) => {
+            pose.worlds.extend_from_slice(skin);
+            Some((*id, &mut **pose))
+        }
+        _ => None,
+    };
+    let status = super::transforms::evaluate(
+        doc,
+        layout,
+        worlds,
+        skin,
+        prepared.rig.as_ref().map_or(&[][..], |r| r.skin_bind()),
+        target,
+        &mut state,
+    );
+    if matches!(capture, Some(Capture::Warp(..))) {
+        return status;
+    }
     if !status.is_ok() {
         return status;
     }
     record_stage!(transforms);
-    state.frame.mesh_draw_orders.clear();
-    if let Some(channels) = pose.channels {
-        if !channels.mesh_draw_order.is_empty() {
-            state
-                .frame
-                .mesh_draw_orders
-                .resize(layout.meshes.len(), None);
-        }
-        if prepared.rig.is_none() && !channels.draw_order.is_empty() {
-            return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
-        }
-        for (id, order) in &channels.mesh_draw_order {
-            let Some(&index) = layout.meshes.get(id) else {
-                return Status::error("INVALID_DRAW_ORDER", id);
-            };
-            if prepared
+    if prepared.rig.is_none() && pose.channels.is_some_and(|c| !c.draw_order.is_empty()) {
+        return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");
+    }
+    if let Err(error) = zipzi_eval::model::mesh_orders(
+        layout.meshes.len(),
+        |id| {
+            let &index = layout.meshes.get(id)?;
+            prepared
                 .rig
                 .as_ref()
-                .is_some_and(|rig| rig.mesh_slot(index).is_some())
-            {
-                return Status::error("INVALID_DRAW_ORDER", id);
-            }
-            state.frame.mesh_draw_orders[index] = Some(*order);
-        }
+                .and_then(|rig| rig.mesh_slot(index))
+                .is_none()
+                .then_some(index)
+        },
+        [
+            pose.character_inputs.map(|d| &d.mesh_order),
+            pose.channels.map(|c| &c.mesh_draw_order),
+        ]
+        .into_iter()
+        .flatten(),
+        &mut state.frame.mesh_draw_orders,
+    ) {
+        return error;
     }
     state.frame.slot_members.clear();
     state.frame.slot_draw_orders.clear();
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.sample_slot_orders(pose.channels, &mut state.frame.slot_draw_orders)
-        {
+        if let Err(error) = rig.sample_slot_orders(
+            pose.character_inputs,
+            pose.channels,
+            &mut state.frame.slot_draw_orders,
+        ) {
             return error;
         }
     }
-    let status = super::meshes::evaluate(doc, prepared, worlds, pose.channels, &mut state);
+    let status = super::meshes::evaluate(
+        doc,
+        prepared,
+        worlds,
+        skin,
+        pose.channels,
+        appearance,
+        controls,
+        pose.mesh_offsets,
+        functions.as_mut(),
+        &mut state,
+    );
     if !status.is_ok() {
         return status;
     }
@@ -488,11 +759,17 @@ fn evaluate_into(
             return Status::error("MISSING_MESH", mesh);
         };
         std::mem::swap(positions, &mut state.frame.drawables[slot].positions);
-        captured.extend_from_slice(worlds);
+        captured.extend_from_slice(skin);
         return Status::ok();
     }
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
+        if let Err(error) = rig.apply(
+            pose,
+            state.frame,
+            rig_workspace,
+            include_hidden_geometry,
+            appearance,
+        ) {
             return error;
         }
     } else if pose.locals.is_some() || pose.skin_id.is_some() || !pose.slots.is_empty() {
@@ -516,7 +793,7 @@ fn evaluate_into(
     record_stage!(render);
     if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {
-            let constraint_effects = match rig.bone_constraint_effects(pose) {
+            let constraint_effects = match rig.resolved_effects(pose, appearance) {
                 Ok(effects) => effects,
                 Err(error) => return error,
             };
@@ -532,6 +809,11 @@ fn evaluate_into(
             }
             EvaluatedRigPose {
                 paths,
+                skin_worlds: if std::ptr::eq(skin, worlds) {
+                    vec![]
+                } else {
+                    skin.to_vec()
+                },
                 worlds: worlds.to_vec(),
                 active: match rig.active_bones(pose) {
                     Ok(active) => active,
@@ -542,20 +824,74 @@ fn evaluate_into(
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
                 constraint_effects,
-                constraint_values: pose
-                    .channels
-                    .map(|c| c.constraints.clone())
-                    .unwrap_or_default(),
+                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
+                constraint_values: {
+                    let mut values = pose
+                        .character_inputs
+                        .map(|d| d.channels.clone())
+                        .unwrap_or_default();
+                    if let Some(c) = appearance {
+                        for (id, channels) in &c.constraints {
+                            values.entry(id.clone()).or_default().extend(channels);
+                        }
+                    }
+                    values
+                },
+                function_trace: functions,
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
+                slot_placeholders: {
+                    // The selection plan numbers placeholders in slot order.
+                    let mut offset = 0;
+                    doc.rig()
+                        .into_iter()
+                        .flat_map(|r| &r.slots)
+                        .zip(&rig_workspace.placeholders)
+                        .map(|(slot, key)| {
+                            let id = key.map(|k| slot.placeholders[k - offset].id.clone());
+                            offset += slot.placeholders.len();
+                            id
+                        })
+                        .collect()
+                },
             }
         } else {
             EvaluatedRigPose {
                 paths,
+                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
+                function_trace: functions,
                 constraint_trace: trace,
                 ..Default::default()
             }
         };
+    }
+    if !pose.separate_model_opacity {
+        if let Some(model) = doc.character_calls().filter(|m| {
+            m.function_applications(crate::function::CHARACTER_INSTANCE)
+                .any(|app| {
+                    matches!(
+                        app.target,
+                        crate::function::Target::Property {
+                            key: crate::function::PropertyKey::ModelOpacity,
+                            ..
+                        }
+                    ) && exclusions.includes(app)
+                })
+        }) {
+            let args = state
+                .frame
+                .parameters
+                .iter()
+                .map(|p| (p.id.clone(), p.value))
+                .collect();
+            let opacity = match model.character_model_opacity(&args, controls) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
+            for d in &mut state.frame.drawables {
+                d.opacity *= opacity;
+            }
+        }
     }
     status
 }

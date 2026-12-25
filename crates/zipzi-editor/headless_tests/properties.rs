@@ -1,6 +1,6 @@
 use super::{document_fixture, setup, setup_with_document};
+use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 mod deformer_basic;
 mod deformer_original;
@@ -10,19 +10,16 @@ mod warp_authoring;
 #[gpui_kit::test]
 fn releasing_an_idle_properties_panel_unregisters_its_timeline(cx: &mut TestAppContext) {
     let h = setup(cx);
-    let timeline = cx
-        .update_window(h.window, |_, window, cx| {
-            let panel =
-                crate::panels::properties::PropertiesPanel::new(h.view.downgrade(), window, cx);
-            let timeline = panel.read(cx).timeline_id;
-            h.view.update(cx, |view, _| {
-                view.editor.set_timeline_visible(timeline, true);
-                assert!(view.editor.timeline_binding(timeline).is_some());
-            });
-            drop(panel);
-            timeline
-        })
-        .unwrap();
+    let timeline = h.in_window(cx, |window, cx| {
+        let panel = crate::panels::properties::PropertiesPanel::new(h.view.downgrade(), window, cx);
+        let timeline = panel.read(cx).timeline_id;
+        h.view.update(cx, |view, _| {
+            view.editor.set_timeline_visible(timeline, true);
+            assert!(view.editor.timeline_binding(timeline).is_some());
+        });
+        drop(panel);
+        timeline
+    });
     cx.run_until_parked();
     assert!(h.view.read_with(cx, |view, _| {
         view.editor.timeline_binding(timeline).is_none()
@@ -47,21 +44,19 @@ pub(super) fn choose_reference(
     cx: &mut TestAppContext,
 ) {
     show(h, field, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(field.to_owned(), cx);
         window.render_frame(cx);
         window.input(query, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(150));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -154,18 +149,16 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
         ("opacity", "125.005"),
     ] {
         fill(&harness, &format!("property-input-{field}"), value, cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.press("enter", cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
     show(&harness, "property-toggle-reflect_x", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-toggle-reflect_x", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         use schema::deformer as fields;
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -187,7 +180,7 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
         assert_eq!(doc.history_lengths(), (7, 0));
     });
     for object in [&warp, &rotation] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.editor
                     .execute(EditorCommand::Navigate(object.clone()))
@@ -195,8 +188,7 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
                 view.redraw(cx);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         harness.view.read_with(cx, |view, _| {
             let target = crate::properties::target(&view.editor).unwrap();
             assert_eq!(&target.object, object);
@@ -220,21 +212,18 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
     document.navigate(object.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
     show(&harness, "property-input-angle", cx);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            let origin = window
-                .within("property-input-angle")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        let origin = window
+            .within("property-input-angle")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -247,23 +236,21 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
             .unwrap();
         assert!(candidate > 0.);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, origin + point(px(80.), px(0.)), cx);
         window.render_frame(cx);
         press(window, origin, cx);
-    })
-    .unwrap();
+    });
     let committed = harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
         doc.property_values(&object).unwrap()[&schema::deformer::ANGLE.key].clone()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
         window.press("escape", cx);
         release(window, origin + point(px(80.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -293,20 +280,18 @@ fn mesh_draw_order_and_opacity_edit_validate_and_restore_automatic_order(cx: &mu
         view.editor.active_inspection().unwrap().object().unwrap()
     });
     show(&harness, "property-custom-draw_order", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find("property-input-draw_order").is_none());
         window.click("property-custom-draw_order", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-input-draw_order").is_some());
-    })
-    .unwrap();
+    });
     fill(&harness, "property-input-draw_order", "-12.5", cx);
     fill(&harness, "property-input-opacity", "35", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         let values = doc.property_values(&object).unwrap();
@@ -321,11 +306,10 @@ fn mesh_draw_order_and_opacity_edit_validate_and_restore_automatic_order(cx: &mu
         assert_eq!(doc.history_lengths(), (3, 0));
     });
     fill(&harness, "property-input-opacity", "150", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -335,7 +319,7 @@ fn mesh_draw_order_and_opacity_edit_validate_and_restore_automatic_order(cx: &mu
         assert_eq!(doc.history_lengths(), (3, 0));
         assert!(view.feedback.error.is_some());
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let panel = harness
             .view
             .read(cx)
@@ -355,8 +339,7 @@ fn mesh_draw_order_and_opacity_edit_validate_and_restore_automatic_order(cx: &mu
         window.click("property-custom-draw_order", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-input-draw_order").is_none());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -376,11 +359,10 @@ fn mesh_name_and_runtime_id_edit_without_changing_object_identity(cx: &mut TestA
     });
     fill(&harness, "property-input-name", "Edited ArtMesh", cx);
     fill(&harness, "property-input-runtime_id", "MeshNew", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         let values = doc.property_values(&object).unwrap();
@@ -395,7 +377,7 @@ fn mesh_name_and_runtime_id_edit_without_changing_object_identity(cx: &mut TestA
         assert_eq!(doc.context().inspected.as_ref(), Some(&object));
         assert_eq!(doc.history_lengths(), (2, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(
             window.find("property-title-name").label(),
             Some("Edited ArtMesh")
@@ -408,8 +390,7 @@ fn mesh_name_and_runtime_id_edit_without_changing_object_identity(cx: &mut TestA
         window.render_frame(cx);
         assert_eq!(window.find("property-title-name").label(), Some("Document"));
         assert_eq!(window.find("property-title-type").label(), Some("Document"));
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().context().inspected, None);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
@@ -423,7 +404,7 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
     document.navigate(part.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
     fill(&harness, "property-input-name", "Edited Part", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let panel = harness
             .view
             .read(cx)
@@ -443,12 +424,10 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
                 .is_some_and(|f| f.raw == "Edited Part")),
             "drafts: {forms:?}"
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -458,10 +437,9 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
         );
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-toggle-enabled", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -470,15 +448,12 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
         );
         assert_eq!(doc.history_lengths(), (2, 0));
     });
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.editor
-                .execute(zipzi_editor_core::EditorCommand::Undo)
-                .unwrap();
-            view.redraw(cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, _, cx| {
+        view.editor
+            .execute(zipzi_editor_core::EditorCommand::Undo)
+            .unwrap();
+        view.redraw(cx);
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -492,11 +467,10 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
 }
 
 pub(super) fn show(harness: &super::Harness, field: &str, cx: &mut TestAppContext) {
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         reveal(window, field, cx);
-    })
-    .unwrap();
+    });
 }
 
 pub(super) fn reveal(window: &mut gpui_kit::Window, field: &str, cx: &mut gpui_kit::App) {
@@ -570,12 +544,11 @@ pub(super) fn select_all(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) 
 
 pub(super) fn fill(harness: &super::Harness, field: &str, text: &str, cx: &mut TestAppContext) {
     show(harness, field, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(field.to_owned(), cx);
         select_all(window, cx);
         window.input(text, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -604,13 +577,12 @@ fn parameter_fields_submit_individually_and_invalid_blur_restores_committed_valu
     });
     fill(&harness, "property-input-default_value", "15", cx);
     fill(&harness, "property-input-minimum", "10", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-apply-range").is_none());
         assert!(window.try_find("property-revert-range").is_none());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         let p = doc.parameter_draft(&parameter.id).unwrap();
@@ -636,17 +608,15 @@ fn input_failure_does_not_resize_header_or_move_the_scroll_anchor(cx: &mut TestA
         ))
         .unwrap();
     let harness = setup_with_document(cx, document, assets);
-    let before = cx
-        .update_window(harness.window, |_, window, cx| {
-            scroll_bottom_in_window(window, cx);
-            (
-                window.find("property-identity").bounds(),
-                window.find("object-property-default_value").bounds(),
-            )
-        })
-        .unwrap();
+    let before = harness.in_window(cx, |window, cx| {
+        scroll_bottom_in_window(window, cx);
+        (
+            window.find("property-identity").bounds(),
+            window.find("object-property-default_value").bounds(),
+        )
+    });
     fill(&harness, "property-input-default_value", "invalid", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
         assert_eq!(window.find("property-identity").bounds(), before.0);
@@ -664,8 +634,7 @@ fn input_failure_does_not_resize_header_or_move_the_scroll_anchor(cx: &mut TestA
                 .as_ref(),
             "0"
         );
-    })
-    .unwrap();
+    });
 }
 fn scroll_bottom_in_window(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
     for _ in 0..3 {
@@ -691,7 +660,7 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
     document.navigate(part.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
     fill(&harness, "property-input-name", "Local draft", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::SetObjectProperty {
@@ -704,8 +673,7 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
         });
         window.render_frame(cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -714,12 +682,11 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
         );
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("property-error-name").is_none());
         assert!(window.try_find("property-revert-name").is_none());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_some());
         let target = crate::properties::InspectorTarget {
@@ -743,47 +710,41 @@ fn properties_draw_order_scrub_previews_then_commits_once_and_escape_cancels(
     use gpui_kit::{point, px};
     let (document, assets) = part_properties_document();
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            let origin = window
-                .within("property-input-draw_order")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        let origin = window
+            .within("property-input-draw_order")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(part_draw_order(doc), 10.);
         assert_eq!(doc.history_lengths(), (0, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, origin + point(px(80.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(part_draw_order(view.editor.document().unwrap()), 10.);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         press(window, origin, cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
         window.press("escape", cx);
         release(window, origin + point(px(80.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(part_draw_order(view.editor.document().unwrap()), 10.);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
@@ -798,17 +759,13 @@ fn properties_save_reverts_invalid_input_and_saves_the_visible_committed_value(
     document.save(&assets.path().join("saved.zipzi")).unwrap();
     let harness = setup_with_document(cx, document, assets);
     fill(&harness, "property-input-draw_order", "512", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     fill(&harness, "property-input-draw_order", "-", cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.save(false, window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.save(false, window, cx);
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(part_draw_order(view.editor.document().unwrap()), 512.);
@@ -824,7 +781,7 @@ fn properties_save_reverts_invalid_input_and_saves_the_visible_committed_value(
                 .unwrap();
         assert_eq!(part_draw_order(&saved), 512.);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let input = harness
             .view
@@ -836,14 +793,13 @@ fn properties_save_reverts_invalid_input_and_saves_the_visible_committed_value(
             .read(cx)
             .field_input(schema::part::DRAW_ORDER.key);
         assert_eq!(input.read(cx).value().as_ref(), "512");
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn properties_optional_fade_distinguishes_default_from_explicit_zero(cx: &mut TestAppContext) {
     use zipzi_editor_core::{ObjectKind, PropertyValue};
-    let (mut document, assets) = document_fixture::animation_document().unwrap();
+    let (document, assets) = document_fixture::animation_document().unwrap();
     let motion = document
         .object_index()
         .objects
@@ -852,14 +808,25 @@ fn properties_optional_fade_distinguishes_default_from_explicit_zero(cx: &mut Te
         .unwrap()
         .reference
         .clone();
-    document.navigate(motion.clone()).unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    let selection = document
+        .motion_resources()
+        .into_iter()
+        .find(|m| m.selection.clip_id == motion.id)
+        .unwrap()
+        .selection;
+    let harness = super::setup_function_document(cx, document, assets);
+    harness.view.update(cx, |view, cx| {
+        view.editor
+            .select_motion(view.editor.active_id().unwrap(), selection)
+            .unwrap();
+        view.redraw(cx);
+    });
+    harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
         window.click("property-custom-fade_in", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-input-fade_in").is_none());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -870,12 +837,11 @@ fn properties_optional_fade_distinguishes_default_from_explicit_zero(cx: &mut Te
             PropertyValue::OptionalFloat(None)
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-custom-fade_in", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-input-fade_in").is_some());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -895,26 +861,23 @@ fn properties_hiding_panel_cancels_drag_and_late_release_cannot_commit(cx: &mut 
     use gpui_kit::{point, px};
     let (document, assets) = part_properties_document();
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            let origin = window
-                .within("property-input-draw_order")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        let origin = window
+            .within("property-input-draw_order")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(part_draw_order(view.editor.document().unwrap()), 10.)
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().toggle(
                 zipzi_editor_core::PanelKind::Properties,
@@ -925,8 +888,7 @@ fn properties_hiding_panel_cancels_drag_and_late_release_cannot_commit(cx: &mut 
         });
         window.render_frame(cx);
         release(window, origin + point(px(80.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(part_draw_order(view.editor.document().unwrap()), 0.);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
@@ -944,14 +906,11 @@ fn invalid_input_does_not_create_a_phantom_unsaved_document_on_close(cx: &mut Te
     let (document, assets) = part_properties_document();
     let harness = setup_with_document(cx, document, assets);
     fill(&harness, "property-input-draw_order", "-", cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.close_active(window, cx);
-            assert!(!view.modal);
-            assert!(view.editor.active_id().is_none());
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.close_active(window, cx);
+        assert!(!view.modal);
+        assert!(view.editor.active_id().is_none());
+    });
 }
 
 #[gpui_kit::test]
@@ -962,27 +921,25 @@ fn properties_ime_composition_does_not_submit_or_save_partial_text(cx: &mut Test
     let part = document_fixture::object(ObjectKind::Part, 101);
     document.navigate(part.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
-    let input = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            window.click("property-input-name", cx);
-            let panel = harness
-                .view
-                .read(cx)
-                .dock
-                .as_ref()
-                .unwrap()
-                .properties
-                .clone();
-            let input = panel.read(cx).field_input(schema::part::NAME.key);
-            input.update(cx, |input, cx| {
-                input.replace_and_mark_text_in_range(Some(0..4), "名称", None, window, cx);
-            });
-            input
-        })
-        .unwrap();
+    let input = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.click("property-input-name", cx);
+        let panel = harness
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .properties
+            .clone();
+        let input = panel.read(cx).field_input(schema::part::NAME.key);
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(Some(0..4), "名称", None, window, cx);
+        });
+        input
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         harness.view.update(cx, |view, cx| {
             for command in [
@@ -1007,8 +964,7 @@ fn properties_ime_composition_does_not_submit_or_save_partial_text(cx: &mut Test
         });
         input.update(cx, |input, cx| input.unmark_text(window, cx));
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -1098,7 +1054,7 @@ fn switching_objects_settles_only_the_previous_objects_input(cx: &mut TestAppCon
         "Changed before switching",
         cx,
     );
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::Navigate(second.clone()))
@@ -1106,8 +1062,7 @@ fn switching_objects_settles_only_the_previous_objects_input(cx: &mut TestAppCon
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -1129,14 +1084,13 @@ fn switching_objects_settles_only_the_previous_objects_input(cx: &mut TestAppCon
             .clone()
     });
     fill(&harness, "property-input-runtime_id", "", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.execute(EditorCommand::Navigate(first)).unwrap();
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -1175,7 +1129,7 @@ fn switching_objects_during_ime_composition_does_not_publish_partial_text(cx: &m
             .clone();
         (first, second, name)
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         window.click("property-input-name", cx);
         let input = harness
@@ -1190,10 +1144,9 @@ fn switching_objects_during_ime_composition_does_not_publish_partial_text(cx: &m
         input.update(cx, |input, cx| {
             input.replace_and_mark_text_in_range(Some(0..7), "预编辑", None, window, cx)
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::Navigate(second))
@@ -1201,8 +1154,7 @@ fn switching_objects_during_ime_composition_does_not_publish_partial_text(cx: &m
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -1228,44 +1180,36 @@ fn closing_an_inactive_document_does_not_commit_the_active_property_drag(cx: &mu
     use gpui_kit::{point, px};
     let (document, assets) = part_properties_document();
     let harness = setup_with_document(cx, document, assets);
-    let inactive = cx
-        .update_window(harness.window, |_, _, cx| {
-            harness.view.update(cx, |view, cx| {
-                let active = view.editor.active_id().unwrap();
-                let inactive = view.editor.new_document().unwrap();
-                view.editor.activate(active).unwrap();
-                view.redraw(cx);
-                inactive
-            })
-        })
-        .unwrap();
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            let origin = window
-                .within("property-input-draw_order")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let inactive = harness.update_view(cx, |view, _, cx| {
+        let active = view.editor.active_id().unwrap();
+        let inactive = view.editor.new_document().unwrap();
+        view.editor.activate(active).unwrap();
+        view.redraw(cx);
+        inactive
+    });
+    let origin = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        let origin = window
+            .within("property-input-draw_order")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.close_document(inactive, window, cx);
             assert_eq!(part_draw_order(view.editor.document().unwrap()), 10.);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         });
         release(window, origin + point(px(80.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
         assert_eq!(view.editor.document_count(), 1);
@@ -1286,11 +1230,10 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
 
     // Enter an invalid value that violates parameter range (min 999 > max 100)
     fill(&harness, "property-input-minimum", "999", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
 
     // Form does NOT cache the error, input restores baseline committed value, and edit_error is set
     harness.view.read_with(cx, |view, _| {
@@ -1306,11 +1249,10 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
         assert!(view.feedback.error.is_some());
     });
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-message").is_some());
-    })
-    .unwrap();
+    });
 
     // Advance clock past the status message timeout
     cx.background_executor
@@ -1324,12 +1266,9 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
     });
 
     // Test set_status_message
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.set_status_message("Temporary notification", cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, _, cx| {
+        view.set_status_message("Temporary notification", cx);
+    });
 
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.feedback.message, "Temporary notification");
@@ -1353,7 +1292,7 @@ fn document_properties_exclude_import_export_settings(cx: &mut TestAppContext) {
     assert!(source_canvas.is_some());
     let export_settings = document.export_settings();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(zipzi_editor_core::CommandId::Deselect, window, cx);
         });
@@ -1381,8 +1320,7 @@ fn document_properties_exclude_import_export_settings(cx: &mut TestAppContext) {
                     .is_none()
             );
         }
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert_eq!(document.source_canvas(), source_canvas);
@@ -1412,7 +1350,7 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
             .clone();
         (first, second)
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -1421,18 +1359,16 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     fill(&harness, "property-input-name", "Pinned mesh", cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
         assert_eq!(
             window.find("property-title-name").label(),
             Some("Pinned mesh")
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.context().inspected.as_ref(), Some(&second));
@@ -1453,21 +1389,21 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
             .name(&second)
             .to_string()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-inspection-lock", cx);
         window.render_frame(cx);
         assert_eq!(
             window.find("property-title-name").label(),
             Some(second_name.as_str())
         );
-        // A workspace round trip must discard the pin even when the panel was hidden.
+        // A layout round trip keeps the inspector pin on the same target.
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
                 .unwrap();
             view.editor
                 .execute(EditorCommand::Navigate(first.clone()))
@@ -1477,10 +1413,15 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
         window.render_frame(cx);
         assert_eq!(
             window.find("property-title-name").label(),
+            Some(second_name.as_str())
+        );
+        window.click("property-inspection-lock", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("property-title-name").label(),
             Some("Pinned mesh")
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1490,7 +1431,7 @@ fn inspection_lock_clears_when_object_is_deleted_or_document_changes(cx: &mut Te
     let parameter = ObjectRef::new(ObjectKind::Parameter, &document.parameters()[0].id);
     document.navigate(parameter.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             let expected_version = view.editor.document().unwrap().parameter_model_revision();
@@ -1562,14 +1503,13 @@ fn inspection_lock_clears_when_object_is_deleted_or_document_changes(cx: &mut Te
         });
         window.render_frame(cx);
         assert_eq!(window.find("property-title-type").label(), Some("Document"));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn inspection_lock_can_pin_and_unpin_readonly_objects(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             let object = view.editor.active_inspection().unwrap().object().unwrap();
@@ -1594,8 +1534,7 @@ fn inspection_lock_can_pin_and_unpin_readonly_objects(cx: &mut TestAppContext) {
             window.find("property-inspection-lock").checked(),
             Some(true)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1611,7 +1550,7 @@ fn inspection_lock_survives_save_and_transient_editing_barriers(cx: &mut TestApp
             .name(&object)
             .to_owned()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             let object = view
@@ -1642,8 +1581,7 @@ fn inspection_lock_survives_save_and_transient_editing_barriers(cx: &mut TestApp
             window.find("property-inspection-lock").checked(),
             Some(true)
         );
-    })
-    .unwrap();
+    });
     // Exercise the actual ownership transfer: no Document is available while saving.
     let path = harness._assets.path().join("pinned-save.zipzi");
     let task = harness.view.update(cx, |view, cx| {
@@ -1654,20 +1592,19 @@ fn inspection_lock_survives_save_and_transient_editing_barriers(cx: &mut TestApp
         view.redraw(cx);
         task
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find("property-inspection-lock").checked(),
             Some(true)
         );
-    })
-    .unwrap();
+    });
     let mut completion = task.run();
     harness.view.update(cx, |view, cx| {
         view.editor.finish_save(&mut completion).unwrap();
         view.redraw(cx);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find("property-inspection-lock").checked(),
@@ -1680,6 +1617,5 @@ fn inspection_lock_survives_save_and_transient_editing_barriers(cx: &mut TestApp
         window.click("property-inspection-lock", cx);
         window.render_frame(cx);
         assert_eq!(window.find("property-title-type").label(), Some("Document"));
-    })
-    .unwrap();
+    });
 }

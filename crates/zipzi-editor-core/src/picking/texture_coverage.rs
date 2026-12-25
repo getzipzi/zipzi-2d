@@ -19,14 +19,14 @@ fn triangle_samples_alpha(uv: [Vec2; 3], texture: &SceneTexture, repeat: bool) -
     let height = texture.height as usize;
     // Use texel-center coordinates, with decoded rows stored top down.
     let origin = if repeat {
-        [f64::from(uv[0].x).floor(), (-f64::from(uv[0].y)).floor()]
+        [f64::from(uv[0].x).floor(), f64::from(uv[0].y).floor()]
     } else {
-        [0., -1.]
+        [0., 0.]
     };
     let points = uv.map(|p| {
         [
             (f64::from(p.x) - origin[0]) * width as f64 - 0.5,
-            (-f64::from(p.y) - origin[1]) * height as f64 - 0.5,
+            (f64::from(p.y) - origin[1]) * height as f64 - 0.5,
         ]
     });
     let ys = points.map(|p| p[1]);
@@ -125,12 +125,12 @@ mod tests {
             rgba: pixels.into(),
         };
         let sample = |x, y, repeat| triangle_samples_alpha([Vec2::new(x, y); 3], &texture, repeat);
-        assert!(sample(0.374, 0.75, false));
-        assert!(!sample(0.375, 0.75, false));
-        assert!(!sample(0.125, 0.25, false));
-        assert!(sample(-2., 3., false));
-        assert!(sample(2.99, -1.25, true));
-        assert!(!sample(2.99, -1.25, false));
+        assert!(sample(0.374, 0.25, false));
+        assert!(!sample(0.375, 0.25, false));
+        assert!(!sample(0.125, 0.75, false));
+        assert!(sample(-2., -2., false));
+        assert!(sample(2.99, 2.25, true));
+        assert!(!sample(2.99, 2.25, false));
         let tiled = [
             Vec2::new(0.5, -1000.),
             Vec2::new(0.6, 1000.),

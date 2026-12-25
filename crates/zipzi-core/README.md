@@ -1,81 +1,22 @@
 # zipzi-core
 
-Core data model for Zipzi 2D, including documents, geometry, deformers, parameter bindings, and scene evaluation.
+Owns the immutable model, geometry, deformation and scene evaluation. `OwnedDocument` is the decoding input. `DocumentBuilder` validates typed writes and freezes a new `DocumentState` with a `WriteSet`. Failed writes prevent freezing. Net-zero edits preserve content identity. [SDK](../zipzi-sdk/README.md) owns publication and history and [Project](../zipzi-project/README.md) owns image resources.
 
-`DocumentState` is the immutable model. `OwnedDocument` accepts owned decoding
-inputs; `DocumentBuilder` performs isolated typed writes, normalizes identities,
-validates the complete graph and freezes a new state. Core owns no Session,
-transaction, saved baseline, checkpoint or publication state. The old mutable
-`Document` and its plan executors have been removed.
-
-Directories, records, orders and metadata roots share independently. Geometry and
-binding payloads share at record granularity; animation curves and attachment
-buffers retain their existing sharing. Failed writes prevent freezing; net-zero
-writes retain ContentId. Natural touched-record tracking produces WriteSet and
-its fixed conservative history-step estimate. That estimate is not a conversion
-admission limit. Images store ResourceKey and dimensions, or an explicit empty or
-unresolved value; Core does not own image files.
-
-Builder commands cover parameters, ordinary/BlendShape bindings, sampling and
-range/grid conversions, scene and organization edits, mesh topology, reparenting,
-grouping, dependency deletion, Motion, Expression, Pose, Physics, references,
-attachments and EditorState. Typed field patches retain expected values without
-address registries. Read-only domain algorithms live in `model_validation`;
-Builder installs their affected records through the same tracking. Domain locks,
-identity remapping and orphan metadata cleanup apply to these commands.
-Conversion limits bound sample combinations and actual temporary/output payloads,
-independently of retained history.
-
-Evaluation, reference/export projections and preview caches consume frozen state.
-Rotation bone display baselines capture the default evaluated inherited scale,
-including ordinary/BlendShape bindings and hidden ancestors. Imported numeric
-axes are normalized before initialization. Existing display preferences remain
-stable through later edits and reopening.
-
-The unit and integration tests exercise Builder validation, snapshot isolation,
-parameter and keyform evaluation, Glue and Offscreen behavior, and warmed
-evaluation storage.
-
-Candidate validation explicitly distinguishes pending work, a valid candidate
-requiring new evaluation layout, and a valid candidate sharing the base layout.
-Updating the positions or appearance of an existing mesh keyform in an already
-validated candidate checks that form's payload and preserves the validation proof.
-Coordinates still resolve against the admitted sample grid; draw-order changes
-and intervening ordinary writes require full binding admission. Repeated vertex
-drags therefore avoid normalizing and validating the entire binding on each move.
-The payload differential tests force full normalization/graph validation as an
-independent oracle, then compare records and evaluated frames through cold/warm
-caches and snapshot restoration. Run the focused gate with
-`cargo test --locked -p zipzi-core --lib state::frame_payload::tests`.
-
-Mesh position and bind-coordinate edits can retain the prepared skinning table.
-It holds bone slots, weights and the order used by packed deform channels.
-Evaluation reads the bind coordinates from each snapshot. Edits to vertex or
-influence order, IDs, bones or weights require normal admission.
-
-Setup-pose and length edits on existing bones reuse the admitted rig layout
-when they are the only changes in a candidate. They recompute and validate bind
-and constrained setup matrices and reuse the base scene projection, mesh
-topology, draw groups and parameter selection grids. The canvas can retain
-its picking topology across these poses. A rename changes the canvas topology
-identity so the selection index picks up the new label.
-Edits that change the hierarchy, rig inputs or other document records keep the
-ordinary validation path.
-
-Label/default-value edits validate only their local payload and reuse evaluation
-layout. Whole-graph admission reuses ordinary binding validation only while the
-binding collection and its parameter domains, target shape and Offscreen mapping
-dependencies remain unchanged. This avoids cloning admitted keyforms during
-unrelated edits; dependency changes still trigger validation.
+- [State and builders](src/state.rs) store stable object identities, geometry and typed records.
+- [Function data](src/state/function_data.rs) stores definitions and instances. [Function programs](src/function/program.rs) validate nested calls and resolve the requested output paths.
+- [Evaluation](src/evaluation.rs) samples frozen sources. Ordinary shape samples and mesh vertex identities drive grid layout. Pose-only writes can reuse admitted layout when the underlying identities and topology remain valid.
+- [Model validation](src/model_validation.rs) implements shared domain rules and conversion limits. See [Function implementation records](../../docs/archive/plans/README.md) for model evolution and regression evidence.
 
 ```sh
 cargo test --locked -p zipzi-core
-cargo check --locked -p zipzi-core --all-targets
+cargo test --locked -p zipzi-core --lib state::frame_payload::tests
 ```
 
-`image::decode_png_bounded` checks encoded bytes, expected header dimensions and
-conservative decoder/conversion workspace before allocating output. Its decoder
-bounds chunk storage, skips text/ICC decompression and validates checksums through
-the image end. `png_decode_workspace_bytes` is the shared preparation upper bound;
-`rgba_png_capacity` is the shared observation output capacity. Focused tests:
-`cargo test --locked -p zipzi-core --lib image::`.
+The focused gate compares incremental form updates against full validation and evaluation.
+
+## Shared playback
+
+Drawing preparation projects groups and mesh indices. A frozen `PreparedRig`
+holds the [Eval skeleton binding](../zipzi-eval/src/model/topology.rs) consumed
+by the SDK. Core validates part ownership, keeps the ordered authoring
+solvers, and projects full frames, selection and observation data.

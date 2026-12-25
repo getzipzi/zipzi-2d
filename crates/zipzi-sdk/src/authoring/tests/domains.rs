@@ -1,23 +1,19 @@
 use super::*;
 use zipzi_core::{
     document::{CdiParameterEntry, DisplayInfoOrigin, ObjectEditorState},
-    BindingAxis, MeshBinding, MeshKeyform, ParameterKind, PartKeyform, SceneBinding, SceneKeyform,
-    SceneTrack,
+    BindingAxis, MeshBinding, ParameterKind, PartKeyform, SceneBinding, SceneKeyform, SceneTrack,
 };
 
-fn form(value: f32, shift: f32) -> MeshKeyformSpec {
-    MeshKeyformSpec {
-        keys: vec![value],
-        positions: mesh()
+fn form(shift: f32) -> (Vec<Vec2>, zipzi_core::Appearance, Option<f32>) {
+    (
+        mesh()
             .base_positions
             .iter()
             .map(|p| Vec2::new(p.x + shift, p.y))
             .collect(),
-        opacity: None,
-        multiply: None,
-        screen: None,
-        draw_order: None,
-    }
+        Default::default(),
+        None,
+    )
 }
 fn spec() -> MeshBindingCreateSpec {
     MeshBindingCreateSpec {
@@ -27,7 +23,7 @@ fn spec() -> MeshBindingCreateSpec {
             parameter_id: id(2),
             keys: vec![0., 1.],
         }],
-        keyforms: vec![form(1., 10.), form(0., 0.)],
+        columns: vec![form(0.), form(10.)].into_iter().collect(),
     }
 }
 fn binding() -> MeshBinding {
@@ -40,13 +36,9 @@ fn binding() -> MeshBinding {
             keys: vec![0., 1.],
             samples: vec![],
         }],
-        keyforms: [0., 1.]
+        columns: [0., 1.]
             .into_iter()
-            .map(|v| MeshKeyform {
-                keys: vec![v],
-                positions: mesh().base_positions,
-                ..Default::default()
-            })
+            .map(|_| (mesh().base_positions, Default::default(), None))
             .collect(),
     }
 }
@@ -109,7 +101,18 @@ fn numeric_binding_create_and_keyform_edit_share_one_batch_and_history_step() {
     let binding_id = draft
         .batch(draft.source(), |c| {
             let id = c.create_mesh_binding_spec(spec())?;
-            c.set_mesh_keyform_spec(&id, form(1., 20.))?;
+            let samples = vec![c.read_document()?.binding(&id).unwrap().axes[0].samples[1]
+                .id
+                .clone()];
+            c.set_mesh_cell(
+                &id,
+                crate::MeshCellEdit {
+                    samples,
+                    value: zipzi_core::MeshCellValue::Positions {
+                        positions: form(20.).0,
+                    },
+                },
+            )?;
             Ok(id)
         })
         .unwrap();
@@ -119,11 +122,16 @@ fn numeric_binding_create_and_keyform_edit_share_one_batch_and_history_step() {
         .binding(&binding_id)
         .unwrap()
         .clone();
-    assert_eq!(canonical.keyforms[0].keys, [0.]);
-    assert_eq!(canonical.keyforms[0].appearance, Default::default());
-    assert_eq!(canonical.keyforms[1].positions[0].x, 20.);
+    assert_eq!(canonical.axes[0].samples[0].value, 0.);
     assert_eq!(
-        canonical.keyforms[1].samples,
+        canonical.columns.appearance(0, Default::default()),
+        Default::default()
+    );
+    assert_eq!(canonical.columns.positions(1).unwrap()[0].x, 20.);
+    assert_eq!(
+        zipzi_core::function::GridLayout::new(&canonical.axes)
+            .sample_ids(1)
+            .unwrap(),
         [canonical.axes[0].samples[1].id.clone()]
     );
     for _ in 0..2 {
@@ -183,9 +191,24 @@ fn invalid_grid_or_ignored_keyform_error_aborts_the_entire_batch() {
             }
             let created = c.create_mesh_binding_spec(input);
             if !invalid_grid {
-                let mut invalid = form(1., 10.);
-                invalid.positions.pop();
-                assert!(c.set_mesh_keyform_spec(&created.unwrap(), invalid).is_err());
+                let mut invalid = form(10.);
+                invalid.0.pop();
+                let id = created.unwrap();
+                assert!({
+                    let samples = vec![c.read_document()?.binding(&id).unwrap().axes[0].samples[1]
+                        .id
+                        .clone()];
+                    c.set_mesh_cell(
+                        &id,
+                        crate::MeshCellEdit {
+                            samples,
+                            value: zipzi_core::MeshCellValue::Positions {
+                                positions: invalid.0,
+                            },
+                        },
+                    )
+                }
+                .is_err());
             } else {
                 assert!(created.is_err());
             }
@@ -255,7 +278,19 @@ fn binding_edits_honor_target_owner_axis_and_sample_locks() {
                     if replace {
                         c.replace_binding(binding.clone())
                     } else {
-                        c.set_mesh_keyform_spec(&id(10), form(1., 5.))
+                        let samples = vec![c.read_document()?.binding(&id(10)).unwrap().axes[0]
+                            .samples[1]
+                            .id
+                            .clone()];
+                        c.set_mesh_cell(
+                            &id(10),
+                            crate::MeshCellEdit {
+                                samples,
+                                value: zipzi_core::MeshCellValue::Positions {
+                                    positions: form(5.).0,
+                                },
+                            },
+                        )
                     }
                 })
                 .unwrap_err();
@@ -394,7 +429,7 @@ fn authored_parameters_update_generated_cdi_but_preserve_imported_scope() {
 fn failed_batch_validation_poison_prevents_repair_and_freezing() {
     let mut b = snapshot().document().builder();
     let mut invalid = binding();
-    invalid.keyforms.pop();
+    std::sync::Arc::make_mut(invalid.columns.positions.as_mut().unwrap()).pop();
     b.create_binding(invalid).unwrap();
     let failure = b.validate_candidate().unwrap_err();
     assert_eq!(failure.code, "INCOMPLETE_KEYFORMS");

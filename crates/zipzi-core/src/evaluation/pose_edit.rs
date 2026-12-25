@@ -230,6 +230,7 @@ fn least_squares(rows: &[Vec<(usize, f64)>], b: &[f64]) -> Option<Vec<f64>> {
 
 pub fn skin_edit_basis(
     vertex: &MeshSkinVertex,
+    reference_frame: Option<[f64; 6]>,
     lookup: impl Fn(&str) -> Option<(BoneWorld, BoneWorld)>,
 ) -> Option<BoneWorld> {
     let mut basis = BoneWorld {
@@ -250,6 +251,14 @@ pub fn skin_edit_basis(
                 column[i] += f64::from(bind.weight) * vector[i];
             }
         }
+    }
+    if let Some(frame) = reference_frame {
+        // Differentiate in parent coordinates: F^-1 * skin * F.
+        let f = BoneWorld::skin_reference(frame);
+        let x = f.inverse_vector(basis.vector(f.x_axis))?;
+        let y = f.inverse_vector(basis.vector(f.y_axis))?;
+        basis.x_axis = x;
+        basis.y_axis = y;
     }
     Some(basis)
 }

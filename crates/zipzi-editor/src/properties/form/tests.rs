@@ -137,6 +137,7 @@ fn optional_numbers_preserve_resource_default_and_explicit_zero() {
 #[test]
 fn save_settles_valid_and_invalid_input_with_the_same_history_policy_as_blur() {
     let mut editor = Editor::new().unwrap();
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
     let target = InspectorTarget {
         subject: crate::properties::InspectorSubject::Object { registration: None },
         scope: Default::default(),

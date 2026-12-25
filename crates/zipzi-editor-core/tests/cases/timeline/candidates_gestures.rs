@@ -2,6 +2,7 @@ use super::common::*;
 use std::{collections::HashSet, sync::Arc};
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::MotionSegment;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
@@ -112,11 +113,10 @@ fn inspection_sources_and_dialog_tokens_survive_only_their_own_context() -> anyh
 }
 
 #[test]
-fn result_fade_masks_zero_time_candidate_but_editing_samples_it_directly() -> anyhow::Result<()> {
+fn result_is_read_only_while_editing_samples_zero_time_candidates_directly() -> anyhow::Result<()> {
     for mode in [AnimationPreviewMode::Result, AnimationPreviewMode::Editing] {
         let (mut editor, _assets) = fixture(false, false)?;
         let document = editor.active_id().unwrap();
-        editor.set_animation_preview_mode(document, mode)?;
         editor.execute_timeline(
             document,
             TimelineCommand::SetKey {
@@ -125,15 +125,27 @@ fn result_fade_masks_zero_time_candidate_but_editing_samples_it_directly() -> an
                 value: -0.8,
             },
         )?;
+        editor.set_animation_preview_mode(document, mode)?;
+        if mode == AnimationPreviewMode::Result {
+            assert!(editor.begin_timeline_edit(document, "Read only").is_err());
+            assert!(editor.timeline_edit().is_none());
+            continue;
+        }
         editor.seek_timeline(document, 0.)?;
         let mut evaluator = AnimationEvaluator::default();
         let before = evaluate(&mut editor, &mut evaluator)?;
         let command = TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Parameter(id(2)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) }),
             track_id: Some(id(8)),
             selected_key: Some(key(10)),
             value: 0.8,
         };
+        if mode == AnimationPreviewMode::Result {
+            assert_eq!(before.snapshot.parameters[&id(2)], 0.);
+            assert!(editor.begin_timeline_edit(document, "Initial key").is_err());
+            assert!(editor.timeline_edit().is_none());
+            continue;
+        }
         let token = editor.begin_timeline_edit(document, "Initial key")?;
         editor.update_timeline_edit(document, token, command.clone())?;
         let candidate = evaluate(&mut editor, &mut evaluator)?;
@@ -143,14 +155,8 @@ fn result_fade_masks_zero_time_candidate_but_editing_samples_it_directly() -> an
                 .value,
             0.8
         );
-        if mode == AnimationPreviewMode::Result {
-            assert_eq!(before.snapshot.parameters[&id(2)], 0.);
-            assert_eq!(candidate.snapshot.parameters, before.snapshot.parameters);
-        } else {
-            assert!((before.snapshot.parameters[&id(2)] + 0.8).abs() < 0.00001);
-            assert!((candidate.snapshot.parameters[&id(2)] - 0.8).abs() < 0.00001);
-        }
-        // At a positive blend weight, the same candidate reaches Full Effect.
+        assert!((before.snapshot.parameters[&id(2)] + 0.8).abs() < 0.00001);
+        assert!((candidate.snapshot.parameters[&id(2)] - 0.8).abs() < 0.00001);
         // Seeking cancels a live gesture, so start a fresh edit at that time.
         editor.seek_timeline(document, 0.3)?;
         let original = evaluate(&mut editor, &mut evaluator)?;
@@ -260,6 +266,11 @@ fn continuous_candidate_updates_present_inflight_frames_without_rewinding_or_cro
         let (mut editor, _assets) = fixture(false, false)?;
         let document = editor.active_id().unwrap();
         editor.set_animation_preview_mode(document, mode)?;
+        if mode == AnimationPreviewMode::Result {
+            assert!(editor.begin_timeline_edit(document, "Read only").is_err());
+            assert!(editor.timeline_edit().is_none());
+            continue;
+        }
         editor.seek_timeline(document, 0.6)?;
         let mut evaluator = AnimationEvaluator::default();
         let before_edit = evaluate(&mut editor, &mut evaluator)?;
@@ -340,6 +351,11 @@ fn ending_value_edits_retains_the_displayed_viewport_until_replacement() -> anyh
             let (mut editor, _assets) = fixture(false, false)?;
             let document = editor.active_id().unwrap();
             editor.set_animation_preview_mode(document, mode)?;
+            if mode == AnimationPreviewMode::Result {
+                assert!(editor.begin_timeline_edit(document, "Read only").is_err());
+                assert!(editor.timeline_edit().is_none());
+                continue;
+            }
             editor.seek_timeline(document, 0.6)?;
             let binding = editor.primary_viewport_binding().unwrap();
             let mut evaluator = AnimationEvaluator::default();
@@ -536,7 +552,9 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
     e.seek_timeline(d, 0.7)?;
     let projection = e.timeline_projection().unwrap();
     let part = projection
-        .channel(&TimelineChannelId::PartOpacity(id(7)))
+        .channel(&TimelineChannelId::Property(StateProperty::PartOpacity {
+            part: id(7),
+        }))
         .unwrap();
     assert!(part.editable);
     assert!(
@@ -544,8 +562,18 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
             .contains(&TimelineDiagnostic::PartOpacityWithoutPose)
     );
     for (channel, value) in [
-        (TimelineChannelId::PartOpacity(id(7)), 0.6),
-        (TimelineChannelId::Model("Opacity".into()), 0.4),
+        (
+            TimelineChannelId::Property(StateProperty::PartOrder { part: id(7) }),
+            -12.,
+        ),
+        (
+            TimelineChannelId::Property(StateProperty::PartOpacity { part: id(7) }),
+            0.6,
+        ),
+        (
+            TimelineChannelId::Property(StateProperty::ModelOpacity),
+            0.4,
+        ),
     ] {
         e.execute_timeline(
             d,
@@ -569,15 +597,12 @@ fn model_and_part_channels_create_valid_tracks_and_pose_diagnostics_remain_visib
         assert_eq!(track.keys().count(), 1);
     }
     let frame = evaluate(&mut e, &mut AnimationEvaluator::default())?;
+    assert_eq!(frame.snapshot.scene_offsets[&id(7)].order, -12.);
     assert_eq!(frame.snapshot.model_opacity, 0.4);
     assert_eq!(frame.snapshot.part_opacity_channels[&id(7)], 0.6);
-    assert!(
-        frame
-            .snapshot
-            .coverage
-            .iter()
-            .any(|message| message.contains("has no Pose"))
-    );
+    assert!(frame.snapshot.diagnostics.iter().any(|issue| issue.code
+        == zipzi_animation::diagnostics::Code::PartOpacityWithoutPose
+        && issue.reference == id(7)));
     Ok(())
 }
 
@@ -841,7 +866,7 @@ fn a_slower_animation_viewport_accepts_candidate_frames_after_its_peer_has_advan
     let document = editor.active_id().unwrap();
     let fast = editor.primary_viewport_binding().unwrap();
     let second = ViewportId::new();
-    editor.register_viewport(second, ViewportKind::Animation)?;
+    editor.register_viewport(second);
     editor.set_viewport_metrics(
         second,
         ViewportMetrics {
@@ -918,5 +943,20 @@ fn newer_scrub_in_the_same_panel_rejects_old_updates_finish_and_cancellation() -
     editor.finish_timeline_scrub(current, 0.7)?;
     assert!(editor.active_timeline_scrub(binding).is_none());
     assert_eq!(editor.animation().unwrap().time, 0.7);
+    Ok(())
+}
+
+#[test]
+fn window_deactivation_keeps_timeline_playing() -> anyhow::Result<()> {
+    let (mut editor, _assets) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    editor.seek_timeline(document, 0.0)?;
+    editor.toggle_animation()?;
+    editor.end_editing(document, EditingLifecycle::WindowDeactivated)?;
+    assert!(editor.animation().unwrap().playing);
+    editor.advance_animation_clock(0.1);
+    assert!(editor.animation().unwrap().time > 0.0);
+    editor.end_editing(document, EditingLifecycle::BlockingUi)?;
+    assert!(!editor.animation().unwrap().playing);
     Ok(())
 }

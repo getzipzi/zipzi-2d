@@ -4,6 +4,7 @@ use super::runtime_ipc::{client, setup};
 use anyhow::{Context as _, ensure};
 use gpui_kit::{point, px, test::TestWindowExt};
 use std::path::Path;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{
     AnimationPreviewMode, CommandId, EditorCommand, TimelineChannelId, TimelineDisplayMode,
     TimelineRowId,
@@ -82,8 +83,8 @@ with zipzi.connect() as runtime:
         replace_image(runtime,e,asset,bytes((240,40,50,255)))
         clip=v.MotionClip.from_wire(record(e,v.ObjectKind.MOTION,motion))
         track=clip.tracks[0]
-        segment=replace(track.segments[0],end=replace(track.segments[0].end,value=.8))
-        e.apply(v.CommandPutMotion(value=replace(clip,name='Agent motion',tracks=(replace(track,segments=(segment,)),))))
+        segment=replace(track.content.segments[0],end=replace(track.content.segments[0].end,value=.8))
+        e.apply(v.CommandPutMotion(value=replace(clip,name='Agent motion',tracks=(replace(track,content=replace(track.content,segments=(segment,))),))))
         receipt=e.publish()
         assert receipt['kind']=='commit' and receipt['version']['revision']==cursor.revision+1
     assert history(s)==(1,0)
@@ -154,7 +155,7 @@ with zipzi.connect() as runtime:
 
     // Edit an existing key through the actual Timeline number drag.
     h.cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -174,7 +175,9 @@ with zipzi.connect() as runtime:
         Ok(())
     })??;
     super::timeline::drain(&mut h)?;
-    let row = TimelineRowId::Channel(TimelineChannelId::Parameter(parameter.clone()));
+    let row = TimelineRowId::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.clone(),
+    }));
     let field = format!("timeline-number-RowValue({row:?})");
     let origin = h.cx.update_window(h.window, |_, window, cx| {
         window.blur(cx);
@@ -223,18 +226,18 @@ with zipzi.connect() as runtime:
     assert history(s)==(3,0) and s.version.revision==int(sys.argv[7])
     assert mesh_record(s,mesh).name=='Human polish'
     clip=v.MotionClip.from_wire(record(s,v.ObjectKind.MOTION,motion))
-    assert abs(clip.tracks[0].segments[0].end.value-float(sys.argv[6]))<1e-5
+    assert abs(clip.tracks[0].content.segments[0].end.value-float(sys.argv[6]))<1e-5
     assert read_pixels(s,asset)==bytes((240,40,50,255))
     before=s.version
     with s.draft('Agent continues human refinement') as e:
         assert mesh_record(e,mesh).name=='Human polish'
         track=clip.tracks[0]
-        track=replace(track,initial=replace(track.initial,value=.2))
+        track=replace(track,content=replace(track.content,initial=replace(track.content.initial,value=.2)))
         e.apply(rename(mesh,'Agent continued'),v.CommandPutMotion(value=replace(clip,tracks=(track,))))
     assert s.version.revision==before.revision+1 and history(s)==(4,0)
     after=v.MotionClip.from_wire(record(s,v.ObjectKind.MOTION,motion))
-    assert abs(after.tracks[0].initial.value-.2)<1e-5
-    assert abs(after.tracks[0].segments[0].end.value-float(sys.argv[6]))<1e-5
+    assert abs(after.tracks[0].content.initial.value-.2)<1e-5
+    assert abs(after.tracks[0].content.segments[0].end.value-float(sys.argv[6]))<1e-5
 "#,
         &args,
     )?;
@@ -257,8 +260,8 @@ with zipzi.connect() as runtime:
     assert history(s)==(3,1)
     assert mesh_record(s,mesh).name=='Human polish'
     clip=v.MotionClip.from_wire(record(s,v.ObjectKind.MOTION,motion))
-    assert clip.tracks[0].initial.value==0.
-    assert abs(clip.tracks[0].segments[0].end.value-float(sys.argv[6]))<1e-5
+    assert clip.tracks[0].content.initial.value==0.
+    assert abs(clip.tracks[0].content.segments[0].end.value-float(sys.argv[6]))<1e-5
     before=s.info()
     with s.draft('Same mesh name') as e:
         e.apply(rename(mesh,'Human polish'))
@@ -363,7 +366,7 @@ with zipzi.connect() as runtime:
     assert read_pixels(s,asset)==bytes((240,40,50,255))
     after=record(s,v.ObjectKind.MOTION,motion)
     assert after==before and history(s)==(0,0)
-    with s.export(folder/'package',v.ExportFormat.RUNTIME,allow_loss=True) as job:
+    with s.export(folder/'package',v.ExportFormat.RUNTIME) as job:
         assert job.wait()['receipt']['published']
     package=folder/'package'
     model=json.loads((package/'model.model3.json').read_text())

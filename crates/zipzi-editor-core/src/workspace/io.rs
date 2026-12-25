@@ -267,10 +267,9 @@ impl Editor {
             .version();
         let (path, importing) = match &request {
             LoadRequest::Open(path) => (path.clone(), false),
-            LoadRequest::Model3(path)
-            | LoadRequest::Spine(path)
-            | LoadRequest::Psd(path)
-            | LoadRequest::Cubism(path) => (path.clone(), true),
+            LoadRequest::Model3(path) | LoadRequest::Spine(path) | LoadRequest::Psd(path) => {
+                (path.clone(), true)
+            }
         };
         let admitted = match request {
             LoadRequest::Open(path) => {
@@ -298,13 +297,6 @@ impl Editor {
                 version,
                 &path,
                 zipzi_contract::kernel_wire::ImportFormat::Psd,
-                Default::default(),
-            ),
-            LoadRequest::Cubism(path) => host.write().start_import(
-                host.client_id(),
-                version,
-                &path,
-                zipzi_contract::kernel_wire::ImportFormat::Cubism,
                 Default::default(),
             ),
         };
@@ -452,8 +444,7 @@ impl Editor {
             for viewport in self.viewport_ids() {
                 session.views.entry(viewport).or_default();
             }
-            let workspace = self.entry(id)?.workspace;
-            *self.entry_mut(id)? = Entry::new(id, workspace, session);
+            *self.entry_mut(id)? = Entry::new(id, session);
             self.advance_editing_context();
             self.inspection_generation += 1;
             self.refresh_viewport_bindings();
@@ -479,13 +470,24 @@ impl Editor {
         ))
     }
 
+    /// A format change is independent of dirty state. Only replacing an
+    /// existing older project needs the one-time compatibility prompt.
+    pub fn pending_project_upgrade(&self, id: DocumentId) -> Option<(u64, u64)> {
+        let session = self.runtime_session_id(id)?;
+        let host = self.runtime.read();
+        let sdk = host.session_read(self.runtime.client_id(), session).ok()?;
+        let from = sdk.project()?.document_version();
+        let to = sdk.save_document_version();
+        (from < to).then_some((from, to))
+    }
+
     pub fn prepare_save(
         &mut self,
         id: DocumentId,
         path: &Path,
         close_after: bool,
     ) -> Result<SaveTask> {
-        self.prepare_save_inner(id, path, close_after, None)
+        self.prepare_save_inner(id, path, close_after, None, false)
     }
 
     /// Save after the user explicitly selected an existing destination to replace.
@@ -496,7 +498,11 @@ impl Editor {
         close_after: bool,
         target_fingerprint: &zipzi_project::archive::ProjectFingerprint,
     ) -> Result<SaveTask> {
-        self.prepare_save_inner(id, path, close_after, Some(target_fingerprint))
+        self.prepare_save_inner(id, path, close_after, Some(target_fingerprint), false)
+    }
+
+    pub fn prepare_upgrade_copy(&mut self, id: DocumentId, path: &Path) -> Result<SaveTask> {
+        self.prepare_save_inner(id, path, false, None, true)
     }
 
     fn prepare_save_inner(
@@ -505,6 +511,7 @@ impl Editor {
         path: &Path,
         close_after: bool,
         target_fingerprint: Option<&zipzi_project::archive::ProjectFingerprint>,
+        upgrade_copy: bool,
     ) -> Result<SaveTask> {
         self.end_editing(id, EditingLifecycle::Save)?;
         let operation = OperationId(Uuid::new_v4());
@@ -526,6 +533,9 @@ impl Editor {
                 .session_read(host.client_id(), session)?
                 .version();
             let mut io = host.read().project_io().clone();
+            if upgrade_copy {
+                io = io.for_upgrade_copy();
+            }
             io.set_save_progress(Some(progress.clone()));
             Ok(host.write().start_save_as(
                 host.client_id(),
@@ -738,7 +748,6 @@ impl Editor {
                 .map(|e| e.id);
             self.inspection_generation += 1;
             self.advance_editing_context();
-            self.restore_active_workspace();
             self.refresh_viewport_bindings();
             self.invalidate_animation();
         }
@@ -899,7 +908,6 @@ impl Editor {
                 .documents
                 .get(index.min(self.documents.len().saturating_sub(1)))
                 .map(|e| e.id);
-            self.restore_active_workspace();
             self.refresh_viewport_bindings();
             self.invalidate_animation();
         }

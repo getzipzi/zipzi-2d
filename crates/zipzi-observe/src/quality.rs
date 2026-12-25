@@ -115,7 +115,7 @@ fn coverage_samples(
             let uv = uvs[i as usize];
             (
                 uv.x as f64 * width as f64,
-                (1. - uv.y as f64) * height as f64,
+                uv.y as f64 * height as f64,
             )
         });
         if tri.iter().any(|i| {
@@ -238,8 +238,8 @@ mod tests {
     }
 
     #[test]
-    fn top_left_alpha_is_matched_to_y_up_uvs() {
-        let uv = [Vec2::new(0., 1.), Vec2::new(0.5, 1.), Vec2::new(0., 0.5)];
+    fn top_left_alpha_is_matched_to_y_down_uvs() {
+        let uv = [Vec2::new(0., 0.), Vec2::new(0.5, 0.), Vec2::new(0., 0.5)];
         let mut rgba = vec![0; 4 * 4 * 4];
         rgba[3] = 255;
         let q = coverage(&uv, &[0, 1, 2], 4, 4, &rgba, &mut 100).unwrap();

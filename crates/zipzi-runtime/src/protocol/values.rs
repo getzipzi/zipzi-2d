@@ -44,6 +44,9 @@ pub(super) fn session(rt: &Runtime, client: ClientId, key: SessionKey) -> Result
     Ok(
         json!({"session":key,"version":s.version(),"content":s.snapshot().content_id(),
         "document_id":s.snapshot().document().id(),"path":s.project().map(|p| p.path()),
+        "document_version":s.project().map(|p|p.document_version()),
+        "save_document_version":s.save_document_version(),
+        "upgrade_pending":s.upgrade_pending(),
         "fingerprint":s.project().map(|p| p.fingerprint()),"dirty":s.is_dirty(),"history":history(s.history_state())}),
     )
 }
@@ -56,7 +59,7 @@ pub(super) fn job(info: &JobInfo) -> Value {
             JobValue::Published(p) => json!({"kind":"published","receipt":publication(p)}),
             JobValue::Opened(p) => json!({"kind":"opened","receipt":publication(&p.publication),"diagnostics":p.diagnostics.iter().map(|d| json!({"asset_id":d.asset_id,"code":d.code,"message":d.message})).collect::<Vec<_>>()}),
             JobValue::Imported(p) => json!({"kind":"imported","receipt":publication(&p.publication),"name":p.name,"warnings":p.warnings,"diagnostics":p.diagnostics.iter().map(|d| json!({"asset_id":d.asset_id,"code":d.code,"message":d.message})).collect::<Vec<_>>()}),
-            JobValue::Saved(p) => json!({"kind":"saved","content":p.content,"path":p.path,"fingerprint":p.fingerprint,
+            JobValue::Saved(p) => json!({"kind":"saved","document_version":p.document_version,"content":p.content,"path":p.path,"fingerprint":p.fingerprint,
                 "published":p.published,"durable":p.durable,"warnings":p.warnings}),
             JobValue::Exported(p) => json!({"kind":"exported","receipt":p}),
             JobValue::RenderPlan(p) => json!({"kind":"render_plan","plan":&**p}),

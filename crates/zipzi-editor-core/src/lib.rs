@@ -7,6 +7,9 @@ pub mod constraint_paths;
 mod physics;
 pub use physics::*;
 mod animation_resources;
+pub mod controller;
+mod parameter_input;
+pub use parameter_input::{ControllerGesture, ParameterBatch};
 mod parameter_layout;
 pub use parameter_layout::{ParameterLayout, ParameterRow};
 mod timeline;
@@ -41,9 +44,9 @@ mod thumbnail;
 mod tree;
 pub use objects::*;
 pub use thumbnail::{MESH_THUMBNAIL_SIZE, MeshTextureRegion};
+mod layout;
 mod workspace;
-mod workspace_kind;
-pub use workspace_kind::WorkspaceKind;
+pub use layout::{LayoutId, LayoutTemplate};
 
 pub use document::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
@@ -51,18 +54,19 @@ pub use document::{
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, ConstraintSelectionError, Document, DocumentChange, DocumentEffect,
     DocumentView, EditPreview, ExpressionAuthoringCapabilities, ExpressionEntryEditToken,
-    FieldCapture, IkControlPosition, Layer, ManualMeshTarget, MeshGenerationOptions,
-    MeshGenerationPreview, MeshGenerationSource, MeshGridOptions, MeshSettings, MotionCopyKind,
-    MotionCopyPlan, NewParameter, ObjectAuthoringCapabilities, ObjectPastePlan, ObjectState,
-    ObjectStateIndex, OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture,
-    OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
-    PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
-    PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterCreateError,
-    ParameterDraft, ParameterExportDiagnostic, ParameterGroupDraft, ParameterGroupOption,
-    ParameterGroupValue, ParameterKey, ParameterKeyformAction, ParameterKeyformAvailability,
+    FieldCapture, FunctionCurveEdit, FunctionKeySource, FunctionTarget, IkControlPosition, Layer,
+    ManualMeshTarget, MeshGenerationOptions, MeshGenerationPreview, MeshGenerationSource,
+    MeshGridOptions, MeshSettings, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
+    ObjectPastePlan, ObjectState, ObjectStateIndex, OperationResult, OrdinaryBindingAction,
+    OrdinaryBindingCapture, OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove,
+    PaletteMoveDestination, PaletteMovePlan, PaletteMovePlanningError, PalettePosition,
+    PalettePreservation, PaletteProjection, PaletteReparentCapture, PaletteReparentPlan,
+    ParameterDraft, ParameterExportDiagnostic, ParameterGridPoint, ParameterGroupDraft,
+    ParameterGroupOption, ParameterGroupValue, ParameterKey, ParameterKeyformAction,
     ParameterManagementError, ParameterValidationError, ParameterValue, ParameterVisual,
     PathSketch, PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction,
     PoseAuthoringCapabilities, ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities,
+    SamplePlan, SamplingAction, SamplingChange, SamplingPlan, SamplingTarget,
     SceneAuthoringCapabilities, SceneContentAuthoringCapabilities, SceneObjectCreationPlan,
     SceneObjectType, SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation,
     TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask, WarpGridPreviewMetrics,
@@ -82,6 +86,8 @@ pub use workspace::{
 
 mod panels;
 pub use panels::*;
+mod function_assets;
+pub use function_assets::*;
 
 mod commands;
 mod keyboard;

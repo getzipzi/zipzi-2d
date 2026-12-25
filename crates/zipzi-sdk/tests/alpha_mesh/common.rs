@@ -99,7 +99,7 @@ pub fn valid(mesh: &MeshGeometry, width: u32, height: u32) {
         assert!((0.0..=height as f32).contains(&p.y));
         assert!((0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y));
         assert_eq!(uv.x, p.x / width as f32);
-        assert_eq!(uv.y, p.y / height as f32);
+        assert_eq!(uv.y, 1. - p.y / height as f32);
     }
 }
 

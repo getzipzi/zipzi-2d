@@ -194,17 +194,14 @@ fn fixture_with_setup(
                 (5, "Smile", ParameterKind::BlendShape),
                 (8, "Constraint", ParameterKind::Normal),
             ] {
-                crate::test_sdk::insert_fixture_parameter(
-                    e,
-                    Parameter {
-                        id: id(n),
-                        name: name.into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        kind,
-                        ..Default::default()
-                    },
-                )?;
+                e.create_parameter(Parameter {
+                    id: id(n),
+                    name: name.into(),
+                    minimum: 0.,
+                    maximum: 1.,
+                    kind,
+                    ..Default::default()
+                })?;
             }
             e.create_binding(MeshBinding {
                 id: id(9),
@@ -214,21 +211,19 @@ fn fixture_with_setup(
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: positions
+                columns: vec![
+                    (positions.clone(), Default::default(), None),
+                    (
+                        positions
                             .iter()
                             .map(|p| Vec2::new(p.x + 20., p.y))
                             .collect(),
-                        ..Default::default()
-                    },
-                ],
+                        Default::default(),
+                        None,
+                    ),
+                ]
+                .into_iter()
+                .collect(),
             })?;
             crate::test_sdk::insert_blend_table(
                 e,
@@ -258,6 +253,7 @@ fn fixture_with_setup(
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(7),
                     target_id: id(1),
                     target_kind: BlendShapeTargetKind::Mesh,
@@ -281,6 +277,9 @@ fn fixture_with_setup(
     let receipt = crate::test_sdk::save_fixture(&mut s, &dir.path().join("fixture.zipzi"))?;
     let mut doc = Document::open(&receipt.path)?;
     doc.select(&id(1))?;
+    if blend {
+        doc.tabs.activate_character(&id(5), "Smile");
+    }
     Ok((doc, dir))
 }
 fn capture_scene(doc: &mut Document) -> anyhow::Result<CanvasScene> {
@@ -583,17 +582,14 @@ fn glue_inverse_composes_with_a_nonlinear_parent_warp() -> anyhow::Result<()> {
 fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<()> {
     for through_binding in [false, true] {
         let (mut doc, _dir) = fixture_with_setup(0.5, true, false, |e| {
-            crate::test_sdk::insert_fixture_parameter(
-                e,
-                Parameter {
-                    id: id(14),
-                    name: "Other blend".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    kind: ParameterKind::BlendShape,
-                    ..Default::default()
-                },
-            )?;
+            e.create_parameter(Parameter {
+                id: id(14),
+                name: "Other blend".into(),
+                minimum: 0.,
+                maximum: 1.,
+                kind: ParameterKind::BlendShape,
+                ..Default::default()
+            })?;
             crate::test_sdk::insert_blend_table(
                 e,
                 BlendShapeKeyTable {
@@ -608,6 +604,7 @@ fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(16),
                     target_id: id(1),
                     target_kind: BlendShapeTargetKind::Mesh,
@@ -661,17 +658,23 @@ fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<
             assert_eq!(doc.model().blend_binding(&b.id), Some(b));
         }
         assert_eq!(
-            doc.model().binding(&id(9)).unwrap().keyforms[1],
-            ordinary.keyforms[1]
+            doc.model().binding(&id(9)).unwrap().columns.positions(1),
+            ordinary.columns.positions(1)
         );
         doc.finish_edit()?;
         assert_eq!(doc.history_lengths(), (1, 0));
         doc.undo()?;
         assert_eq!(doc.model().binding(&id(9)), Some(&ordinary));
         doc.redo()?;
-        let moved = doc.model().binding(&id(9)).unwrap().keyforms[0].positions[0];
-        close(moved.x, ordinary.keyforms[0].positions[0].x + 20.);
-        close(moved.y, ordinary.keyforms[0].positions[0].y + 8.);
+        let moved = doc
+            .model()
+            .binding(&id(9))
+            .unwrap()
+            .columns
+            .positions(0)
+            .unwrap()[0];
+        close(moved.x, ordinary.columns.positions(0).unwrap()[0].x + 20.);
+        close(moved.y, ordinary.columns.positions(0).unwrap()[0].y + 8.);
         // The ordinary destination still has to be an actual stored form.
         doc.set_preview_parameter(&id(4), 0.35)?;
         let off_key = capture_scene(&mut doc)?;
@@ -719,6 +722,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(21),
                     target_id: id(20),
                     key_table_id: id(6),
@@ -751,6 +755,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
                 },
             )
         })?;
+        doc.tabs.mode = crate::timeline::TargetMode::Setup;
         let object = ObjectRef::new(ObjectKind::Deformer, id(20));
         doc.select_object(object.clone())?;
         doc.focus_parameter(&id(5))?;
@@ -830,18 +835,15 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
                 e.replace_parameter(p)?;
             }
             if state == "ambiguous" {
-                crate::test_sdk::insert_fixture_parameter(
-                    e,
-                    Parameter {
-                        id: id(14),
-                        name: "Other blend".into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 1.,
-                        kind: ParameterKind::BlendShape,
-                        ..Default::default()
-                    },
-                )?;
+                e.create_parameter(Parameter {
+                    id: id(14),
+                    name: "Other blend".into(),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 1.,
+                    kind: ParameterKind::BlendShape,
+                    ..Default::default()
+                })?;
                 crate::test_sdk::insert_blend_table(
                     e,
                     BlendShapeKeyTable {
@@ -856,6 +858,7 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
                 crate::test_sdk::insert_blend_binding(
                     e,
                     BlendShapeBinding {
+                        constraint_mix: Default::default(),
                         id: id(16),
                         target_id: id(1),
                         target_kind: BlendShapeTargetKind::Mesh,
@@ -925,6 +928,59 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
         let explicit = ControlEdit::prepare(&doc, &scene, &target())?;
         assert_eq!(explicit.original.id(), edit.original.id());
         assert_eq!(explicit.slot(), edit.slot());
+    }
+    Ok(())
+}
+
+#[test]
+fn parameter_deform_drag_inverts_glue_without_changing_base() -> anyhow::Result<()> {
+    for cancel in [true, false] {
+        let (mut doc, _dir) = fixture_with_setup(0.5, false, true, |e| {
+            e.create_parameter(Parameter {
+                id: id(40),
+                name: "Turn".into(),
+                minimum: -1.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            e.edit_function(function::FunctionEdit::AddDeformGrid {
+                id: id(41),
+                mesh: id(1),
+                axes: vec![BindingAxis::new(&id(40), vec![0.])],
+            })
+        })?;
+        doc.open_parameter_timeline(&id(40))?;
+        doc.tabs.activate_character(&id(40), "Turn");
+        let scene = capture_scene(&mut doc)?;
+        let original = doc.model().mesh(&id(1)).unwrap().clone();
+        let edit = ControlEdit::prepare(&doc, &scene, &target())?;
+        doc.begin_control_edit(std::slice::from_ref(&edit))?;
+        for dx in [2., 4., 6.] {
+            preview(&mut doc, &edit, dx)?;
+            let actual = doc
+                .snapshot()?
+                .viewport_frame
+                .drawables
+                .iter()
+                .find(|m| m.id == id(1))
+                .unwrap()
+                .positions[0];
+            close(actual.x, scene.mesh(&id(1)).unwrap().vertices[0].1.x + dx);
+            assert_eq!(doc.model().mesh(&id(1)), Some(&original));
+        }
+        if cancel {
+            doc.cancel_edit();
+            assert_eq!(doc.history_lengths(), (0, 0));
+        } else {
+            doc.finish_edit()?;
+            assert_eq!(doc.history_lengths(), (1, 0));
+            doc.undo()?;
+        }
+        assert_eq!(doc.model().mesh(&id(1)), Some(&original));
+        assert_eq!(
+            capture_scene(&mut doc)?.mesh(&id(1)).unwrap().vertices,
+            scene.mesh(&id(1)).unwrap().vertices
+        );
     }
     Ok(())
 }

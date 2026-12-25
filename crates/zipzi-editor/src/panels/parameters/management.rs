@@ -238,13 +238,12 @@ impl ParametersPanel {
         }
     }
 
-    pub(crate) fn locate_parameter_group(
+    pub(super) fn locate_parameter_group(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.sync_with_editor(window, cx);
         if let Some(owner) = self.owner.upgrade() {
             if let Some(doc) = owner.read(cx).editor.document() {
                 let mut current = Some(id.to_owned());
@@ -305,7 +304,7 @@ fn management_menu(
     document: Option<DocumentId>,
     actions: Vec<ParameterAction>,
     window: &mut Window,
-    cx: &mut App,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     menu = crate::ui::compact::menu(menu);
     if window.has_active_dialog(cx) {
@@ -367,6 +366,11 @@ fn management_menu(
         _ => None,
     }) {
         if let Some(document) = document {
+            if object.kind == zipzi_editor_core::ObjectKind::Parameter {
+                menu = crate::panels::timeline::source_picker::parameter(
+                    menu, &owner, &object.id, window, cx,
+                );
+            }
             menu = crate::authoring::object_clipboard::append_menu(
                 menu.separator(),
                 &owner,

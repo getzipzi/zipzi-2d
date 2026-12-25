@@ -155,16 +155,7 @@ fn application_menu_preserves_text_undo_when_editor_rebuilds_menus(cx: &mut Test
         window.render_frame(cx);
         assert_eq!(input.read(cx).value().as_ref(), "original");
         assert!(input.focus_handle(cx).is_focused(window));
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0),
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0),);
     })
     .unwrap();
 }

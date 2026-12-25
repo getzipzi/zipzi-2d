@@ -197,11 +197,7 @@ fn supported_exports_preserve_the_resident_archive_and_its_aliases() {
     let bytes = fs::read(&path).unwrap();
     let child = root.path().join("child");
     fs::create_dir(&child).unwrap();
-    for format in [
-        ExportFormat::Runtime,
-        ExportFormat::Cubism,
-        ExportFormat::Spine,
-    ] {
+    for format in [ExportFormat::Runtime, ExportFormat::Spine] {
         for dest in [&path, &child.join("..").join("source.zipzi")] {
             assert_eq!(
                 rt.request_export(a, QuerySource::Published(base), dest, format, false)
@@ -227,7 +223,7 @@ fn spine_export_job_publishes_the_requested_snapshot() {
             QuerySource::Published(base),
             &dir,
             ExportFormat::Runtime,
-            false
+            false,
         )
         .unwrap_err()
         .code,
@@ -275,7 +271,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
         .unwrap();
     let capture = rt.capture_export(editor, source).unwrap();
     assert_eq!(
-        rt.start_captured_export(editor, capture, &destination, TransferFormat::Spine, false)
+        rt.start_captured_export(editor, capture, &destination, TransferFormat::Spine)
             .err()
             .unwrap()
             .code,
@@ -298,7 +294,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
     let draft = rt.begin_draft(editor, base).unwrap();
     let (draft, ()) = rt
         .batch(editor, draft, |commands| {
-            commands.create_motion(zipzi_core::document::MotionClip {
+            commands.create_motion(zipzi_core::document::MotionClipView {
                 id: id(3),
                 name: "After picker".into(),
                 duration: 1.,
@@ -307,6 +303,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
                 restricted_beziers: false,
                 fade_in: None,
                 fade_out: None,
+                execution_order: Vec::new(),
                 track_order: vec![],
                 tracks: Default::default(),
                 events: Default::default(),
@@ -320,7 +317,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
         .unwrap();
     let edited = rt.publish(editor, draft, "Edit after picker").unwrap();
     let work = rt
-        .start_captured_export(editor, capture, &destination, TransferFormat::Spine, false)
+        .start_captured_export(editor, capture, &destination, TransferFormat::Spine)
         .unwrap();
     let job = work.job_id();
     for path in [&destination, &destination.join("nested")] {
@@ -352,7 +349,7 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
         .capture_export(editor, QuerySource::Published(edited.version))
         .unwrap();
     let work = rt
-        .start_captured_export(editor, capture, &blocked, TransferFormat::Spine, false)
+        .start_captured_export(editor, capture, &blocked, TransferFormat::Spine)
         .unwrap();
     let failed = work.job_id();
     rt.complete(work.run()).unwrap();

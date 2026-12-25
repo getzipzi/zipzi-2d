@@ -1,5 +1,5 @@
 use super::{document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, Modifiers, TestAppContext, test::TestWindowExt};
+use gpui_kit::{Modifiers, TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{
     CommandId, EditorCommand, ObjectKind, ObjectRef, ShortcutOverride, ShortcutOverrides,
 };
@@ -23,7 +23,7 @@ fn focused_tree_move_uses_full_order_under_filter_and_preserves_inspection(
         .id
         .clone();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         // The same physical key is legal in disjoint Palette/Viewport scopes.
         cx.global::<crate::settings::Settings>()
             .store
@@ -41,15 +41,13 @@ fn focused_tree_move_uses_full_order_under_filter_and_preserves_inspection(
         crate::keybindings::reload(cx);
         window.click("parts-tree-search", cx);
         window.input("Second", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{second}"), cx);
         window.hover("canvas-body", cx); // hover must not change keyboard ownership
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.part_tree()[0].children[0].id, second);
@@ -58,11 +56,10 @@ fn focused_tree_move_uses_full_order_under_filter_and_preserves_inspection(
         assert_eq!(doc.history_lengths(), (1, 0));
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(window.find("parts-tree-search").value(), Some("Second"));
         window.press("alt-up", cx); // boundary no-op
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
     });
@@ -76,7 +73,7 @@ fn palette_move_remapping_replaces_default_and_never_reorders_from_text_focus(
     let parameters = document.parameters();
     let id = parameters[1].id.clone();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.global::<crate::settings::Settings>()
             .store
             .write(
@@ -93,27 +90,24 @@ fn palette_move_remapping_replaces_default_and_never_reorders_from_text_focus(
         crate::keybindings::reload(cx);
         window.click(format!("parameter-name-{id}"), cx);
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0))
     });
-    cx.update_window(h.window, |_, window, cx| window.press("alt-k", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("alt-k", cx));
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.parameters()[0].id, id);
         assert_eq!(doc.history_lengths(), (1, 0));
         assert_eq!(doc.context().inspected.as_ref().unwrap().id, id);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-input-name", cx);
         window.press("alt-down", cx);
         window.press("alt-k", cx);
         window.click("parts-tree-search", cx);
         window.press("alt-down", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
     });
@@ -128,7 +122,7 @@ fn all_selected_shortcut_is_noop_and_locked_members_cannot_move(cx: &mut TestApp
         .map(|layer| ObjectRef::new(ObjectKind::Mesh, &layer.id))
         .collect();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", meshes[0].id), cx);
         window.click_with_modifiers(
             format!("parts-item-Mesh:{}", meshes[1].id),
@@ -139,15 +133,14 @@ fn all_selected_shortcut_is_noop_and_locked_members_cannot_move(cx: &mut TestApp
             cx,
         );
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.context().selections.len(), 2);
         assert_eq!(doc.history_lengths(), (0, 0));
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", meshes[1].id), cx);
         h.view.update(cx, |view, cx| {
             let result = view.editor.execute(EditorCommand::SetObjectsLocked {
@@ -157,8 +150,7 @@ fn all_selected_shortcut_is_noop_and_locked_members_cannot_move(cx: &mut TestApp
             view.complete_edit(result, cx);
         });
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));

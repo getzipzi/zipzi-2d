@@ -68,10 +68,10 @@ class CommandCreatePart(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateBone(Command):
-    """Add a bone to the Part's skeleton, creating it for the first root.
+    """Add a bone to the model skeleton.
 
     Fields:
-    part_id: Part that owns the new bone and its parent, if any.
+    part_id: Part that owns the new bone. Its parent may belong to another Part.
     bone: New bone ID, hierarchy and setup pose.
     """
     _variant = 'create_bone'
@@ -120,23 +120,34 @@ class CommandCreateMeshUnder(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPutMesh(Command):
-    """PutMesh variant of Command.
+    """Replace mesh properties while preserving imported frame data.
     """
     _variant = 'put_mesh'
     value: meshes.Mesh
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandPatchMesh(Command):
+    """Partially update a mesh's scalar and metadata fields (such as enabled, draw_order,
+    part_id, appearance or masks) without querying or rewriting its geometry or skinning.
+    """
+    _variant = 'patch_mesh'
+    id: str
+    patch: meshes.MeshPatch
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandSetMeshSkinning(Command):
-    """Set per-vertex weights on a model-space mesh or remove an existing binding.
-    A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+    """Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
+    A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
     A mesh in a slot keeps its membership and skin mappings.
 
     Fields:
     mesh: Stable mesh ID.
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     binding: Complete per-vertex binding. Omit to remove the mesh’s skinning.
     """
     _variant = 'set_mesh_skinning'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     binding: meshes.MeshSkinning | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -198,20 +209,28 @@ class CommandWriteBonePose(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandEditMeshBinding(Command):
-    """Bind, automatically weight or update bind points at a parameter-defined pose.
+    """Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
+
+    Fields:
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     """
     _variant = 'edit_mesh_binding'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     edit: bindings.MeshBindingEdit
     parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(CommandEditMeshBinding, 'parameter_values'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandAdjustMeshWeights(Command):
-    """Absolute per-vertex weights for one bone. First use of a bone prepares
+    """Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
     zero-weight bind points in the setup pose on the rest of the mesh.
+
+    Fields:
+    warp_grid: Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
     """
     _variant = 'adjust_mesh_weights'
     mesh: str
+    warp_grid: tuple[int, ...] | None = None
     bone: str
     updates: tuple[tuple[int, float], ...]
 
@@ -286,19 +305,12 @@ class CommandCreateBinding(Command):
     spec: bindings.MeshBindingCreateSpec
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class CommandPutBinding(Command):
-    """PutBinding variant of Command.
+class CommandMeshCell(Command):
+    """MeshCell variant of Command.
     """
-    _variant = 'put_binding'
-    value: bindings.MeshBinding
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class CommandMeshKeyform(Command):
-    """MeshKeyform variant of Command.
-    """
-    _variant = 'mesh_keyform'
+    _variant = 'mesh_cell'
     binding: str
-    value: bindings.MeshKeyformSpec
+    value: bindings.MeshCellEdit
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandCreateSceneBinding(Command):
@@ -486,6 +498,25 @@ class CommandMotion(Command):
     edit: motion.MotionEdit
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandFunction(Command):
+    """Apply dependent function and call edits atomically, in declared units.
+
+    Fields:
+    edits: Ordered changes to the same candidate, validated as one graph.
+    """
+    _variant = 'function'
+    edits: tuple[common.FunctionEdit, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class CommandMotionTracks(Command):
+    """Edit direct tracks atomically. Deleting a track removes only its application.
+    """
+    _variant = 'motion_tracks'
+    clip: str
+    changes: tuple[motion.TrackChange, ...]
+    sharing: motion.TrackSharing
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMotionCurve(Command):
     """MotionCurve variant of Command.
     """
@@ -599,11 +630,11 @@ class CommandReorderSiblings(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandReparentBone(Command):
-    """Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    """Change a bone's parent while preserving its Part and its bind and setup world transforms.
 
     Fields:
     id: Bone whose parent changes.
-    parent: New parent bone ID in the same Part. Omit to make the bone a root.
+    parent: New parent bone ID in any Part. Omit to make the bone a root.
     """
     _variant = 'reparent_bone'
     id: str
@@ -621,12 +652,12 @@ class CommandDuplicateBoneSubtree(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMoveBoneSubtree(Command):
-    """Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    """Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
 
     Fields:
     id: Root of the chain to move.
     part_id: Destination Part.
-    parent: New parent in the destination Part. Omit to make the chain a root.
+    parent: New parent in any Part. Omit to make the chain a root.
     """
     _variant = 'move_bone_subtree'
     id: str
@@ -647,20 +678,20 @@ __all__ = [
     'Command', 'CommandRename', 'CommandCreateParameter', 'CommandPutParameter',
     'CommandPatchParameter', 'CommandCreatePart', 'CommandCreateBone', 'CommandCreateBoneSegment',
     'CommandPutBone', 'CommandCreateMesh', 'CommandCreateMeshUnder', 'CommandPutMesh',
-    'CommandSetMeshSkinning', 'CommandEditParameterKeyforms', 'CommandBindMatchedGlueVertices', 'CommandPaintGlueWeights',
-    'CommandBindMeshes', 'CommandWriteBonePose', 'CommandEditMeshBinding', 'CommandAdjustMeshWeights',
-    'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset', 'CommandDeleteAsset',
-    'CommandClearImage', 'CommandReorderAssets', 'CommandDisplaceMeshPose', 'CommandVertexPositions',
-    'CommandCreateBinding', 'CommandPutBinding', 'CommandMeshKeyform', 'CommandCreateSceneBinding',
+    'CommandPatchMesh', 'CommandSetMeshSkinning', 'CommandEditParameterKeyforms', 'CommandBindMatchedGlueVertices',
+    'CommandPaintGlueWeights', 'CommandBindMeshes', 'CommandWriteBonePose', 'CommandEditMeshBinding',
+    'CommandAdjustMeshWeights', 'CommandCreateAsset', 'CommandReplaceImage', 'CommandDuplicateAsset',
+    'CommandDeleteAsset', 'CommandClearImage', 'CommandReorderAssets', 'CommandDisplaceMeshPose',
+    'CommandVertexPositions', 'CommandCreateBinding', 'CommandMeshCell', 'CommandCreateSceneBinding',
     'CommandPutSceneBinding', 'CommandSceneKeyform', 'CommandBindingGrid', 'CommandBlendShape',
     'CommandPutBlendBinding', 'CommandParameterRange', 'CommandManualMesh', 'CommandRemesh',
     'CommandPadMeshTexture', 'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization',
     'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent',
     'CommandPatchSceneContent', 'CommandDelete', 'CommandReference', 'CommandModelSettings',
-    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve',
-    'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression', 'CommandPutPose',
-    'CommandPose', 'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics',
-    'CommandAttachment', 'CommandEditorState', 'CommandDocument', 'CommandProperty',
-    'CommandRig', 'CommandReorderSiblings', 'CommandReparentBone', 'CommandDuplicateBoneSubtree',
-    'CommandMoveBoneSubtree', 'CommandDissolveBone',
+    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandFunction',
+    'CommandMotionTracks', 'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression',
+    'CommandExpression', 'CommandPutPose', 'CommandPose', 'CommandPutPhysics',
+    'CommandPhysics', 'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState',
+    'CommandDocument', 'CommandProperty', 'CommandRig', 'CommandReorderSiblings',
+    'CommandReparentBone', 'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
 ]

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use zipzi_core::document::MotionCurve;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{
     Canvas, Parameter, Part, Vec2,
     document::{
-        CdiParameterEntry, CdiParameterGroup, MotionClip, MotionEvent, MotionKey, MotionPoint,
+        CdiParameterEntry, CdiParameterGroup, MotionClipView, MotionEvent, MotionKey, MotionPoint,
         MotionSegment, MotionTrack, MotionTrackTarget,
     },
 };
@@ -22,18 +23,15 @@ pub(super) fn fixture(
         crate::support::fixture_session(&id(1), Canvas::new(100., 100., Vec2::default(), 1.))?;
     crate::support::publish_fixture(&mut s, "Fixture", |edit| {
         for (n, runtime, name, default_value) in [(2, "ParamX", "X", 0.), (3, "ParamY", "Y", 0.3)] {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(n),
-                    runtime_id: runtime.into(),
-                    name: name.into(),
-                    minimum: -2.,
-                    maximum: 2.,
-                    default_value,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(n),
+                runtime_id: runtime.into(),
+                name: name.into(),
+                minimum: -2.,
+                maximum: 2.,
+                default_value,
+                ..Default::default()
+            })?;
         }
         crate::support::insert_fixture_part(
             edit,
@@ -75,9 +73,10 @@ pub(super) fn fixture(
         ]);
         edit.replace_display_info(info)?;
         let track = MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(8),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(2),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
             },
             initial: MotionKey {
                 id: id(10),
@@ -127,10 +126,10 @@ pub(super) fn fixture(
             tracks.push(second);
         }
         tracks.push(MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(50),
-            target: MotionTrackTarget::Unresolved {
-                category: "Parameter".into(),
-                runtime_id: "Missing".into(),
+            target: MotionTrackTarget::Property {
+                key: StateProperty::ModelOpacity,
             },
             initial: MotionKey {
                 id: id(51),
@@ -142,7 +141,8 @@ pub(super) fn fixture(
             fade_out: None,
             extensions: Default::default(),
         });
-        edit.create_motion(MotionClip {
+        edit.create_motion(MotionClipView {
+            execution_order: Vec::new(),
             track_order: Vec::new(),
             id: id(4),
             name: "Fixture".into(),
@@ -179,11 +179,18 @@ pub(super) fn fixture(
             opaque_source_ids: None,
             opaque_source_content_hash: None,
             skeletal: None,
+        })?;
+        edit.edit_motion(zipzi_core::document::MotionEdit::SetTrackTarget {
+            id: id(50),
+            target: MotionTrackTarget::Unresolved {
+                category: "Parameter".into(),
+                runtime_id: "Missing".into(),
+            },
         })
     })?;
     let receipt = crate::support::save_fixture(&mut s, &temp.path().join("fixture.zipzi"))?;
-    let mut editor = crate::support::editor_from_document(Document::open(&receipt.path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(Document::open(&receipt.path)?);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
         height: 256.,
@@ -213,7 +220,9 @@ pub(super) fn key(n: u32) -> TimelineKeyRef {
 
 pub(super) fn write(channel: u32, track_id: Option<String>, value: f32) -> TimelineCommand {
     TimelineCommand::WriteValue {
-        channel: TimelineChannelId::Parameter(id(channel)),
+        channel: TimelineChannelId::Property(StateProperty::Parameter {
+            parameter: id(channel),
+        }),
         track_id,
         selected_key: None,
         value,

@@ -5,11 +5,20 @@ use crate::panels::timeline::ItemColumnResized;
 impl EditorView {
     pub(crate) fn switch_workspace(
         &mut self,
-        workspace: WorkspaceKind,
+        workspace: LayoutTemplate,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.editor.workspace() == workspace {
+        self.switch_layout(LayoutId::BuiltIn(workspace), window, cx)
+    }
+
+    pub(crate) fn switch_layout(
+        &mut self,
+        id: LayoutId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editor.layout_id() == id {
             return;
         }
         if let Some(id) = self.editor.active_id() {
@@ -23,7 +32,7 @@ impl EditorView {
                 panel.update(cx, |panel, _| panel.cancel_drag());
             }
         }
-        if let Err(error) = self.editor.set_workspace(workspace) {
+        if let Err(error) = self.editor.set_layout(id) {
             self.set_edit_error(error.to_string(), cx);
             return;
         }
@@ -31,14 +40,9 @@ impl EditorView {
         self.redraw(cx);
     }
 
-    /// Mode can change through tab activation, closing a tab, or save completion.
     pub(crate) fn sync_workspace_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let workspace = self.editor.workspace();
-        if self
-            .dock
-            .as_ref()
-            .is_none_or(|dock| dock.workspace == workspace)
-        {
+        let id = self.editor.layout_id();
+        if self.dock.as_ref().is_none_or(|dock| dock.layout_id == id) {
             return;
         }
         self.presentation.focused_viewport = None;
@@ -48,7 +52,7 @@ impl EditorView {
         self.presentation.frozen_frames.clear();
         let mut switch_error = None;
         if let Some(dock) = &mut self.dock {
-            if let Err(error) = dock.switch(workspace, window, cx) {
+            if let Err(error) = dock.switch(id, window, cx) {
                 switch_error = Some(error.to_string());
             }
         }
@@ -58,7 +62,7 @@ impl EditorView {
         self.save_layout_after_frame(window, cx);
         let save_workspace_error = cx
             .global_mut::<settings::Settings>()
-            .set_workspace(workspace)
+            .select_layout(id)
             .err()
             .map(|e| e.to_string());
         if let Some(error) = save_workspace_error {
@@ -68,7 +72,7 @@ impl EditorView {
 
     pub(crate) fn init_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut dock = DockWorkspace::new(
-            self.editor.workspace(),
+            self.editor.layout_id(),
             cx.weak_entity(),
             self.presentation.viewport_slots,
             self.mesh_thumbnails.clone(),
@@ -97,13 +101,11 @@ impl EditorView {
             &dock.timeline,
             |this, _, _: &ItemColumnResized, cx| {
                 let Some(dock) = &this.dock else { return };
-                if dock.workspace == WorkspaceKind::Animation {
-                    // Include the latest accepted dock tree even when the divider
-                    // moves without a DockArea layout event.
-                    let config = dock.layout_config(dock.last_valid.clone(), cx);
-                    if let Err(error) = dock.writer.save(config) {
-                        this.set_edit_error(error.to_string(), cx);
-                    }
+                // Include the latest accepted dock tree even when the divider
+                // moves without a DockArea layout event.
+                let config = dock.layout_config(dock.last_valid.clone(), cx);
+                if let Err(error) = dock.writer.save(config) {
+                    this.set_edit_error(error.to_string(), cx);
                 }
             },
         ));
@@ -122,11 +124,12 @@ impl EditorView {
                 if let Some(dock) = &this.dock
                     && !dock.displayed(PanelKind::Parameters, cx)
                 {
-                    if let Some((doc, token)) = dock
-                        .parameters
-                        .update(cx, |panel, cx| panel.take_parameter_drag(window, cx))
-                    {
-                        this.editor.cancel_timeline_edit_for(doc, token);
+                    if let Some(edit) = dock.parameters.update(cx, |panel, cx| {
+                        panel
+                            .take_parameter_drag(window, cx)
+                            .or_else(|| panel.take_number_edit(cx))
+                    }) {
+                        let _ = edit.end(&mut this.editor, false);
                         this.redraw(cx);
                     }
                 }
@@ -175,7 +178,7 @@ impl EditorView {
                 if state == dock.last_valid {
                     return;
                 }
-                if validate_layout(&state, dock.workspace).is_err() {
+                if layout::validate_config(&state, dock.layout_id.template()).is_err() {
                     let previous = dock.last_valid.clone();
                     let _ = area.update(cx, |area, cx| area.load(previous, window, cx));
                     return;
@@ -196,17 +199,17 @@ impl EditorView {
     }
     fn save_layout_after_frame(&self, window: &Window, cx: &Context<Self>) {
         let Some(dock) = &self.dock else { return };
-        let workspace = dock.workspace;
+        let id = dock.layout_id;
         let epoch = dock.layout_epoch;
         let owner = cx.weak_entity();
         window.on_next_frame(move |window, cx| {
             let _ = owner.update(cx, |view, cx| {
                 let Some(dock) = &mut view.dock else { return };
-                if dock.workspace != workspace || dock.layout_epoch != epoch {
+                if dock.layout_id != id || dock.layout_epoch != epoch {
                     return;
                 }
                 let state = dock.area.read(cx).dump(cx);
-                if validate_layout(&state, workspace).is_err() {
+                if layout::validate_config(&state, id.template()).is_err() {
                     let previous = dock.last_valid.clone();
                     dock.area
                         .update(cx, |area, cx| area.load(previous, window, cx))
@@ -225,9 +228,12 @@ impl EditorView {
         });
     }
     pub(crate) fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Compatibility for existing keybindings that invoke layout.reset.
-        if let Some(dock) = &self.dock {
-            self.apply_layout_preset(dock.preset, window, cx);
+        if let Some(dock) = &mut self.dock {
+            dock.pending_layout_measurement = true;
+            dock.layout_epoch += 1;
+            dock.reset(dock.preset, window, cx);
+            self.save_layout_after_frame(window, cx);
+            cx.notify();
         }
     }
 
@@ -237,6 +243,12 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(self.editor.layout_id(), LayoutId::Named { .. }) {
+            self.switch_layout(LayoutId::default(), window, cx);
+            if self.editor.layout_id() != LayoutId::default() {
+                return;
+            }
+        }
         if let Err(error) = cx
             .global_mut::<settings::Settings>()
             .set_layout_preset(preset)

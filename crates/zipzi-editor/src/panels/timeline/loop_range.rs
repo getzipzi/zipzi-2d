@@ -140,7 +140,7 @@ fn range_error(error: &anyhow::Error) -> String {
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn time_ruler(
         &self,
         projection: Arc<TimelineProjection>,
@@ -152,7 +152,6 @@ impl Timeline {
     ) -> AnyElement {
         let bounds_cell = self.ruler.clone();
         let fps = projection.fps;
-        let ruler_state = state.clone();
         let seconds = self.seconds;
         let view = state.time_range;
         let selection = match self.gesture() {
@@ -306,8 +305,8 @@ impl Timeline {
                         drawing::paint_ruler(
                             &mut ruler_cache.borrow_mut(),
                             bounds,
-                            &projection,
-                            &ruler_state,
+                            fps,
+                            view,
                             head,
                             seconds,
                             window,

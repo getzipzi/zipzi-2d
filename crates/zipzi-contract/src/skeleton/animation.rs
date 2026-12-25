@@ -4,7 +4,7 @@ use crate::{document::MotionPoint, SharedVec};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Skeletal channels owned by one MotionClip. The binding name preserves lookup
+/// Skeletal channels owned by one MotionClipView. The binding name preserves lookup
 /// of imported clips even after changing their display name.
 #[derive(
     Clone,
@@ -30,9 +30,10 @@ pub struct SkeletalMotion {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-pub struct ScalarCurve {
+#[serde(deny_unknown_fields)]
+pub struct NumericCurve {
     pub initial: MotionPoint,
-    pub segments: Arc<Vec<ScalarSegment>>,
+    pub segments: Arc<Vec<crate::document::MotionSegment>>,
 }
 
 #[derive(
@@ -44,23 +45,25 @@ pub struct ScalarCurve {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-pub struct ScalarTrack {
+pub struct BoundChannel {
+    #[serde(default)]
+    pub before_first: crate::function::BeforeFirst,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub initial_key_id: String,
     pub target: String,
     pub channel: Channel,
-    pub curve: ScalarCurve,
+    pub curve: NumericCurve,
 }
 
-impl ScalarTrack {
+impl BoundChannel {
     pub fn keys(&self) -> impl Iterator<Item = (&str, MotionPoint)> {
         std::iter::once((self.initial_key_id.as_str(), self.curve.initial)).chain(
             self.curve
                 .segments
                 .iter()
-                .map(|segment| (segment.key_id.as_str(), segment.end)),
+                .map(|segment| (segment.end.id.as_str(), segment.end.point())),
         )
     }
 }
@@ -115,6 +118,22 @@ pub enum SlotColorChannel {
 }
 
 impl SlotColorChannel {
+    pub const ALL: [Self; 7] = [
+        Self::Red,
+        Self::Green,
+        Self::Blue,
+        Self::Alpha,
+        Self::DarkRed,
+        Self::DarkGreen,
+        Self::DarkBlue,
+    ];
+    pub fn from_channel(channel: Channel) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.into_channel() == channel)
+    }
+    pub fn available(self, slot: &super::Slot) -> bool {
+        (self as usize) < 4 || slot.dark_color.is_some()
+    }
+
     pub fn into_channel(self) -> Channel {
         match self {
             Self::Red => Channel::SlotRed,
@@ -236,6 +255,28 @@ impl<'de> Deserialize<'de> for DrawOrderKey {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
+#[serde(deny_unknown_fields)]
+pub struct WarpKey {
+    pub id: String,
+    pub time: f32,
+    pub rows: u32,
+    pub columns: u32,
+    /// Row-major local displacements, with one entry per lattice node.
+    pub offsets: SharedVec<Vec2>,
+    /// Optional authoring controller for this displacement lattice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bezier: Option<crate::warp_bezier::WarpBezier>,
+}
+
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct DeformKey {
     #[serde(default)]
     pub id: String,
@@ -243,7 +284,7 @@ pub struct DeformKey {
     /// Sparse range in the flattened XY array for an attachment timeline.
     pub offset: usize,
     pub values: SharedVec<f32>,
-    pub interpolation: Option<ScalarCurve>,
+    pub interpolation: Option<NumericCurve>,
     /// Mesh-local offsets addressed by stable vertex ID for a Mesh timeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertex_offsets: Option<SharedVec<MeshVertexOffset>>,
@@ -414,6 +455,7 @@ timed_keys!(
     DrawOrderKey,
     SequenceKey,
     DeformKey,
+    WarpKey,
     PhysicsResetKey
 );
 
@@ -449,12 +491,14 @@ impl<K: SkeletalTimedKey> SkeletalKeyTrack<K> {
 pub struct SkeletalChannels {
     #[serde(default)]
     pub physics_resets: BTreeMap<String, SkeletalKeyTrack<PhysicsResetKey>>,
-    pub scalars: Vec<ScalarTrack>,
+    pub scalars: Vec<BoundChannel>,
     pub attachments: Vec<AttachmentTrack>,
     #[serde(default, skip_serializing_if = "SkeletalKeyTrack::absent")]
     pub draw_order: SkeletalKeyTrack<DrawOrderKey>,
     #[serde(default)]
     pub sequences: BTreeMap<String, SkeletalKeyTrack<SequenceKey>>,
+    #[serde(default)]
+    pub warps: BTreeMap<String, SkeletalKeyTrack<WarpKey>>,
     #[serde(default)]
     pub deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
     /// Source-space deforms, keyed by Mesh or Control ID, before native Mesh offsets.
@@ -472,7 +516,7 @@ pub struct SkeletalChannels {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-pub struct ScalarSegment {
+pub struct LegacyInterval {
     /// Stable endpoint identity. Deform interpolation samples have no editable identity.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub key_id: String,
@@ -480,33 +524,13 @@ pub struct ScalarSegment {
     pub stepped: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interior: Vec<MotionPoint>,
-    /// Original Spine time/value controls. Interior samples are derived during playback.
+    /// True for a native cubic in the channel projection. Historic intervals
+    /// have ordered, equally spaced parameter samples instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continuous: bool,
+    /// Original time/value controls. Interior samples are derived during playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spine_bezier: Option<[MotionPoint; 2]>,
-}
-
-impl ScalarSegment {
-    pub fn has_samples(&self) -> bool {
-        self.spine_bezier.is_some() || !self.interior.is_empty()
-    }
-
-    /// Spine samples t = 0.1 through 0.9 in parameter order, even when time reverses.
-    /// Older projects store the actual samples and may have arbitrary sample counts.
-    pub fn samples(&self, start: MotionPoint) -> impl Iterator<Item = MotionPoint> + '_ {
-        let end = self.end;
-        self.spine_bezier
-            .into_iter()
-            .flat_map(move |controls| spine_bezier_samples(start, controls, end))
-            .chain(self.interior.iter().copied())
-    }
-
-    /// Coordinates to transform when an authored interval is moved or stretched.
-    pub fn controls_or_samples_mut(&mut self) -> &mut [MotionPoint] {
-        match &mut self.spine_bezier {
-            Some(handles) => handles,
-            None => &mut self.interior,
-        }
-    }
 }
 
 /// The nine stored-precision points used by Spine scalar playback, in source order.
@@ -585,27 +609,30 @@ impl BoneChannel {
         }
     }
 
+    fn mix_mode(self) -> crate::function::MixMode {
+        crate::function::Contribution::bone(self)
+            .mix_mode()
+            .expect("bone channels are continuous")
+    }
+
     pub fn neutral(self) -> f32 {
-        if matches!(self, Self::ScaleX | Self::ScaleY) {
-            1.
-        } else {
-            0.
-        }
+        self.mix_mode().neutral()
     }
 
     pub fn compose(self, base: f32, contribution: f32) -> f32 {
-        if matches!(self, Self::ScaleX | Self::ScaleY) {
-            base * contribution
-        } else {
-            base + contribution
-        }
+        self.compose_weighted(base, contribution, 1.)
+    }
+
+    pub fn compose_weighted(self, base: f32, contribution: f32, weight: f32) -> f32 {
+        self.mix_mode().apply(base, contribution, weight)
     }
 
     pub fn contribution(self, base: f32, local: f32) -> Option<f32> {
-        let raw = if matches!(self, Self::ScaleX | Self::ScaleY) {
-            local / base
-        } else {
-            local - base
+        use crate::function::MixMode;
+        let raw = match self.mix_mode() {
+            MixMode::Multiply => local / base,
+            MixMode::Additive => local - base,
+            MixMode::Override => local,
         };
         raw.is_finite().then_some(raw)
     }
@@ -731,6 +758,9 @@ impl SkeletalEvent {
     }
 }
 
+/// Image playback between sequence keys. Hold selects a frame. Once stops
+/// at the end, Loop wraps and Pingpong bounces without repeating endpoints.
+/// Reverse variants start at the last image before applying the step offset.
 #[derive(
     Clone,
     Copy,
@@ -744,16 +774,24 @@ impl SkeletalEvent {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum SequenceMode {
+    /// Display the indexed frame until the next key.
     #[default]
     Hold,
+    /// Advance to the last frame and stay there.
     Once,
+    /// Advance and wrap to the first frame.
     Loop,
+    /// Alternate directions without repeating either endpoint.
     Pingpong,
+    /// Count back from the last frame and stop at the first.
     OnceReverse,
+    /// Count back from the last frame and wrap.
     LoopReverse,
+    /// Bounce starting at the last frame.
     PingpongReverse,
 }
 
+/// One mesh playback key. Before the first key the track contributes no frame.
 #[derive(
     Clone,
     Debug,
@@ -764,15 +802,20 @@ pub enum SequenceMode {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SequenceKey {
+    /// Stable key ID.
     #[serde(default)]
     pub id: String,
+    /// Absolute clip-local seconds. Divide an author frame by the motion FPS.
     pub time: f32,
+    /// Playback within this key's interval, independent of motion looping.
     pub mode: SequenceMode,
+    /// Zero-based frame for Hold. Other modes start this many steps into playback.
     pub index: usize,
+    /// Seconds per image. Use 0 for Hold and a positive interval such as 1/12 for playback.
     pub delay: f32,
 }
 
-/// Image and vertex data for one frame of a slot member’s image sequence.
+/// Image and vertex data for one frame of a mesh sequence.
 #[derive(
     Clone,
     Debug,
@@ -790,7 +833,7 @@ pub struct SequenceFrame {
     /// Optional replacement positions in mesh vertex order.
     pub positions: Option<Vec<Vec2>>,
 }
-/// Ordered image frames available to a mesh slot member.
+/// Ordered images on an independent mesh or a mesh in a slot.
 #[derive(
     Clone,
     Debug,
@@ -830,6 +873,7 @@ impl SkeletalChannels {
                     .flat_map(SkeletalKeyTrack::entries),
             )
             .chain(self.sequences.values().flat_map(SkeletalKeyTrack::entries))
+            .chain(self.warps.values().flat_map(SkeletalKeyTrack::entries))
             .chain(
                 self.deforms
                     .values()
@@ -871,10 +915,10 @@ impl SkeletalChannels {
                     .curve
                     .segments
                     .iter()
-                    .any(|segment| segment.key_id.is_empty())
+                    .any(|segment| segment.end.id.is_empty())
             {
                 for segment in Arc::make_mut(&mut track.curve.segments) {
-                    assign(&mut segment.key_id);
+                    assign(&mut segment.end.id);
                 }
             }
         }
@@ -889,6 +933,9 @@ impl SkeletalChannels {
         }
         if !self.draw_order.absent() {
             self.draw_order.assign_ids(renew, &mut assign);
+        }
+        for track in self.warps.values_mut() {
+            track.assign_ids(renew, &mut assign);
         }
         for track in self.sequences.values_mut() {
             track.assign_ids(renew, &mut assign);
@@ -919,6 +966,11 @@ impl SkeletalChannels {
                 self.attachments
                     .iter()
                     .map(|t| ("attachment switch", t.id.as_str(), Some(t.slot.as_str()))),
+            )
+            .chain(
+                self.warps
+                    .iter()
+                    .map(|(target, t)| ("warp points", t.id.as_str(), Some(target.as_str()))),
             )
             .chain(
                 self.deforms
@@ -952,5 +1004,25 @@ impl SkeletalChannels {
             .filter_map(|track| track.keys().next_back())
             .map(|key| key.time)
             .fold(0., f32::max)
+    }
+}
+
+impl WarpKey {
+    /// Before the first key the track is inactive. Between keys interpolate
+    /// displacements in the deformer parent's local space.
+    pub fn sample(keys: &[Self], time: f32) -> Option<Vec<Vec2>> {
+        let i = keys.partition_point(|k| k.time <= time);
+        let left = keys.get(i.checked_sub(1)?)?;
+        let Some(right) = keys.get(i).filter(|_| time != left.time) else {
+            return Some(left.offsets.to_vec());
+        };
+        let t = (time - left.time) / (right.time - left.time);
+        Some(
+            left.offsets
+                .iter()
+                .zip(right.offsets.iter())
+                .map(|(a, b)| Vec2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+                .collect(),
+        )
     }
 }

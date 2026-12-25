@@ -49,9 +49,8 @@ impl OriginalParentSpace {
             });
         }
         let mut frame = crate::DrawableFrame::default();
-        require_ok(crate::evaluation::evaluate_frame_including_hidden(
-            doc, context, &mut frame,
-        ))?;
+        crate::evaluation::evaluate_frame_including_hidden(doc, context, &mut frame)
+            .into_result()?;
         let control = frame
             .deformers
             .iter()
@@ -142,7 +141,13 @@ impl OriginalParentSpace {
             crate::evaluation::pose_edit::invert_warp_point(goal, initial, 0.001, |p| self.point(p))
         }
     }
-    fn affine(&self) -> bool {
+    pub fn skin_reference(&self, id: &str) -> Result<[f64; 6], Status> {
+        let [x, y] = self.basis;
+        let frame = [self.origin.x, self.origin.y, x.x, x.y, y.x, y.y].map(f64::from);
+        crate::skeleton::BoneWorld::validate_skin_reference(frame, id)?;
+        Ok(frame)
+    }
+    pub(crate) fn affine(&self) -> bool {
         self.affine
     }
     fn test_affine(&self) -> bool {
@@ -229,13 +234,6 @@ impl OriginalParentSpace {
     }
 }
 
-fn require_ok(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
 impl Model<'_> {
     /// Set frozen inputs for automatic creation/first-key baselines in an owned
     pub(crate) fn capture_deformer_original(
@@ -249,9 +247,8 @@ impl Model<'_> {
             && self.iter_blend_bindings_for_target(&t.id).next().is_some()
         {
             let mut frame = crate::DrawableFrame::default();
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
-                self, context, &mut frame,
-            ))?;
+            crate::evaluation::evaluate_frame_including_hidden(self, context, &mut frame)
+                .into_result()?;
             let values = frame
                 .parameters
                 .iter()
@@ -324,9 +321,9 @@ impl Model<'_> {
                 self.authoring_unlocked(binding_id)?;
                 match &binding.track {
                     SceneTrack::Warp { keyforms, .. } => {
-                        let form = keyforms
-                            .iter()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get(slot))
                             .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                         let mut warp = t
                             .warp()
@@ -337,9 +334,9 @@ impl Model<'_> {
                         Ok(TransformData::Warp(warp))
                     }
                     SceneTrack::Rotation { keyforms, .. } => {
-                        let form = keyforms
-                            .iter()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get(slot))
                             .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                         let mut rotation = t
                             .rotation()
@@ -446,7 +443,4 @@ impl Model<'_> {
             )),
         }
     }
-}
-fn same_samples(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().all(|id| b.contains(id))
 }

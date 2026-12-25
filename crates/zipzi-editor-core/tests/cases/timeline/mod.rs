@@ -1,11 +1,13 @@
 mod bone_authoring;
 mod candidates_gestures;
+mod clip_preview;
 mod clips_keys;
 mod commands;
 mod common;
 mod curve_authoring;
 mod mesh_deform;
 mod navigation_scrub;
+mod parameter_input;
 mod playback_clipboard;
 mod range_playback;
 mod retiming;

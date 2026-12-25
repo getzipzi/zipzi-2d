@@ -2,15 +2,22 @@ use super::drawing::{Hit, track_range, x_time, y_value};
 use super::*;
 use zipzi_sdk::MotionBezierHandle;
 
+pub(super) fn extend_selection(event: &MouseDownEvent) -> bool {
+    event.modifiers.shift || crate::settings::primary_modifier(event.modifiers)
+}
+
 pub(super) enum Gesture {
     Pan {
         last: Point<f32>,
         button: MouseButton,
     },
     Seek(super::seek::SeekDrag),
+    Curve(super::function_curve::Drag),
+    Range(super::function_curve::RangeDrag),
     LoopRange(super::loop_range::Drag),
     Duration(super::duration::Drag),
     Marquee {
+        row_click: bool,
         origin: Point<f32>,
         current: Point<f32>,
         keys: Vec<TimelineKeyRef>,
@@ -49,7 +56,7 @@ pub(super) enum Gesture {
 impl Gesture {
     pub(super) fn edge_scroll(&self) -> Option<bool> {
         match self {
-            Self::Pan { .. } => None,
+            Self::Pan { .. } | Self::Curve(_) | Self::Range(_) => None,
             Self::Seek(_) | Self::Duration(_) | Self::Event { .. } => Some(false),
             Self::LoopRange(_) | Self::Marquee { .. } | Self::Keys { .. } | Self::Handle { .. } => {
                 Some(true)
@@ -71,7 +78,7 @@ impl Gesture {
         }
     }
 }
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn local(&self, position: Point<Pixels>) -> Point<f32> {
         let local = position - self.graph.get().origin;
         point(local.x.as_f32(), local.y.as_f32())
@@ -178,13 +185,8 @@ impl Timeline {
                 cx.notify();
             }
         });
-        let additive = event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
+        let additive = extend_selection(event);
         match hit {
-            Some(Ok(Some(Hit::ExpressionEntry(entry)))) => {
-                self.inspect_expression_key(entry, window, cx);
-                cx.stop_propagation();
-                return;
-            }
             Some(Ok(Some(Hit::Curve(channel, key)))) => {
                 if let Some(key) = key {
                     self.select_keys(vec![key], additive, false, cx);
@@ -223,6 +225,51 @@ impl Timeline {
                 }
                 let channel = projection.tracks[&anchor.track_id].channel.clone();
                 self.change_view(move |view| view.curve_focus = Some(channel), cx);
+                let track = &projection.tracks[&anchor.track_id];
+                if single
+                    && !additive
+                    && event.click_count == 2
+                    && track.editable
+                    && track.channel.has_scalar_value()
+                    && let Some(key) = projection.key(&anchor)
+                    && key.time_editable
+                    && !key.locked
+                    && self.editable(window, cx)
+                    && let Some(address) = calls::Address::motion(&owner.read(cx).editor)
+                {
+                    let fps = f64::from(projection.fps);
+                    let time = key.time;
+                    let frame = time * fps;
+                    let host = self.owner.clone();
+                    let value = key.value;
+                    // The form updates this panel, so open it after the pointer handler returns.
+                    window.defer(cx, move |window, cx| {
+                        if !host.upgrade().is_some_and(|o| address.valid(o.read(cx))) {
+                            return;
+                        }
+                        calls::confirm_action(
+                            host,
+                            address,
+                            t!("timeline.call_move").into_owned(),
+                            t!("timeline.key_pair").into_owned(),
+                            calls::Field::Name(format!("{frame}, {value}")),
+                            move |editor, doc, text| {
+                                let (x, value) = calls::key_pair(text)?;
+                                editor.execute_timeline(
+                                    doc,
+                                    TimelineCommand::SetKey {
+                                        key: anchor.clone(),
+                                        time: if x == frame { time } else { x / fps },
+                                        value,
+                                    },
+                                )
+                            },
+                            window,
+                            cx,
+                        );
+                    });
+                    return;
+                }
                 let keys: Vec<_> = owner
                     .read(cx)
                     .editor
@@ -326,6 +373,7 @@ impl Timeline {
             }
             _ => {
                 self.set_gesture(Gesture::Marquee {
+                    row_click: !additive && state.mode == TimelineDisplayMode::Overview,
                     origin: local,
                     current: local,
                     keys: if additive {
@@ -389,27 +437,39 @@ impl Timeline {
             cx.stop_propagation();
             return;
         }
+        if let Some(Gesture::Range(range)) = TimelineInteraction::pointer_mut(&mut self.interaction)
+        {
+            range.current = event.position;
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if matches!(self.gesture(), Some(Gesture::Curve(_))) {
+            self.move_curve(event.position, cx);
+            cx.stop_propagation();
+            return;
+        }
         let local = self.local(event.position);
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let state = owner
+        let mut state = owner
             .read(cx)
             .editor
-            .timeline_view()
-            .cloned()
-            .unwrap_or_default();
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .clone();
+        // Markers in the cached motion scene use the graph's local origin.
+        state.scroll = (state.scroll - f64::from(self.channel_height)).max(0.);
+        let curve_pan = state.mode == TimelineDisplayMode::Curves
+            && !self.numeric(cx)
+            && self.graph.get().contains(&event.position);
         if let Some(Gesture::Pan { last, .. }) =
             TimelineInteraction::pointer_mut(&mut self.interaction)
         {
             let delta = local - *last;
             *last = local;
-            self.pan_by(
-                -delta.x,
-                -delta.y,
-                state.mode == TimelineDisplayMode::Curves,
-                cx,
-            );
+            self.pan_by(-delta.x, -delta.y, curve_pan, cx);
             cx.stop_propagation();
             return;
         }
@@ -432,12 +492,15 @@ impl Timeline {
         };
         let command = match TimelineInteraction::pointer_mut(&mut self.interaction).unwrap() {
             Gesture::Pan { .. }
+            | Gesture::Range(_)
+            | Gesture::Curve(_)
             | Gesture::Seek(_)
             | Gesture::LoopRange(_)
             | Gesture::Duration(_) => {
                 unreachable!()
             }
             Gesture::Marquee {
+                row_click: _,
                 origin,
                 current,
                 keys,
@@ -601,7 +664,76 @@ impl Timeline {
             self.update_duration_drag(event.position, window, cx);
             self.edge_scroll = None;
         }
+        if matches!(self.gesture(), Some(Gesture::Curve(_))) {
+            if !self.move_curve(event.position, cx) {
+                self.cancel(window, cx);
+                return;
+            }
+        }
         if let Some(gesture) = self.take_gesture() {
+            if let Gesture::Marquee {
+                origin,
+                row_click: true,
+                ..
+            } = &gesture
+            {
+                let pos = self.local(event.position);
+                let scroll = (self.view.scroll as f32 - self.channel_height).max(0.);
+                let index = ((origin.y + scroll) / self.row_height()).floor() as usize;
+                if (pos.x - origin.x).abs().max((pos.y - origin.y).abs()) < 3.
+                    && let Some(row) = self.visible_rows.get(index).filter(|r| r.channel.is_some())
+                    && let Some(target) = self.target(cx)
+                {
+                    let id = row.id.clone();
+                    let channel = row.channel.clone();
+                    let insert = event.click_count == 2 && self.editable(window, cx);
+                    self.change_view(
+                        move |view| {
+                            view.channels.clear();
+                            view.channels.insert(id);
+                            view.curve_focus = channel;
+                            view.focused_call = None;
+                        },
+                        cx,
+                    );
+                    let _ = self.owner.update(cx, |o, cx| {
+                        let Some(time) = self.graph_time(&o.editor, event.position) else {
+                            return;
+                        };
+                        o.editor.set_call_key_selection(target.binding, None);
+                        let result = o
+                            .editor
+                            .seek_timeline(target.document, time)
+                            .and_then(|()| {
+                                if insert {
+                                    o.editor.key_function_selection(target.document)
+                                } else {
+                                    Ok(())
+                                }
+                            });
+                        o.complete_edit(result, cx);
+                    });
+                }
+            }
+            if let Gesture::Curve(drag) = gesture {
+                self.finish_curve(drag, cx);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if let Gesture::Range(mut range) = gesture {
+                let binding = range.binding;
+                let _ = self.owner.update(cx, |o, _| {
+                    if let Some(lane) = range.lane.take() {
+                        o.editor.focus_motion_call(binding, Some(lane));
+                    }
+                    o.editor
+                        .set_call_key_selection(binding, range.finish(event.position))
+                });
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
             if let Gesture::Duration(drag) = gesture {
                 self.finish_duration_drag(drag, cx);
                 cx.notify();
@@ -678,6 +810,11 @@ impl Timeline {
         {
             return;
         }
+        if matches!(self.gesture(), Some(Gesture::Curve(_) | Gesture::Range(_)))
+            || self.axis_drag.is_some()
+        {
+            return;
+        }
         if self.seek_token().is_some() && self.validate_seek(window, cx).is_none() {
             return;
         }
@@ -691,10 +828,13 @@ impl Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let Some(state) = owner.read(cx).editor.timeline_view().cloned() else {
-            return;
-        };
-        let bounds = self.graph.get();
+        let state = owner
+            .read(cx)
+            .editor
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .clone();
+        let bounds = self.ruler.get();
         let zoom_factor = || (-f64::from(delta.y) * 0.01).exp().clamp(0.5, 2.);
         let mut moved = false;
         if crate::settings::primary_modifier(event.modifiers) {
@@ -709,8 +849,8 @@ impl Timeline {
             let span = ((state.time_range.1 - state.time_range.0) * zoom_factor()).clamp(1e-4, 1e6);
             let fraction =
                 (anchor - state.time_range.0) / (state.time_range.1 - state.time_range.0);
-            let left = (anchor - fraction * span).max(0.);
-            self.change_view(move |view| view.time_range = (left, left + span), cx);
+            let range = self.input_range(anchor - fraction * span, span, cx);
+            self.change_view(move |view| view.time_range = range, cx);
         } else if event.modifiers.shift || delta.x.abs() > delta.y.abs() {
             let horizontal = if event.modifiers.shift && delta.x.abs() <= delta.y.abs() {
                 delta.y
@@ -718,10 +858,14 @@ impl Timeline {
                 delta.x
             };
             moved = self.pan_by(-horizontal, 0., false, cx);
-        } else if state.mode == TimelineDisplayMode::Curves && bounds.contains(&event.position) {
+        } else if state.mode == TimelineDisplayMode::Curves
+            && !self.numeric(cx)
+            && self.graph.get().contains(&event.position)
+        {
             if self.gesture().is_some() {
                 return;
             }
+            let bounds = self.graph.get();
             let (min, max) = self.value_range;
             let anchor = y_value(
                 (event.position.y - bounds.top()).as_f32(),

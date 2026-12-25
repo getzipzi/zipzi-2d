@@ -36,51 +36,54 @@ impl Model<'_> {
                 );
             }
         }
-        for kf in &os.keyforms {
+        Self::validate_mapped_appearance(&os.id, &os.keyforms, &os.part_keyform_indices, Some(klen))
+    }
+
+    pub(crate) fn validate_mapped_appearance(
+        id: &str,
+        keyforms: &[OffscreenKeyform],
+        mapping: &[i32],
+        count: Option<usize>,
+    ) -> Status {
+        for kf in keyforms {
             if !kf.opacity.is_finite() {
-                return Status::error("INVALID_OPACITY", format!("{}: non-finite opacity", os.id));
+                return Status::error("INVALID_OPACITY", format!("{}: non-finite opacity", id));
             }
             if let Some(m) = kf.multiply {
                 for c in m {
                     if !c.is_finite() {
-                        return Status::error(
-                            "INVALID_COLOR",
-                            format!("{}: non-finite color", os.id),
-                        );
+                        return Status::error("INVALID_COLOR", format!("{}: non-finite color", id));
                     }
                 }
             }
             if let Some(s) = kf.screen {
                 for c in s {
                     if !c.is_finite() {
-                        return Status::error(
-                            "INVALID_COLOR",
-                            format!("{}: non-finite color", os.id),
-                        );
+                        return Status::error("INVALID_COLOR", format!("{}: non-finite color", id));
                     }
                 }
             }
         }
-        if !os.part_keyform_indices.is_empty() && os.part_keyform_indices.len() != klen {
+        if let Some(klen) = count.filter(|&len| !mapping.is_empty() && mapping.len() != len) {
             return Status::error(
                 "INVALID_LENGTH",
                 format!(
                     "{}: part_keyform_indices len ({}) != part keyforms len ({})",
-                    os.id,
-                    os.part_keyform_indices.len(),
+                    id,
+                    mapping.len(),
                     klen
                 ),
             );
         }
-        for &idx in &os.part_keyform_indices {
-            if idx >= 0 && (idx as usize) >= os.keyforms.len() {
+        for &idx in mapping {
+            if idx >= 0 && (idx as usize) >= keyforms.len() {
                 return Status::error(
                     "INDEX_OUT_OF_BOUNDS",
                     format!(
                         "{}: keyform index {} exceeds offscreen keyforms len {}",
-                        os.id,
+                        id,
                         idx,
-                        os.keyforms.len()
+                        keyforms.len()
                     ),
                 );
             }

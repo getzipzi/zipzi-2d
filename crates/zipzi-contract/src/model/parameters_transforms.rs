@@ -185,6 +185,9 @@ pub struct Transform {
     pub enabled: bool,
     /// Opacity and multiply/screen color factors for this object or shape.
     pub appearance: Appearance,
+    /// Weighted lattice points evaluated before the geometric parent. Warp only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warp_skinning: Option<std::sync::Arc<WarpSkinning>>,
     /// Persistent Warp editing policy; never used for runtime deformation evaluation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warp_authoring: Option<crate::warp_bezier::WarpAuthoringSettings>,
@@ -198,6 +201,27 @@ pub struct Transform {
     pub original_shape: Option<DeformerOriginal>,
 }
 
+/// Frozen local rest positions and row-major weights of a Warp lattice.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct WarpSkinning {
+    /// Horizontal cell count at binding or last resampling.
+    pub columns: u32,
+    /// Vertical cell count at binding or last resampling.
+    pub rows: u32,
+    /// Local base shape at binding. Edits to the base remain visible as deltas.
+    pub setup: Vec<Vec2>,
+    /// Vertex IDs are one plus the row-major point index.
+    pub binding: crate::skeleton::MeshSkinning,
+}
+
 impl Default for Transform {
     fn default() -> Self {
         Self {
@@ -209,6 +233,7 @@ impl Default for Transform {
             data: TransformData::default(),
             enabled: true,
             appearance: Appearance::default(),
+            warp_skinning: None,
             warp_authoring: None,
             rotation_scale_unit: None,
             original_shape: None,
@@ -331,5 +356,20 @@ impl Transform {
             TransformData::Rotation(r) => Some(r),
             _ => None,
         }
+    }
+}
+
+impl WarpTransform {
+    /// One-based point IDs with the same diagonal as triangular Warp interpolation.
+    pub fn lattice_triangles(&self) -> Vec<[u32; 3]> {
+        let stride = self.columns + 1;
+        (0..self.rows)
+            .flat_map(|row| {
+                (0..self.columns).flat_map(move |column| {
+                    let i = row * stride + column + 1;
+                    [[i, i + 1, i + stride], [i + 1, i + stride + 1, i + stride]]
+                })
+            })
+            .collect()
     }
 }

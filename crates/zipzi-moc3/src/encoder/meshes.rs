@@ -18,7 +18,10 @@ impl<'a> Moc3EncoderContext<'a> {
             let mesh = self.doc.mesh(&d.id).unwrap();
             let binding = self.doc.binding_for_mesh(&d.id);
             let key_count = if let Some(b) = binding {
-                checked(b.keyforms.len(), &format!("{}.keyforms", b.id))?
+                checked(
+                    zipzi_core::function::GridLayout::new(&b.axes).row_count()?,
+                    &format!("{}.columns", b.id),
+                )?
             } else {
                 1
             };
@@ -96,26 +99,19 @@ impl<'a> Moc3EncoderContext<'a> {
             }
 
             for k in 0..stored_count {
-                let positions = if let Some(b) = binding {
-                    &b.keyforms[k.min(key_count - 1) as usize].positions
-                } else {
-                    &mesh.base_positions
-                };
-                let appearance = if let Some(b) = binding {
-                    &b.keyforms[k.min(key_count - 1) as usize].appearance
-                } else {
-                    &mesh.appearance
-                };
-                let base_order = mesh.draw_order.unwrap_or(i as f32);
+                let slot = k.min(key_count - 1) as usize;
+                let positions = binding
+                    .and_then(|b| b.columns.positions(slot))
+                    .unwrap_or(&mesh.base_positions);
+                let appearance = binding.map_or(mesh.appearance, |b| {
+                    b.columns.appearance(slot, mesh.appearance)
+                });
                 self.l
                     .scalar("art_mesh_key_src.opacity", appearance.opacity)?;
-                let order = if let Some(b) = binding {
-                    b.keyforms[k.min(key_count - 1) as usize]
-                        .draw_order
-                        .unwrap_or(base_order)
-                } else {
-                    base_order
-                };
+                let order = binding
+                    .and_then(|b| b.columns.draw_order(slot))
+                    .or(mesh.draw_order)
+                    .unwrap_or(i as f32);
                 self.l.scalar("art_mesh_key_src.draw_order", order)?;
                 write_positions(
                     &mut self.l,
@@ -124,14 +120,14 @@ impl<'a> Moc3EncoderContext<'a> {
                     mesh.parent(),
                     positions,
                 )?;
-                write_colors(&mut self.l, "art_mesh_key_src", appearance)?;
+                write_colors(&mut self.l, "art_mesh_key_src", &appearance)?;
                 keyform_offset =
                     checked(keyform_offset as usize + 1, &format!("{}.keyforms", d.id))?;
             }
 
             for p in d.uvs.iter() {
                 self.l.scalar("uv_src.xy", p.x)?;
-                self.l.scalar("uv_src.xy", p.y)?;
+                self.l.scalar("uv_src.xy", 1. - p.y)?;
             }
             let idx_field = self.l.field("idx_src.idx")?;
             for &v in d.indices.iter() {

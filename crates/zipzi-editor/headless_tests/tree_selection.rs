@@ -1,7 +1,7 @@
 use super::{Harness, setup_with_document};
 use gpui_kit::{
-    AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, TestAppContext,
+    InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    TestAppContext,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{Document, EditorCommand, ObjectRef, SceneObjectType as T};
@@ -59,23 +59,20 @@ fn cmd() -> Modifiers {
 #[gpui_kit::test]
 fn command_toggle_and_shift_ranges_keep_anchor_and_clicked_primary(cx: &mut TestAppContext) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[0]), cx);
         window.click_with_modifiers(row(&m[2]), cmd(), cx);
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone(), m[2].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(row(&m[1]), shift(), cx)
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[2].clone(), m[1].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(row(&m[3]), shift(), cx)
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[2].clone(), m[3].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(
             row(&m[0]),
             Modifiers {
@@ -84,15 +81,13 @@ fn command_toggle_and_shift_ranges_keep_anchor_and_clicked_primary(cx: &mut Test
             },
             cx,
         );
-    })
-    .unwrap();
+    });
     let selection = selected(&h, cx);
     assert_eq!(selection.len(), 4);
     assert_eq!(selection.last(), Some(&m[0]));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(row(&m[0]), cmd(), cx)
-    })
-    .unwrap();
+    });
     assert!(!selected(&h, cx).contains(&m[0]));
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (5, 0))
@@ -102,24 +97,24 @@ fn command_toggle_and_shift_ranges_keep_anchor_and_clicked_primary(cx: &mut Test
 #[gpui_kit::test]
 fn filtered_range_uses_visible_rows_and_collapsing_keeps_hidden_selection(cx: &mut TestAppContext) {
     let (h, part, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[0]), cx);
         window.click("parts-tree-search", cx);
         window.input("Match", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(row(&m[2]), shift(), cx)
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone(), m[2].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("tree-expand-Part:{}", part.id), cx);
         assert!(window.try_find(row(&m[0])).is_none());
         assert!(window.try_find(row(&m[2])).is_none());
-    })
-    .unwrap();
+        window.click("parts-tree-current", cx);
+        window.render_frame(cx);
+        assert!(window.find(row(&m[2])).visible());
+    });
     assert_eq!(selected(&h, cx), [m[0].clone(), m[2].clone()]);
 }
 
@@ -127,13 +122,12 @@ fn filtered_range_uses_visible_rows_and_collapsing_keeps_hidden_selection(cx: &m
 fn state_menu_targets_selection_and_other_branches_through_search(cx: &mut TestAppContext) {
     let (h, part, meshes) = fixture(cx);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&meshes[0]), cx);
         window.click_with_modifiers(row(&meshes[2]), cmd(), cx);
         window.click("parts-tree-search", cx);
         window.input("Match", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let selection = selected(&h, cx);
     for (label, hidden, locked) in [
@@ -152,24 +146,22 @@ fn state_menu_targets_selection_and_other_branches_through_search(cx: &mut TestA
             [true, false, true, false],
         ),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             assert!(window.try_find(row(&meshes[1])).is_none());
             window.click_with_options(
                 row(&meshes[0]),
                 ClickOptions::new().with_button(MouseButton::Right),
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let index = (0..6usize)
                 .find(|index| window.within("popup-menu").find(*index).label() == Some(label))
                 .expect(label);
             window.within("popup-menu").click(index, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -194,7 +186,7 @@ fn sweeping_state_columns_includes_skipped_rows_and_undoes_in_one_step(cx: &mut 
         view.editor.document().unwrap().history_lengths()
     });
     for column in ["vis", "lock"] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.hover(row(&meshes[0]), cx);
             let start = window
                 .find(format!("parts-{column}-{}", meshes[0].id))
@@ -237,8 +229,7 @@ fn sweeping_state_columns_includes_skipped_rows_and_undoes_in_one_step(cx: &mut 
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
         h.view.update(cx, |view, cx| {
             let doc = view.editor.document().unwrap();
             assert_eq!(doc.history_lengths().0, history.0 + 1, "{column}");
@@ -264,16 +255,14 @@ fn arrows_move_cursor_enter_selects_and_left_right_fold_without_losing_selection
     cx: &mut TestAppContext,
 ) {
     let (h, part, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[0]), cx);
         window.press("down", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone()]);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     assert_eq!(selected(&h, cx), [m[1].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("left", cx); // parent cursor
         window.press("left", cx); // collapse parent
         assert!(window.try_find(row(&m[1])).is_none());
@@ -282,14 +271,12 @@ fn arrows_move_cursor_enter_selects_and_left_right_fold_without_losing_selection
         window.press("right", cx); // first child cursor
         window.press("enter", cx);
         assert!(window.find(row(&part)).visible());
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("shift-down", cx);
         window.press("shift-down", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone(), m[1].clone(), m[2].clone()]);
 }
 
@@ -298,21 +285,17 @@ fn navigation_does_not_intercept_search_input_or_apply_an_old_document_anchor(
     cx: &mut TestAppContext,
 ) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[0]), cx);
         window.click("parts-tree-search", cx);
         window.press("down", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(selected(&h, cx), [m[0].clone()]);
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            view.editor.new_document().unwrap();
-            view.refresh_document(window, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        view.editor.new_document().unwrap();
+        view.refresh_document(window, cx);
+    });
     cx.run_until_parked();
     assert!(selected(&h, cx).is_empty());
 }
@@ -322,28 +305,47 @@ fn keyboard_move_uses_cursor_without_activating_it_and_fold_preserves_selection(
     cx: &mut TestAppContext,
 ) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[0]), cx);
         window.press("down", cx);
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.part_tree()[0].children[0].id, m[1].id);
         assert_eq!(doc.context().selection.as_ref(), Some(&m[0]));
         assert_eq!(doc.history_lengths(), (6, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         // Cursor is still the moved row. Its parent can fold while selection
         // remains on a different, now hidden child.
         window.press("left", cx);
         window.press("left", cx);
         assert!(window.try_find(row(&m[0])).is_none());
         window.press("alt-up", cx); // only root Part; no-op
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (6, 0))
     });
+}
+
+#[gpui_kit::test]
+fn focus_selected_object_clears_tree_filter_without_changing_selection(cx: &mut TestAppContext) {
+    let (h, _, meshes) = fixture(cx);
+    h.in_window(cx, |w, cx| {
+        w.click(row(&meshes[0]), cx);
+        w.click_with_modifiers(row(&meshes[1]), cmd(), cx);
+        w.click("parts-tree-search", cx);
+        w.input("no-such-object", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(row(&meshes[1])).is_none());
+        w.click("parts-tree-current", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("parts-tree-search").value(), Some(""));
+        assert!(w.find(row(&meshes[1])).visible());
+    });
+    assert_eq!(selected(&h, cx), meshes[..2]);
 }

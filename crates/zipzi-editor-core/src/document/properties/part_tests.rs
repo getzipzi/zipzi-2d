@@ -20,16 +20,13 @@ fn fixture(bound: bool) -> Result<(Document, ObjectRef, String)> {
             },
         )?;
         if bound {
-            crate::test_sdk::insert_fixture_parameter(
-                edit,
-                zipzi_core::Parameter {
-                    id: parameter.clone(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(zipzi_core::Parameter {
+                id: parameter.clone(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             edit.create_scene_binding(SceneBinding {
                 id: uuid::Uuid::new_v4().to_string(),
                 axes: vec![BindingAxis::new(parameter.clone(), vec![0., 1.])],
@@ -314,17 +311,14 @@ fn part_offscreen_deletion_cleans_owned_blends_but_retains_shared_animation_and_
     let own_blend = uuid::Uuid::new_v4().to_string();
     let other_blend = uuid::Uuid::new_v4().to_string();
     doc.session.edit("Shared BlendShape", None, |edit| {
-        crate::test_sdk::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: blend_parameter.clone(),
-                kind: ParameterKind::BlendShape,
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: blend_parameter.clone(),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         crate::test_sdk::insert_blend_table(
             edit,
             BlendShapeKeyTable {
@@ -357,6 +351,7 @@ fn part_offscreen_deletion_cleans_owned_blends_but_retains_shared_animation_and_
             crate::test_sdk::insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id.clone(),
                     target_id: target.clone(),
                     target_kind: BlendShapeTargetKind::Offscreen,

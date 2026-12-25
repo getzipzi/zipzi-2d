@@ -180,7 +180,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let reopened = Document::open(&path)?;
     ensure!(reopened.motion_definition(&original.id).as_deref() == Some(&original));
     let mut fresh = Editor::from_document(reopened);
-    fresh.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    fresh.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let selection = fresh
         .document()
         .unwrap()

@@ -23,7 +23,7 @@ below. Paths in this guide are relative to `tools/` unless a command starts with
 | `packaging/` | Workspace source archives and source/wheel/app verification |
 | `benchmarks/` | Native Editor benchmarks, offscreen measurement and trace reports |
 | `validation/` | SDK acceptance, image comparisons, model/runtime probes and Purism checks |
-| `validation/probes/`, `validation/cmo3/` | C++ probe builds and Cubism Java inspection helper |
+| `validation/probes/` | C++ probe builds |
 | `fixtures/` | Shared model/animation fixture generators; generated inputs live in root `fixtures/` |
 | `runtime/` | Runtime inventories, ownership guards, CPU/native paired benchmarks |
 | `tests/` | Regression tests for all tooling groups |
@@ -70,8 +70,9 @@ the watcher with `cargo install --locked watchexec-cli`, or
 `brew install watchexec` on macOS. `editor run` and `editor reload` do not
 require it.
 
-On macOS, set `MTL_HUD_ENABLED=1` before the launch command to show the Metal
-performance HUD. This also displays a small numeric counter on popup menus.
+On macOS, the development launcher shows the Metal performance HUD by default,
+including a small numeric counter on popup menus. Set `MTL_HUD_ENABLED=0` before
+the launch command to hide it.
 
 The watcher covers source and assets under `crates/`, `vendor/`, and `tools/`,
 plus root build configuration. Changes received during a build queue another
@@ -230,7 +231,6 @@ SDK `full` retain the complete fixed-seed matrix. Tests are not globally ignored
 | `validation/validate_official_core.py`, `validation/probes/` | Official/Purism Core numerical comparison for MOC3 exports |
 | `validation/compare_sdk_image.py`, `validation/compare_wgpu_blends.py` | Image differences and pinned WGPU blend-reference checks |
 | `fixtures/create_*`, `fixtures/make_project_stress_fixture.py` | Reproducible shared fixture generation |
-| `validation/check_cmo3.py`, `validation/cmo3/` | Cubism document inspection |
 | `validation/run_*_probe.py`, `validation/run_*_integration.py` | Explicit format/runtime/visual acceptance experiments |
 | `validation/run_purism_fuzz.sh`, `validation/check_purism_bundle.sh` | Purism fuzzing and single-header smoke checks |
 | `packaging/package_source.py`, `packaging/verify_artifacts.py` | Source packaging, notice and built-artifact checks |
@@ -265,6 +265,8 @@ macOS and Metal; model-dependent runs need separately obtained local assets.
 ZIPZI_BENCH_PROPERTY_SUITE=mesh-full ./tools/benchmarks/properties-benchmark.sh target/properties-full-run 30 120
 # Paired Release editing-chain totals, nested stage attribution and work counts:
 uv run --locked python tools/benchmarks/property-chain-benchmark.py models/local/mao/runtime/mao_pro.model3.json target/property-chain-run --reader-policy unique
+# Play a named Motion in Function Editor editing mode for 24 seconds:
+ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_EDITING_MOTION="Motion Name" ./tools/benchmarks/window-benchmark.sh MODEL target/animation-editing 1440 60
 # Continuous Animation workspace drags in a native window (no per-input frame wait):
 ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_ANIMATION_DRAG=canvas ./tools/benchmarks/window-benchmark.sh MODEL target/animation-canvas-drag 2400 240
 ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_ANIMATION_DRAG=number ./tools/benchmarks/window-benchmark.sh MODEL target/animation-number-drag 2400 240

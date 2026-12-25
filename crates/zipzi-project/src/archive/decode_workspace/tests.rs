@@ -3,9 +3,7 @@ use crate::codec::{decode_state, encode_state};
 use serde_json::{json, Value};
 use zipzi_core::document::MotionCurve;
 use zipzi_core::state::{DocumentState, OwnedDocument};
-use zipzi_core::{
-    BindingAxis, BindingAxisEditing, Mesh, MeshBinding, MeshKeyform, Parameter, Vec2,
-};
+use zipzi_core::{BindingAxis, BindingAxisEditing, Mesh, MeshBinding, Parameter, Vec2};
 
 mod allocation;
 #[path = "../../../tests/support/legacy_layout.rs"]
@@ -45,12 +43,8 @@ fn geometry(objects: usize, vertices: usize, forms: usize) -> Vec<u8> {
                     id(2),
                     (0..forms).map(|i| i as f32).collect(),
                 )],
-                keyforms: (0..forms)
-                    .map(|i| MeshKeyform {
-                        keys: vec![i as f32],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    })
+                columns: (0..forms)
+                    .map(|_| (mesh.base_positions.clone(), Default::default(), None))
                     .collect(),
             });
         }
@@ -67,7 +61,7 @@ fn with_metadata(value: Value) -> Vec<u8> {
 
 fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     let bytes = geometry(0, 0, 0);
     let mut input = decode_state(std::str::from_utf8(&bytes).unwrap())
@@ -79,7 +73,7 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
         id(next)
     };
     for clip in 0..clips {
-        input.motions.push(MotionClip {
+        input.motions.push(MotionClipView {
             id: identity(),
             name: format!("motion{clip}"),
             duration: keys as f32,
@@ -88,12 +82,14 @@ fn motions(clips: usize, tracks: usize, keys: usize) -> Vec<u8> {
             restricted_beziers: false,
             fade_in: None,
             fade_out: None,
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: (0..tracks)
                 .map(|_| MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: identity(),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(2),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                     },
                     initial: MotionKey {
                         id: identity(),
@@ -160,9 +156,8 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
         let decoded = result.unwrap();
         let freeze_estimate = document_freeze_workspace(&decoded);
         assert!(decoded_usage.live >= 0);
-        let (frozen, freeze_usage) = allocation::measure(decoded_usage.live as usize, || {
-            DocumentState::from_owned(decoded.model)
-        });
+        let (frozen, freeze_usage) =
+            allocation::measure(decoded_usage.live as usize, || decoded.freeze());
         frozen.unwrap();
         println!(
             "{name}: freeze_peak={}, estimate={freeze_estimate}",
@@ -176,53 +171,17 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
 }
 
 #[test]
-fn legacy_skeletal_event_migration_fits_the_decode_and_freeze_budgets() {
-    use zipzi_core::skeleton::{Bone, Skeleton};
-    use zipzi_core::Part;
+fn shared_stages_fit_the_decode_and_freeze_budgets() {
+    use std::io::{Cursor, Read};
 
-    let mut wire: Value = serde_json::from_slice(&motions(1, 1, 2)).unwrap();
-    wire["format_version"] = json!(27);
-    legacy_layout::group_v38_fields(&mut wire);
-    let document = &mut wire["document"];
-    document["parts"] = json!([Part {
-        id: id(10),
-        runtime_id: "actor".into(),
-        ..Default::default()
-    }]);
-    let motion = &mut document["animation_assets"]["motions"][0];
-    let ordinary_events: Vec<_> = (0..512)
-        .map(|i| {
-            json!({"id":id(1000 + i),"time":0.5,"value":format!("pulse{}", i / 2),"extensions":{}})
-        })
-        .collect();
-    motion["events"] = json!(ordinary_events);
-    let legacy_events: Vec<_> = (0..256)
-        .map(|i| json!({"time":0.5,"name":format!("pulse{i}"),"int":i,"float":0.,"string":""}))
-        .collect();
-    let mut rig = json!(Skeleton {
-        bones: vec![Bone {
-            id: id(11),
-            name: "root".into(),
-            parent_id: None,
-            length: 1.,
-            inherit: Default::default(),
-            setup: Default::default(),
-        }],
-        ..Default::default()
-    });
-    rig["id"] = json!(id(12));
-    rig["part_id"] = json!(id(10));
-    rig["clips"]["legacy"] = json!({
-        "motion_id": motion["id"],
-        "scalars": [],
-        "attachments": [],
-        "events": legacy_events,
-    });
-    document["rig"] = rig;
-    let bytes = serde_json::to_vec(&wire).unwrap();
-    let decoded = decode_state(std::str::from_utf8(&bytes).unwrap()).unwrap();
-    assert_eq!(decoded.migration.unwrap().diagnostics.len(), 256);
-    calibrate("v27 ambiguous skeletal events", &bytes, None);
+    let fixture = include_bytes!("../../../../../fixtures/function/playback/strands-v53.zipzi");
+    let mut zip = zip::ZipArchive::new(Cursor::new(fixture)).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name("project.json")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    calibrate("shared_stages", &bytes, None);
 }
 
 #[test]
@@ -279,7 +238,7 @@ fn decode_estimate_covers_motion_tracks_and_keys_at_multiple_sizes() {
         let bytes = motions(clips, tracks, keys);
         calibrate(&format!("motions_{clips}_{tracks}_{keys}"), &bytes, None);
         let mut legacy: Value = serde_json::from_slice(&bytes).unwrap();
-        legacy_layout::group_v38_fields(&mut legacy);
+        legacy_layout::group_v24_fields(&mut legacy);
         legacy["format_version"] = 22.into();
         for clip in legacy["document"]["animation_assets"]["motions"]
             .as_array_mut()
@@ -315,7 +274,7 @@ fn decode_estimate_covers_dense_bezier_motions() {
     let current = serde_json::to_vec(&document).unwrap();
     let estimate = document_decode_workspace(&current, &mut || true).unwrap();
     calibrate("typed_bezier_8193", &current, None);
-    legacy_layout::group_v38_fields(&mut document);
+    legacy_layout::group_v24_fields(&mut document);
     document["format_version"] = 23.into();
     let previous = serde_json::to_vec(&document).unwrap();
     let previous_estimate = document_decode_workspace(&previous, &mut || true).unwrap();
@@ -327,7 +286,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
     use zipzi_core::{
         document::MotionPoint,
         skeleton::{
-            Bone, BoneChannel, BoneRecord, Channel, ScalarCurve, ScalarSegment, ScalarTrack,
+            Bone, BoneChannel, BoneRecord, BoundChannel, Channel, LegacyInterval, NumericCurve,
             SkeletalChannels, SkeletalMotion,
         },
         Part,
@@ -350,6 +309,8 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
             name: "root".into(),
             parent_id: None,
             length: 1.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         },
@@ -361,12 +322,13 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
     motion.skeletal = Some(SkeletalMotion {
         binding_name: "dense".into(),
         channels: std::sync::Arc::new(SkeletalChannels {
-            scalars: vec![ScalarTrack {
+            scalars: vec![BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: id(7),
                 initial_key_id: id(8),
                 target: id(6),
                 channel: Channel::Bone(BoneChannel::Rotation),
-                curve: ScalarCurve {
+                curve: NumericCurve {
                     initial: MotionPoint {
                         time: 0.,
                         value: 0.,
@@ -375,7 +337,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                         (0..segments)
                             .map(|i| {
                                 let time = i as f32;
-                                ScalarSegment {
+                                LegacyInterval {
                                     key_id: id(1000 + i),
                                     end: MotionPoint {
                                         time: time + 1.,
@@ -388,6 +350,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                                             value: 0.5,
                                         })
                                         .collect(),
+                                    continuous: false,
                                     spine_bezier: (samples == 0).then_some([
                                         MotionPoint {
                                             time: time + 0.2,
@@ -399,6 +362,8 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
                                         },
                                     ]),
                                 }
+                                .try_into()
+                                .unwrap()
                             })
                             .collect(),
                     ),
@@ -421,6 +386,16 @@ fn dense_skeletal_scalar_curves_fit_a_smaller_decode_budget() {
     let with_samples = skeletal_scalar_motion(1, 8193);
     let bytes = encode_state(&with_samples, vec![]).unwrap();
     calibrate("skeletal_interior_8193", &bytes, None);
+    for (name, state) in [
+        ("function_bezier_8193", &document),
+        ("function_interior_8193", &with_samples),
+    ] {
+        calibrate(
+            name,
+            &crate::codec::encode_functions(state, vec![]).unwrap(),
+            None,
+        );
+    }
 
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("dense-skeletal.zipzi");
@@ -454,11 +429,34 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     let initial_generic = generic_estimate(&document);
     assert!(initial < initial_generic * 3 / 4);
 
+    // The typed legacy layout only applies to accepted versions. Files with a
+    // newer header cannot claim its discount by embedding legacy track arrays.
+    for version in [
+        25,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        46,
+        49,
+        50,
+        51,
+        52,
+        crate::codec::CURRENT_DOCUMENT_VERSION,
+        crate::codec::CURRENT_DOCUMENT_VERSION + 1,
+    ] {
+        let mut unknown_layout = document.clone();
+        unknown_layout["format_version"] = version.into();
+        assert_eq!(estimate(&unknown_layout), initial_generic, "v{version}");
+    }
+
     let mut misplaced = document.clone();
-    legacy_layout::group_v38_fields(&mut misplaced);
+    legacy_layout::group_v24_fields(&mut misplaced);
     assert_eq!(estimate(&misplaced), generic_estimate(&misplaced));
     calibrate(
-        "v39_grouped_motions",
+        "v48_grouped_motions",
         &serde_json::to_vec(&misplaced).unwrap(),
         Some("UNSUPPORTED_VERSION"),
     );
@@ -520,4 +518,402 @@ fn scanner_ignores_string_punctuation_and_checks_cancellation_between_chunks() {
     .unwrap_err();
     assert!(matches!(error, super::super::ArchiveError::Cancelled));
     assert_eq!(checks, 2);
+}
+
+fn v53_geometry_state(objects: usize, vertices: usize, forms: usize) -> DocumentState {
+    let mut input = OwnedDocument {
+        id: id(1),
+        ..Default::default()
+    };
+    input.parameters.push(Parameter {
+        id: id(2),
+        runtime_id: "p".into(),
+        minimum: 0.,
+        maximum: forms.max(1) as f32,
+        default_value: 0.,
+        ..Default::default()
+    });
+    for n in 0..objects {
+        let mesh = Mesh {
+            id: id(3 + n * 2),
+            runtime_id: format!("mesh{n}"),
+            vertex_ids: (0..vertices as u32).collect(),
+            base_positions: (0..vertices).map(|i| Vec2::new(i as f32, 0.)).collect(),
+            uvs: vec![Vec2::default(); vertices],
+            ..Default::default()
+        };
+        if forms > 0 {
+            input.bindings.push(MeshBinding {
+                id: id(4 + n * 2),
+                mesh_id: mesh.id.clone(),
+                axes: vec![BindingAxis::new(
+                    id(2),
+                    (0..forms).map(|i| i as f32).collect(),
+                )],
+                columns: (0..forms)
+                    .map(|_| (mesh.base_positions.clone(), Default::default(), None))
+                    .collect(),
+            });
+        }
+        input.meshes.push(mesh);
+    }
+    DocumentState::from_owned(input).unwrap()
+}
+
+fn v53_warps_and_deltas(warps: usize, points: usize, forms: usize) -> Vec<u8> {
+    use zipzi_core::{
+        BindingSample, BlendShapeBinding, BlendShapeKeyTable, BlendShapeTargetKind, DeltaKeyforms,
+        DeltaWarpKeyform, ParameterKind, SceneBinding, SceneTrack, Transform, TransformData,
+        WarpKeyform, WarpTransform,
+    };
+
+    let mut input = OwnedDocument {
+        id: id(1),
+        ..Default::default()
+    };
+    input.parameters.push(Parameter {
+        id: id(2),
+        runtime_id: "p".into(),
+        minimum: 0.,
+        maximum: forms.max(1) as f32,
+        default_value: 0.,
+        ..Default::default()
+    });
+    input.parameters.push(Parameter {
+        id: id(3),
+        runtime_id: "bs".into(),
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.,
+        kind: ParameterKind::BlendShape,
+        ..Default::default()
+    });
+    let base_sample_id = id(4);
+    let active_sample_id = id(5);
+    input.blend_key_tables.push(BlendShapeKeyTable {
+        id: id(6),
+        parameter_id: id(3),
+        samples: vec![
+            BindingSample {
+                id: base_sample_id.clone(),
+                value: 0.,
+            },
+            BindingSample {
+                id: active_sample_id.clone(),
+                value: 1.,
+            },
+        ],
+        base_sample_id: base_sample_id.clone(),
+        keys: vec![],
+        base_key_idx: 0,
+    });
+    let cols = 16u32;
+    let rows = (points.max(4) as u32).div_ceil(cols + 1).max(1);
+    let total_points = ((rows + 1) * (cols + 1)) as usize;
+    let lattice: Vec<Vec2> = (0..total_points).map(|i| Vec2::new(i as f32, 0.)).collect();
+    let delta_pts: Vec<Vec2> = (0..total_points).map(|_| Vec2::new(1., -1.)).collect();
+    let zero_pts: Vec<Vec2> = vec![Vec2::default(); total_points];
+    for n in 0..warps {
+        let tid = id(100 + n * 4);
+        input.transforms.push(Transform {
+            id: tid.clone(),
+            runtime_id: format!("warp{n}"),
+            data: TransformData::Warp(WarpTransform {
+                bezier: None,
+                rows,
+                columns: cols,
+                quad: false,
+                points: lattice.clone(),
+            }),
+            ..Default::default()
+        });
+        if forms > 0 {
+            let axis = BindingAxis::new(id(2), (0..forms).map(|i| i as f32).collect());
+            let keyforms = axis
+                .samples
+                .iter()
+                .map(|s| WarpKeyform {
+                    samples: vec![s.id.clone()],
+                    positions: lattice.clone(),
+                    ..Default::default()
+                })
+                .collect();
+            input.scene_bindings.push(SceneBinding {
+                id: id(101 + n * 4),
+                axes: vec![axis],
+                track: SceneTrack::Warp {
+                    target_id: tid.clone().into(),
+                    keyforms,
+                },
+            });
+        }
+        input.blend_bindings.push(BlendShapeBinding {
+            id: id(102 + n * 4),
+            target_id: tid,
+            target_kind: BlendShapeTargetKind::Warp,
+            key_table_id: id(6),
+            constraint_ids: vec![],
+            constraint_mix: Default::default(),
+            keyforms: DeltaKeyforms::Warp(vec![
+                DeltaWarpKeyform {
+                    sample_id: base_sample_id.clone(),
+                    points: zero_pts.clone(),
+                    ..Default::default()
+                },
+                DeltaWarpKeyform {
+                    sample_id: active_sample_id.clone(),
+                    points: delta_pts.clone(),
+                    ..Default::default()
+                },
+            ]),
+        });
+    }
+    let state = DocumentState::from_owned(input).unwrap();
+    crate::codec::encode_functions(&state, vec![]).unwrap()
+}
+
+fn v53_skinned_mesh(vertices: usize, influences_per_vertex: usize) -> Vec<u8> {
+    use zipzi_core::{
+        skeleton::{
+            Bone, BoneInfluence, BoneRecord, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
+        },
+        Part,
+    };
+
+    let mut input = OwnedDocument {
+        id: id(1),
+        ..Default::default()
+    };
+    input.parts.push(Part {
+        id: id(2),
+        runtime_id: "rig".into(),
+        ..Default::default()
+    });
+    for b in 0..influences_per_vertex {
+        input.skeletal.bones.push(BoneRecord {
+            part_id: id(2).into(),
+            skin_required: false,
+            bone: Bone {
+                id: id(10 + b),
+                name: format!("b{b}"),
+                parent_id: None,
+                length: 1.,
+                surface_anchor: None,
+                motion_space: None,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+            display: None,
+        });
+    }
+    let skinning = MeshSkinning {
+        reference: None,
+        vertices: (0..vertices as u32)
+            .map(|vid| MeshSkinVertex {
+                vertex_id: vid,
+                influences: (0..influences_per_vertex)
+                    .map(|b| MeshSkinInfluence {
+                        id: b as u32,
+                        bind: BoneInfluence {
+                            bone_id: id(10 + b),
+                            local: Vec2::new(vid as f32, b as f32),
+                            weight: 1. / influences_per_vertex as f32,
+                        },
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+    };
+    input.meshes.push(Mesh {
+        id: id(100),
+        runtime_id: "skinned".into(),
+        part_id: id(2),
+        vertex_ids: (0..vertices as u32).collect(),
+        base_positions: (0..vertices).map(|i| Vec2::new(i as f32, 0.)).collect(),
+        uvs: vec![Vec2::default(); vertices],
+        skinning: Some(std::sync::Arc::new(skinning)),
+        ..Default::default()
+    });
+    let state = DocumentState::from_owned(input).unwrap();
+    crate::codec::encode_functions(&state, vec![]).unwrap()
+}
+
+#[test]
+fn v53_dense_geometry_skinning_and_functions_fit_smaller_decode_budget() {
+    let estimate = |bytes: &[u8]| document_decode_workspace(bytes, &mut || true).unwrap();
+    let generic_estimate = |bytes: &[u8]| {
+        let mut doc: Value = serde_json::from_slice(bytes).unwrap();
+        doc["format_version"] = (crate::codec::CURRENT_DOCUMENT_VERSION + 1).into();
+        estimate(&serde_json::to_vec(&doc).unwrap())
+    };
+
+    // Single giant Table::Positions (tests double serde::Content buffering)
+    // and many Table::Positions across definitions.
+    for (objects, vertices, forms) in [(1, 8193, 0), (1, 8193, 2), (64, 128, 8)] {
+        let state = v53_geometry_state(objects, vertices, forms);
+        let bytes = crate::codec::encode_functions(&state, vec![]).unwrap();
+        let name = format!("v53_geometry_{objects}_{vertices}_{forms}");
+        calibrate(&name, &bytes, None);
+        if objects > 1 && forms > 0 {
+            assert!(
+                estimate(&bytes) < generic_estimate(&bytes) / 3,
+                "{name} did not gain expected v53 Vec2 discount"
+            );
+        }
+    }
+
+    // Single giant WarpGrid + Delta::Warp and many WarpGrids + Deltas.
+    for (warps, points, forms) in [(1, 2048, 8), (32, 100, 8)] {
+        let bytes = v53_warps_and_deltas(warps, points, forms);
+        let name = format!("v53_warps_deltas_{warps}_{points}_{forms}");
+        calibrate(&name, &bytes, None);
+        if warps > 1 {
+            assert!(
+                estimate(&bytes) < generic_estimate(&bytes) / 3,
+                "{name} did not gain expected v53 WarpGrid/Delta discount"
+            );
+        }
+    }
+
+    // Dense MeshSkinning (4097 vertices x 4 influences).
+    let skinned = v53_skinned_mesh(4097, 4);
+    calibrate("v53_skinned_4097_4", &skinned, None);
+    assert!(
+        estimate(&skinned) < generic_estimate(&skinned) / 3,
+        "v53_skinned_4097_4 did not gain expected skinning discount"
+    );
+
+    // Adversarial: escaped typed field names lose the discount and stay sound.
+    let multi = crate::codec::encode_functions(&v53_geometry_state(4, 128, 4), vec![]).unwrap();
+    let escaped = std::str::from_utf8(&multi)
+        .unwrap()
+        .replace("\"values\":", "\"\\u0076alues\":");
+    assert!(estimate(escaped.as_bytes()) > estimate(&multi));
+    calibrate("v53_escaped_values", escaped.as_bytes(), None);
+
+    // Adversarial: unknown key with opaque array inside Vec2 stays at generic rate.
+    let mut doc: Value = serde_json::from_slice(&multi).unwrap();
+    let extra = json!(vec![0; 8193]);
+    doc["document"]["scene"]["meshes"][0]["base_positions"][0]["extra"] = extra;
+    let mutated = serde_json::to_vec(&doc).unwrap();
+    calibrate("v53_opaque_inside_vec2", &mutated, None);
+
+    // Helper: find matching closing brace for the '{' at `open`.
+    let matching_brace = |text: &str, open: usize| {
+        let mut depth = 0usize;
+        for (i, b) in text.as_bytes()[open..].iter().enumerate() {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return open + i;
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("unbalanced brace");
+    };
+
+    // Single giant Delta::Warp with reversed field order ("items" before "type"
+    // forces serde to buffer DeltaKeyforms content a second time) and Table
+    // Column with "values" before "kind".
+    let big_delta = v53_warps_and_deltas(1, 8193, 0);
+    let big_delta_text = std::str::from_utf8(&big_delta).unwrap();
+    let rows_needle = "\"rows\":{\"type\":\"warp\",";
+    let rows_start = big_delta_text.find(rows_needle).unwrap();
+    let rows_close = matching_brace(big_delta_text, rows_start + "\"rows\":".len());
+    let reversed_delta = format!(
+        "{}\"rows\":{{{},\"type\":\"warp\"{}",
+        &big_delta_text[..rows_start],
+        &big_delta_text[rows_start + rows_needle.len()..rows_close],
+        &big_delta_text[rows_close..]
+    );
+    calibrate("v53_reversed_delta_8193", reversed_delta.as_bytes(), None);
+
+    // Table::Positions with "values" appearing before "kind".
+    let big_table =
+        crate::codec::encode_functions(&v53_geometry_state(1, 8193, 2), vec![]).unwrap();
+    let big_table_text = std::str::from_utf8(&big_table).unwrap();
+    let needle = "{\"kind\":\"positions\",";
+    let start = big_table_text.find(needle).unwrap();
+    let close = matching_brace(big_table_text, start);
+    let reversed_table = format!(
+        "{}{{{},\"kind\":\"positions\"{}",
+        &big_table_text[..start],
+        &big_table_text[start + needle.len()..close],
+        &big_table_text[close..]
+    );
+    calibrate("v53_reversed_table_8193_2", reversed_table.as_bytes(), None);
+
+    // Column::VertexOffsets with 8193 MeshVertexOffset entries.
+    let mut offset_doc: Value = serde_json::from_slice(&big_table).unwrap();
+    let functions = offset_doc["document"]["function_graph"]["functions"]
+        .as_object_mut()
+        .unwrap();
+    for def in functions.values_mut() {
+        if def.get("kind").and_then(Value::as_str) == Some("table") {
+            let outputs = def["outputs"].as_object_mut().unwrap();
+            if let Some(pos_col) = outputs.get_mut("positions") {
+                let offsets: Vec<Value> = (0..8193)
+                    .map(|i| json!({"vertex_id": i, "offset": {"x": i as f64, "y": 1.0}}))
+                    .collect();
+                *pos_col = json!({
+                    "kind": "vertex_offsets",
+                    "values": [offsets],
+                });
+            }
+        }
+    }
+    let offset_bytes = serde_json::to_vec(&offset_doc).unwrap();
+    // Decode succeeds (freeze rejects port type mismatch for mesh positions,
+    // which is expected since we replaced Positions with VertexOffsets).
+    let offset_estimate = estimate(&offset_bytes);
+    let (offset_res, offset_usage) = allocation::measure(0, || {
+        let bytes = offset_bytes.to_vec();
+        decode_state(std::str::from_utf8(&bytes).unwrap())
+    });
+    println!(
+        "v53_vertex_offsets_8193: input={}, decode_peak={}, estimate={offset_estimate}",
+        offset_bytes.len(),
+        offset_usage.peak
+    );
+    assert!(offset_res.is_ok());
+    assert!(
+        offset_usage.peak <= offset_estimate,
+        "v53_vertex_offsets_8193: {offset_usage:?} exceeds {offset_estimate}"
+    );
+}
+
+#[test]
+fn native_open_releases_decode_scratch_but_preserves_the_reservation_floor() {
+    use crate::{ImageMemoryBudget, ProjectIo, ResourceStore, ResourceView};
+    use std::sync::Arc;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("dense.zipzi");
+    let budget = ImageMemoryBudget::new(32 << 20);
+    budget.bind_host_budget(0, 32 << 20);
+    let mut io = ProjectIo::new(
+        root.path().join("cache"),
+        ResourceStore::new(budget.clone()),
+    );
+    let state = v53_geometry_state(1, 8193, 2);
+    io.save(&state, &ResourceView::default(), &path, None, || true)
+        .unwrap();
+
+    // The JSON decoder needs more than 8 MiB. The graph, freeze workspace
+    // and ZIP index fit below that once temporary serde buffers are gone.
+    let bytes = crate::codec::encode_functions(&state, vec![]).unwrap();
+    let floor = 8 << 20;
+    assert!(document_decode_workspace(&bytes, &mut || true).unwrap() > floor);
+    let memory = Arc::new(budget.reserve_transfer(0).unwrap());
+    io.set_open_memory(Some(memory.clone()));
+    io.load(&path, || true).unwrap();
+    assert!(memory.reserved_bytes() < floor);
+    memory.ensure_at_least(floor).unwrap();
+    io.load(&path, || true).unwrap();
+    assert_eq!(memory.reserved_bytes(), floor);
 }

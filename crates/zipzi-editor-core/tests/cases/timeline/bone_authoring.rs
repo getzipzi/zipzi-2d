@@ -1,6 +1,7 @@
 use super::common::id;
 use zipzi_animation::skeletal::SkeletalClip;
-use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::document::{MotionContainer, MotionEasingPreset, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
@@ -20,7 +21,7 @@ fn bone_interval_choices_respect_coincident_and_close_key_times() -> anyhow::Res
     let (document, _) = Document::import_spine(&path)?;
     let motion = document.motion_resources()[0].selection.clone();
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, motion)?;
     let projection = editor.timeline_projection().unwrap();
@@ -58,6 +59,8 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         name: "Forearm".into(),
         length: 20.,
         parent_id: None,
+        surface_anchor: None,
+        motion_space: None,
         inherit: Default::default(),
         setup: BoneLocal {
             rotation: 20.,
@@ -102,8 +105,8 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let before = sdk.snapshot().document().motion(&id(5)).unwrap().clone();
     let path = temp.path().join("bone.zipzi");
     crate::support::save_fixture(&mut sdk, &path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
         height: 256.,
@@ -120,10 +123,10 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     )?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
-    let channel = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let write = |value| TimelineCommand::WriteValue {
         channel: channel.clone(),
         track_id: None,
@@ -206,8 +209,18 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     );
 
     editor.execute_timeline(document, write(30.))?;
+    let first_projection = editor.timeline_projection().unwrap();
     editor.seek_timeline(document, 20. / 30.)?;
-    editor.execute_timeline(document, write(50.))?;
+    editor.execute_timeline(document, TimelineCommand::WriteSelection(vec![write(50.)]))?;
+    let refreshed = editor.timeline_projection().unwrap();
+    let group = &first_projection.rows[0].id;
+    assert!(std::sync::Arc::ptr_eq(
+        first_projection.preview_items(group).unwrap(),
+        refreshed.preview_items(group).unwrap()
+    ));
+    let full = TimelineProjection::new(editor.document().unwrap(), &id(4))?;
+    let view = editor.timeline_view().unwrap();
+    assert_eq!(refreshed.visible_rows(view), full.visible_rows(view));
     let state = editor.document().unwrap().skeletal_document();
     let timeline = SkeletalClip::bind_motion(&state, &id(4))?;
     let authored = SkeletalClip::bind_motion(&state, &id(5))?;
@@ -336,7 +349,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         TimelineMixed::Uniform(MotionInterpolation::Bezier)
     );
     assert!(
-        !settings.easing_presets() && !settings.handle_tools() && !settings.supports_frame_step()
+        settings.easing_presets() && !settings.handle_tools() && !settings.supports_frame_step()
     );
     let handles = bezier.display_handles(&key).unwrap();
     assert!(handles.horizontal_editable && handles.value_editable);
@@ -345,6 +358,17 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     // field represents the bone's local pose.
     assert!((handles.control1.value - (10. + 25. / 3.)).abs() < 1e-5);
     assert!((handles.control2.value - (35. - 25. / 3.)).abs() < 1e-5);
+
+    editor.execute_timeline(
+        document,
+        TimelineCommand::EasingPreset {
+            keys: vec![first.clone()],
+            preset: MotionEasingPreset::CubicIn,
+        },
+    )?;
+    assert!(midpoint(&editor)? < 42.5);
+    editor.execute(EditorCommand::Undo)?;
+    assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
 
     editor.seek_timeline(document, 0.5)?;
     editor.execute_timeline(
@@ -358,9 +382,13 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let split = editor.timeline_projection().unwrap();
     let inserted = &split.tracks[&key.track_id].keys[1].reference;
     let settings = split.curve_settings([&first, inserted], false);
-    assert!(settings.sampled);
-    assert!(!settings.supports_interpolation(MotionInterpolation::Bezier));
-    assert!(split.display_handles(inserted).is_none() && split.display_handles(&key).is_none());
+    assert!(!settings.sampled);
+    assert!(settings.supports_interpolation(MotionInterpolation::Bezier));
+    assert!(split.display_handles(inserted).is_some() && split.display_handles(&key).is_some());
+    for time in [0.25, 0.5, 0.75] {
+        let sample = |p: &TimelineProjection| p.raw_value(&channel, Some(&key.track_id), time);
+        assert!((sample(&split)? - sample(&bezier)?).abs() < 1e-4);
+    }
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         editor
@@ -450,16 +478,15 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     Ok(())
 }
 
-#[test]
-fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result<()> {
-    use zipzi_animation::{MotionEditingPreview, MotionPreview};
-    use zipzi_core::document::{AxisReduction, BindingGridEdit, GridOperation};
+fn sleeve_fixture(
+    temp: &tempfile::TempDir,
+    anchored: bool,
+) -> anyhow::Result<(zipzi_sdk::AuthoringSession, BoneLocal)> {
     use zipzi_core::{
-        BindingAxis, BindingAxisEditing, DrawableFrame, Parameter, SceneBinding, SceneTrack,
-        Transform, TransformData, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, Transform,
+        TransformData, WarpKeyform, WarpTransform,
     };
 
-    let temp = tempfile::tempdir()?;
     let asset = temp.path().join("accent.png");
     std::fs::write(&asset, include_bytes!("../../fixtures/accent.png"))?;
     let image = crate::support::image_fixture(&id(9), "Sleeve", &asset)?;
@@ -483,35 +510,34 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 ..Default::default()
             },
         )?;
-        edit.create_bone(
-            id(2).into(),
-            Bone {
-                id: id(3),
-                name: "Forearm".into(),
-                parent_id: None,
-                length: 2.,
-                inherit: Default::default(),
-                setup,
-            },
-        )?;
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(4),
-                name: "Sleeve".into(),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        let bone = |surface_anchor| Bone {
+            id: id(3),
+            name: "Forearm".into(),
+            parent_id: None,
+            length: 2.,
+            surface_anchor,
+            motion_space: None,
+            inherit: Default::default(),
+            setup,
+        };
+        if !anchored {
+            edit.create_bone(id(2).into(), bone(None))?;
+        }
+        edit.create_parameter(Parameter {
+            id: id(4),
+            name: "Sleeve".into(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: if anchored { 1. } else { 0. },
+            ..Default::default()
+        })?;
         crate::support::insert_transform(
             edit,
             Transform {
                 id: id(5),
                 name: "Sleeve Warp".into(),
                 part_id: Some(id(2).into()),
-                parent_id: Some(zipzi_core::SpaceParentId::Bone(id(3))),
+                parent_id: (!anchored).then(|| zipzi_core::SpaceParentId::Bone(id(3))),
                 data: TransformData::Warp(WarpTransform {
                     rows: 1,
                     columns: 1,
@@ -561,6 +587,36 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
             registration_id: id(11),
             destination: MotionContainer::Root,
         })?;
+        if anchored {
+            edit.create_bone(
+                id(2).into(),
+                bone(Some(zipzi_core::skeleton::SurfaceAnchor {
+                    transform_id: id(5),
+                    point: [0.5, 0.5],
+                    orient: false,
+                })),
+            )?;
+            edit.bind_meshes(
+                vec![id(6)],
+                zipzi_contract::kernel_commands::MeshBindTarget::Weighted { bones: vec![id(3)] },
+                Default::default(),
+                Default::default(),
+                &Default::default(),
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok((sdk, setup))
+}
+
+#[test]
+fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result<()> {
+    use zipzi_animation::{MotionEditingPreview, MotionPreview};
+    use zipzi_core::DrawableFrame;
+    use zipzi_core::document::{AxisReduction, BindingGridEdit, GridOperation};
+    let temp = tempfile::tempdir()?;
+    let (mut sdk, setup) = sleeve_fixture(&temp, false)?;
+    crate::support::publish_fixture(&mut sdk, "Return motion", |edit| {
         edit.edit_motion(MotionEdit::Create {
             id: id(12),
             name: "Return".into(),
@@ -648,8 +704,8 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
 
     let path = temp.path().join("parameter-bone.zipzi");
     modeling.save(&path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,
@@ -658,11 +714,11 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
             entry: None,
         },
     )?;
-    let parameter = TimelineChannelId::Parameter(id(4));
-    let rotation = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let parameter = TimelineChannelId::Property(StateProperty::Parameter { parameter: id(4) });
+    let rotation = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let write = |channel, value| TimelineCommand::WriteValue {
         channel,
         track_id: None,
@@ -784,6 +840,8 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                     name: "Mesh driver".into(),
                     parent_id: None,
                     length: 10.,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
                 },
@@ -833,8 +891,8 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
             })?;
             edit.edit_motion(MotionEdit::SetTrackTarget {
                 id: id(16),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(4),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(4) },
                 },
             })?;
             edit.edit_motion_curve(
@@ -865,7 +923,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
         },
     )?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {
@@ -879,15 +937,21 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
         track_id: None,
         selected_key: None,
     };
-    editor.execute_timeline(document, write(TimelineChannelId::Parameter(id(4)), 1.))?;
+    editor.execute_timeline(
+        document,
+        write(
+            TimelineChannelId::Property(StateProperty::Parameter { parameter: id(4) }),
+            1.,
+        ),
+    )?;
     editor.seek_timeline(document, 0.5)?;
     editor.execute_timeline(
         document,
         write(
-            TimelineChannelId::Bone {
-                bone_id: id(3),
+            TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(3),
                 channel: BoneChannel::X,
-            },
+            }),
             9.,
         ),
     )?;
@@ -928,7 +992,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                 registration_id: id(19),
                 destination: MotionContainer::Root,
             })?;
-            edit.edit_motion(MotionEdit::DeleteClip { id: id(10) })
+            edit.edit_motion(MotionEdit::DeleteClip { clip: id(10) })
         },
     )?;
     editor.sync_runtime()?;
@@ -939,7 +1003,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     let doc = Document::open(&path)?;
     let reopened = doc.skeletal_document();
     assert!(reopened.motion(&id(10)).is_none());
-    let track = |clip: &zipzi_core::document::MotionClip| {
+    let track = |clip: &zipzi_core::document::MotionClipView| {
         let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
         (track.id.clone(), track.initial_key_id.clone())
     };
@@ -954,7 +1018,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     let original_key = track(reopened.motion(&copied).unwrap());
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {
@@ -966,10 +1030,10 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     editor.execute_timeline(
         document,
         write(
-            TimelineChannelId::Bone {
-                bone_id: id(3),
+            TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(3),
                 channel: BoneChannel::X,
-            },
+            }),
             10.,
         ),
     )?;
@@ -1037,6 +1101,8 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
                     ..Default::default()
                 },
                 parent_id: None,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
             },
         )?;
@@ -1123,6 +1189,9 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         })
     })?;
     editor.sync_runtime()?;
+    editor.open_character_axis(doc, &id(4))?;
+    let modeling = editor.primary_viewport_binding().unwrap();
+
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
     near(angle(&editor), 30.);
@@ -1147,7 +1216,33 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     editor.execute(EditorCommand::Undo)?;
     near(angle(&editor), 30.);
 
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    // An intermediate pose is sampled in the same draft as the handle edit.
+    editor.locate_function_input(doc, 15.)?;
+    let frame = editor.preview_for(modeling)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let history = editor.document().unwrap().history_lengths();
+    let token = down(&mut editor, modeling, ring(origin, 25.))?
+        .capture
+        .unwrap();
+    release(&mut editor, token, ring(origin, 42.))?;
+    near(angle(&editor), 42.);
+    assert_eq!(
+        editor.document().unwrap().history_lengths().0,
+        history.0 + 1
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert!(
+        !editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .has_keyform(0)
+    );
+    near(angle(&editor), 25.);
+    editor.locate_function_input(doc, 30.)?;
+
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 600.,
         height: 350.,
@@ -1164,11 +1259,12 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     )?;
     editor.pause_animation();
     editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+    let animation = editor.primary_viewport_binding().unwrap();
     let mut evaluator = AnimationEvaluator::default();
-    let channel = TimelineChannelId::Bone {
-        bone_id: id(3),
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
         channel: BoneChannel::Rotation,
-    };
+    });
     let keys = |editor: &Editor| {
         let projection = editor.timeline_projection().unwrap();
         let track = &projection.channel(&channel).unwrap().tracks[0];
@@ -1260,7 +1356,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
             left_down: true,
         },
     )?;
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     release(&mut editor, token, ring(origin, 80.))?;
     let modeling = editor.primary_viewport_binding().unwrap();
     near(
@@ -1273,7 +1369,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         ),
         2.5,
     );
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let animation = editor.primary_viewport_binding().unwrap();
     near(
         f64::from(
@@ -1286,27 +1382,18 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         1.5,
     );
     near(f64::from(keys(&editor)[1].value), 30.);
-    // At a fractional playhead time, the same capture waits for the snapped
-    // pose. A move against the stale image never creates a candidate.
+    // A fractional edit inserts its own key and leaves frame 12 intact.
     editor.seek_timeline(doc, 11.6 / 30.)?;
     present_motion(&mut editor, &mut evaluator, animation)?;
     let token = down(&mut editor, animation, ring(origin, 60.))?
         .capture
         .unwrap();
-    near(f64::from(editor.animation().unwrap().edit_time), 0.4);
-    editor.update_canvas_gesture(
-        token,
-        CanvasInput::Move {
-            point: ring(origin, 75.),
-            left_down: true,
-        },
-    )?;
-    assert!(editor.timeline_edit().is_none());
-    present_motion(&mut editor, &mut evaluator, animation)?;
+    near(f64::from(editor.animation().unwrap().edit_time), 11.6 / 30.);
     release(&mut editor, token, ring(origin, 75.))?;
-    let snapped = keys(&editor);
-    assert_eq!(snapped[1].reference, written[1].reference);
-    near(f64::from(snapped[1].value), 45.);
+    let updated = keys(&editor);
+    near(updated[1].time, 11.6 / 30.);
+    assert_eq!(updated[2].reference, written[1].reference);
+    near(f64::from(updated[2].value), 30.);
     Ok(())
 }
 
@@ -1351,6 +1438,8 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
                     name: format!("Bone {id_num}"),
                     length: 10.,
                     parent_id: parent,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                     setup: pose,
                 },
@@ -1364,8 +1453,8 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         })
     })?;
     crate::support::save_fixture(&mut sdk, &path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 420.,
         height: 360.,
@@ -1382,6 +1471,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         },
     )?;
     editor.pause_animation();
+    let binding = editor.primary_viewport_binding().unwrap();
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
     let mut evaluator = AnimationEvaluator::default();
     let mut show = |editor: &mut Editor| -> anyhow::Result<ViewportPoint> {
@@ -1399,7 +1489,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         Ok(editor.animation_object_overlay(identity).bones[1].origin)
     };
     let peer = ViewportId::new();
-    editor.register_viewport(peer, ViewportKind::Animation)?;
+    editor.register_viewport(peer);
     editor.set_viewport_metrics(peer, editor.viewport_metrics(binding.viewport).unwrap());
     let peer = editor.viewport_binding(peer).unwrap();
     let joint = show(&mut editor)?;
@@ -1428,10 +1518,10 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     let baseline = editor.timeline_projection().unwrap();
     let track = |channel| {
         baseline
-            .channel(&TimelineChannelId::Bone {
-                bone_id: id(4),
+            .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                bone: id(4),
                 channel,
-            })
+            }))
             .unwrap()
             .tracks[0]
             .clone()
@@ -1473,15 +1563,14 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
     let imported = model.motion_order()[0].clone();
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
-    editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let clip = editor.create_timeline_motion(document)?;
-    let channel = TimelineChannelId::Constraint {
-        id: constraint.clone(),
+    let channel = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: constraint.clone(),
         channel: ConstraintChannel::Damping,
-    };
+    });
     for (time, val) in [(0., 0.1), (0.5, 0.7), (0.5, 0.9)] {
         editor.seek_timeline(document, time)?;
         editor.execute_timeline(
@@ -1499,10 +1588,10 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
         projection.channel(&channel).unwrap().input_range(),
         Some((0., f32::MAX))
     );
-    let mass = TimelineChannelId::Constraint {
-        id: constraint.clone(),
+    let mass = TimelineChannelId::Property(StateProperty::Constraint {
+        constraint: constraint.clone(),
         channel: ConstraintChannel::Mass,
-    };
+    });
     assert_eq!(
         projection.channel(&mass).unwrap().input_range(),
         Some((0.0_f32.next_up(), f32::MAX))
@@ -1578,5 +1667,132 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
         reopened.motion(&clip),
         editor.document().unwrap().skeletal_document().motion(&clip)
     );
+    Ok(())
+}
+
+#[test]
+fn anchored_bone_uses_surface_base_for_keys_and_projects_weight_lines() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (mut sdk, _) = sleeve_fixture(&temp, true)?;
+    let path = temp.path().join("anchor.zipzi");
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let mut doc = Document::open(&path)?;
+    let projection = TimelineProjection::new(&doc, &id(10))?;
+    let channel = TimelineChannelId::Property(StateProperty::Bone {
+        bone: id(3),
+        channel: BoneChannel::X,
+    });
+    assert_eq!(projection.raw_value(&channel, None, 0.)?, 0.5);
+    assert_eq!(
+        projection.bone_contribution(projection.channel(&channel).unwrap(), 0., 0.5)?,
+        0.
+    );
+
+    doc.navigate(ObjectRef::new(ObjectKind::Mesh, id(6)))?;
+    let mut editor = crate::support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    editor.execute(EditorCommand::SetTool(ToolId::BoneWeights))?;
+    let frame = editor.preview()?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay();
+    assert!(!overlay.weight_pies.is_empty());
+    assert_eq!(overlay.warp_frame_lines.len(), 16);
+    Ok(())
+}
+
+#[test]
+fn imported_handles_warn_before_conversion_and_undo_restores_the_polyline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bone.json");
+    std::fs::write(
+        &path,
+        r#"{"skeleton":{"spine":"4.3.26","images":"."},
+        "bones":[{"name":"root"}],"animations":{"move":{"bones":{"root":{"rotate":[
+        {"curve":[0.33333334,0,0.6666667,1]},
+        {"time":1,"value":1,"curve":[1.3333334,1,1.6666666,2]},
+        {"time":2,"value":2},{"time":3,"value":2}]}}}}}"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let motion = document.motion_resources()[0].selection.clone();
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(document, motion)?;
+    let original = editor.timeline_projection().unwrap();
+    let track = original.tracks.values().next().unwrap();
+    let first = &track.keys[0].reference;
+    let second = &track.keys[1].reference;
+    let third = &track.keys[2].reference;
+    let controls = original.display_handles(second).unwrap();
+    let untouched = original.display_handles(third).unwrap();
+    let settings = original.curve_settings([first], false);
+    assert!(settings.sampled && settings.converts_samples);
+    let mixed = original.curve_settings([first, third], false);
+    assert!(mixed.converts_samples && !mixed.sampled);
+    assert_eq!(mixed.interpolation, TimelineMixed::Mixed);
+    let sample =
+        |p: &TimelineProjection, time| p.raw_value(&track.channel, Some(&first.track_id), time);
+    assert!((sample(&original, 0.25)? - 0.16).abs() < 1e-4);
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Interpolation {
+            keys: vec![first.clone()],
+            kind: MotionInterpolation::Bezier,
+        },
+    )?;
+    let converted = editor.timeline_projection().unwrap();
+    assert!(!converted.curve_settings([first], false).converts_samples);
+    assert!((sample(&converted, 0.25)? - 0.15625).abs() < 1e-4);
+    let after = converted.display_handles(second).unwrap();
+    assert_eq!(
+        [controls.control1, controls.control2],
+        [after.control1, after.control2]
+    );
+    let check_mixed = |p: &TimelineProjection| -> anyhow::Result<()> {
+        let mixed = p.curve_settings([first, second], false);
+        assert!(mixed.converts_samples && !mixed.sampled);
+        assert!(p.curve_settings([second], false).sampled);
+        let imported = p.display_handles(third).unwrap();
+        assert_eq!(
+            [imported.control1, imported.control2],
+            [untouched.control1, untouched.control2]
+        );
+        for (time, expected) in [(1.75, 1.84), (0.25, 0.15625), (1.25, 1.16), (0.75, 0.84375)] {
+            assert!((sample(p, time)? - expected).abs() < 1e-5, "time={time}");
+        }
+        Ok(())
+    };
+    check_mixed(&converted)?;
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        sample(&editor.timeline_projection().unwrap(), 0.25)?,
+        sample(&original, 0.25)?
+    );
+    editor.execute(EditorCommand::Redo)?;
+    editor.seek_timeline(document, 0.5)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::InsertKey {
+            channel: track.channel.clone(),
+            track_id: Some(first.track_id.clone()),
+            selected_key: None,
+        },
+    )?;
+    let split = editor.timeline_projection().unwrap();
+    assert_eq!(split.tracks[&first.track_id].keys.len(), 5);
+    check_mixed(&split)?;
+    editor.execute(EditorCommand::Undo)?;
+    check_mixed(&editor.timeline_projection().unwrap())?;
+    editor.execute(EditorCommand::Redo)?;
+    let saved = dir.path().join("mixed.zipzi");
+    let save = editor.prepare_save(document, &saved, false)?;
+    editor.finish_save(&mut save.run())?;
+    let reopened = TimelineProjection::new(&Document::open(&saved)?, &original.clip_id)?;
+    assert_eq!(reopened.tracks[&first.track_id].keys.len(), 5);
+    check_mixed(&reopened)?;
     Ok(())
 }

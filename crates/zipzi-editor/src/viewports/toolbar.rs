@@ -104,12 +104,6 @@ impl ToolbarRegistry {
         }
     }
 
-    pub(crate) fn animation() -> Self {
-        let mut registry = Self::selection();
-        registry.register(Self::weight_item()).unwrap();
-        registry
-    }
-
     pub(crate) fn with_defaults() -> Self {
         let mut registry = Self::selection();
         for item in [
@@ -214,7 +208,22 @@ impl RenderOnce for CanvasToolbar {
             let owner = owner.clone();
             let canvas = canvas.clone();
             let label = t!(command.spec().label).into_owned();
+            let function = !matches!(
+                view.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Setup | zipzi_editor_core::EditTarget::SetupWeights
+            );
             let hint = crate::i18n::shortcut_hint(match command {
+                CommandId::BrushSelectTool
+                    if view.editor.editing_context()
+                        == Some(zipzi_editor_core::EditingContext::Animation) =>
+                {
+                    "editor.tool_function_brush_hint"
+                }
+                CommandId::DrawBoneChain | CommandId::ManualMesh | CommandId::GlueTool
+                    if function =>
+                {
+                    "editor.tool_setup_required"
+                }
                 CommandId::SelectTool => "editor.tool_select_hint",
                 CommandId::LassoTool => "editor.tool_lasso_hint",
                 CommandId::BrushSelectTool => "editor.tool_brush_select_hint",
@@ -264,6 +273,14 @@ impl RenderOnce for CanvasToolbar {
                     }),
             );
         }
+        if let Some(action) = super::edit_target::pose_action(&owner, canvas.read(cx), modal, cx) {
+            tools = tools.content(
+                attached_button(action, PRIMARY, cx)
+                    .xsmall()
+                    .w(compact::rem(PRIMARY.button_size))
+                    .h(compact::rem(PRIMARY.button_size)),
+            );
+        }
         div()
             .id("canvas-toolbar")
             .test_support()
@@ -285,20 +302,12 @@ impl RenderOnce for CanvasToolbar {
 }
 
 /// The shared top-attached secondary toolbar, used by each editing context.
-pub(super) fn secondary_bar(
-    id: &'static str,
-    content: impl IntoElement,
-    beside_primary: bool,
-    cx: &App,
-) -> AnyElement {
+pub(super) fn secondary_bar(id: &'static str, content: impl IntoElement, cx: &App) -> AnyElement {
+    let clearance = compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.);
     div()
         .absolute()
         .top_0()
-        .left(if beside_primary {
-            compact::rem(PRIMARY.button_size + 2. * PRIMARY.inset + 2.)
-        } else {
-            compact::rem(0.)
-        })
+        .left(clearance)
         .right_0()
         .flex()
         .justify_center()
@@ -307,6 +316,7 @@ pub(super) fn secondary_bar(
                 .id(id)
                 .test_support()
                 .relative()
+                .flex_shrink_0()
                 .min_w_0()
                 .max_w_full()
                 .px(compact::rem(SECONDARY.end_padding()))
@@ -318,6 +328,8 @@ pub(super) fn secondary_bar(
                 .child(SECONDARY.background(cx))
                 .child(content),
         )
+        // Balance the primary toolbar, yielding this space first on narrow canvases.
+        .child(div().w(clearance).min_w_0())
         .into_any_element()
 }
 

@@ -73,10 +73,18 @@ impl Harness {
             );
             view.update(cx, |view, cx| {
                 view.dev_session = None;
-                view.replace_editor(Editor::from_document(document), cx);
-                view.editor
-                    .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
+                let mut editor = Editor::from_document(document);
+
+                editor
+                    .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
                     .unwrap();
+                editor.enter_setup(editor.active_id().unwrap()).unwrap();
+                {
+                    editor
+                        .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
+                        .unwrap();
+                }
+                view.replace_editor(editor, cx);
                 view.redraw(cx);
             });
             window.render_frame(cx);
@@ -117,7 +125,12 @@ impl Harness {
                     );
                     let current = if view.editor.active_id().is_none() {
                         true
-                    } else if view.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation
+                    } else if view
+                        .editor
+                        .primary_viewport_binding()
+                        .is_some_and(|binding| {
+                            binding.kind == zipzi_editor_core::ViewportKind::Animation
+                        })
                     {
                         view.animation_frame().is_some_and(|frame| {
                             view.editor

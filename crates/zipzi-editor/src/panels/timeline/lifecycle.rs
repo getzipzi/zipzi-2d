@@ -9,6 +9,10 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TimelineOperation {
     Navigation(zipzi_editor_core::TimelineBinding),
+    Curve(
+        zipzi_editor_core::TimelineBinding,
+        zipzi_editor_core::CurveCandidate,
+    ),
     Scrub(zipzi_editor_core::TimelineScrubToken),
     Edit(
         zipzi_editor_core::TimelineBinding,
@@ -28,6 +32,7 @@ impl TimelineOperation {
     pub(super) fn binding(&self) -> zipzi_editor_core::TimelineBinding {
         match self {
             Self::Navigation(binding)
+            | Self::Curve(binding, _)
             | Self::Edit(binding, _)
             | Self::Duration(binding, _)
             | Self::Expression(binding, ..) => *binding,
@@ -37,6 +42,7 @@ impl TimelineOperation {
     pub(crate) fn valid(&self, editor: &zipzi_editor_core::Editor) -> bool {
         match self {
             Self::Navigation(binding) => editor.timeline_binding_valid(*binding),
+            Self::Curve(binding, token) => editor.function_curve_owned(*binding, *token),
             Self::Scrub(token) => editor.timeline_scrub_valid(*token),
             Self::Edit(binding, token) => editor.timeline_edit_owned(*binding, *token),
             Self::Duration(binding, token) => {
@@ -49,14 +55,14 @@ impl TimelineOperation {
             Self::Expression(binding, token, expression) => {
                 editor.timeline_binding_valid(*binding)
                     && editor.property_edit_owned(token)
-                    && expressions::at_expression_key(editor)
-                    && editor.animation().and_then(|a| a.preview_expression())
-                        == Some(expression.as_str())
+                    && expressions::can_edit_expression(editor)
+                    && editor.expression_target() == Some(expression.as_str())
             }
         }
     }
     pub(super) fn cancel(self, owner: &mut EditorView) {
         match self {
+            Self::Curve(binding, token) => owner.editor.cancel_function_curve(binding, token),
             Self::Edit(binding, token) if owner.editor.timeline_edit_owned(binding, token) => {
                 owner
                     .editor
@@ -97,6 +103,7 @@ pub(super) struct Target {
     pub(super) workspace: u64,
     pub(super) model: u64,
     pub(super) clip: String,
+    pub(super) function: Option<zipzi_editor_core::EditingContextToken>,
     pub(super) mode: AnimationPreviewMode,
 }
 
@@ -119,7 +126,7 @@ impl TimelineInteraction {
 
     pub(super) fn captures_pointer(&self) -> bool {
         match self {
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) => true,
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_) => true,
             Self::Number(edit) => edit.sliding,
         }
     }
@@ -127,12 +134,12 @@ impl TimelineInteraction {
     pub(super) fn cancel_on_focus_loss(&self) -> bool {
         matches!(
             self,
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_)
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_)
         ) || matches!(self, Self::Number(edit) if edit.sliding)
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn gesture(&self) -> Option<&input::Gesture> {
         match &self.interaction {
             Some(TimelineInteraction::Pointer(gesture)) => Some(gesture),
@@ -196,13 +203,18 @@ impl Timeline {
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn target(&self, cx: &App) -> Option<Target> {
         let owner = self.owner.upgrade()?;
         let view = owner.read(cx);
         let animation = view.editor.animation()?;
         let binding = view.editor.timeline_binding(self.id)?;
-        (view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+        ((view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+            || matches!(
+                view.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Character
+                    | zipzi_editor_core::EditTarget::Definition
+            ))
             && !view.modal
             && !view.editor.is_busy()
             && !view.editor.exiting())
@@ -211,6 +223,7 @@ impl Timeline {
             document: view.editor.active_id().unwrap(),
             workspace: view.editor.workspace_revision(),
             model: animation.model_generation,
+            function: view.editor.editing_context_token(),
             clip: animation
                 .motion
                 .as_ref()
@@ -229,7 +242,7 @@ impl Timeline {
         self.target(cx).is_some()
             && self.owner.upgrade().is_some_and(|owner| {
                 let view = owner.read(cx);
-                !view.editor.animation().unwrap().playing
+                view.editor.motion_head_editable()
                     && view
                         .editor
                         .timeline_projection()
@@ -249,6 +262,7 @@ impl Timeline {
                 input.set_placeholder(self.search_placeholder.clone(), window, cx)
             });
         }
+
         self.reconcile_target(window, cx);
         self.discard_stale_interactions(window, cx);
         if window.has_active_dialog(cx) {
@@ -270,7 +284,11 @@ impl Timeline {
                 let cancellation = self.cancel_local(window, cx);
                 if matches!(
                     cancellation.0,
-                    Some(TimelineOperation::Duration(..) | TimelineOperation::Expression(..))
+                    Some(
+                        TimelineOperation::Duration(..)
+                            | TimelineOperation::Expression(..)
+                            | TimelineOperation::Curve(..)
+                    )
                 ) {
                     cancellation.defer(self.owner.clone(), cx);
                 }
@@ -303,6 +321,7 @@ impl Timeline {
                 self.curve_popover = None;
                 self.loop_range.reset();
                 self.fields.clear();
+                self.samples.clear();
                 self.range_key = None;
                 self.error = None;
             }
@@ -329,7 +348,11 @@ impl Timeline {
             let cancellation = self.cancel_local(window, cx);
             if matches!(
                 cancellation.0,
-                Some(TimelineOperation::Duration(..) | TimelineOperation::Expression(..))
+                Some(
+                    TimelineOperation::Duration(..)
+                        | TimelineOperation::Expression(..)
+                        | TimelineOperation::Curve(..)
+                )
             ) {
                 cancellation.defer(self.owner.clone(), cx);
             }
@@ -343,6 +366,17 @@ impl Timeline {
             return Some(TimelineOperation::Scrub(token));
         }
         let binding = self.context.as_ref()?.binding;
+        if let Some(TimelineInteraction::Sample(drag)) = &self.interaction {
+            return Some(TimelineOperation::Curve(
+                drag.binding,
+                zipzi_editor_core::CurveCandidate::Playback(drag.token),
+            ));
+        }
+        if let Some(input::Gesture::Curve(drag)) = self.gesture()
+            && let Some(token) = drag.token
+        {
+            return Some(TimelineOperation::Curve(drag.binding, token));
+        }
         if let Some(input::Gesture::Duration(drag)) = self.gesture() {
             return Some(TimelineOperation::Duration(binding, drag.token.clone()));
         }
@@ -369,7 +403,7 @@ impl Timeline {
             let search = owner
                 .read(cx)
                 .editor
-                .timeline_view()
+                .function_view_state()
                 .map(|view| view.search.clone())
                 .unwrap_or_default();
             if !self.search.read(cx).focus_handle(cx).is_focused(window)
@@ -388,8 +422,19 @@ impl Timeline {
     ) -> InteractionCancellation {
         let cancellation = InteractionCancellation(self.operation());
         match self.interaction.take() {
+            Some(TimelineInteraction::Sample(drag)) => {
+                if let Some(control) = self.samples.get(&drag.call) {
+                    control
+                        .number
+                        .update(cx, |number, cx| number.reset_drag(cx));
+                }
+            }
             Some(TimelineInteraction::Expression(edit)) => {
-                if let Some(control) = self.expression_overlay.inputs.get(&edit.token.object.id) {
+                if let Some(control) = self
+                    .expression_table_state
+                    .inputs
+                    .get(&edit.token.object.id)
+                {
                     control
                         .number
                         .update(cx, |number, cx| number.reset_drag(cx));
@@ -424,6 +469,7 @@ impl Timeline {
     }
 
     pub(crate) fn deactivate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.axis_drag = None;
         self.curve_popover = None;
         self.loop_range.reset();
         let cancellation = self.cancel_local(window, cx);
@@ -432,6 +478,7 @@ impl Timeline {
             Some(
                 TimelineOperation::Scrub(_)
                     | TimelineOperation::Edit(..)
+                    | TimelineOperation::Curve(..)
                     | TimelineOperation::Duration(..)
                     | TimelineOperation::Expression(..)
             )

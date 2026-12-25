@@ -1,6 +1,7 @@
 use super::*;
 use crate::{DocumentId, Editor};
 use anyhow::{Result, ensure};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{DeformKey, MeshSkinInfluence, MeshSkinVertex};
 use zipzi_core::{Vec2, VertexId};
 
@@ -92,7 +93,9 @@ impl Editor {
         ensure!(
             self.timeline_projection()
                 .is_some_and(|projection| projection
-                    .channel(&TimelineChannelId::MeshDeform(mesh.into()))
+                    .channel(&TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.into()
+                    }))
                     .is_some()),
             "Mesh deform channel no longer exists"
         );

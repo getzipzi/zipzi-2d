@@ -1,4 +1,3 @@
-use super::legacy_skeleton::LegacyRig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zipzi_contract::document::ExpressionAsset;
@@ -44,17 +43,13 @@ pub(super) enum GeometryParentWire {
         kind: String,
         id: String,
     },
-    /// Through v35 a string selected a transform (or the model root).
+    /// In v22–24 a string selected a transform (or the model root).
     #[serde(skip_serializing)]
     LegacyTransform(String),
-    /// Introduced in v26.
-    #[serde(skip_serializing)]
-    LegacyBone {
-        bone_id: String,
-    },
 }
 
 impl Present<GeometryParentWire> {
+    #[cfg(test)]
     pub(super) fn from_parent(parent: Option<&SpaceParentId>) -> Self {
         let (kind, id) = match parent {
             Some(SpaceParentId::Transform(id)) => ("transform", id),
@@ -74,8 +69,8 @@ impl Present<GeometryParentWire> {
     ) -> Result<Option<SpaceParentId>, Status> {
         use self::Present::{Absent, Present};
         match (version, self, legacy) {
-            (36.., Absent, Absent) => Ok(None),
-            (36.., Present(GeometryParentWire::Reference { kind, id }), Absent) => {
+            (47.., Absent, Absent) => Ok(None),
+            (47.., Present(GeometryParentWire::Reference { kind, id }), Absent) => {
                 match kind.as_str() {
                     "transform" => Ok(Some(SpaceParentId::Transform(id))),
                     "bone" => Ok(Some(SpaceParentId::Bone(id))),
@@ -85,11 +80,8 @@ impl Present<GeometryParentWire> {
                     )),
                 }
             }
-            (..=35, Absent, Present(GeometryParentWire::LegacyTransform(id))) => {
+            (22..=24, Absent, Present(GeometryParentWire::LegacyTransform(id))) => {
                 Ok(SpaceParentId::transform(id))
-            }
-            (26..=35, Absent, Present(GeometryParentWire::LegacyBone { bone_id })) => {
-                Ok(Some(SpaceParentId::Bone(bone_id)))
             }
             _ => Err(Status::error(
                 "INVALID_PROJECT",
@@ -140,6 +132,7 @@ pub(super) struct AppearanceWire {
     pub(super) screen: [f32; 3],
 }
 
+#[cfg(test)]
 impl From<&Appearance> for AppearanceWire {
     fn from(a: &Appearance) -> Self {
         Self {
@@ -169,6 +162,7 @@ pub(super) struct RotationPoseWire {
     pub(super) reflect_y: bool,
 }
 
+#[cfg(test)]
 impl From<&RotationPose> for RotationPoseWire {
     fn from(r: &RotationPose) -> Self {
         Self {
@@ -269,6 +263,7 @@ pub(super) struct BindingAxisWire {
     pub(super) parameter_id: String,
     pub(super) samples: Vec<zipzi_core::BindingSample>,
 }
+#[cfg(test)]
 impl From<&BindingAxis> for BindingAxisWire {
     fn from(b: &BindingAxis) -> Self {
         Self {
@@ -421,6 +416,7 @@ pub(super) struct OffscreenKeyformWire {
     pub(super) screen: Option<[f32; 3]>,
 }
 
+#[cfg(test)]
 impl From<&OffscreenKeyform> for OffscreenKeyformWire {
     fn from(k: &OffscreenKeyform) -> Self {
         Self {
@@ -467,42 +463,6 @@ fn is_enabled(value: &bool) -> bool {
     *value
 }
 
-pub(super) const UNSUPPORTED_SKELETAL_ATTACHMENTS: &str =
-    "Legacy skeletal attachment records are unsupported";
-
-fn read_rig<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Present<Option<LegacyRig>>, D::Error> {
-    use serde::de::IgnoredAny;
-    #[derive(Deserialize)]
-    struct RigWire {
-        #[serde(default)]
-        attachments: Vec<IgnoredAny>,
-        #[serde(default)]
-        region_attachments: Vec<IgnoredAny>,
-        #[serde(default)]
-        controls: BTreeMap<String, IgnoredAny>,
-        #[serde(default)]
-        sequences: BTreeMap<String, IgnoredAny>,
-        #[serde(default)]
-        timeline_sources: BTreeMap<String, IgnoredAny>,
-        #[serde(flatten)]
-        rig: LegacyRig,
-    }
-    let Some(wire) = Option::<RigWire>::deserialize(deserializer)? else {
-        return Ok(Present::Present(None));
-    };
-    if !wire.attachments.is_empty()
-        || !wire.region_attachments.is_empty()
-        || !wire.controls.is_empty()
-        || !wire.sequences.is_empty()
-        || !wire.timeline_sources.is_empty()
-    {
-        return Err(serde::de::Error::custom(UNSUPPORTED_SKELETAL_ATTACHMENTS));
-    }
-    Ok(Present::Present(Some(wire.rig)))
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(bound(
     deserialize = "M: Deserialize<'de>, Mesh: Deserialize<'de>, Blend: Deserialize<'de>"
@@ -512,14 +472,8 @@ pub(super) struct DocumentWire<
     Mesh = MeshWire,
     Blend = BlendShapeBindingWire,
 > {
-    #[serde(
-        default,
-        deserialize_with = "read_rig",
-        skip_serializing_if = "Present::is_absent"
-    )]
-    pub(super) rig: Present<Option<LegacyRig>>,
     #[serde(flatten)]
-    pub(super) skeletal: zipzi_core::skeleton::SkeletalRecords,
+    pub(super) skeletal: super::sequence::LegacyRecords,
     pub(super) id: String,
     pub(super) export_settings: zipzi_core::ExportSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]

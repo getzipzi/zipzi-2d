@@ -2,8 +2,7 @@ use super::super::setup;
 use super::common::*;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext,
-    TouchPhase, point, px,
+    InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, point, px,
 };
 
 #[gpui_kit::test]
@@ -23,11 +22,9 @@ fn wheel_zoom_interpolates_proportionally_and_keeps_anchor_on_every_frame(cx: &m
     let _observe =
         cx.update(|cx| cx.observe(&harness.view, move |_, _| count.set(count.get() + 1)));
     let anchor = zipzi_editor_core::ViewportPoint { x: 120., y: 90. };
-    let position = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("canvas-body").bounds().origin + point(px(anchor.x), px(anchor.y))
-        })
-        .unwrap();
+    let position = harness.in_window(cx, |window, _| {
+        window.find("canvas-body").bounds().origin + point(px(anchor.x), px(anchor.y))
+    });
     for initial in [0.2, 1., 8.] {
         let model_point = harness.view.update(cx, |view, _| {
             view.editor.set_zoom_at(initial, None);
@@ -85,11 +82,7 @@ fn wheel_zoom_interpolates_proportionally_and_keeps_anchor_on_every_frame(cx: &m
 fn wheel_zoom_accumulates_input_and_reverses_without_finishing_old_target(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let initial = navigation_view(&harness, cx).zoom;
-    let position = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("canvas-body").bounds().center()
-        })
-        .unwrap();
+    let position = harness.in_window(cx, |window, _| window.find("canvas-body").bounds().center());
     wheel(&harness, cx, position, 1.);
     wheel(&harness, cx, position, 1.);
     advance_zoom(&harness, cx, 40);
@@ -114,15 +107,11 @@ fn wheel_zoom_accumulates_input_and_reverses_without_finishing_old_target(cx: &m
 #[gpui_kit::test]
 fn wheel_zoom_stops_when_other_navigation_takes_over(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    let position = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("canvas-body").bounds().center()
-        })
-        .unwrap();
+    let position = harness.in_window(cx, |window, _| window.find("canvas-body").bounds().center());
     for takeover in ["pinch", "trackpad", "command", "cancel", "metrics", "modal"] {
         wheel(&harness, cx, position, 3.);
         advance_zoom(&harness, cx, 20);
-        cx.update_window(harness.window, |_, window, cx| match takeover {
+        harness.in_window(cx, |window, cx| match takeover {
             "pinch" => {
                 window.dispatch_event(
                     PinchEvent {
@@ -169,8 +158,7 @@ fn wheel_zoom_stops_when_other_navigation_takes_over(cx: &mut TestAppContext) {
                 view.modal = true;
             }),
             _ => unreachable!(),
-        })
-        .unwrap();
+        });
         let before = navigation_view(&harness, cx);
         advance_zoom(&harness, cx, 100);
         let after = navigation_view(&harness, cx);
@@ -186,11 +174,7 @@ fn wheel_zoom_stops_when_other_navigation_takes_over(cx: &mut TestAppContext) {
 fn wheel_zoom_uses_the_new_pointer_anchor_when_retargeted(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let initial = navigation_view(&harness, cx).zoom;
-    let bounds = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("canvas-body").bounds()
-        })
-        .unwrap();
+    let bounds = harness.in_window(cx, |window, _| window.find("canvas-body").bounds());
     wheel(&harness, cx, bounds.center(), 1.);
     advance_zoom(&harness, cx, 20);
     let anchor = zipzi_editor_core::ViewportPoint { x: 90., y: 180. };
@@ -237,11 +221,7 @@ fn wheel_zoom_does_not_continue_in_another_document(cx: &mut TestAppContext) {
         view.editor.activate(first).unwrap();
         second
     });
-    let position = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("canvas-body").bounds().center()
-        })
-        .unwrap();
+    let position = harness.in_window(cx, |window, _| window.find("canvas-body").bounds().center());
     wheel(&harness, cx, position, 4.);
     advance_zoom(&harness, cx, 20);
     let first_zoom = navigation_view(&harness, cx).zoom;
@@ -260,7 +240,7 @@ fn wheel_zoom_does_not_continue_in_another_document(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         cx.set_reduce_motion(true);
         let position = window.find("canvas-body").bounds().center();
         harness.view.update(cx, |view, _| {
@@ -275,7 +255,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-        assert!((harness.view.read(cx).editor.view().zoom - 2.2).abs() < 1e-5);
+        assert!((harness.editor(cx).view().zoom - 2.2).abs() < 1e-5);
         window.dispatch_event(
             ScrollEvent {
                 position,
@@ -285,10 +265,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-        assert_eq!(
-            harness.view.read(cx).editor.view().zoom,
-            zipzi_editor_core::MAX_ZOOM
-        );
+        assert_eq!(harness.editor(cx).view().zoom, zipzi_editor_core::MAX_ZOOM);
         window.dispatch_event(
             ScrollEvent {
                 position,
@@ -298,10 +275,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-        assert_eq!(
-            harness.view.read(cx).editor.view().zoom,
-            zipzi_editor_core::MIN_ZOOM
-        );
+        assert_eq!(harness.editor(cx).view().zoom, zipzi_editor_core::MIN_ZOOM);
         window.dispatch_event(
             ScrollEvent {
                 position,
@@ -311,8 +285,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     let before = navigation_view(&harness, cx).zoom;
     advance_zoom(&harness, cx, 100);
     assert_eq!(navigation_view(&harness, cx).zoom, before);

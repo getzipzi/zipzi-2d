@@ -64,6 +64,12 @@ fn normalized_rotation_edits_use_converted_limits_for_base_and_keyforms() -> any
                 || true,
             )?;
             let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+            if keyed {
+                editor.open_character_axis(
+                    editor.active_id().unwrap(),
+                    &editor.document().unwrap().parameters()[0].id,
+                )?;
+            }
             let object = ObjectRef::new(ObjectKind::Deformer, id(2));
             editor.execute(EditorCommand::SelectObject(object.clone()))?;
             let adjust = |angle, scale| EditorCommand::AdjustDeformer {
@@ -516,7 +522,7 @@ fn scaling_bone_and_handles_follow_each_presented_frame_in_every_viewport() -> a
     let (mut editor, _dir, object) = grouped_rotation()?;
     let original = shown(&mut editor)?;
     let second = ViewportId::new();
-    editor.register_viewport(second, ViewportKind::Modeling)?;
+    editor.register_viewport(second);
     editor.set_viewport_metrics(
         second,
         ViewportMetrics {

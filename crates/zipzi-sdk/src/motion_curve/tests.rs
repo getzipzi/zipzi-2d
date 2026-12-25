@@ -24,7 +24,8 @@ fn session() -> DocumentBuilder {
         ..Default::default()
     })
     .unwrap();
-    s.create_authored_motion(MotionClip {
+    s.create_authored_motion(MotionClipView {
+        execution_order: Vec::new(),
         track_order: Vec::new(),
         id: id(3),
         name: "Motion".into(),
@@ -36,9 +37,10 @@ fn session() -> DocumentBuilder {
         fade_out: Some(0.),
         tracks: (0..2)
             .map(|index| MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(10 + index),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(2),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                 },
                 initial: key(100 + index * 10, 0., 0.),
                 segments: Arc::new(
@@ -113,7 +115,7 @@ fn bezier_session(restricted: bool) -> DocumentBuilder {
     s
 }
 
-fn samples(clip: &MotionClip) -> Vec<f32> {
+fn samples(clip: &MotionClipView) -> Vec<f32> {
     let curve = CompiledCurve::from_track(&clip.tracks[0], clip.fps);
     (0..=1000)
         .map(|i| sample_motion_curve(&curve, i as f32 / 1000., clip.restricted_beziers))
@@ -337,6 +339,45 @@ fn deletion_inherits_the_left_curve_and_keeps_outer_bezier_values_when_merging()
     };
     assert_eq!(first, control1);
     assert_eq!(second, control2);
+}
+
+#[test]
+fn restricted_vertical_edits_accept_stored_rounded_thirds_only() {
+    for duration in [0.3, 0.6, 1. / 30.] {
+        let start = MotionPoint {
+            time: 0.,
+            value: 0.,
+        };
+        let end = key(104, duration, 1.);
+        let control1 = lerp(start, end.point(), 1. / 3.);
+        let control2 = lerp(start, end.point(), 2. / 3.);
+        let times = thirds(start.time, duration);
+        assert_ne!(control1.time, times.0);
+        for (handle, mut point) in [
+            (MotionBezierHandle::Control1, control1),
+            (MotionBezierHandle::Control2, control2),
+        ] {
+            let mut seg = MotionSegment::new(
+                end.clone(),
+                MotionCurve::Bezier {
+                    control1,
+                    control2,
+                    preset: None,
+                },
+            );
+            point.value = 0.5;
+            set_native_handle(0., &mut seg, true, handle, point).unwrap();
+            let [a, b] = seg.handles().unwrap();
+            assert_eq!((a.time, b.time), times);
+            // A one-ULP move away from the newly stored time is still horizontal.
+            assert_eq!(
+                set_native_handle(0., &mut seg, true, handle, point)
+                    .unwrap_err()
+                    .code,
+                "RESTRICTED_BEZIER_TIME"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1253,7 +1294,7 @@ fn restricted_conversion_checks_unselected_short_intervals_before_publishing() {
     let mut c = candidate(&b);
     c.set_easing_preset(&b, &[reference(1, 0)], MotionEasingPreset::Ease)
         .unwrap();
-    let sample = |clip: &MotionClip| {
+    let sample = |clip: &MotionClipView| {
         sample_motion_curve(
             &CompiledCurve::from_track(&clip.tracks[0], clip.fps),
             middle,

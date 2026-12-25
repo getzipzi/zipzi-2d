@@ -1,6 +1,22 @@
 //! UI-independent adaptation of SDK authoring results. Selection and location
 //! suggestions are transient; they never activate an expression or enter history.
 use super::*;
+#[path = "authoring/function_curve.rs"]
+pub(crate) mod function_curve;
+#[path = "authoring/functions.rs"]
+mod functions;
+pub use function_curve::FunctionCurveEdit;
+pub use functions::FunctionTarget;
+#[path = "authoring/canvas_keys.rs"]
+pub(crate) mod canvas_keys;
+#[path = "authoring/grid_cell.rs"]
+mod grid_cell;
+#[path = "authoring/sampling.rs"]
+mod sampling;
+#[path = "authoring/shared_samples.rs"]
+mod shared_samples;
+pub use sampling::{SamplingAction, SamplingChange, SamplingPlan, SamplingTarget};
+pub use shared_samples::SamplePlan;
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};
@@ -140,7 +156,45 @@ impl Document {
 }
 
 impl crate::Editor {
+    pub(crate) fn ensure_resource_edit(&self, id: crate::DocumentId) -> anyhow::Result<()> {
+        self.ensure_animation_target(id)?;
+        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
+        anyhow::ensure!(
+            matches!(
+                self.edit_target(),
+                crate::EditTarget::ChooseFunction | crate::EditTarget::Motion
+            ),
+            "Choose a motion or exit preview to edit animation resources"
+        );
+        Ok(())
+    }
+
+    pub(crate) fn ensure_setup_resource(&self, id: crate::DocumentId) -> anyhow::Result<()> {
+        self.ensure_authoring_target(id, "Setup")
+    }
+
     pub(crate) fn ensure_authoring_target(
+        &self,
+        id: crate::DocumentId,
+        context: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.edit_target() == crate::EditTarget::Setup,
+            "Enter Setup to edit base data"
+        );
+        self.ensure_authoring_session(id, context)
+    }
+
+    pub(crate) fn ensure_authoring_session(
+        &self,
+        id: crate::DocumentId,
+        context: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
+        self.ensure_idle_session(id, context)
+    }
+
+    pub(crate) fn ensure_idle_session(
         &self,
         id: crate::DocumentId,
         context: &str,

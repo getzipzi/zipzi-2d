@@ -10,9 +10,9 @@ impl Model<'_> {
         }
         if let Some((id, _)) = self
             .content
-            .parameters
+            .character_inputs
             .iter()
-            .find(|(id, p)| Some(id.as_str()) != except && p.runtime_id == runtime_id)
+            .find(|(id, p)| Some(id.as_str()) != except && p.runtime_id() == runtime_id)
         {
             return Err(Status::error(
                 "DUPLICATE_RUNTIME_ID",
@@ -37,13 +37,21 @@ impl Model<'_> {
     }
 
     pub(crate) fn validate_parameter_record(p: &Parameter) -> Status {
-        if !valid_uuid(&p.id) {
+        Self::validate_control(&p.id, &p.runtime_id, &p.into())
+    }
+
+    pub(crate) fn validate_control(
+        id: &str,
+        runtime_id: &str,
+        p: &crate::function::ControlDomain,
+    ) -> Status {
+        if !valid_uuid(id) {
             return Status::error(
                 "INVALID_ID",
-                format!("{}: parameter requires a canonical UUID", p.id),
+                format!("{}: parameter requires a canonical UUID", id),
             );
         }
-        if p.runtime_id.is_empty() {
+        if runtime_id.is_empty() {
             return Status::error("INVALID_ID", "runtime_id is empty");
         }
         if validate_parameter_range(p.minimum, p.maximum, p.default_value).is_err() {
@@ -51,14 +59,14 @@ impl Model<'_> {
                 "INVALID_PARAMETER",
                 format!(
                     "{}: require finite minimum < maximum and default in range",
-                    p.id
+                    id
                 ),
             );
         }
         if p.decimal_places < 0 || p.decimal_places > 9 {
             return Status::error(
                 "INVALID_PARAMETER",
-                format!("{}.decimal_places must be 0..9", p.id),
+                format!("{}.decimal_places must be 0..9", id),
             );
         }
         Status::ok()

@@ -6,6 +6,59 @@ use zipzi_core::skeleton::{
 use zipzi_core::{Vec2, VertexId};
 
 impl CurveWorkspace {
+    pub(crate) fn write_warp_key(
+        &mut self,
+        document: &DocumentBuilder,
+        deformer: String,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        offsets: Option<Vec<Vec2>>,
+        bezier: Option<zipzi_contract::warp_bezier::WarpBezier>,
+    ) -> Result<(), Status> {
+        use zipzi_core::skeleton::WarpKey;
+        document.authoring_unlocked(&deformer)?;
+        let w = document
+            .transform(&deformer)
+            .and_then(|t| t.warp())
+            .ok_or_else(|| error("INVALID_WARP_TARGET", &deformer))?;
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            let t = skeletal::authored_channels(document, &clip.id, &mut clip.skeletal)
+                .warps
+                .entry(deformer)
+                .or_insert_with(|| SkeletalKeyTrack {
+                    id: track_id,
+                    keys: Default::default(),
+                });
+            let at = t.keys.partition_point(|k| k.time < time);
+            let existing = t.keys.get(at).filter(|k| k.time == time);
+            if offsets.is_none() && bezier.is_some() {
+                return Err(error("INVALID_WARP_BEZIER", &key_id));
+            }
+            if existing.is_some() && offsets.is_none() {
+                return Ok(());
+            }
+            let points = offsets
+                .or_else(|| WarpKey::sample(&t.keys, time))
+                .unwrap_or_else(|| vec![Vec2::default(); w.points.len()]);
+            let key = WarpKey {
+                id: existing.map_or(key_id, |k| k.id.clone()),
+                time,
+                rows: w.rows,
+                columns: w.columns,
+                offsets: points.into(),
+                bezier,
+            };
+            if existing.is_some() {
+                t.keys[at] = key;
+            } else {
+                t.keys.insert(at, key);
+            }
+            Ok(())
+        })
+    }
+
     /// Validate each target here. The caller validates the complete clip once
     /// after all mesh tracks have been written to this temporary workspace.
     pub(crate) fn write_mesh_deform_key_unchecked(

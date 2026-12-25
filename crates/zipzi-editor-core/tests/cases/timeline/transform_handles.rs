@@ -1,5 +1,6 @@
 use super::common::id;
 use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::skeleton::{Bone, BoneChannel, BoneDisplay, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
@@ -25,6 +26,8 @@ fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)>
                 id: id(n),
                 name: format!("Bone {n}"),
                 parent_id: None,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
                 length,
                 setup: BoneLocal {
@@ -72,6 +75,7 @@ pub(super) fn present(
     editor.invalidate_animation_requests();
     let request = editor.animation_request().unwrap();
     let content = eval.evaluate(&request, |_, _| true)?;
+    let content = editor.project_animation_viewport(b, &content);
     let (v, t) = editor
         .animation_viewport_request(b, content.identity)
         .unwrap();
@@ -85,18 +89,23 @@ pub(super) fn present(
 
 pub(super) fn setup(
     editor: &mut Editor,
-    workspace: WorkspaceKind,
+    workspace: LayoutTemplate,
     eval: &mut AnimationEvaluator,
 ) -> anyhow::Result<ViewportBinding> {
     editor.set_workspace(workspace)?;
+    if workspace == LayoutTemplate::Modeling {
+        editor.enter_setup(editor.active_id().unwrap())?;
+    } else {
+        editor.resume_function(editor.active_id().unwrap())?;
+    }
     editor.set_canvas_metrics(ViewportMetrics {
         width: 400.,
         height: 360.,
         scale_factor: 1.,
     });
-    let b = editor.primary_viewport_binding().unwrap();
+    let mut b = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(b, 1., None)?;
-    if workspace == WorkspaceKind::Animation {
+    if workspace == LayoutTemplate::Animation {
         editor.select_motion(
             b.document,
             MotionSelection {
@@ -106,6 +115,7 @@ pub(super) fn setup(
         )?;
         editor.pause_animation();
         editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Editing)?;
+        b = editor.primary_viewport_binding().unwrap();
         let overlay = present(editor, b, eval)?;
         let bone = overlay.bones.iter().find(|b| !b.foreground).unwrap();
         let point = if bone.tip == bone.origin {
@@ -135,11 +145,10 @@ pub(super) fn setup(
 }
 
 #[test]
-fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_frame()
--> anyhow::Result<()> {
+fn ring_drag_commits_on_release_at_the_exact_input() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut evaluator = AnimationEvaluator::default();
-    let b = setup(&mut editor, WorkspaceKind::Animation, &mut evaluator)?;
+    let b = setup(&mut editor, LayoutTemplate::Animation, &mut evaluator)?;
     let frame = 1. / editor.timeline_projection().unwrap().fps;
     let host = editor.runtime_host();
     let client = host.write().register_client()?;
@@ -161,7 +170,6 @@ fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_f
         Ok(())
     })?;
     editor.sync_runtime()?;
-    editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Result)?;
     editor.seek_timeline(b.document, 0.7 * frame)?;
     let ring = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
     let press = ViewportPoint {
@@ -178,18 +186,18 @@ fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_f
         .unwrap();
     editor.update_canvas_gesture(token, CanvasInput::Up { point: release })?;
     let authored = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
-    assert!((authored.origin.x - ring.origin.x).abs() > 5.);
-    assert_eq!(editor.animation().unwrap().edit_time, frame);
+    assert!((authored.origin.x - ring.origin.x).abs() < 0.001);
+    assert_eq!(editor.animation().unwrap().edit_time, 0.7 * frame);
     let model = editor.document().unwrap().skeletal_document();
     let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&model, &id(5))?;
-    let pose = clip.sample(frame)?;
+    let pose = clip.sample(0.7 * frame)?;
     assert!((pose.locals[0].rotation - 90.).abs() < 0.001);
     Ok(())
 }
 
 #[test]
 fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let b = setup(&mut editor, workspace, &mut eval)?;
@@ -228,14 +236,14 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
             after.bones.iter().find(|b| b.foreground).unwrap().origin,
             press
         );
-        if workspace == WorkspaceKind::Animation {
+        if workspace == LayoutTemplate::Animation {
             for (channel, expected) in [(BoneChannel::X, 13.), (BoneChannel::Y, 7.)] {
                 let projection = editor.timeline_projection().unwrap();
                 let channel = projection
-                    .channel(&TimelineChannelId::Bone {
-                        bone_id: id(3),
+                    .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                        bone: id(3),
                         channel,
-                    })
+                    }))
                     .unwrap();
                 assert_eq!(
                     projection.tracks[&channel.tracks[0]].keys[0].value,
@@ -249,7 +257,7 @@ fn occluded_root_translates_from_inside_ring_in_both_workspaces() -> anyhow::Res
 
 #[test]
 fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
@@ -288,13 +296,13 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
             assert_eq!(bone.scale_y, if edge == 0 { 1. } else { expected });
             assert_eq!(bone.icon_size, 2.);
             assert_eq!(bone.icon_angle, 0.);
-            if workspace == WorkspaceKind::Animation {
+            if workspace == LayoutTemplate::Animation {
                 let projection = editor.timeline_projection().unwrap();
                 let row = projection
-                    .channel(&TimelineChannelId::Bone {
-                        bone_id: id(3),
+                    .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                        bone: id(3),
                         channel,
-                    })
+                    }))
                     .unwrap();
                 let keys = &projection.tracks[&row.tracks[0]].keys;
                 assert_eq!(keys.len(), 1);
@@ -311,13 +319,13 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
                 80.
             );
         }
-        if workspace == WorkspaceKind::Animation {
+        if workspace == LayoutTemplate::Animation {
             let projection = editor.timeline_projection().unwrap();
             let track = &projection
-                .channel(&TimelineChannelId::Bone {
-                    bone_id: id(3),
+                .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                    bone: id(3),
                     channel: BoneChannel::ScaleY,
-                })
+                }))
                 .unwrap()
                 .tracks[0];
             let host = editor.runtime_host();
@@ -365,7 +373,7 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
 
 #[test]
 fn selected_ring_rotates_from_each_quadrant_in_both_workspaces() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
@@ -411,7 +419,7 @@ fn custom_icon_picking_tracks_y_and_ignores_x_reflections_and_collapse() -> anyh
     ] {
         let (mut editor, _assets) = rig_at_scale(sx, sy)?;
         let mut eval = AnimationEvaluator::default();
-        let binding = setup(&mut editor, WorkspaceKind::Modeling, &mut eval)?;
+        let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
         editor.execute(EditorCommand::SelectObject(ObjectRef::new(
             ObjectKind::Part,
             id(2),
@@ -444,7 +452,7 @@ fn custom_icon_picking_tracks_y_and_ignores_x_reflections_and_collapse() -> anyh
 
 #[test]
 fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig_at_scale(0., 1.)?;
         let mut eval = AnimationEvaluator::default();
         let b = setup(&mut editor, workspace, &mut eval)?;
@@ -475,7 +483,7 @@ fn ring_rotates_a_custom_icon_with_collapsed_x_in_both_workspaces() -> anyhow::R
 
 #[test]
 fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
@@ -525,7 +533,7 @@ fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyho
 fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
-    let binding = setup(&mut editor, WorkspaceKind::Modeling, &mut eval)?;
+    let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
     let ring = present(&mut editor, binding, &mut eval)?.bone_ring.unwrap();
     let (root, radius) = (ring.origin, ring.radius);
     let angle = 32_f32.to_radians();
@@ -575,7 +583,7 @@ fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Re
 #[test]
 fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -> anyhow::Result<()>
 {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
@@ -616,7 +624,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
             points.push(tip);
         }
         for point in points {
-            if workspace == WorkspaceKind::Modeling {
+            if workspace == LayoutTemplate::Modeling {
                 editor.hover_canvas(binding, Some(point))?;
                 let hovered = editor.overlay_for_viewport(binding);
                 assert_eq!(
@@ -633,7 +641,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
                     .is_some_and(|msg| msg.contains("locked"))
             );
         }
-        if workspace == WorkspaceKind::Modeling {
+        if workspace == LayoutTemplate::Modeling {
             editor.hover_canvas(binding, None)?;
         } else {
             editor.hover_animation_object(binding, None);
@@ -648,7 +656,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
     use zipzi_contract::authoring::RigEdit;
     use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, PhysicsConfig, RigConstraint};
 
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut editor, _assets) = rig()?;
         let host = editor.runtime_host();
         let client = host.write().register_client()?;
@@ -691,7 +699,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
         editor.sync_runtime()?;
         let mut eval = AnimationEvaluator::default();
         let binding = setup(&mut editor, workspace, &mut eval)?;
-        if workspace == WorkspaceKind::Animation {
+        if workspace == LayoutTemplate::Animation {
             editor.seek_timeline(binding.document, 0.5)?;
         }
         for channel in [
@@ -712,7 +720,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
             };
             let (press, release, expected) = match channel {
                 BoneChannel::Rotation => {
-                    if workspace == WorkspaceKind::Animation {
+                    if workspace == LayoutTemplate::Animation {
                         assert!(y.abs() > 0.01, "gravity must visibly deflect the bone");
                     }
                     (
@@ -757,7 +765,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
             }
             editor.update_canvas_gesture(token, CanvasInput::Up { point: release })?;
             let state = editor.document().unwrap().skeletal_document();
-            let local = if workspace == WorkspaceKind::Animation {
+            let local = if workspace == LayoutTemplate::Animation {
                 assert_eq!(state.bone(&id(3)).unwrap().setup, BoneLocal::default());
                 zipzi_animation::skeletal::SkeletalClip::bind_motion(&state, &id(5))?
                     .sample(0.5)?

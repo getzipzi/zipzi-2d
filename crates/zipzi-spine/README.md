@@ -1,19 +1,37 @@
 # zipzi-spine
 
-Imports Spine 3.5–3.8 and 4.0–4.3 JSON and binary skeletons into native Zipzi rigs and clips. `SpineSource::open` locates the adjacent atlas and its texture pages. For JSON projects without an atlas it resolves the referenced PNGs in the project's relative `skeleton.images` directory, including sequence frames. Callers supply image assets to `resolve_atlas_regions` and pass the resulting regions to `import_animation`.
+Imports Spine 3.5–3.8 and 4.0–4.3 JSON and binary skeletons into native rigs and clips. `SpineSource::open` resolves the atlas and its textures, or the JSON project's relative image directory. The Editor preserves source slots by default. Import Settings can merge eligible single-mesh slots.
 
-`import_animation_with_options` can fold an always-selected single-mesh Slot into its Mesh. It
-moves the setup and animated draw priorities onto the Mesh, preserves its skinning influences,
-and retains Slots needed for attachment selection, color animation, sequences or linked deforms.
-Rigs with clipping attachments retain their slots so clipping can follow the animated draw order.
-The Editor preserves source slots by default. Enable merging under Preferences → Import Settings.
+File and SDK imports convert premultiplied atlas pages to straight alpha. Explicit page `pma` takes precedence. The default for unmarked pages is premultiplied through 4.2 and straight from 4.3. Low-level callers of `resolve_atlas_regions` supply straight-alpha images.
 
-The file importer and SDK `Commands::import_spine` accept original atlas pixels and convert premultiplied pages to straight alpha. An explicit `pma` field takes precedence for each page. For unmarked pages, the default follows the Spine-Unity workflow for the skeleton version: premultiplied through 4.2 and straight from 4.3. For a different source texture workflow, set the fallback in Preferences → Import Settings or declare `pma` on each atlas page. The SDK retains the supplied assets for their existing users. Lower-level callers of `resolve_atlas_regions` supply straight-alpha image assets.
+`export::plan` prepares Spine JSON, atlases and texture references from a frozen scene. Output defaults to 4.3.26, with 4.2.43 for rigs relying on legacy no-scale constraint evaluation. [Export support and limits](../../docs/archive/plans/spine-export.md)
 
-`export::plan` checks the frozen native scene and clips and builds editable Spine JSON, atlas and texture references. The output uses Spine 4.3.26 by default. Imported Spine 4.2 rigs whose no-scale bones depend on legacy applied-local constraint evaluation export as Spine 4.2.43. Project publishes the corresponding PNGs from the captured resource view. See the [supported features and acceptance checks](../../docs/plans/spine-export.md).
+The export version preference defaults to Auto. A manual selection overrides only the JSON `skeleton.spine` label. It does not change the encoder, convert the data, or guarantee compatibility. A reader may reject a mismatched file.
+
+On mesh import, small negative weights are clamped only when the total
+negative magnitude and the deviation of the original sum from one are each
+at most `1e-4` per vertex. The remaining weights are normalized. All influence
+slots are retained for deform timelines. Nonnegative rows are unchanged.
+
+Strict export remains the default. Python callers can set `bake=True` on both `Session.preflight_export` and `Session.export`. Enable Function baking in the editor’s Spine JSON preferences to use the same bake policy for preflight and publication. For directly representable rigs the exporter can bake motion calls targeting bone channels, slot colors and constraint values. Strict export also reports native continuous Bézier intervals on these channels and on source deform progress. Imported uniform cubics retain their Spine controls.
+
+With baking enabled, direct continuous intervals keep their endpoints. The exporter checks each span between frame ticks at one quarter, one half and three quarters. When a sample differs from the linear edge by more than `1e-4 × max(1, abs(end_value - start_value))`, it inserts the three samples. This bounded refinement does not guarantee an error limit between samples. Deform error is measured in interpolation progress before applying vertex offsets.
+
+For rigs with unsupported procedural drivers, expressions, image sequences or complex topology it samples native playback at clip FPS, including the endpoint. Fade-in and fade-out remain playback metadata. Loops hold their last frame for one extra frame interval.
+
+The final-pose path stores solved transforms under an identity root and retains mesh triangles and bind weights. It writes residual vertex deformations, slot colors, frame attachments and draw order changes. Screen tint is represented with a two-color ramp. The result captures the evaluated default skin. Original hierarchy, live controls, editable constraints and alternate-skin behavior remain in the native project. Mesh holes rely on the runtime triangle list and do not have an editable single hull. Missing assets, face culling and unsupported compositing such as texture masks still block publication.
+
+Expressions use the longest clip duration and highest frame rate, defaulting to one second at 30 FPS. Each looping motion also gets a separate version with each shared-call expression activated at the start. These combinations preserve control effects that may be invisible in the neutral pose. Interpolation between sampled frames and 8-bit tint quantization can introduce small differences.
+
+Run the local end-to-end regression when the source model is available.
+
+```sh
+cargo test --locked -p zipzi-project --test spine_workflows demon_slayer_final_pose_publication_and_playback -- --ignored
+```
 
 ```sh
 cargo test --locked -p zipzi-spine
+cargo test --locked -p zipzi-project --test function_native slider::
 ```
 
 The SDK CI Linux job also loads an exported skeleton with official spine-csharp 4.3.

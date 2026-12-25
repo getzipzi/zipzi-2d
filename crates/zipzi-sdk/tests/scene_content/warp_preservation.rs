@@ -2,249 +2,233 @@ use super::*;
 
 fn fixture() -> AuthoringSession {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 2,
-                            columns: 2,
-                            quad: true,
-                            bezier: None,
-                            points: (0..=2)
-                                .flat_map(|y| {
-                                    (0..=2).map(move |x| Vec2::new(x as f32 * 25., y as f32 * 25.))
-                                })
-                                .collect(),
-                        }),
-                        ..Default::default()
-                    },
-                )?;
-                let mut child = WarpTransform {
+    s.edit("Warp preservation fixture", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(2),
+                data: TransformData::Warp(WarpTransform {
                     rows: 2,
                     columns: 2,
-                    quad: false,
+                    quad: true,
                     bezier: None,
                     points: (0..=2)
                         .flat_map(|y| {
-                            (0..=2).map(move |x| Vec2::new(x as f32 * 0.5, y as f32 * 0.5))
+                            (0..=2).map(move |x| Vec2::new(x as f32 * 25., y as f32 * 25.))
                         })
                         .collect(),
-                };
-                child.points[4].y += 0.1;
-                child.bezier = Some(WarpBezier::from_lattice(2, 2, false, &child.points));
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(4),
-                        parent_id: Some(id(2).into()),
-                        data: TransformData::Warp(child.clone()),
+                }),
+                ..Default::default()
+            },
+        )?;
+        let mut child = WarpTransform {
+            rows: 2,
+            columns: 2,
+            quad: false,
+            bezier: None,
+            points: (0..=2)
+                .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 * 0.5, y as f32 * 0.5)))
+                .collect(),
+        };
+        child.points[4].y += 0.1;
+        child.bezier = Some(WarpBezier::from_lattice(2, 2, false, &child.points));
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(4),
+                parent_id: Some(id(2).into()),
+                data: TransformData::Warp(child.clone()),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(6),
+                parent_id: Some(id(2).into()),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 12.,
+                    pose: RotationPose {
+                        origin: PreciseVec2::new(0.4, 0.5),
+                        angle: 7.,
+                        scale: 1.2,
                         ..Default::default()
                     },
-                )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(6),
-                        parent_id: Some(id(2).into()),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 12.,
-                            pose: RotationPose {
-                                origin: PreciseVec2::new(0.4, 0.5),
-                                angle: 7.,
-                                scale: 1.2,
-                                ..Default::default()
-                            },
-                        }),
+                }),
+                ..Default::default()
+            },
+        )?;
+        for (n, parent) in [(3, 2), (5, 4), (7, 6)] {
+            crate::support::insert_fixture_mesh(
+                e,
+                Mesh {
+                    id: id(n),
+                    parent_id: zipzi_core::SpaceParentId::transform(id(parent)),
+                    vertex_ids: vec![1, 2, 3],
+                    base_positions: vec![
+                        Vec2::new(0.1, 0.2),
+                        Vec2::new(0.8, 0.2),
+                        Vec2::new(0.3, 0.9),
+                    ],
+                    uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+                    triangles: vec![[1, 2, 3]],
+                    ..Default::default()
+                },
+            )?;
+        }
+        e.create_parameter(Parameter {
+            id: id(10),
+            ..Default::default()
+        })?;
+        e.create_parameter(Parameter {
+            id: id(11),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(12),
+                    parameter_id: id(11),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.create_binding(MeshBinding {
+            id: id(13),
+            mesh_id: id(3),
+            axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
+            columns: [-1., 1.]
+                .iter()
+                .map(|&v| {
+                    (
+                        vec![
+                            Vec2::new(0.1 + v * 0.1, 0.2),
+                            Vec2::new(0.8, 0.2),
+                            Vec2::new(0.3, 0.9),
+                        ],
+                        Default::default(),
+                        None,
+                    )
+                })
+                .collect(),
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(14),
+            axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(4).into(),
+                keyforms: [-1., 1.]
+                    .iter()
+                    .map(|&v| WarpKeyform {
+                        keys: vec![v],
+                        positions: child
+                            .points
+                            .iter()
+                            .map(|p| Vec2::new(p.x + v * 0.05, p.y))
+                            .collect(),
+                        bezier: child.bezier.clone(),
                         ..Default::default()
-                    },
-                )?;
-                for (n, parent) in [(3, 2), (5, 4), (7, 6)] {
-                    e.create_mesh({
-                        let mut value = Mesh {
-                            id: id(n),
-                            parent_id: zipzi_core::SpaceParentId::transform(id(parent)),
-                            vertex_ids: vec![1, 2, 3],
-                            base_positions: vec![
-                                Vec2::new(0.1, 0.2),
-                                Vec2::new(0.8, 0.2),
-                                Vec2::new(0.3, 0.9),
-                            ],
-                            uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
-                            triangles: vec![[1, 2, 3]],
+                    })
+                    .collect(),
+            },
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(16),
+            axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: id(6).into(),
+                keyforms: [-1., 1.]
+                    .iter()
+                    .map(|&v| RotationKeyform {
+                        keys: vec![v],
+                        rotation: RotationPose {
+                            origin: PreciseVec2::new(0.4 + f64::from(v) * 0.1, 0.5),
+                            angle: 7. + v * 30.,
+                            scale: 1.2 + v * 0.1,
                             ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(10),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(11),
-                        kind: ParameterKind::BlendShape,
-                        minimum: 0.,
-                        maximum: 1.,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(12),
-                            parameter_id: id(11),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
                         },
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })?;
+        for (target, kind, keyforms) in [
+            (
+                3,
+                BlendShapeTargetKind::Mesh,
+                DeltaKeyforms::Mesh(vec![
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::default(); 3],
+                        ..Default::default()
+                    },
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::new(0.02, -0.01); 3],
+                        ..Default::default()
+                    },
+                ]),
+            ),
+            (
+                4,
+                BlendShapeTargetKind::Warp,
+                DeltaKeyforms::Warp(vec![
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::default(); 9],
+                        ..Default::default()
+                    },
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::new(0.01, 0.02); 9],
+                        ..Default::default()
+                    },
+                ]),
+            ),
+            (
+                6,
+                BlendShapeTargetKind::Rotation,
+                DeltaKeyforms::Rotation(vec![
+                    DeltaRotationKeyform::default(),
+                    DeltaRotationKeyform {
+                        origin: Some(Vec2::new(0.01, 0.02)),
+                        angle: Some(4.),
+                        scale: Some(0.1),
+                        ..Default::default()
+                    },
+                ]),
+            ),
+        ] {
+            {
+                let binding = BlendShapeBinding {
+                    constraint_mix: Default::default(),
+                    id: id(20 + target),
+                    target_id: id(target),
+                    target_kind: kind,
+                    key_table_id: id(12),
+                    constraint_ids: vec![],
+                    keyforms,
+                };
+                e.edit_blend_shape(
+                    zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                        id: binding.id.clone(),
+                        target_id: binding.target_id.clone(),
+                        target_kind: binding.target_kind,
+                        key_table_id: binding.key_table_id.clone(),
                     },
                     Default::default(),
                     &Default::default(),
-                )
-                .map(|_| ())?;
-                e.create_binding(MeshBinding {
-                    id: id(13),
-                    mesh_id: id(3),
-                    axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-                    keyforms: [-1., 1.]
-                        .iter()
-                        .map(|&v| MeshKeyform {
-                            keys: vec![v],
-                            positions: vec![
-                                Vec2::new(0.1 + v * 0.1, 0.2),
-                                Vec2::new(0.8, 0.2),
-                                Vec2::new(0.3, 0.9),
-                            ],
-                            ..Default::default()
-                        })
-                        .collect(),
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(14),
-                    axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-                    track: SceneTrack::Warp {
-                        target_id: id(4).into(),
-                        keyforms: [-1., 1.]
-                            .iter()
-                            .map(|&v| WarpKeyform {
-                                keys: vec![v],
-                                positions: child
-                                    .points
-                                    .iter()
-                                    .map(|p| Vec2::new(p.x + v * 0.05, p.y))
-                                    .collect(),
-                                bezier: child.bezier.clone(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(16),
-                    axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-                    track: SceneTrack::Rotation {
-                        target_id: id(6).into(),
-                        keyforms: [-1., 1.]
-                            .iter()
-                            .map(|&v| RotationKeyform {
-                                keys: vec![v],
-                                rotation: RotationPose {
-                                    origin: PreciseVec2::new(0.4 + f64::from(v) * 0.1, 0.5),
-                                    angle: 7. + v * 30.,
-                                    scale: 1.2 + v * 0.1,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })?;
-                for (target, kind, keyforms) in [
-                    (
-                        3,
-                        BlendShapeTargetKind::Mesh,
-                        DeltaKeyforms::Mesh(vec![
-                            DeltaMeshKeyform {
-                                positions: vec![Vec2::default(); 3],
-                                ..Default::default()
-                            },
-                            DeltaMeshKeyform {
-                                positions: vec![Vec2::new(0.02, -0.01); 3],
-                                ..Default::default()
-                            },
-                        ]),
-                    ),
-                    (
-                        4,
-                        BlendShapeTargetKind::Warp,
-                        DeltaKeyforms::Warp(vec![
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::default(); 9],
-                                ..Default::default()
-                            },
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::new(0.01, 0.02); 9],
-                                ..Default::default()
-                            },
-                        ]),
-                    ),
-                    (
-                        6,
-                        BlendShapeTargetKind::Rotation,
-                        DeltaKeyforms::Rotation(vec![
-                            DeltaRotationKeyform::default(),
-                            DeltaRotationKeyform {
-                                origin: Some(Vec2::new(0.01, 0.02)),
-                                angle: Some(4.),
-                                scale: Some(0.1),
-                                ..Default::default()
-                            },
-                        ]),
-                    ),
-                ] {
-                    {
-                        let binding = BlendShapeBinding {
-                            id: id(20 + target),
-                            target_id: id(target),
-                            target_kind: kind,
-                            key_table_id: id(12),
-                            constraint_ids: vec![],
-                            keyforms,
-                        };
-                        e.edit_blend_shape(
-                            zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                                id: binding.id.clone(),
-                                target_id: binding.target_id.clone(),
-                                target_kind: binding.target_kind,
-                                key_table_id: binding.key_table_id.clone(),
-                            },
-                            Default::default(),
-                            &Default::default(),
-                        )?;
-                        e.replace_blend_binding(binding)
-                    }?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Warp preservation fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                )?;
+                e.replace_blend_binding(binding)
+            }?;
+        }
+        Ok(())
+    })
     .unwrap();
     s
 }
@@ -275,68 +259,60 @@ fn positions(doc: &zipzi_core::state::DocumentState, x: f32, b: f32) -> Vec<Vec<
 
 fn rotation_fixture(parent: u8) -> AuthoringSession {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                if (1..=2).contains(&parent) {
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
-                            id: id(30),
-                            data: if parent == 1 {
-                                TransformData::Warp(WarpTransform {
-                                    rows: 1,
-                                    columns: 1,
-                                    quad: true,
-                                    bezier: None,
-                                    points: vec![
-                                        Vec2::new(10., 20.),
-                                        Vec2::new(210., 20.),
-                                        Vec2::new(10., 320.),
-                                        Vec2::new(210., 320.),
-                                    ],
-                                })
-                            } else {
-                                TransformData::Rotation(RotationTransform {
-                                    base_angle: -12.,
-                                    pose: RotationPose {
-                                        scale: 1.5,
-                                        reflect_x: true,
-                                        ..Default::default()
-                                    },
-                                })
+    s.edit("Rotation preservation fixture", |e| {
+        if (1..=2).contains(&parent) {
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: id(30),
+                    data: if parent == 1 {
+                        TransformData::Warp(WarpTransform {
+                            rows: 1,
+                            columns: 1,
+                            quad: true,
+                            bezier: None,
+                            points: vec![
+                                Vec2::new(10., 20.),
+                                Vec2::new(210., 20.),
+                                Vec2::new(10., 320.),
+                                Vec2::new(210., 320.),
+                            ],
+                        })
+                    } else {
+                        TransformData::Rotation(RotationTransform {
+                            base_angle: -12.,
+                            pose: RotationPose {
+                                scale: 1.5,
+                                reflect_x: true,
+                                ..Default::default()
                             },
-                            ..Default::default()
-                        },
-                    )?;
-                }
-                let mut root = e
-                    .read_document()
-                    .unwrap()
-                    .transform(&id(2))
-                    .unwrap()
-                    .clone();
-                root.data = TransformData::Rotation(RotationTransform {
-                    base_angle: 13.,
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(0.2, 0.4),
-                        angle: 23.,
-                        scale: 1.2,
-                        reflect_x: parent == 3,
-                        ..Default::default()
+                        })
                     },
-                });
-                root.original_shape = None;
-                root.warp_authoring = None;
-                root.parent_id = (1..=2).contains(&parent).then(|| id(30).into());
-                e.replace_transform(root)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rotation preservation fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    ..Default::default()
+                },
+            )?;
+        }
+        let mut root = e
+            .read_document()
+            .unwrap()
+            .transform(&id(2))
+            .unwrap()
+            .clone();
+        root.data = TransformData::Rotation(RotationTransform {
+            base_angle: 13.,
+            pose: RotationPose {
+                origin: PreciseVec2::new(0.2, 0.4),
+                angle: 23.,
+                scale: 1.2,
+                reflect_x: parent == 3,
+                ..Default::default()
+            },
+        });
+        root.original_shape = None;
+        root.warp_authoring = None;
+        root.parent_id = (1..=2).contains(&parent).then(|| id(30).into());
+        e.replace_transform(root)
+    })
     .unwrap();
     s
 }
@@ -438,31 +414,23 @@ fn rotation_keep_children_rejects_driven_roots_locked_children_and_singular_maps
     for case in 0..3 {
         let mut s = rotation_fixture(0);
         if case == 0 {
-            {
-                let mut draft = s.begin_draft();
-                draft
-                    .batch(draft.source(), |e| {
-                        e.create_scene_binding(SceneBinding {
-                            id: id(31),
-                            axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-                            track: SceneTrack::Rotation {
-                                target_id: id(2).into(),
-                                keyforms: [-1., 1.]
-                                    .into_iter()
-                                    .map(|v| RotationKeyform {
-                                        keys: vec![v],
-                                        rotation: RotationPose::default(),
-                                        ..Default::default()
-                                    })
-                                    .collect(),
-                            },
-                        })
-                    })
-                    .and_then(|value| {
-                        let prepared = draft.prepare("Driven root")?;
-                        s.publish(prepared).map(|receipt| (value, receipt))
-                    })
-            }
+            s.edit("Driven root", |e| {
+                e.create_scene_binding(SceneBinding {
+                    id: id(31),
+                    axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
+                    track: SceneTrack::Rotation {
+                        target_id: id(2).into(),
+                        keyforms: [-1., 1.]
+                            .into_iter()
+                            .map(|v| RotationKeyform {
+                                keys: vec![v],
+                                rotation: RotationPose::default(),
+                                ..Default::default()
+                            })
+                            .collect(),
+                    },
+                })
+            })
             .unwrap();
         } else if case == 1 {
             lock(&mut s, &id(3));
@@ -576,31 +544,23 @@ fn keep_children_refuses_nonlinear_singular_driven_locked_and_stale_plans_atomic
                     .unwrap()
                     .points
                     .clone();
-                {
-                    let mut draft = s.begin_draft();
-                    draft
-                        .batch(draft.source(), |e| {
-                            e.create_scene_binding(SceneBinding {
-                                id: id(40),
-                                axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
-                                track: SceneTrack::Warp {
-                                    target_id: id(2).into(),
-                                    keyforms: [-1., 1.]
-                                        .iter()
-                                        .map(|&v| WarpKeyform {
-                                            keys: vec![v],
-                                            positions: points.clone(),
-                                            ..Default::default()
-                                        })
-                                        .collect(),
-                                },
-                            })
-                        })
-                        .and_then(|value| {
-                            let prepared = draft.prepare("Drive parent")?;
-                            s.publish(prepared).map(|receipt| (value, receipt))
-                        })
-                }
+                s.edit("Drive parent", |e| {
+                    e.create_scene_binding(SceneBinding {
+                        id: id(40),
+                        axes: vec![BindingAxis::new(id(10), vec![-1., 1.])],
+                        track: SceneTrack::Warp {
+                            target_id: id(2).into(),
+                            keyforms: [-1., 1.]
+                                .iter()
+                                .map(|&v| WarpKeyform {
+                                    keys: vec![v],
+                                    positions: points.clone(),
+                                    ..Default::default()
+                                })
+                                .collect(),
+                        },
+                    })
+                })
                 .unwrap();
             }
             "locked" => lock(&mut s, &id(14)),
@@ -638,17 +598,9 @@ fn keep_children_refuses_nonlinear_singular_driven_locked_and_stale_plans_atomic
         )
     })
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.rename(zipzi_sdk::NameTarget::Mesh(&id(3)), ("new").into())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("New version")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("New version", |e| {
+        e.rename(zipzi_sdk::NameTarget::Mesh(&id(3)), ("new").into())
+    })
     .unwrap();
     assert_eq!(s.publish(plan.1).unwrap_err().code.as_str(), "STALE_SOURCE");
 }
@@ -684,16 +636,8 @@ fn reflected_affine_maps_preserve_both_native_interpolators() {
         let mut s = fixture();
         let mut transform = s.snapshot().document().transform(&id(2)).unwrap().clone();
         transform.warp_mut().unwrap().quad = quad;
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_transform(transform))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Interpolator")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Interpolator", |e| e.replace_transform(transform))
+            .unwrap();
         let before = s.snapshot().document().clone();
         let mut warp = next(&s);
         for p in &mut warp.points {
@@ -750,16 +694,8 @@ fn canvas_sized_warp_keeps_children_during_move_rotation_and_scale() {
                     }),
                     ..Default::default()
                 });
-                {
-                    let mut draft = s.begin_draft();
-                    draft
-                        .batch(draft.source(), |e| e.replace_transform(transform))
-                        .and_then(|value| {
-                            let prepared = draft.prepare("Canvas-sized Warp")?;
-                            s.publish(prepared).map(|receipt| (value, receipt))
-                        })
-                }
-                .unwrap();
+                s.edit("Canvas-sized Warp", |e| e.replace_transform(transform))
+                    .unwrap();
                 let before = s.snapshot().document().clone();
                 let history = s.history_state();
                 let mut warp = before.transform(&id(2)).unwrap().warp().unwrap().clone();

@@ -96,18 +96,20 @@ impl Document {
             ObjectKind::Mesh => {
                 if !model
                     .mesh(&source.id)
-                    .is_some_and(|mesh| mesh.skinning.is_none())
+                    .is_some_and(|mesh| mesh.skinning.is_none() && !mesh.has_frame_positions())
                 {
                     return false;
                 }
                 !rig.members().any(|member| {
                     member.mesh_id() == Some(source.id.as_str())
-                        && (member.has_frame_positions()
-                            || zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(&*model, member))
+                        && zipzi_core::evaluation::EvaluationModel::member_has_animated_positions(
+                            &*model, member,
+                        )
                 })
             }
             ObjectKind::Deformer => model.transform(&source.id).is_some_and(|t| {
                 t.warp().is_some()
+                    && t.warp_skinning.is_none()
                     && rig
                         .bone_parts
                         .values()
@@ -357,15 +359,11 @@ impl Document {
                         .bone
                         .parent_id
                         .as_ref()
-                        .filter(|_| part.id == current.part_id.as_str())
                         .map(|id| ObjectRef::new(ObjectKind::Bone, id));
                     (part.id.as_str(), parent)
                 }
                 (Some(bone), _) if bone.kind == ObjectKind::Bone => {
-                    let target = model
-                        .bone_record(&bone.id)
-                        .ok_or_else(|| anyhow!("Missing bone"))?;
-                    (target.part_id.as_str(), Some(bone.clone()))
+                    (current.part_id.as_str(), Some(bone.clone()))
                 }
                 (None, PaletteProjection::Skeleton | PaletteProjection::Deformation) => {
                     (current.part_id.as_str(), None)

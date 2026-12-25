@@ -164,7 +164,7 @@ impl DocumentEffect {
                 | Root::MissingAttachments
                 | Root::Model3Settings
                 | Root::PackageAttachments => effect.insert(Change::Structure, None),
-                Root::MotionGroups | Root::MotionRoots | Root::Pose | Root::Physics => {
+                Root::Functions | Root::MotionGroups | Root::MotionRoots | Root::Pose | Root::Physics => {
                     effect.insert(Change::MotionChannels, None);
                 }
                 Root::EditorState => unreachable!("editor state is classified from its typed diff"),

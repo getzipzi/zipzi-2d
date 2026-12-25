@@ -1,4 +1,4 @@
-use super::{ExpressionEntry, MotionClip};
+use super::{ExpressionEntry, MotionClipView};
 use crate::Status;
 use serde::{ser::SerializeMap, Serialize, Serializer};
 use serde_json::Value;
@@ -14,7 +14,7 @@ pub struct ExpressionAsset {
     pub fade_in: Option<f32>,
     pub fade_out: Option<f32>,
     pub entries: Vec<ExpressionEntry>,
-    pub source_scene: Option<Arc<MotionClip>>,
+    pub source_scene: Option<Arc<MotionClipView>>,
     pub extensions: BTreeMap<String, Value>,
     pub opaque_source_ids: Option<BTreeMap<String, String>>,
     pub opaque_source_content_hash: Option<String>,
@@ -23,11 +23,11 @@ pub struct ExpressionAsset {
 impl ExpressionAsset {
     pub(crate) const SOURCE_SCENE_KEY: &'static str = "ZipziSourceScene";
 
-    pub fn source_scene(&self) -> Option<&MotionClip> {
+    pub fn source_scene(&self) -> Option<&MotionClipView> {
         self.source_scene.as_deref()
     }
 
-    pub fn source_scene_mut(&mut self) -> Option<&mut MotionClip> {
+    pub fn source_scene_mut(&mut self) -> Option<&mut MotionClipView> {
         self.source_scene.as_mut().map(Arc::make_mut)
     }
 
@@ -58,22 +58,27 @@ impl ExpressionAsset {
     /// Read the public authoring payload, including its optional embedded scene.
     pub fn from_authoring_payload(payload: ExpressionPayload) -> Result<Self, Status> {
         Self::decode_payload(payload, |id, value| {
-            serde_json::from_value(value)
-                .map_err(|_| Status::error("INVALID_EXPRESSION_SOURCE_SCENE", id))
+            let clip=serde_json::from_value(value)
+                .map_err(|_| Status::error("INVALID_EXPRESSION_SOURCE_SCENE", id))?;
+            crate::state::project_motion(clip)
         })
     }
 
     /// Promote the reserved member to a typed scene using the file version's decoder.
     pub fn decode_payload(
         mut payload: ExpressionPayload,
-        decode_scene: impl FnOnce(&str, Value) -> Result<MotionClip, Status>,
+        decode_scene: impl FnOnce(&str, Value) -> Result<MotionClipView, Status>,
     ) -> Result<Self, Status> {
         let source_scene = payload
             .extensions
             .remove(Self::SOURCE_SCENE_KEY)
             .map(|value| decode_scene(&payload.id, value).map(Arc::new))
             .transpose()?;
-        Ok(Self {
+        Ok(Self::from_parts(payload, source_scene))
+    }
+
+    pub fn from_parts(payload: ExpressionPayload, source_scene: Option<Arc<MotionClipView>>) -> Self {
+        Self {
             id: payload.id,
             name: payload.name,
             file_type: payload.file_type,
@@ -84,13 +89,13 @@ impl ExpressionAsset {
             extensions: payload.extensions,
             opaque_source_ids: payload.opaque_source_ids,
             opaque_source_content_hash: payload.opaque_source_content_hash,
-        })
+        }
     }
 
     /// Encode the scene at the file boundary using the current native track layout.
     pub fn encode_payload(
         &self,
-        encode_scene: impl FnOnce(&MotionClip) -> Result<Value, Status>,
+        encode_scene: impl FnOnce(&MotionClipView) -> Result<Value, Status>,
     ) -> Result<ExpressionPayload, Status> {
         let mut extensions = self.extensions.clone();
         if let Some(scene) = self.source_scene() {
@@ -159,7 +164,7 @@ impl ExpressionAsset {
 
 struct PayloadExtensions<'a> {
     fields: &'a BTreeMap<String, Value>,
-    scene: Option<&'a MotionClip>,
+    scene: Option<&'a MotionClipView>,
 }
 
 impl Serialize for PayloadExtensions<'_> {
@@ -171,7 +176,7 @@ impl Serialize for PayloadExtensions<'_> {
             }
         }
         if let Some(scene) = self.scene {
-            fields.serialize_entry(ExpressionAsset::SOURCE_SCENE_KEY, scene)?;
+            fields.serialize_entry(ExpressionAsset::SOURCE_SCENE_KEY, &crate::state::authoring_motion(scene))?;
         }
         fields.end()
     }

@@ -72,17 +72,31 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.OperationEvents](values-operations.md#zipzi-values-operationevents)
 - [zipzi.values.OperationReleaseClient](values-operations.md#zipzi-values-operationreleaseclient)
 - [zipzi.values.OperationRequestStatus](values-operations.md#zipzi-values-operationrequeststatus)
-- [zipzi.values.OperationEditorMeshGenerate](values-operations.md#zipzi-values-operationeditormeshgenerate)
 - [zipzi.values.OperationEditorMeshGenerateJob](values-operations.md#zipzi-values-operationeditormeshgeneratejob)
 - [zipzi.values.OperationOpenProjects](values-operations.md#zipzi-values-operationopenprojects)
 - [zipzi.values.OperationShowWindow](values-operations.md#zipzi-values-operationshowwindow)
+- [zipzi.values.OperationSaveUpgradeCopy](values-operations.md#zipzi-values-operationsaveupgradecopy)
 - [zipzi.values.ProjectFingerprint](values-operations.md#zipzi-values-projectfingerprint)
 - [zipzi.values.Query](values-operations.md#zipzi-values-query)
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
 - [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries)
+- [zipzi.values.QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog)
+- [zipzi.values.QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition)
+- [zipzi.values.QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances)
+- [zipzi.values.QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance)
+- [zipzi.values.QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations)
+- [zipzi.values.QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall)
+- [zipzi.values.QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections)
+- [zipzi.values.QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan)
+- [zipzi.values.QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples)
+- [zipzi.values.QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols)
+- [zipzi.values.QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders)
+- [zipzi.values.QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties)
+- [zipzi.values.QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources)
 - [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries)
 - [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks)
+- [zipzi.values.QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata)
 - [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
 - [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource)
@@ -300,7 +314,6 @@ Destination package format accepted by `Session.export`.
 | Member | Value | Description |
 | --- | --- | --- |
 | `RUNTIME` | `'runtime'` | Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures). |
-| `CUBISM` | `'cubism'` | Live2D Cubism authoring files (`.cmo3` / `.can3`). |
 | `SPINE` | `'spine'` | Spine 4.3 output directory with `skeleton.json`, atlas and texture images. |
 
 <a id="zipzi-values-exportpreflightissue"></a>
@@ -388,7 +401,6 @@ Source file format accepted by `Session.import_project`.
 | --- | --- | --- |
 | `MODEL3` | `'model3'` | Live2D Cubism runtime `.model3.json` package. |
 | `PSD` | `'psd'` | Layered Adobe Photoshop `.psd` artwork with clipped layer textures. |
-| `CUBISM` | `'cubism'` | Live2D Cubism `.cmo3` / `.can3` authoring project. |
 | `PSD_EDITABLE_MASKS` | `'psd_editable_masks'` | PSD artwork with editable bitmap-mask meshes and original layer pixels. |
 | `SPINE` | `'spine'` | Spine JSON or binary skeleton, preserving imported slots. |
 | `SPINE_MERGE_SINGLE_MESH_SLOTS` | `'spine_merge_single_mesh_slots'` | Spine data with losslessly mergeable single-mesh slots folded into bone children. |
@@ -403,7 +415,7 @@ class Operation(Value)
 
 Operation variants; inspect subclasses for constructors.
 
-Variants: [OperationSample](values-operations.md#zipzi-values-operationsample), [OperationObserve](values-operations.md#zipzi-values-operationobserve), [OperationPlanRender](values-operations.md#zipzi-values-operationplanrender), [OperationPreviewRender](values-operations.md#zipzi-values-operationpreviewrender), [OperationRenderAnimation](values-operations.md#zipzi-values-operationrenderanimation), [OperationPreflightExport](values-operations.md#zipzi-values-operationpreflightexport), [OperationExport](values-operations.md#zipzi-values-operationexport), [OperationCreateBlob](values-operations.md#zipzi-values-operationcreateblob), [OperationAppendBlobBinary](values-operations.md#zipzi-values-operationappendblobbinary), [OperationSealBlob](values-operations.md#zipzi-values-operationsealblob), [OperationReadBlobBinary](values-operations.md#zipzi-values-operationreadblobbinary), [OperationReleaseBlob](values-operations.md#zipzi-values-operationreleaseblob), [OperationReplaceImageBlob](values-operations.md#zipzi-values-operationreplaceimageblob), [OperationReadImageBlob](values-operations.md#zipzi-values-operationreadimageblob), [OperationReadJobBlob](values-operations.md#zipzi-values-operationreadjobblob), [OperationEditorContext](values-operations.md#zipzi-values-operationeditorcontext), [OperationRuntimeCapabilities](values-operations.md#zipzi-values-operationruntimecapabilities), [OperationRuntimeLimits](values-operations.md#zipzi-values-operationruntimelimits), [OperationListSessions](values-operations.md#zipzi-values-operationlistsessions), [OperationCreateSession](values-operations.md#zipzi-values-operationcreatesession), [OperationAttachSession](values-operations.md#zipzi-values-operationattachsession), [OperationDetachSession](values-operations.md#zipzi-values-operationdetachsession), [OperationSessionInfo](values-operations.md#zipzi-values-operationsessioninfo), [OperationCloseSession](values-operations.md#zipzi-values-operationclosesession), [OperationBeginDraft](values-operations.md#zipzi-values-operationbegindraft), [OperationBatch](values-operations.md#zipzi-values-operationbatch), [OperationPreview](values-operations.md#zipzi-values-operationpreview), [OperationBatchJob](values-operations.md#zipzi-values-operationbatchjob), [OperationPublish](values-operations.md#zipzi-values-operationpublish), [OperationPublishJob](values-operations.md#zipzi-values-operationpublishjob), [OperationCancelDraft](values-operations.md#zipzi-values-operationcanceldraft), [OperationQuery](values-operations.md#zipzi-values-operationquery), [OperationUndo](values-operations.md#zipzi-values-operationundo), [OperationRedo](values-operations.md#zipzi-values-operationredo), [OperationOpen](values-operations.md#zipzi-values-operationopen), [OperationImport](values-operations.md#zipzi-values-operationimport), [OperationSave](values-operations.md#zipzi-values-operationsave), [OperationSaveAs](values-operations.md#zipzi-values-operationsaveas), [OperationJob](values-operations.md#zipzi-values-operationjob), [OperationCancelJob](values-operations.md#zipzi-values-operationcanceljob), [OperationReleaseJob](values-operations.md#zipzi-values-operationreleasejob), [OperationSubscribe](values-operations.md#zipzi-values-operationsubscribe), [OperationEvents](values-operations.md#zipzi-values-operationevents), [OperationReleaseClient](values-operations.md#zipzi-values-operationreleaseclient), [OperationRequestStatus](values-operations.md#zipzi-values-operationrequeststatus), [OperationEditorMeshGenerate](values-operations.md#zipzi-values-operationeditormeshgenerate), [OperationEditorMeshGenerateJob](values-operations.md#zipzi-values-operationeditormeshgeneratejob), [OperationOpenProjects](values-operations.md#zipzi-values-operationopenprojects), [OperationShowWindow](values-operations.md#zipzi-values-operationshowwindow)
+Variants: [OperationSample](values-operations.md#zipzi-values-operationsample), [OperationObserve](values-operations.md#zipzi-values-operationobserve), [OperationPlanRender](values-operations.md#zipzi-values-operationplanrender), [OperationPreviewRender](values-operations.md#zipzi-values-operationpreviewrender), [OperationRenderAnimation](values-operations.md#zipzi-values-operationrenderanimation), [OperationPreflightExport](values-operations.md#zipzi-values-operationpreflightexport), [OperationExport](values-operations.md#zipzi-values-operationexport), [OperationCreateBlob](values-operations.md#zipzi-values-operationcreateblob), [OperationAppendBlobBinary](values-operations.md#zipzi-values-operationappendblobbinary), [OperationSealBlob](values-operations.md#zipzi-values-operationsealblob), [OperationReadBlobBinary](values-operations.md#zipzi-values-operationreadblobbinary), [OperationReleaseBlob](values-operations.md#zipzi-values-operationreleaseblob), [OperationReplaceImageBlob](values-operations.md#zipzi-values-operationreplaceimageblob), [OperationReadImageBlob](values-operations.md#zipzi-values-operationreadimageblob), [OperationReadJobBlob](values-operations.md#zipzi-values-operationreadjobblob), [OperationEditorContext](values-operations.md#zipzi-values-operationeditorcontext), [OperationRuntimeCapabilities](values-operations.md#zipzi-values-operationruntimecapabilities), [OperationRuntimeLimits](values-operations.md#zipzi-values-operationruntimelimits), [OperationListSessions](values-operations.md#zipzi-values-operationlistsessions), [OperationCreateSession](values-operations.md#zipzi-values-operationcreatesession), [OperationAttachSession](values-operations.md#zipzi-values-operationattachsession), [OperationDetachSession](values-operations.md#zipzi-values-operationdetachsession), [OperationSessionInfo](values-operations.md#zipzi-values-operationsessioninfo), [OperationCloseSession](values-operations.md#zipzi-values-operationclosesession), [OperationBeginDraft](values-operations.md#zipzi-values-operationbegindraft), [OperationBatch](values-operations.md#zipzi-values-operationbatch), [OperationPreview](values-operations.md#zipzi-values-operationpreview), [OperationBatchJob](values-operations.md#zipzi-values-operationbatchjob), [OperationPublish](values-operations.md#zipzi-values-operationpublish), [OperationPublishJob](values-operations.md#zipzi-values-operationpublishjob), [OperationCancelDraft](values-operations.md#zipzi-values-operationcanceldraft), [OperationQuery](values-operations.md#zipzi-values-operationquery), [OperationUndo](values-operations.md#zipzi-values-operationundo), [OperationRedo](values-operations.md#zipzi-values-operationredo), [OperationOpen](values-operations.md#zipzi-values-operationopen), [OperationImport](values-operations.md#zipzi-values-operationimport), [OperationSave](values-operations.md#zipzi-values-operationsave), [OperationSaveAs](values-operations.md#zipzi-values-operationsaveas), [OperationJob](values-operations.md#zipzi-values-operationjob), [OperationCancelJob](values-operations.md#zipzi-values-operationcanceljob), [OperationReleaseJob](values-operations.md#zipzi-values-operationreleasejob), [OperationSubscribe](values-operations.md#zipzi-values-operationsubscribe), [OperationEvents](values-operations.md#zipzi-values-operationevents), [OperationReleaseClient](values-operations.md#zipzi-values-operationreleaseclient), [OperationRequestStatus](values-operations.md#zipzi-values-operationrequeststatus), [OperationEditorMeshGenerateJob](values-operations.md#zipzi-values-operationeditormeshgeneratejob), [OperationOpenProjects](values-operations.md#zipzi-values-operationopenprojects), [OperationShowWindow](values-operations.md#zipzi-values-operationshowwindow), [OperationSaveUpgradeCopy](values-operations.md#zipzi-values-operationsaveupgradecopy)
 
 <a id="zipzi-values-operationsample"></a>
 
@@ -515,6 +527,7 @@ Diagnose a frozen source without publishing files.
 | --- | --- | --- | --- |
 | `source` | `common.QuerySource` | Required |  |
 | `format` | `ExportFormat` | Required |  |
+| `bake` | `bool` | `false` | Bake unsupported animation and rig features for Spine export. |
 
 Related: [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -533,7 +546,7 @@ Export variant of Operation.
 | `source` | `common.QuerySource` | Required |  |
 | `path` | `str` | Required |  |
 | `format` | `ExportFormat` | Required |  |
-| `allow_loss` | `bool` | `false` |  |
+| `bake` | `bool` | `false` | Bake unsupported animation and rig features for Spine export. |
 
 Related: [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
@@ -1152,22 +1165,6 @@ RequestStatus variant of Operation.
 
 Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
 
-<a id="zipzi-values-operationeditormeshgenerate"></a>
-
-## zipzi.values.OperationEditorMeshGenerate
-
-```python
-class OperationEditorMeshGenerate(Operation)
-```
-
-EditorMeshGenerate variant of Operation.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `input` | `object` | Required |  |
-
-Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
-
 <a id="zipzi-values-operationeditormeshgeneratejob"></a>
 
 ## zipzi.values.OperationEditorMeshGenerateJob
@@ -1216,6 +1213,23 @@ ShowWindow variant of Operation.
 
 Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
 
+<a id="zipzi-values-operationsaveupgradecopy"></a>
+
+## zipzi.values.OperationSaveUpgradeCopy
+
+```python
+class OperationSaveUpgradeCopy(Operation)
+```
+
+Save a staged Function project at a new path without modifying the original.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `expected` | `common.Version` | Required |  |
+| `path` | `str` | Required |  |
+
+Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.Version](values-common.md#zipzi-values-version)
+
 <a id="zipzi-values-projectfingerprint"></a>
 
 ## zipzi.values.ProjectFingerprint
@@ -1241,7 +1255,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryFunctionCatalog](values-operations.md#zipzi-values-queryfunctioncatalog), [QueryFunctionDefinition](values-operations.md#zipzi-values-queryfunctiondefinition), [QueryFunctionInstances](values-operations.md#zipzi-values-queryfunctioninstances), [QueryFunctionInstance](values-operations.md#zipzi-values-queryfunctioninstance), [QueryFunctionLocations](values-operations.md#zipzi-values-queryfunctionlocations), [QueryFunctionCall](values-operations.md#zipzi-values-queryfunctioncall), [QueryFunctionConnections](values-operations.md#zipzi-values-queryfunctionconnections), [QueryFunctionSourcePlan](values-operations.md#zipzi-values-queryfunctionsourceplan), [QueryFunctionSamples](values-operations.md#zipzi-values-queryfunctionsamples), [QueryFunctionControls](values-operations.md#zipzi-values-queryfunctioncontrols), [QueryFunctionTableReaders](values-operations.md#zipzi-values-queryfunctiontablereaders), [QueryFunctionProperties](values-operations.md#zipzi-values-queryfunctionproperties), [QueryFunctionSources](values-operations.md#zipzi-values-queryfunctionsources), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionTrackData](values-operations.md#zipzi-values-querymotiontrackdata), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1282,6 +1296,8 @@ class QueryMeshSummaries(Query)
 Page mesh metadata in document order without serializing geometry or skinning.
 Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
 and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+Includes sequence_frame_count (zero for static meshes)
+and timeline_source (linked source mesh ID, null for an independent timeline).
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -1289,6 +1305,242 @@ and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
 | `limit` | `int` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctioncatalog"></a>
+
+## zipzi.values.QueryFunctionCatalog
+
+```python
+class QueryFunctionCatalog(Query)
+```
+
+Page callable definitions in stable ID order. Each entry includes its
+name, definition ID, direct instance count and reusability. Limit 1–256.
+
+Page definitions, then query locations at the same source. [Workflow](../functions.md)
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctiondefinition"></a>
+
+## zipzi.values.QueryFunctionDefinition
+
+```python
+class QueryFunctionDefinition(Query)
+```
+
+Read a definition, ports, labels, session requirements and application presets.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctioninstances"></a>
+
+## zipzi.values.QueryFunctionInstances
+
+```python
+class QueryFunctionInstances(Query)
+```
+
+Page direct instances of a definition in ID order. Limit 1–256.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctioninstance"></a>
+
+## zipzi.values.QueryFunctionInstance
+
+```python
+class QueryFunctionInstance(Query)
+```
+
+Read one root's definition ID, drivers, ordered applications and stage binding.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionlocations"></a>
+
+## zipzi.values.QueryFunctionLocations
+
+```python
+class QueryFunctionLocations(Query)
+```
+
+Page direct and nested occurrences in root ID and local call order. Limit 1–256.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctioncall"></a>
+
+## zipzi.values.QueryFunctionCall
+
+```python
+class QueryFunctionCall(Query)
+```
+
+Read a call, its enclosing scopes and exports. Page its readers in authoring order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `common.FunctionCallAddress` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionconnections"></a>
+
+## zipzi.values.QueryFunctionConnections
+
+```python
+class QueryFunctionConnections(Query)
+```
+
+Resolve a property and page compatible sources, mappings and rejection reasons.
+Each page accepts 1 to 32 records.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `common.PropertyAddress` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionsourceplan"></a>
+
+## zipzi.values.QueryFunctionSourcePlan
+
+```python
+class QueryFunctionSourcePlan(Query)
+```
+
+Check a property edit on a disposable candidate and list the concrete changes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `common.PropertyAddress` | Required |  |
+| `source` | `common.FunctionValue \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionsamples"></a>
+
+## zipzi.values.QueryFunctionSamples
+
+```python
+class QueryFunctionSamples(Query)
+```
+
+Sample a composite without playback or events. Supply every declared
+input in native units. An empty outputs list requests all outputs.
+Each result includes the leaf ID, call path, arguments and typed value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+| `inputs` | `Mapping[str, float]` | Required |  |
+| `outputs` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctioncontrols"></a>
+
+## zipzi.values.QueryFunctionControls
+
+```python
+class QueryFunctionControls(Query)
+```
+
+Apply the character's ordered contributions, without running physics or playback.
+Omitted inputs use their declared defaults. Read parameters, contributions and
+any explicitly requested character outputs at the resulting coordinates.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `inputs` | `Mapping[str, float]` | Required |  |
+| `outputs` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctiontablereaders"></a>
+
+## zipzi.values.QueryFunctionTableReaders
+
+```python
+class QueryFunctionTableReaders(Query)
+```
+
+Read the complete list of Character applications for a table edit.
+Omit output for a layout change. Otherwise supply a definition-local port.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding` | `str` | Required |  |
+| `output` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionproperties"></a>
+
+## zipzi.values.QueryFunctionProperties
+
+```python
+class QueryFunctionProperties(Query)
+```
+
+Page property capabilities for exactly one parameter axis or motion.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str \| None` | `null` (`None`) |  |
+| `motion` | `str \| None` | `null` (`None`) |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-queryfunctionsources"></a>
+
+## zipzi.values.QueryFunctionSources
+
+```python
+class QueryFunctionSources(Query)
+```
+
+List potential writers and their upstream inputs for an object, binding,
+group or source row. Does not sample curves or advance playback.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `object` | `str` | Required |  |
+| `channel` | `motion.Channel \| None` | `null` (`None`) | Restrict the first lookup to a scalar property, preserving upstream dependencies. |
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel), [zipzi.values.Query](values-operations.md#zipzi-values-query)
 
 <a id="zipzi-values-querymotionsummaries"></a>
 
@@ -1299,6 +1551,8 @@ class QueryMotionSummaries(Query)
 ```
 
 Page lightweight MotionSummary records in document order, optionally for one clip ID.
+
+Follow next_offset, then QueryMotionTracks. [Workflow](../guide.md)
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -1318,6 +1572,8 @@ class QueryMotionTracks(Query)
 
 Page MotionTrackSummary records of one clip in storage order, optionally filtered by kind.
 
+QueryMotionKeys reads direct keys. Inspect nested calls separately. [Workflow](../animation.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `clip` | `str` | Required |  |
@@ -1326,6 +1582,28 @@ Page MotionTrackSummary records of one clip in storage order, optionally filtere
 | `limit` | `int` | Required |  |
 
 Related: [zipzi.values.MotionTrackKind](values-motion.md#zipzi-values-motiontrackkind), [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymotiontrackdata"></a>
+
+## zipzi.values.QueryMotionTrackData
+
+```python
+class QueryMotionTrackData(Query)
+```
+
+Read complete bindings and key payloads of direct tracks in request order.
+Offset and limit count intervals for numeric tracks and keys otherwise.
+Empty tracks and single-key curves occupy one unit. Consecutive numeric
+pages repeat the boundary key. Pin the same source throughout.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `tracks` | `tuple[str, ...]` | Required |  |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 
 <a id="zipzi-values-querymotionkeys"></a>
 

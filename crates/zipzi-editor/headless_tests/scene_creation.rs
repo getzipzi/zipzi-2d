@@ -1,13 +1,13 @@
 use super::{Harness, document_fixture, setup_with_document};
 use gpui_kit::{
-    AppContext as _, MouseButton, TestAppContext,
+    MouseButton, TestAppContext,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{CommandId, Document, EditorCommand, ObjectKind, ObjectRef};
 
 pub(super) fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let index = (0..24usize)
             .find(|index| {
@@ -21,9 +21,8 @@ pub(super) fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
             window.within("popup-menu").find(index).disabled(),
             Some(true)
         );
-        window.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+        super::click_popup_item(window, index, cx);
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
@@ -74,7 +73,7 @@ fn row_creation_captures_the_existing_multi_selection(cx: &mut TestAppContext) {
         .select_objects(vec![meshes[2].clone(), meshes[0].clone()])
         .unwrap();
     let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parts-item-Mesh:{}", meshes[0].id),
             ClickOptions::new().with_button(MouseButton::Right),
@@ -82,19 +81,12 @@ fn row_creation_captures_the_existing_multi_selection(cx: &mut TestAppContext) {
         );
         window.render_frame(cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .context()
-                .selections,
+            h.document(cx).context().selections,
             [meshes[2].clone(), meshes[0].clone()]
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         // Changing selection while the menu is open must not change its sources.
         h.view.update(cx, |view, _| {
@@ -102,8 +94,7 @@ fn row_creation_captures_the_existing_multi_selection(cx: &mut TestAppContext) {
                 .execute(EditorCommand::SelectObject(meshes[1].clone()))
                 .unwrap();
         });
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let created = inspected(&h, cx);
     h.view.read_with(cx, |view, _| {
@@ -130,14 +121,11 @@ fn toolbar_creation_leaves_name_unfocused_and_rename_has_separate_history(cx: &m
         Document::new_blank().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("parts-tree-create", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("parts-tree-create", cx));
     choose(&h, "New Part", cx);
     let part = inspected(&h, cx);
     assert_eq!(part.kind, ObjectKind::Part);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -147,57 +135,44 @@ fn toolbar_creation_leaves_name_unfocused_and_rename_has_separate_history(cx: &m
         assert!(window.find("property-input-name").visible());
         window.input("Ignored", cx);
         window.press("enter", cx);
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .object_index()
-                .name(&part),
-            "Part"
-        );
+        assert_eq!(h.document(cx).object_index().name(&part), "Part");
         window.click("property-input-name", cx);
         super::properties::select_all(window, cx);
         window.input("Character", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.object_index().name(&part), "Character");
         assert_eq!(doc.history_lengths(), (2, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            window.focus(&view.focus, cx);
-            view.run_command(CommandId::Undo, window, cx);
-            assert_eq!(
-                view.editor.document().unwrap().object_index().name(&part),
-                "Part"
-            );
-            view.run_command(CommandId::Undo, window, cx);
-            assert!(
-                view.editor
-                    .document()
-                    .unwrap()
-                    .object_index()
-                    .get(&part)
-                    .is_none()
-            );
-            view.run_command(CommandId::Redo, window, cx);
-            assert!(
-                view.editor
-                    .document()
-                    .unwrap()
-                    .object_index()
-                    .get(&part)
-                    .is_some()
-            );
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        window.focus(&view.focus, cx);
+        view.run_command(CommandId::Undo, window, cx);
+        assert_eq!(
+            view.editor.document().unwrap().object_index().name(&part),
+            "Part"
+        );
+        view.run_command(CommandId::Undo, window, cx);
+        assert!(
+            view.editor
+                .document()
+                .unwrap()
+                .object_index()
+                .get(&part)
+                .is_none()
+        );
+        view.run_command(CommandId::Redo, window, cx);
+        assert!(
+            view.editor
+                .document()
+                .unwrap()
+                .object_index()
+                .get(&part)
+                .is_some()
+        );
+    });
 }
 
 #[gpui_kit::test]
@@ -207,14 +182,13 @@ fn row_creation_uses_clicked_container_instead_of_current_selection(cx: &mut Tes
         .navigate(ObjectRef::new(ObjectKind::Part, id(101)))
         .unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parts-item-Part:{}", id(102)),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let object = inspected(&h, cx);
     assert_eq!(object.kind, ObjectKind::Mesh);
@@ -226,7 +200,7 @@ fn row_creation_uses_clicked_container_instead_of_current_selection(cx: &mut Tes
         assert_eq!(doc.history_lengths(), (1, 0));
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -234,8 +208,7 @@ fn row_creation_uses_clicked_container_instead_of_current_selection(cx: &mut Tes
                 .visible()
         );
         assert!(window.find("property-input-name").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -247,27 +220,24 @@ fn filtered_creation_reveals_new_item_and_ancestors_without_clearing_conditions(
         .navigate(ObjectRef::new(ObjectKind::Part, id(103)))
         .unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("no existing match", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-filter", cx);
         window.click("tree-kind-Mesh", cx);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.find("parts-tree-empty").visible());
         window.click("parts-tree-create", cx);
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let object = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find("parts-tree-search").value(),
@@ -293,10 +263,9 @@ fn filtered_creation_reveals_new_item_and_ancestors_without_clearing_conditions(
         assert_eq!(window.find("tree-kind-Mesh").checked(), Some(false));
         window.press("escape", cx);
         window.click(format!("parts-item-Part:{}", id(103)), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.try_find("tree-created-item").is_none());
         assert!(window.find("parts-tree-empty").visible());
         assert_eq!(
@@ -309,8 +278,7 @@ fn filtered_creation_reveals_new_item_and_ancestors_without_clearing_conditions(
                 .find(format!("parts-item-Mesh:{}", object.id))
                 .visible()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -321,16 +289,15 @@ fn menu_feedback_explains_locked_creation_without_publication(cx: &mut TestAppCo
         .unwrap();
     let history = document.history_lengths();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parts-item-Part:{}", id(103)),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let index = (0..24usize)
             .find(|index| {
@@ -341,11 +308,10 @@ fn menu_feedback_explains_locked_creation_without_publication(cx: &mut TestAppCo
             })
             .expect("locked creation reason");
 
-        window.within("popup-menu").click(index, cx);
+        super::click_popup_item(window, index, cx);
         assert!(h.view.read(cx).feedback.message.starts_with("Unlock"));
         assert!(h.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), history)
     });
@@ -358,20 +324,14 @@ fn open_creation_menu_cannot_execute_after_document_version_changes(cx: &mut Tes
         Document::new_blank().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("parts-tree-create", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("parts-tree-create", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::CreateParameter(
-                zipzi_editor_core::NewParameter::default(),
-            ));
-            view.complete_edit(result, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::CreateParameter(
+            zipzi_editor_core::ParameterDraft::default(),
+        ));
+        view.complete_edit(result, cx);
+    });
     choose(&h, "New Part", cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -393,28 +353,23 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
         Document::new_blank().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             "parts-tree-root-drop",
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(!(0..8usize).any(|index| {
             window
                 .within("popup-menu")
                 .try_find(index)
                 .is_some_and(|item| item.label().is_some_and(|label| label == "New Offscreen"))
         }));
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
     choose(&h, "New Part", cx);
     let part = inspected(&h, cx);
     use zipzi_editor_core::TreeNodeKind as K;
@@ -427,14 +382,13 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
     .into_iter()
     .enumerate()
     {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 let result = view.editor.execute(EditorCommand::Navigate(part.clone()));
                 view.complete_edit(result, cx);
             });
             window.click("parts-tree-create", cx);
-        })
-        .unwrap();
+        });
         choose(&h, label, cx);
         let created = inspected(&h, cx);
         h.view.read_with(cx, |view, _| {
@@ -456,14 +410,13 @@ fn parts_header_creates_a_part_through_new_object_and_reports_a_locked_parent(
     let parent = ObjectRef::new(ObjectKind::Part, id(101));
     document.navigate(parent.clone()).unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.try_find("parts-tree-new-part").is_none());
         let toolbar = window.find("parts-panel-toolbar").bounds();
         let button = window.find("parts-tree-create").bounds();
         assert!(button.top() >= toolbar.top() && button.bottom() <= toolbar.bottom());
         super::create_panel_object(window, "parts-tree-create", 0, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let created = inspected(&h, cx);
     assert_eq!(created.kind, ObjectKind::Part);
@@ -475,7 +428,7 @@ fn parts_header_creates_a_part_through_new_object_and_reports_a_locked_parent(
         assert_eq!(d.history_lengths(), (1, 0));
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("property-input-name", cx);
         super::properties::select_all(window, cx);
@@ -495,18 +448,16 @@ fn parts_header_creates_a_part_through_new_object_and_reports_a_locked_parent(
             v.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         super::create_panel_object(window, "parts-tree-create", 0, cx);
         h.view.read_with(cx, |v, _| {
             assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0));
             assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -528,26 +479,22 @@ fn tree_deletion_uses_captured_multi_selection_and_can_cancel_review(cx: &mut Te
     d.select_objects(objects[..2].to_vec()).unwrap();
     let h = setup_with_document(cx, d, tempfile::tempdir().unwrap());
     for cancel in [true, false] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.click_with_options(
                 format!("parts-item-Mesh:{}", objects[0].id),
                 ClickOptions::new().with_button(MouseButton::Right),
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, _, cx| {
-            h.view.update(cx, |view, _| {
-                view.editor
-                    .execute(EditorCommand::SelectObject(objects[2].clone()))
-                    .unwrap();
-            });
-        })
-        .unwrap();
+        h.update_view(cx, |view, _, _| {
+            view.editor
+                .execute(EditorCommand::SelectObject(objects[2].clone()))
+                .unwrap();
+        });
         choose(&h, "Delete Object", cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find("tree-deletion-dialog").visible());
             window.click(
@@ -558,8 +505,7 @@ fn tree_deletion_uses_captured_multi_selection_and_can_cancel_review(cx: &mut Te
                 },
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let d = view.editor.document().unwrap();
@@ -570,14 +516,11 @@ fn tree_deletion_uses_captured_multi_selection_and_can_cancel_review(cx: &mut Te
             assert_eq!(d.history_lengths(), (if cancel { 3 } else { 4 }, 0));
         });
         if cancel {
-            cx.update_window(h.window, |_, _, cx| {
-                h.view.update(cx, |view, _| {
-                    view.editor
-                        .execute(EditorCommand::SelectObjects(objects[..2].to_vec()))
-                        .unwrap();
-                });
-            })
-            .unwrap();
+            h.update_view(cx, |view, _, _| {
+                view.editor
+                    .execute(EditorCommand::SelectObjects(objects[..2].to_vec()))
+                    .unwrap();
+            });
         }
     }
 }
@@ -606,25 +549,15 @@ fn deletion_fixture(cx: &mut TestAppContext) -> (Harness, ObjectRef) {
 #[gpui_kit::test]
 fn object_deletion_shortcut_protects_text_and_uses_tree_focus(cx: &mut TestAppContext) {
     let (h, mesh) = deletion_fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.hover("canvas-body", cx);
         window.press("backspace", cx);
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .object_index()
-                .get(&mesh)
-                .is_some()
-        );
+        assert!(h.document(cx).object_index().get(&mesh).is_some());
         window.click(format!("parts-item-Mesh:{}", mesh.id), cx);
         window.hover("canvas-body", cx);
         window.press("delete", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(&h, cx);
     h.view.read_with(cx, |view, _| {
@@ -632,12 +565,11 @@ fn object_deletion_shortcut_protects_text_and_uses_tree_focus(cx: &mut TestAppCo
         assert!(document.object_index().get(&mesh).is_some());
         assert_eq!(document.history_lengths(), (1, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         assert!(
@@ -655,7 +587,7 @@ fn object_deletion_shortcut_protects_text_and_uses_tree_focus(cx: &mut TestAppCo
 fn object_deletion_viewport_shortcuts_and_context_menu_share_behavior(cx: &mut TestAppContext) {
     for key in [Some("backspace"), Some("delete"), None] {
         let (h, mesh) = deletion_fixture(cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.click("canvas-body", cx);
             h.view.update(cx, |view, _| {
                 view.editor
@@ -672,8 +604,7 @@ fn object_deletion_viewport_shortcuts_and_context_menu_share_behavior(cx: &mut T
                     cx,
                 );
             }
-        })
-        .unwrap();
+        });
         if key.is_none() {
             choose(&h, "Delete Object", cx);
         }
@@ -684,12 +615,11 @@ fn object_deletion_viewport_shortcuts_and_context_menu_share_behavior(cx: &mut T
             assert!(document.object_index().get(&mesh).is_some());
             assert_eq!(document.history_lengths(), (1, 0));
         });
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find("tree-deletion-dialog").visible());
             window.click("tree-deletion-submit", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             assert!(
@@ -711,11 +641,10 @@ fn object_deletion_ready_review_can_recalculate_and_cancel_without_mutation(
 ) {
     for cancel_with_enter in [false, true] {
         let (h, mesh) = deletion_fixture(cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.click(format!("parts-item-Mesh:{}", mesh.id), cx);
             window.press("delete", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         super::settle_object_deletion(&h, cx);
         h.view.read_with(cx, |view, _| {
@@ -723,7 +652,7 @@ fn object_deletion_ready_review_can_recalculate_and_cancel_without_mutation(
             assert!(document.object_index().get(&mesh).is_some());
             assert_eq!(document.history_lengths(), (1, 0));
         });
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find("tree-deletion-dialog").visible());
             window.press("delete", cx);
@@ -736,8 +665,7 @@ fn object_deletion_ready_review_can_recalculate_and_cancel_without_mutation(
                 window.render_frame(cx);
                 window.click("deletion-review", cx);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         if !cancel_with_enter {
             super::settle_object_deletion(&h, cx);
@@ -746,19 +674,17 @@ fn object_deletion_ready_review_can_recalculate_and_cancel_without_mutation(
                 assert!(document.object_index().get(&mesh).is_some());
                 assert_eq!(document.history_lengths(), (1, 0));
             });
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 assert!(window.find("tree-deletion-dialog").visible());
                 window.click("tree-deletion-cancel", cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("tree-deletion-dialog").is_none());
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             let document = view.editor.document().unwrap();
             assert!(document.object_index().get(&mesh).is_some());
@@ -772,14 +698,13 @@ fn object_deletion_preview_uses_names_and_keeps_technical_details_optional(
     cx: &mut TestAppContext,
 ) {
     let (h, mesh) = deletion_fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", mesh.id), cx);
         window.press("delete", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find("deletion-summary-title").label(),
@@ -792,10 +717,9 @@ fn object_deletion_preview_uses_names_and_keeps_technical_details_optional(
         assert!(window.try_find("deletion-review").is_none());
         assert!(window.try_find("deletion-next").is_none());
         window.click("deletion-details", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find(("deletion-row-id", 0usize)).label(),
@@ -807,16 +731,14 @@ fn object_deletion_preview_uses_names_and_keeps_technical_details_optional(
             Some("Recheck impact")
         );
         window.click("deletion-details", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find(("deletion-row-id", 0usize)).is_none());
         assert!(window.try_find("deletion-review").is_none());
         window.click("tree-deletion-cancel", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -853,16 +775,15 @@ fn object_deletion_scope_choice_preserves_children_until_confirmed(cx: &mut Test
         .suggested_selection[0]
         .clone();
     let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parts-item-Part:{}", part.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "Delete Object", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find(("deletion-scope", 0usize)).label(),
@@ -881,8 +802,7 @@ fn object_deletion_scope_choice_preserves_children_until_confirmed(cx: &mut Test
             Some(true)
         );
         window.press("space", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(&h, cx);
     h.view.read_with(cx, |view, _| {
@@ -891,15 +811,14 @@ fn object_deletion_scope_choice_preserves_children_until_confirmed(cx: &mut Test
         assert!(document.object_index().get(&mesh).is_some());
         assert_eq!(document.history_lengths(), (2, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window.find(("deletion-scope-current", 0usize)).label(),
             Some("Keep child objects")
         );
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -944,23 +863,21 @@ fn object_deletion_reviews_mask_cleanup_and_undo_restores_the_reference(cx: &mut
         .unwrap();
     document.execute_scene_authoring(&plan).unwrap();
     let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click_with_options(
             format!("parts-item-Mesh:{}", objects[0].id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "Delete Object", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         assert_ne!(window.find("tree-deletion-submit").disabled(), Some(true));
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -995,16 +912,16 @@ fn object_clipboard_shortcuts_preserve_text_focus_and_select_the_pasted_row(
     cx: &mut TestAppContext,
 ) {
     let (h, mesh) = deletion_fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::keybindings::reset(cx).unwrap();
         window.click("parts-tree-search", cx);
         window.hover("canvas-body", cx);
         window.press("secondary-c", cx);
-        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 0);
+        assert_eq!(h.editor(cx).object_clipboard_count(), 0);
         window.click(format!("parts-item-Mesh:{}", mesh.id), cx);
         window.hover("canvas-body", cx);
         window.press("secondary-c", cx);
-        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 1);
+        assert_eq!(h.editor(cx).object_clipboard_count(), 1);
         window.press("secondary-v", cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
@@ -1018,9 +935,8 @@ fn object_clipboard_shortcuts_preserve_text_focus_and_select_the_pasted_row(
                 .visible()
         );
         window.press("secondary-z", cx);
-        assert_eq!(h.view.read(cx).editor.workspace_selection(), [mesh]);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).workspace_selection(), [mesh]);
+    });
 }
 
 #[gpui_kit::test]
@@ -1042,15 +958,14 @@ fn object_clipboard_row_menu_keeps_the_explicit_multi_selection(cx: &mut TestApp
     doc.select_objects(objects[0..2].to_vec()).unwrap();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     for (row, label, count) in [(0, "Copy Selection (2)", 2), (2, "Copy Selection (1)", 1)] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.click_with_options(
                 format!("parts-item-Mesh:{}", objects[row].id),
                 ClickOptions::new().with_button(MouseButton::Right),
                 cx,
             );
-        })
-        .unwrap();
+        });
         choose(&h, label, cx);
         h.view.read_with(cx, |view, _| {
             assert_eq!(view.editor.object_clipboard_count(), count);
@@ -1069,7 +984,7 @@ fn object_clipboard_skin_menu_preserves_default_and_reuses_candidates(cx: &mut T
     let original = doc.skeletal_document();
     let skin = &original.skin_order()[0];
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock
                 .as_ref()
@@ -1078,8 +993,7 @@ fn object_clipboard_skin_menu_preserves_default_and_reuses_candidates(cx: &mut T
         });
         window.render_frame(cx);
         window.right_click(format!("Skins-{skin}"), cx);
-    })
-    .unwrap();
+    });
     choose(&h, "Duplicate", cx);
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -1132,7 +1046,7 @@ fn object_clipboard_relations_menu_appends_metadata_to_the_chosen_group(cx: &mut
     }
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     let right_click = |row: ObjectRef, cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 view.editor
                     .execute(EditorCommand::SelectObjects(vec![row]))
@@ -1147,8 +1061,7 @@ fn object_clipboard_relations_menu_appends_metadata_to_the_chosen_group(cx: &mut
             });
             window.render_frame(cx);
             window.right_click("relations-identity", cx);
-        })
-        .unwrap();
+        });
     };
     right_click(
         ObjectRef::new(ObjectKind::ModelParameterMember, &member),
@@ -1185,11 +1098,10 @@ fn object_clipboard_part_menu_copies_only_the_offscreen(cx: &mut TestAppContext)
         (&face, "Copy Offscreen Only"),
         (&body, "Paste Offscreen into “Body”"),
     ] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             w.right_click(format!("parts-item-Part:{}", part.id), cx);
-        })
-        .unwrap();
+        });
         choose(&h, label, cx);
     }
     h.view.read_with(cx, |view, _| {
@@ -1225,7 +1137,7 @@ fn object_clipboard_bone_tree_pastes_under_the_named_bone(cx: &mut TestAppContex
     let source = create(T::Bone, "Source", std::slice::from_ref(&part));
     let parent = create(T::Bone, "Target", &[part]);
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -1237,8 +1149,7 @@ fn object_clipboard_bone_tree_pastes_under_the_named_bone(cx: &mut TestAppContex
         window.press("secondary-c", cx);
         window.render_frame(cx);
         window.right_click(format!("bone-item-Skeletal(Bone):{}", parent.id), cx);
-    })
-    .unwrap();
+    });
     choose(&h, "Paste as Child of “Target” (Keep Setup Pose)", cx);
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -1277,11 +1188,10 @@ fn object_clipboard_distribution_waits_for_confirmation_and_undoes_once(cx: &mut
             .unwrap();
     });
     for answer in ["Cancel", "Continue Paste"] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.right_click(format!("parts-item-Part:{}", targets[1].id), cx);
-        })
-        .unwrap();
+        });
         choose(&h, "Paste Separately into Each Target…", cx);
         h.view.read_with(cx, |v, _| {
             assert_eq!(v.editor.workspace_selection(), targets);
@@ -1347,11 +1257,10 @@ fn object_clipboard_drawing_menu_copies_members_in_drawing_order(cx: &mut TestAp
         (&face, "Copy Drawing Group Contents"),
         (&body, "Paste Drawing Group Contents into “Body”"),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.right_click(format!("parts-item-Part:{}", row.id), cx);
-        })
-        .unwrap();
+        });
         choose(&h, label, cx);
     }
     h.view.read_with(cx, |v, _| {
@@ -1392,7 +1301,7 @@ fn object_clipboard_skin_range_keeps_the_clicked_primary(cx: &mut TestAppContext
     }
     let skins = doc.skeletal_document().skin_order().to_vec();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -1409,12 +1318,11 @@ fn object_clipboard_skin_range_keeps_the_clicked_primary(cx: &mut TestAppContext
             },
             cx,
         );
-        let selection = h.view.read(cx).editor.workspace_selection();
+        let selection = h.editor(cx).workspace_selection();
         assert_eq!(selection.len(), 3);
         assert_eq!(selection.last().unwrap().id, skins[0]);
         w.right_click(format!("Skins-{}", skins[1]), cx);
-    })
-    .unwrap();
+    });
     choose(&h, "Copy Selection (3)", cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.object_clipboard_count(), 3);

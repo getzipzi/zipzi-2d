@@ -1,5 +1,5 @@
 use zipzi_core::document::CdiParameterGroup;
-use zipzi_editor_core::{Document, ObjectKind, ObjectRef, WorkspaceKind};
+use zipzi_editor_core::{Document, LayoutTemplate, ObjectKind, ObjectRef};
 use zipzi_sdk::{
     OrganizationCollection as C, OrganizationDeletePolicy as D, OrganizationEdit as E,
 };
@@ -189,7 +189,7 @@ fn collection_edits_keep_active_animation_selection_and_clock() -> anyhow::Resul
     let (d, _assets) = super::support::combined_animation_document()?;
     let mut editor = super::support::editor_from_document(d);
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
@@ -200,6 +200,7 @@ fn collection_edits_keep_active_animation_selection_and_clock() -> anyhow::Resul
     editor.select_expression(doc, expression.clone())?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(0.4);
+    editor.enter_setup(doc)?;
     let generation = editor.animation().unwrap().preview_generation;
     let g = id();
     let p = editor.plan_organization_authoring(
@@ -220,7 +221,7 @@ fn collection_edits_keep_active_animation_selection_and_clock() -> anyhow::Resul
     assert_eq!(animation.motion.as_ref(), Some(&motion));
     assert_eq!(animation.expression.as_deref(), Some(expression.as_str()));
     assert_eq!(animation.time, 0.4);
-    assert!(animation.playing);
+    assert!(!animation.playing);
     assert_eq!(animation.preview_generation, generation);
     let p = editor.plan_organization_authoring(
         doc,

@@ -115,6 +115,9 @@ impl Document {
     ) -> std::result::Result<(), ConstraintSelectionError> {
         use ConstraintSelectionError::*;
         let bones = &mut record.bones;
+        if matches!(record.kind, ConstraintKind::Slider { .. }) && bones.is_empty() {
+            return Ok(());
+        }
         if bones.is_empty() {
             return Err(NoBones);
         }
@@ -242,6 +245,27 @@ impl Document {
     ) -> Result<SkeletalConstraintPlan> {
         self.ensure_authoring_idle()?;
         let model = self.skeletal_document();
+        if matches!(constraint.kind, ConstraintKind::Slider { .. }) {
+            anyhow::ensure!(
+                new_control.is_none() && related.is_empty() && constraint.bones.is_empty(),
+                "A Slider derives its output bones from its motion"
+            );
+            let id = constraint.id.clone();
+            let action = if creating {
+                RigEdit::CreateConstraint { constraint }
+            } else {
+                RigEdit::PutConstraint { constraint }
+            };
+            return self.plan_constraint_changes(
+                &id,
+                if creating {
+                    "Create Slider"
+                } else {
+                    "Edit Slider"
+                },
+                vec![action],
+            );
+        }
         let root = constraint
             .bones
             .first()

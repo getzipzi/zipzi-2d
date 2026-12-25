@@ -26,11 +26,6 @@ pub struct RangeChanges {
     pub(crate) constraints: Vec<(String, Vec<f32>)>,
     pub(crate) cost: ConversionWork,
 }
-impl RangeChanges {
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-}
 
 pub(crate) fn map_value(value: f32, old_min: f32, old_max: f32, new_min: f32, new_max: f32) -> f32 {
     if value == old_min {
@@ -58,7 +53,7 @@ impl Model<'_> {
         p.minimum = edit.minimum;
         p.maximum = edit.maximum;
         p.default_value = edit.default_value;
-        require_ok(self.validate_parameter(&p))?;
+        self.validate_parameter(&p).into_result()?;
         let remap = |keys: &[f32]| -> Result<Vec<f32>, Status> {
             control.checkpoint()?;
             let mapped: Vec<_> = keys
@@ -116,7 +111,7 @@ impl Model<'_> {
             .bindings
             .values()
             .filter(|b| b.axes.iter().any(|a| a.parameter_id == p.id))
-            .map(|b| b.keyforms.len())
+            .map(|b| b.columns.len())
             .chain(
                 self.content
                     .scene_bindings

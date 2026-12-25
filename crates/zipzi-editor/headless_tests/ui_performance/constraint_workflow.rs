@@ -4,7 +4,8 @@ use super::super::{
     setup_with_document,
     slide_number_input::{press, press_with_modifiers, release, slide},
 };
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{Document, EditorCommand, ObjectKind, ObjectRef, PanelKind};
 
 fn arm(cx: &mut TestAppContext, imported_ik: bool) -> (Harness, Vec<String>, String) {
@@ -68,8 +69,8 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
     use zipzi_editor_core::TimelineChannelId;
 
     let (h, _, _) = arm(cx, true);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let channel = h.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             let model = view.editor.document().unwrap().skeletal_document();
@@ -81,14 +82,15 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
                 )
                 .unwrap();
             view.redraw(cx);
-            TimelineChannelId::Constraint {
-                id,
+            TimelineChannelId::Property(StateProperty::Constraint {
+                constraint: id,
                 channel: ConstraintChannel::BendPositive,
-            }
+            })
         });
         w.render_frame(cx);
         let checkbox = "property-toggle-bend_positive";
         let button = "motion-key-bend_positive";
+        super::super::properties::reveal(w, checkbox, cx);
         let original = w.find(checkbox).bounds();
         assert!(w.try_find(button).is_none());
 
@@ -101,6 +103,7 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
             view.redraw(cx);
         });
         w.render_frame(cx);
+        super::super::properties::reveal(w, checkbox, cx);
         let bounds = w.find(checkbox).bounds();
         assert_eq!(bounds.left(), original.left());
         assert_eq!(bounds.size, original.size);
@@ -111,8 +114,7 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
             let editor = &h.view.read(cx).editor;
             assert_eq!(editor.motion_field_key_at_head(&channel), expected);
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -127,54 +129,33 @@ fn constraint_workflow_skin_and_referenced_delete_are_undoable(cx: &mut TestAppC
     let motion = model.motion_order()[0].clone();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     show(&h, PanelKind::Constraints, cx);
-    let model = cx
-        .update_window(h.window, |_, w, cx| {
-            w.click(format!("Constraints-{id}"), cx);
-            w.click("constraint-skins", cx);
-            w.within("popup-menu").click(1usize, cx);
-            let model = h
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .skeletal_document();
-            assert!(model.skeletal_constraint(&id).unwrap().skin_required);
-            assert!(
-                model
-                    .skin_record(&skin)
-                    .unwrap()
-                    .constraints
-                    .as_ref()
-                    .unwrap()
-                    .contains(&id)
-            );
-            w.click(format!("delete-constraint-{id}"), cx);
-            w.press("escape", cx);
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                (1, 0)
-            );
+    let model = h.in_window(cx, |w, cx| {
+        w.click(format!("Constraints-{id}"), cx);
+        w.click("constraint-skins", cx);
+        w.within("popup-menu").click(1usize, cx);
+        let model = h.document(cx).skeletal_document();
+        assert!(model.skeletal_constraint(&id).unwrap().skin_required);
+        assert!(
             model
-        })
-        .unwrap();
+                .skin_record(&skin)
+                .unwrap()
+                .constraints
+                .as_ref()
+                .unwrap()
+                .contains(&id)
+        );
+        w.click(format!("delete-constraint-{id}"), cx);
+        w.press("escape", cx);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        model
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
-        w.click(format!("delete-constraint-{id}"), cx)
-    })
-    .unwrap();
+    h.in_window(cx, |w, cx| w.click(format!("delete-constraint-{id}"), cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| w.click("ok", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.click("ok", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
-        let edited = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .skeletal_document();
+    h.in_window(cx, |w, cx| {
+        let edited = h.document(cx).skeletal_document();
         assert!(
             edited.skeletal_constraint(&id).is_none(),
             "delete confirmation: {:?}",
@@ -196,28 +177,18 @@ fn constraint_workflow_skin_and_referenced_delete_are_undoable(cx: &mut TestAppC
                 .flatten()
                 .any(|c| c == &id)
         );
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (2, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (2, 0));
         h.view.update(cx, |view, cx| {
             view.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
         });
-        let restored = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .skeletal_document();
+        let restored = h.document(cx).skeletal_document();
         assert_eq!(restored.motion(&motion), model.motion(&motion));
         assert_eq!(restored.skin_record(&skin), model.skin_record(&skin));
         assert_eq!(
             restored.skeletal_constraint(&id),
             model.skeletal_constraint(&id)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -247,7 +218,7 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
     });
     show(&h, PanelKind::Constraints, cx);
     for cancel in [true, false] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             let pos = |w: &gpui_kit::Window, i: usize| {
                 w.find(format!("Constraints-{}", ids[i])).bounds().center()
             };
@@ -278,8 +249,7 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
                 w.press("escape", cx);
             }
             release(w, pos(w, 2), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             assert!(view.authoring.constraint_order.is_none());
@@ -297,7 +267,35 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestAppContext) {
-    let (h, bones, _) = arm(cx, true);
+    scrub_constraint(cx, false)
+}
+
+#[gpui_kit::test]
+fn constraint_workflow_slider_time_previews_pose_and_keeps_one_undo(cx: &mut TestAppContext) {
+    scrub_constraint(cx, true)
+}
+
+fn scrub_constraint(cx: &mut TestAppContext, slider: bool) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let (h, bones, _) = if slider {
+        arm_with(cx, |s| {
+            s["constraints"] =
+                serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+            s["animations"] = serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":100,"value":150}]}}}});
+        })
+    } else {
+        arm(cx, true)
+    };
+    let channel = if slider {
+        ConstraintChannel::Time
+    } else {
+        ConstraintChannel::Mix
+    };
+    let field = if slider {
+        "property-input-slider_time"
+    } else {
+        "property-input-mix"
+    };
     let id = h.view.read_with(cx, |v, _| {
         v.editor
             .document()
@@ -307,18 +305,14 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
             .clone()
     });
     show(&h, PanelKind::Constraints, cx);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click(format!("Constraints-{id}"), cx)
-    })
-    .unwrap();
-    super::super::properties::show(&h, "property-input-mix", cx);
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
+    super::super::properties::show(&h, field, cx);
     let sample = |cx: &TestAppContext| {
         h.view.read_with(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             let m = doc.skeletal_document();
             (
-                m.skeletal_constraint(&id).unwrap().setup
-                    [&zipzi_core::skeleton::ConstraintChannel::Mix],
+                m.skeletal_constraint(&id).unwrap().setup[&channel],
                 zipzi_core::evaluation::bone_world_at(&m, &bones[1], &Default::default())
                     .unwrap()
                     .unwrap()
@@ -337,26 +331,19 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
     let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
     present_canvas(&h, cx);
     for cancel in [true, false] {
-        let start = cx
-            .update_window(h.window, |_, w, cx| {
-                let start = w
-                    .within("property-input-mix")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center();
-                w.render_frame(cx);
-                press(w, start, cx);
-                start
-            })
-            .unwrap();
+        let start = h.in_window(cx, |w, cx| {
+            let start = w.within(field).find("slide-number-input").bounds().center();
+            w.render_frame(cx);
+            press(w, start, cx);
+            start
+        });
         let mut prev = initial;
         for delta in [8., 16., 24.] {
             let before_move = notifications.get();
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, start + point(px(delta), px(0.)), false, cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             let next = sample(cx);
             let observed = notifications.get();
@@ -366,7 +353,7 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
                     "a scalar move notified the whole editor"
                 );
             }
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 h.view.update(cx, |v, cx| {
                     let r = v
                         .presentation
@@ -395,13 +382,12 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
                     .unwrap();
                 let actual = f.canvas.constraint_bone_world(&bones[1]).unwrap().origin;
                 assert!((actual[0] - next.1[0]).hypot(actual[1] - next.1[1]) < 1e-5);
-            })
-            .unwrap();
+            });
             assert_eq!(notifications.get(), observed);
             assert_ne!(
                 prev.0,
                 next.0,
-                "mix at delta {delta}: {:?}",
+                "{channel:?} at delta {delta}: {:?}",
                 h.view.read_with(cx, |v, _| (
                     v.feedback.error.clone(),
                     v.editor.document().unwrap().has_pending_edit()
@@ -411,13 +397,12 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
             assert_eq!(next.2, (0, 0));
             prev = next;
         }
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
             release(w, start + point(px(24.), px(0.)), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         if cancel {
             assert_eq!(sample(cx), initial);
@@ -425,23 +410,19 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
             assert_eq!(sample(cx).2, (1, 0));
         }
     }
-    cx.update_window(h.window, |_, w, cx| {
-        h.view.update(cx, |v, cx| {
-            v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, w, cx| {
+        v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
+    });
     assert_eq!(sample(cx).0, initial.0);
 }
 
 fn show(h: &Harness, panel: PanelKind, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.dock.as_ref().unwrap().show(panel, None, w, cx)
         });
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
 }
 
 fn shift() -> gpui_kit::Modifiers {
@@ -453,7 +434,7 @@ fn shift() -> gpui_kit::Modifiers {
 
 fn menu(h: &Harness, solver: usize, cx: &mut TestAppContext) {
     show(h, PanelKind::Constraints, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("constraints-create", cx);
         w.render_frame(cx);
         let row = w.within("popup-menu").find(solver).bounds();
@@ -464,8 +445,7 @@ fn menu(h: &Harness, solver: usize, cx: &mut TestAppContext) {
         assert!(w.try_find("constraint-draft").is_none());
         assert!(w.try_find("constraint-next").is_none());
         assert!(w.try_find("constraint-cancel").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -495,7 +475,7 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
         let panel = &v.dock.as_ref().unwrap().bone_tree;
         panel.read(cx).sorting_scroll_handle()
     });
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         cx.set_reduce_motion(true);
         Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
         w.render_frame(cx);
@@ -558,22 +538,21 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
         assert!(last_label.size.width + px(1.) >= text.width);
         assert!(last_label.right() <= w.find(format!("bone-vis-{long_bone}")).bounds().left());
         w.click(lock, cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert!(
             doc.object_state(&ObjectRef::new(ObjectKind::Bone, bone))
                 .explicit
                 .locked
         );
         w.click(link, cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(
             doc.context().inspected,
             Some(ObjectRef::new(ObjectKind::RigConstraint, constraint))
         );
-    })
-    .unwrap();
+    });
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("bone-tree-toggle-expansion", cx);
         w.render_frame(cx);
         assert_eq!(scroll.offset().x, px(0.));
@@ -596,10 +575,9 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
                 cx,
             );
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let frame = w.find("bone-tree-scroll-frame").bounds();
         let more = format!("tree-constraints-more-{}", bones[0]);
@@ -607,7 +585,7 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
         assert!(w.find(format!("bone-lock-{}", bones[0])).bounds().right() <= frame.right());
         w.click(more, cx);
         w.within("popup-menu").click(1usize, cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         let model = doc.skeletal_document();
         assert_eq!(
             doc.context().inspected,
@@ -616,8 +594,7 @@ fn constraint_workflow_horizontal_tree_scroll_keeps_row_tools_in_place(cx: &mut 
                 &model.skeletal_constraint_order()[1]
             ))
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -639,26 +616,24 @@ fn constraint_workflow_row_click_preserves_panel_scroll(cx: &mut TestAppContext)
             .clone()
     });
     let row_id = format!("Constraints-{id}");
-    let before = cx
-        .update_window(h.window, |_, w, cx| {
-            let initial = w.find(row_id.clone()).bounds().top();
-            w.scroll(
-                "Constraints-body",
-                gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-60.))),
-                cx,
-            );
-            w.render_frame(cx);
-            let row = w.find(row_id.clone());
-            let top = row.bounds().top();
-            assert!(top < initial);
-            assert!(top > w.find("Constraints-body").bounds().top());
-            assert!(row.visible());
-            w.click(row_id.clone(), cx);
-            top
-        })
-        .unwrap();
+    let before = h.in_window(cx, |w, cx| {
+        let initial = w.find(row_id.clone()).bounds().top();
+        w.scroll(
+            "Constraints-body",
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-60.))),
+            cx,
+        );
+        w.render_frame(cx);
+        let row = w.find(row_id.clone());
+        let top = row.bounds().top();
+        assert!(top < initial);
+        assert!(top > w.find("Constraints-body").bounds().top());
+        assert!(row.visible());
+        w.click(row_id.clone(), cx);
+        top
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let row = w.find(row_id);
         assert_eq!(row.selected(), Some(true));
@@ -674,8 +649,7 @@ fn constraint_workflow_row_click_preserves_panel_scroll(cx: &mut TestAppContext)
                 .unwrap()
                 .displayed(PanelKind::Properties, cx)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -706,18 +680,15 @@ fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAp
     });
     menu(&h, 0, cx);
     assert!(h.view.read_with(cx, |v, _| v.constraint_draft().is_some()));
-    cx.update_window(h.window, |_, w, cx| {
-        h.view.update(cx, |v, cx| {
-            let dock = v.dock.as_ref().unwrap();
-            if dock.contains(PanelKind::Constraints, cx) {
-                dock.toggle(PanelKind::Constraints, w, cx);
-            }
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, w, cx| {
+        let dock = v.dock.as_ref().unwrap();
+        if dock.contains(PanelKind::Constraints, cx) {
+            dock.toggle(PanelKind::Constraints, w, cx);
+        }
+    });
     let verify = |id: &str, cx: &mut TestAppContext| {
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             let view = h.view.read(cx);
             assert!(view.constraint_draft().is_none());
@@ -740,8 +711,7 @@ fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAp
             let side = crate::ui::compact::rem(12.).to_pixels(w.rem_size());
             assert_eq!(icon.bounds().size, gpui_kit::size(side, side));
             assert_eq!(doc.history_lengths(), (0, 0));
-        })
-        .unwrap();
+        });
     };
     for (object, i) in [
         (&bones[0], 0),
@@ -753,20 +723,18 @@ fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAp
         (&slot, 2),
     ] {
         show(&h, PanelKind::BoneTree, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             let id = format!("tree-constraint-{object}-{}", ids[i]);
             w.click(id, cx);
             assert!(w.try_find("popup-menu").is_none());
-        })
-        .unwrap();
+        });
         verify(&ids[i], cx);
     }
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("tree-constraints-more-{}", bones[0]), cx);
         w.within("popup-menu").click(0usize, cx);
-    })
-    .unwrap();
+    });
     verify(ids.last().unwrap(), cx);
 }
 
@@ -774,13 +742,10 @@ fn constraint_workflow_tree_icons_reveal_the_matching_constraint(cx: &mut TestAp
 fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAppContext) {
     let (h, bones, _) = arm(cx, false);
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click(format!("bone-label-{}", bones[0]), cx)
-    })
-    .unwrap();
+    h.in_window(cx, |w, cx| w.click(format!("bone-label-{}", bones[0]), cx));
     menu(&h, 3, cx);
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let v = h.view.read(cx);
         let doc = v.editor.document().unwrap();
         assert!(v.constraint_draft().is_none());
@@ -791,24 +756,16 @@ fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAp
         assert_eq!(c.bones, [bones[0].clone()]);
         assert_eq!(doc.history_lengths(), (1, 0));
         assert!(w.find("constraint-bone-0").visible());
-    })
-    .unwrap();
+    });
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click(format!("bone-label-{}", bones[0]), cx)
-    })
-    .unwrap();
+    h.in_window(cx, |w, cx| w.click(format!("bone-label-{}", bones[0]), cx));
     for cancel in [true, false] {
         present_canvas(&h, cx);
-        cx.update_window(h.window, |_, w, cx| {
-            let root = h.view.read(cx).editor.overlay().bone_ring.unwrap().origin;
+        h.in_window(cx, |w, cx| {
+            let root = h.editor(cx).overlay().bone_ring.unwrap().origin;
             let origin = w.find("canvas-body").bounds().origin + point(px(root.x), px(root.y));
             let rotation = |cx: &gpui_kit::App| {
-                h.view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
+                h.document(cx)
                     .skeletal_document()
                     .bone(&bones[0])
                     .unwrap()
@@ -825,36 +782,21 @@ fn constraint_workflow_preselected_physics_creates_from_the_menu(cx: &mut TestAp
             }
             release(w, origin + point(px(0.), px(-22.)), cx);
             if !cancel {
-                assert_eq!(
-                    h.view
-                        .read(cx)
-                        .editor
-                        .document()
-                        .unwrap()
-                        .history_lengths()
-                        .0,
-                    2
-                );
+                assert_eq!(h.document(cx).history_lengths().0, 2);
                 w.press("secondary-z", cx);
             }
             assert_eq!(rotation(cx), 0.);
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.press("secondary-z", cx);
         assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
+            h.document(cx)
                 .skeletal_document()
                 .skeletal_constraint_order()
                 .is_empty()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -863,7 +805,7 @@ fn constraint_workflow_ik_hint_fits_beside_primary_toolbar(cx: &mut TestAppConte
     menu(&h, 0, cx);
     show(&h, PanelKind::BoneTree, cx);
     cx.simulate_window_resize(h.window, gpui_kit::size(px(760.), px(740.)));
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let assert_hint = |w: &gpui_kit::Window, cx: &gpui_kit::App, instruction: &str| {
             let view = h.view.read(cx);
             assert_eq!(
@@ -891,8 +833,7 @@ fn constraint_workflow_ik_hint_fits_beside_primary_toolbar(cx: &mut TestAppConte
         w.press("escape", cx);
         w.render_frame(cx);
         assert!(w.try_find("constraint-workflow-bar").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -901,20 +842,13 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
 ) {
     let (h, bones, _) = arm(cx, false);
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("bone-label-{}", bones[1]), cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .context()
-                .selections,
+            h.document(cx).context().selections,
             [ObjectRef::new(ObjectKind::Bone, &bones[1])]
         );
-    })
-    .unwrap();
+    });
     let wrist = h.view.read_with(cx, |view, _| {
         let model = view.editor.document().unwrap().skeletal_document();
         let bone = model.bone(&bones[1]).unwrap();
@@ -926,13 +860,12 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
     for commit in [false, true] {
         menu(&h, 0, cx);
         show(&h, PanelKind::BoneTree, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click_with_modifiers(format!("bone-label-{}", bones[0]), shift(), cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         present_canvas(&h, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             let view = h.view.read(cx);
             let frame = view
                 .modeling_frame_for(view.presentation.viewport_slots[0])
@@ -955,19 +888,17 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
             } else {
                 w.press("escape", cx);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         assert!(h.view.read_with(cx, |v, _| v.constraint_draft().is_none()));
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             assert!(w.try_find("constraint-workflow-bar").is_none());
-        })
-        .unwrap();
+        });
     }
     present_canvas(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
-        let doc = h.view.read(cx).editor.document().unwrap();
+    h.in_window(cx, |w, cx| {
+        let doc = h.document(cx);
         let model = doc.skeletal_document();
         assert_eq!(doc.history_lengths(), (1, 0));
         let c = model
@@ -1009,21 +940,11 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
             0.
         );
         w.press("secondary-z", cx);
-        let model = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .skeletal_document();
+        let model = h.document(cx).skeletal_document();
         assert!(model.skeletal_constraint_order().is_empty() && model.bone(&target).is_none());
         w.press("secondary-shift-z", cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
+            h.document(cx)
                 .skeletal_document()
                 .bone_record(&target)
                 .unwrap()
@@ -1031,8 +952,7 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
                 .as_ref(),
             Some(display)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1048,25 +968,20 @@ fn constraint_workflow_retarget_imported_ik_and_undo_keeps_setup_and_identity(
             .clone()
     });
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("bone-tree-search", cx);
         w.input("missing", cx);
-    })
-    .unwrap();
+    });
     show(&h, PanelKind::Constraints, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("Constraints-{}", before.id), cx);
         assert!(w.try_find("edit-constraint-references").is_none());
         w.click("constraint-target", cx);
         w.press("escape", cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
     super::super::properties::choose_reference(&h, "constraint-target", "root", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let v = h.view.read(cx);
         let doc = v.editor.document().unwrap();
         let model = doc.skeletal_document();
@@ -1076,11 +991,10 @@ fn constraint_workflow_retarget_imported_ik_and_undo_keeps_setup_and_identity(
         assert!(v.constraint_draft().is_none());
         assert_eq!(doc.history_lengths(), (1, 0));
         w.click("constraint-target-locate", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
-        let doc = h.view.read(cx).editor.document().unwrap();
+    h.in_window(cx, |w, cx| {
+        let doc = h.document(cx);
         assert_eq!(doc.context().inspected.as_ref().unwrap().id, before.id);
         assert_eq!(doc.history_lengths(), (1, 0));
         let model = doc.skeletal_document();
@@ -1091,16 +1005,9 @@ fn constraint_workflow_retarget_imported_ik_and_undo_keeps_setup_and_identity(
         h.view.update(cx, |v, cx| {
             v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
         });
-        let model = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .skeletal_document();
+        let model = h.document(cx).skeletal_document();
         assert_eq!(model.skeletal_constraint(&before.id), Some(&before));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1122,7 +1029,7 @@ fn driven_bone_menu_scrolls_to_the_last_candidate(cx: &mut TestAppContext) {
         )
     });
     show(&h, PanelKind::Constraints, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("Constraints-{id}"), cx);
         w.click("constraint-bone-0-add", cx);
         let menu = w.find("popup-menu").bounds();
@@ -1135,8 +1042,7 @@ fn driven_bone_menu_scrolls_to_the_last_candidate(cx: &mut TestAppContext) {
         w.render_frame(cx);
         assert!(menu.contains(&w.within("popup-menu").find(index).bounds().center()));
         w.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         let model = v.editor.document().unwrap().skeletal_document();
         assert_eq!(
@@ -1163,7 +1069,7 @@ fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut 
     };
     let before = record(cx);
     show(&h, PanelKind::Constraints, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("Constraints-{}", before.id), cx);
         w.render_frame(cx);
         assert!(w.try_find("constraint-audition").is_none());
@@ -1181,15 +1087,14 @@ fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut 
         w.click("constraint-bone-0-add", cx);
         // Root, forearm, control are available. Upper is already a member.
         w.within("popup-menu").click(1usize, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(record(cx).bones, [bones[0].clone(), bones[1].clone()]);
     super::super::properties::choose_reference(&h, "constraint-bone-0", "root", cx);
     assert_ne!(record(cx).bones[0], bones[0]);
     super::super::properties::choose_reference(&h, "constraint-target", "upper", cx);
     assert_eq!(record(cx).target, bones[0]);
     assert_eq!(record(cx).kind, before.kind);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("constraint-bone-1-remove", cx);
         let v = h.view.read(cx);
         assert!(v.constraint_draft().is_none());
@@ -1197,27 +1102,24 @@ fn constraint_workflow_transform_references_are_editable_property_rows(cx: &mut 
         h.view.update(cx, |v, cx| {
             v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
         });
-    })
-    .unwrap();
+    });
     assert_eq!(record(cx).bones[1], bones[1]);
     let mut reordered = record(cx).bones;
     reordered.reverse();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let from = w.find("constraint-bone-1-row").bounds().origin + point(px(8.), px(7.));
         let to = w.find("constraint-bone-0-row").bounds().origin + point(px(8.), px(7.));
         press(w, from, cx);
         slide(w, from + point(px(5.), px(0.)), false, cx);
         slide(w, to, false, cx);
         release(w, to, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(record(cx).bones, reordered);
     super::super::properties::show(&h, "constraint-mapping-add", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("constraint-mapping-preset", cx);
         w.within("popup-menu").click(1usize, cx);
-    })
-    .unwrap();
+    });
     let zipzi_core::skeleton::ConstraintKind::Transform { mappings, .. } = record(cx).kind else {
         unreachable!()
     };
@@ -1244,42 +1146,36 @@ fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
     });
     for reuse in [true, false] {
         show(&h, PanelKind::BoneTree, cx);
-        cx.update_window(h.window, |_, w, cx| {
-            w.click(format!("bone-label-{}", bones[1]), cx)
-        })
-        .unwrap();
+        h.in_window(cx, |w, cx| w.click(format!("bone-label-{}", bones[1]), cx));
         menu(&h, 0, cx);
         show(&h, PanelKind::BoneTree, cx);
         present_canvas(&h, cx);
-        let expected = cx
-            .update_window(h.window, |_, w, cx| {
-                if reuse {
-                    w.click(format!("bone-label-{}", bones[2]), cx);
-                    None
-                } else {
-                    let local = zipzi_editor_core::ViewportPoint { x: 34., y: 48. };
-                    let view = h.view.read(cx);
-                    let frame = &view
-                        .modeling_frame_for(view.presentation.viewport_slots[0])
-                        .unwrap()
-                        .canvas;
-                    assert!(
-                        view.editor
-                            .constraint_pick_objects(local, frame.version)
-                            .is_empty()
-                    );
-                    let expected = frame.transform.to_model(local);
-                    let at =
-                        w.find("canvas-body").bounds().origin + point(px(local.x), px(local.y));
-                    press(w, at, cx);
-                    release(w, at, cx);
-                    Some(expected)
-                }
-            })
-            .unwrap();
+        let expected = h.in_window(cx, |w, cx| {
+            if reuse {
+                w.click(format!("bone-label-{}", bones[2]), cx);
+                None
+            } else {
+                let local = zipzi_editor_core::ViewportPoint { x: 34., y: 48. };
+                let view = h.view.read(cx);
+                let frame = &view
+                    .modeling_frame_for(view.presentation.viewport_slots[0])
+                    .unwrap()
+                    .canvas;
+                assert!(
+                    view.editor
+                        .constraint_pick_objects(local, frame.version)
+                        .is_empty()
+                );
+                let expected = frame.transform.to_model(local);
+                let at = w.find("canvas-body").bounds().origin + point(px(local.x), px(local.y));
+                press(w, at, cx);
+                release(w, at, cx);
+                Some(expected)
+            }
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
-            let doc = h.view.read(cx).editor.document().unwrap();
+        h.in_window(cx, |w, cx| {
+            let doc = h.document(cx);
             let model = doc.skeletal_document();
             let record = model
                 .skeletal_constraint(model.skeletal_constraint_order().last().unwrap())
@@ -1314,8 +1210,7 @@ fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
             }
             assert_eq!(model.bone_order().len(), if reuse { 4 } else { 5 });
             w.press("secondary-z", cx);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1334,7 +1229,7 @@ fn constraint_workflow_from_empty_selection_picks_ordered_bones_and_references(
         menu(&h, solver, cx);
         show(&h, PanelKind::BoneTree, cx);
         present_canvas(&h, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click(format!("bone-label-{}", bones[0]), cx);
             if solver < 3 {
                 let view = h.view.read(cx);
@@ -1377,10 +1272,9 @@ fn constraint_workflow_from_empty_selection_picks_ordered_bones_and_references(
                     cx,
                 );
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             let view = h.view.read(cx);
             let doc = view.editor.document().unwrap();
@@ -1404,8 +1298,7 @@ fn constraint_workflow_from_empty_selection_picks_ordered_bones_and_references(
                 _ => vec![bones[0].clone()],
             };
             assert_eq!(c.bones, expected);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1418,13 +1311,12 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
     let draw = |h: &Harness, cx: &mut TestAppContext| {
         menu(h, 2, cx);
         show(h, PanelKind::BoneTree, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click(format!("bone-label-{}", bones[0]), cx);
             w.click_with_modifiers(format!("bone-label-{slot}"), shift(), cx);
-        })
-        .unwrap();
+        });
         present_canvas(h, cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             let center = w.find("canvas-body").bounds().center();
             for d in [
                 point(px(-55.), px(15.)),
@@ -1436,12 +1328,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                 w.render_frame(cx);
             }
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
     };
     draw(&h, cx);
-    cx.update_window(h.window, |_, w, cx| w.press("escape", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.press("escape", cx));
     assert_eq!(
         h.view.read_with(cx, |v, _| v
             .editor
@@ -1453,8 +1343,7 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
         initial.skin_order().len()
     );
     draw(&h, cx);
-    cx.update_window(h.window, |_, w, cx| w.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.press("enter", cx));
     present_canvas(&h, cx);
     let model = h
         .view
@@ -1481,7 +1370,7 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
     let count = notices.clone();
     let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
     // Grabbing the edge of the handle without moving must preserve the authored setup.
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let v = h.view.read(cx);
         let f = &v
             .modeling_frame_for(v.presentation.viewport_slots[0])
@@ -1493,48 +1382,42 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
         let at = w.find("canvas-body").bounds().origin + point(px(handle.x + 4.), px(handle.y));
         press(w, at, cx);
         release(w, at, cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(doc.history_lengths().0, base);
         assert_eq!(
             doc.skeletal_document().skeletal_constraint(&id),
             model.skeletal_constraint(&id)
         );
-    })
-    .unwrap();
+    });
     for cancel in [true, false] {
-        let start = cx
-            .update_window(h.window, |_, w, cx| {
-                let v = h.view.read(cx);
-                let f = &v
-                    .modeling_frame_for(v.presentation.viewport_slots[0])
-                    .unwrap()
-                    .canvas;
-                let path = f.constraint_paths().find(|p| p.slot == slot).unwrap();
-                let handle = zipzi_editor_core::constraint_paths::viewport(
-                    f.transform,
-                    path.handle(0., true),
-                );
-                let pos = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
-                press(w, pos, cx);
-                w.render_frame(cx);
-                let v = h.view.read(cx);
-                assert!(
-                    v.authoring.path_position.is_some(),
-                    "start {handle:?} at {pos:?}, inspection {:?}, error {:?}",
-                    v.editor.document().unwrap().context().inspected,
-                    v.feedback.error
-                );
-                pos
-            })
-            .unwrap();
+        let start = h.in_window(cx, |w, cx| {
+            let v = h.view.read(cx);
+            let f = &v
+                .modeling_frame_for(v.presentation.viewport_slots[0])
+                .unwrap()
+                .canvas;
+            let path = f.constraint_paths().find(|p| p.slot == slot).unwrap();
+            let handle =
+                zipzi_editor_core::constraint_paths::viewport(f.transform, path.handle(0., true));
+            let pos = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
+            press(w, pos, cx);
+            w.render_frame(cx);
+            let v = h.view.read(cx);
+            assert!(
+                v.authoring.path_position.is_some(),
+                "start {handle:?} at {pos:?}, inspection {:?}, error {:?}",
+                v.editor.document().unwrap().context().inspected,
+                v.feedback.error
+            );
+            pos
+        });
         let mut prev = 0.;
         for d in [12., 24., 36.] {
             let previous_notices = notices.get();
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, start + point(px(d), -px(d * 0.6)), false, cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             if d > 12. {
                 assert_eq!(
@@ -1572,13 +1455,12 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
             });
             prev = current;
         }
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
             release(w, start + point(px(36.), px(-21.6)), cx);
-        })
-        .unwrap();
+        });
         present_canvas(&h, cx);
         assert_eq!(
             h.view
@@ -1586,12 +1468,11 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
             base + usize::from(!cancel)
         );
     }
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.press("secondary-z", cx);
-    })
-    .unwrap();
+    });
     super::super::properties::show(&h, "constraint-edit-active-path", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("constraint-edit-active-path", cx);
         assert!(
             h.view
@@ -1600,75 +1481,72 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                 .is_some_and(|d| d.sketching()),
             "edit path must open control points"
         );
-    })
-    .unwrap();
+    });
     present_canvas(&h, cx);
-    let shape = cx
-        .update_window(h.window, |_, w, cx| {
+    let shape = h.in_window(cx, |w, cx| {
+        let v = h.view.read(cx);
+        let f = &v
+            .modeling_frame_for(v.presentation.viewport_slots[0])
+            .unwrap()
+            .canvas;
+        let path = f.constraint_paths().next().unwrap();
+        let shape = path.member.clone();
+        let handle = zipzi_editor_core::constraint_paths::viewport(f.transform, path.points[4]);
+        let at = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
+        let source = v.constraint_draft().unwrap().preview().source();
+        let index = v.editor.document().unwrap().object_index();
+        press(w, at, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view
+                .read(cx)
+                .constraint_draft()
+                .unwrap()
+                .preview()
+                .source(),
+            source
+        );
+        let mut last = source;
+        for (dx, dy) in [(9., 3.), (16., 9.)] {
+            let count = notices.get();
+            slide(w, at + point(px(dx), px(dy)), false, cx);
+            w.render_frame(cx);
             let v = h.view.read(cx);
-            let f = &v
+            let draft = v.constraint_draft().unwrap();
+            let plan = draft.preview();
+            assert!(std::sync::Arc::ptr_eq(
+                &index,
+                &v.editor.document().unwrap().object_index()
+            ));
+            assert_eq!(plan.source().draft, source.draft);
+            assert!(plan.source().sequence > last.sequence);
+            last = plan.source();
+            let frame = &v
                 .modeling_frame_for(v.presentation.viewport_slots[0])
                 .unwrap()
                 .canvas;
-            let path = f.constraint_paths().next().unwrap();
-            let shape = path.member.clone();
-            let handle = zipzi_editor_core::constraint_paths::viewport(f.transform, path.points[4]);
-            let at = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
-            let source = v.constraint_draft().unwrap().preview().source();
-            let index = v.editor.document().unwrap().object_index();
-            press(w, at, cx);
-            w.render_frame(cx);
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .constraint_draft()
-                    .unwrap()
-                    .preview()
-                    .source(),
-                source
+            let expected = zipzi_editor_core::ViewportPoint {
+                x: handle.x + dx,
+                y: handle.y + dy,
+            };
+            let candidate = zipzi_editor_core::constraint_paths::viewport(
+                frame.transform,
+                plan.path().unwrap().points[4],
             );
-            let mut last = source;
-            for (dx, dy) in [(9., 3.), (16., 9.)] {
-                let count = notices.get();
-                slide(w, at + point(px(dx), px(dy)), false, cx);
-                w.render_frame(cx);
-                let v = h.view.read(cx);
-                let draft = v.constraint_draft().unwrap();
-                let plan = draft.preview();
-                assert!(std::sync::Arc::ptr_eq(
-                    &index,
-                    &v.editor.document().unwrap().object_index()
-                ));
-                assert_eq!(plan.source().draft, source.draft);
-                assert!(plan.source().sequence > last.sequence);
-                last = plan.source();
-                let frame = &v
-                    .modeling_frame_for(v.presentation.viewport_slots[0])
-                    .unwrap()
-                    .canvas;
-                let expected = zipzi_editor_core::ViewportPoint {
-                    x: handle.x + dx,
-                    y: handle.y + dy,
-                };
-                let candidate = zipzi_editor_core::constraint_paths::viewport(
-                    frame.transform,
-                    plan.path().unwrap().points[4],
-                );
-                assert!((candidate.x - expected.x).hypot(candidate.y - expected.y) < 0.01);
-                let overlay = draft.overlay(v.editor.document().unwrap(), frame);
-                let control = overlay
-                    .vertices
-                    .iter()
-                    .find(|v| v.id == 4)
-                    .unwrap()
-                    .position;
-                assert!((control.x - expected.x).hypot(control.y - expected.y) < 0.01);
-                assert_eq!(notices.get(), count);
-            }
-            release(w, at + point(px(16.), px(9.)), cx);
-            shape
-        })
-        .unwrap();
+            assert!((candidate.x - expected.x).hypot(candidate.y - expected.y) < 0.01);
+            let overlay = draft.overlay(v.editor.document().unwrap(), frame);
+            let control = overlay
+                .vertices
+                .iter()
+                .find(|v| v.id == 4)
+                .unwrap()
+                .position;
+            assert!((control.x - expected.x).hypot(control.y - expected.y) < 0.01);
+            assert_eq!(notices.get(), count);
+        }
+        release(w, at + point(px(16.), px(9.)), cx);
+        shape
+    });
     cx.run_until_parked();
     assert_ne!(
         h.view.read_with(cx, |v, _| v
@@ -1689,7 +1567,7 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
     for cancel in [true, false] {
         present_canvas(&h, cx);
         super::super::properties::show(&h, "constraint-edit-active-path", cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click("constraint-edit-active-path", cx);
             let v = h.view.read(cx);
             let f = &v
@@ -1706,10 +1584,9 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                 w.press("escape", cx);
             }
             release(w, at + point(px(-12.), px(7.)), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             let v = h.view.read(cx);
             assert!(v.constraint_draft().is_none());
             let doc = v.editor.document().unwrap();
@@ -1720,17 +1597,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
             );
             if !cancel {
                 w.press("secondary-z", cx);
-                let restored = h
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .skeletal_document();
+                let restored = h.document(cx).skeletal_document();
                 assert_eq!(restored.control_shape(&shape), Some(before_shape));
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1757,15 +1627,13 @@ fn constraint_workflow_auditions_restore_pose_and_replay_identical_physics(
     };
     menu(&h, 3, cx);
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("bone-label-{}", bones[0]), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("constraint-audition", cx);
-    })
-    .unwrap();
+    });
     present_canvas(&h, cx);
     let before = pose(&h, cx);
     let advance = |cx: &mut TestAppContext| {
@@ -1778,12 +1646,10 @@ fn constraint_workflow_auditions_restore_pose_and_replay_identical_physics(
     advance(cx);
     let first = pose(&h, cx);
     assert_ne!(before, first);
-    cx.update_window(h.window, |_, w, cx| w.click("constraint-audition", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.click("constraint-audition", cx));
     advance(cx);
     assert_eq!(first, pose(&h, cx));
-    cx.update_window(h.window, |_, w, cx| w.click("constraint-stop-audition", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.click("constraint-stop-audition", cx));
     h.view.read_with(cx, |v, _| {
         assert!(v.audition_active().is_none());
         assert_eq!(v.editor.document().unwrap().history_lengths().0, 1);
@@ -1799,27 +1665,24 @@ fn constraint_workflow_canvas_pick_resolves_current_skin_path(cx: &mut TestAppCo
     });
     menu(&h, 2, cx);
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("bone-label-{}", bones[1]), cx);
-    })
-    .unwrap();
+    });
     present_canvas(&h, cx);
-    let first = cx
-        .update_window(h.window, |_, w, cx| {
-            let v = h.view.read(cx);
-            let f = &v
-                .modeling_frame_for(v.presentation.viewport_slots[0])
-                .unwrap()
-                .canvas;
-            let p = f.constraint_paths().next().unwrap();
-            let at = p.handle(0.4, true);
-            let pt = zipzi_editor_core::constraint_paths::viewport(f.transform, at);
-            let screen = w.find("canvas-body").bounds().origin + point(px(pt.x), px(pt.y));
-            press(w, screen, cx);
-            release(w, screen, cx);
-            at
-        })
-        .unwrap();
+    let first = h.in_window(cx, |w, cx| {
+        let v = h.view.read(cx);
+        let f = &v
+            .modeling_frame_for(v.presentation.viewport_slots[0])
+            .unwrap()
+            .canvas;
+        let p = f.constraint_paths().next().unwrap();
+        let at = p.handle(0.4, true);
+        let pt = zipzi_editor_core::constraint_paths::viewport(f.transform, at);
+        let screen = w.find("canvas-body").bounds().origin + point(px(pt.x), px(pt.y));
+        press(w, screen, cx);
+        release(w, screen, cx);
+        at
+    });
     let id = h.view.read_with(cx, |v, _| {
         v.editor
             .document()
@@ -1868,12 +1731,11 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
     let (h, bones, _) = arm_with(cx, |j| j["slots"] = serde_json::json!([]));
     menu(&h, 2, cx);
     show(&h, PanelKind::BoneTree, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("bone-label-{}", bones[1]), cx);
-    })
-    .unwrap();
+    });
     present_canvas(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.within("constraint-workflow-bar")
             .click("constraint-new-slot", cx);
         let center = w.find("canvas-body").bounds().center();
@@ -1885,29 +1747,25 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
         }
         w.within("constraint-workflow-bar")
             .click("constraint-finish-path", cx);
-        let d = h.view.read(cx).editor.document().unwrap();
+        let d = h.document(cx);
         assert_eq!(d.history_lengths().0, 1);
         assert_eq!(d.skeletal_document().slot_order().len(), 1);
         w.press("secondary-z", cx);
-        let m = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .skeletal_document();
+        let m = h.document(cx).skeletal_document();
         assert!(m.slot_order().is_empty() && m.skeletal_constraint_order().is_empty());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut TestAppContext) {
+fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
+    cx: &mut TestAppContext,
+) {
     let (h, _, _) = arm(cx, true);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
-            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, w, cx);
+            v.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, w, cx);
             let doc = v.editor.active_id().unwrap();
+            v.editor.resume_function(doc).unwrap();
             v.editor
                 .set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)
                 .unwrap();
@@ -1920,11 +1778,10 @@ fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut Te
             v.redraw(cx);
         });
         w.render_frame(cx);
-    })
-    .unwrap();
-    show(&h, PanelKind::AnimationTimeline, cx);
+    });
+    show(&h, PanelKind::FunctionEditor, cx);
     super::super::properties::show(&h, "motion-key-mix", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let header = w.find("timeline-header").bounds();
         let toolbar = w.find("timeline-toolbar").bounds();
         assert!(toolbar.right() <= header.right() + px(1.));
@@ -1940,10 +1797,10 @@ fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut Te
                 .find(|t| {
                     matches!(
                         t.channel,
-                        zipzi_editor_core::TimelineChannelId::Constraint {
+                        zipzi_editor_core::TimelineChannelId::Property(StateProperty::Constraint {
                             channel: zipzi_core::skeleton::ConstraintChannel::Mix,
                             ..
-                        }
+                        })
                     )
                 })
                 .unwrap();
@@ -1954,29 +1811,24 @@ fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut Te
         press(w, position, cx);
         release(w, position, cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     show(&h, PanelKind::Properties, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("timeline-locate-constraint", cx);
         let v = h.view.read(cx);
         assert_eq!(
             v.editor.workspace(),
-            zipzi_editor_core::WorkspaceKind::Modeling
+            zipzi_editor_core::LayoutTemplate::Animation
         );
         assert_eq!(
-            v.editor
-                .document()
-                .unwrap()
-                .context()
-                .inspected
-                .as_ref()
-                .unwrap()
-                .kind,
+            v.editor.edit_target(),
+            zipzi_editor_core::EditTarget::Motion
+        );
+        assert_eq!(
+            v.editor.active_inspection().unwrap().object().unwrap().kind,
             ObjectKind::RigConstraint
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1993,45 +1845,43 @@ fn constraint_workflow_swing_presents_bound_artwork_and_returns_to_setup(cx: &mu
         v.presentation.requests = Some(crate::preview::RequestSender::deferred());
     });
     let receive = |h: &Harness, cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, w, cx| {
-            h.view.update(cx, |v, cx| {
-                let r = v
-                    .presentation
-                    .requests
-                    .as_ref()
-                    .unwrap()
-                    .take_pending()
-                    .expect("posed artwork");
-                let points = r
-                    .scene
-                    .viewport_frame
-                    .drawables
-                    .iter()
-                    .flat_map(|d| d.positions.iter().copied())
-                    .collect::<Vec<_>>();
-                v.receive_viewport_frame_in(
-                    crate::preview::Frame {
-                        binding: Some(r.binding),
-                        trace_id: r.trace_id,
-                        revision: r.revision,
-                        canvas: r.canvas,
-                        animation: None,
-                        stats: (0, 0, 0),
-                        image: Ok(crate::preview::test_image()),
-                    },
-                    Some(w),
-                    cx,
-                );
-                points
-            })
+        h.update_view(cx, |v, w, cx| {
+            let r = v
+                .presentation
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .expect("posed artwork");
+            let zipzi_editor_core::ViewportScene::Full(scene) = r.scene else {
+                panic!("modeling requires a full frame")
+            };
+            let points = scene
+                .viewport_frame
+                .drawables
+                .iter()
+                .flat_map(|d| d.positions.iter().copied())
+                .collect::<Vec<_>>();
+            v.receive_viewport_frame_in(
+                crate::preview::Frame {
+                    binding: Some(r.binding),
+                    trace_id: r.trace_id,
+                    revision: r.revision,
+                    canvas: r.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                Some(w),
+                cx,
+            );
+            points
         })
-        .unwrap()
     };
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("Constraints-{id}"), cx);
         w.click("constraint-audition", cx);
-    })
-    .unwrap();
+    });
     let baseline = receive(&h, cx);
     assert!(!baseline.is_empty());
     let motion = h.view.read_with(cx, |v, _| {
@@ -2044,8 +1894,7 @@ fn constraint_workflow_swing_presents_bound_artwork_and_returns_to_setup(cx: &mu
         cx.run_until_parked();
     }
     assert_ne!(baseline, receive(&h, cx));
-    cx.update_window(h.window, |_, w, cx| w.click("constraint-stop-audition", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.click("constraint-stop-audition", cx));
     assert_eq!(baseline, receive(&h, cx));
     h.view.read_with(cx, |v, _| {
         let d = v.editor.document().unwrap();
@@ -2099,7 +1948,7 @@ fn pinned_skin_mapping_survives_exit_redraw(cx: &mut TestAppContext) {
     );
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
     show(&h, PanelKind::Skins, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("Skins-{skin}"), cx);
         w.render_frame(cx);
         w.click("property-inspection-lock", cx);
@@ -2113,6 +1962,441 @@ fn pinned_skin_mapping_survives_exit_redraw(cx: &mut TestAppContext) {
         w.render_frame(cx);
         assert!(w.try_find(format!("{key}-locate")).is_none());
         assert!(w.find(key).visible());
-    })
+    });
+}
+
+#[gpui_kit::test]
+fn constraint_workflow_slider_menu_binds_motion_and_optional_driver(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, SliderSource};
+    let (h, bones, _) = arm_with(cx, |s| {
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":90}]}}}});
+    });
+    show(&h, PanelKind::Constraints, cx);
+    for driven in [false, true] {
+        h.in_window(cx, |w, cx| {
+            h.view.update(cx, |v, cx| {
+                let document = v.editor.active_id().unwrap();
+                v.editor
+                    .select_workspace_objects(
+                        document,
+                        vec![ObjectRef::new(ObjectKind::Bone, &bones[2])],
+                    )
+                    .unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.click("constraints-create", cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(4usize, cx);
+            w.render_frame(cx);
+            w.within("submenu")
+                .within("popup-menu")
+                .click(usize::from(driven), cx);
+            w.render_frame(cx);
+            let v = h.view.read(cx);
+            let doc = v.editor.document().unwrap();
+            let model = doc.skeletal_document();
+            assert_eq!(
+                model.skeletal_constraint_order().len(),
+                1,
+                "{:?}",
+                v.feedback.error
+            );
+            let constraint = model
+                .skeletal_constraint(&model.skeletal_constraint_order()[0])
+                .unwrap();
+            assert_eq!(model.motion(&constraint.target).unwrap().name, "lift");
+            assert!(constraint.bones.is_empty());
+            assert!(
+                constraint
+                    .setup_channels()
+                    .contains(&(ConstraintChannel::Mix, 0.))
+            );
+            let ConstraintKind::Slider { source, .. } = &constraint.kind else {
+                unreachable!()
+            };
+            if driven {
+                assert!(matches!(source,SliderSource::Bone{bone,..} if bone==&bones[2]));
+                assert!(
+                    !constraint
+                        .setup_channels()
+                        .iter()
+                        .any(|(ch, _)| *ch == ConstraintChannel::Time)
+                );
+            } else {
+                assert_eq!(*source, SliderSource::Manual);
+            }
+            assert_eq!(doc.history_lengths(), (1, 0));
+            h.view.update(cx, |v, cx| {
+                v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
+            });
+            w.render_frame(cx);
+            assert!(
+                h.document(cx)
+                    .skeletal_document()
+                    .skeletal_constraint_order()
+                    .is_empty()
+            );
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn bone_tree_channel_sources_offer_binding_and_weight(cx: &mut TestAppContext) {
+    let (h, bones, _) = arm(cx, false);
+    show(&h, PanelKind::BoneTree, cx);
+    for channel in [0usize, 1] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.right_click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let source = (0..40usize)
+                .find(|i| {
+                    w.within("popup-menu")
+                        .try_find(*i)
+                        .is_some_and(|item| item.label() == Some("Function source"))
+                })
+                .unwrap();
+            w.within("popup-menu").hover(source, cx);
+            w.render_frame(cx);
+            w.within("submenu").within("popup-menu").hover(channel, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("property-fixed", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("property-source-number", cx);
+            w.press("cmd-a", cx);
+            w.input("0.5", cx);
+            w.render_frame(cx);
+            w.click("property-source-apply", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+    }
+    let model = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().skeletal_document());
+    let app = model
+        .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
+        .find(|app| app.bone_channel().is_some_and(|(id, _)| id == bones[0]))
+        .unwrap();
+    assert!(app.weight().is_some());
+}
+
+#[gpui_kit::test]
+fn constraint_properties_omit_function_sources(cx: &mut TestAppContext) {
+    let (h, _, _) = arm_with(cx, |s| {
+        s["constraints"] =
+            serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":15}]}}}});
+    });
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[0]
+            .clone()
+    });
+    let button = format!("property-source-{id}-Time");
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
+    super::super::properties::show(&h, "constraint-skins", cx);
+    h.in_window(cx, |w, _| {
+        w.find("constraint-skins");
+        assert!(w.try_find(button).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn constraint_property_connects_constant_without_parameter_and_disconnects(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let (h, _, _) = arm_with(cx, |s| {
+        s["constraints"] =
+            serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":15}]}}}});
+    });
+    let id = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .skeletal_constraint_order()[0]
+            .clone()
+    });
+    let button = format!("constraint-sources-{id}");
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{id}"), cx));
+
+    for (choice, expected) in [("property-fixed", Some(0.4)), ("property-disconnect", None)] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(button.clone(), cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(0usize, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(choice, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            if expected.is_some() {
+                w.click("property-source-number", cx);
+                w.press("cmd-a", cx);
+                w.input("0.4", cx);
+                w.render_frame(cx);
+            }
+            w.click("property-source-apply", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.read_with(cx, |v, _| {
+            let doc = v.editor.document().unwrap().skeletal_document();
+            assert_eq!(
+                doc.skeletal_constraint(&id).unwrap().setup[&ConstraintChannel::Time],
+                0.2
+            );
+            let value = zipzi_core::evaluation::sample_character_inputs(&doc, |_| None, None)
+                .unwrap()
+                .and_then(|m| m.channels.get(&id)?.get(&ConstraintChannel::Time).copied());
+            assert_eq!(value, expected, "{:?}", v.feedback.error);
+        });
+    }
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        let doc = v.editor.document().unwrap().skeletal_document();
+        let values = zipzi_core::evaluation::sample_character_inputs(&doc, |_| None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(values.channels[&id][&ConstraintChannel::Time], 0.4);
+    });
+}
+
+#[gpui_kit::test]
+fn ordered_function_insertion_commits_one_undo_and_reorder_previews_the_call(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ordered.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/properties/look-at-v53.zipzi"),
+    )
     .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let ids = doc.skeletal_document().skeletal_constraint_order().to_vec();
+    let model = doc.skeletal_document();
+    let bone = |n| {
+        model
+            .bone_order()
+            .iter()
+            .position(|b| b == &format!("61000000-0000-4000-8000-{n:012}"))
+            .unwrap()
+            + 1
+    };
+    let (head, eye, lid) = (bone(2), bone(4), bone(5));
+    let h = setup_with_document(cx, doc, dir);
+    show(&h, PanelKind::Constraints, cx);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        let pos = |w: &gpui_kit::Window, i: usize| {
+            w.find(format!("Constraints-{}", ids[i])).bounds().center()
+        };
+        let start = pos(w, 1);
+        press(w, start, cx);
+        slide(w, start + point(px(6.), px(0.)), false, cx);
+        slide(w, pos(w, 0), false, cx);
+        w.render_frame(cx);
+        let preview = h.view.read(cx).authoring.constraint_order.as_ref().unwrap();
+        assert_eq!(preview.plan.solve_order()[0], ids[1]);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (0, 0)
+        );
+        release(w, pos(w, 0), cx);
+    });
+    h.view.update(cx, |v, cx| {
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .skeletal_constraint_order()[0],
+            ids[1]
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        v.redraw(cx);
+    });
+    cx.run_until_parked();
+    for cancel in [true, false] {
+        menu(&h, 4, cx);
+        cx.run_until_parked();
+        if !cancel {
+            for (key, n) in [
+                ("ordered-position", 1),
+                ("ordered-input-angle", head),
+                ("ordered-bone-0", eye),
+                ("ordered-bone-1", lid),
+            ] {
+                h.in_window(cx, |w, cx| {
+                    w.render_frame(cx);
+                    w.click(key, cx);
+                });
+                cx.run_until_parked();
+                h.in_window(cx, |w, cx| {
+                    w.render_frame(cx);
+                    w.click(format!("{key}-choice-{n}"), cx);
+                });
+                cx.run_until_parked();
+            }
+        }
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click(
+                if cancel {
+                    "ordered-cancel"
+                } else {
+                    "ordered-apply"
+                },
+                cx,
+            );
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        h.view.update(cx,|v,_|{
+            let doc=v.editor.document().unwrap();
+            let model=doc.skeletal_document();
+            assert_eq!(doc.history_lengths().0,usize::from(!cancel),"{:?}",v.feedback.error);
+            if !cancel{
+                let step=model.skeletal_constraint(&model.skeletal_constraint_order()[1]).unwrap();
+                assert_ne!(step.id,ids[1]);
+                assert_eq!(step.bones,model.skeletal_constraint(&ids[1]).unwrap().bones);
+                let zipzi_core::skeleton::ConstraintKind::Function{inputs,..}=&step.kind else{panic!()};
+                assert!(matches!(&inputs["angle"],zipzi_core::skeleton::SolverSource::LocalRotation{bone} if bone==&model.bone_order()[head-1]));
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(v.editor.document().unwrap().skeletal_document().skeletal_constraint_order(),ids);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn parameter_ik_and_bone_share_one_track_without_highlighting_the_read_only_goal(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::skeleton::{BoneChannel, ConstraintChannel};
+    use zipzi_editor_core::TimelineChannelId;
+    let (h, bones, _) = arm(cx, true);
+    let upper = ObjectRef::new(ObjectKind::Bone, &bones[0]);
+    let forearm = ObjectRef::new(ObjectKind::Bone, &bones[1]);
+    let goal = ObjectRef::new(ObjectKind::Bone, &bones[2]);
+    let (axis, ik) = h.view.update(cx, |v, cx| {
+        let editor = &mut v.editor;
+        let id = editor.active_id().unwrap();
+        editor
+            .execute(EditorCommand::CreateParameter(Default::default()))
+            .unwrap();
+        let doc = editor.document().unwrap();
+        let axis = doc.parameters()[0].id.clone();
+        let constraint = doc.skeletal_document().skeletal_constraint_order()[0].clone();
+        editor.open_character_axis(id, &axis).unwrap();
+        for (at, key) in [
+            (
+                -1.,
+                StateProperty::Constraint {
+                    constraint: constraint.clone(),
+                    channel: ConstraintChannel::Mix,
+                },
+            ),
+            (
+                0.,
+                StateProperty::Bone {
+                    bone: forearm.id.clone(),
+                    channel: BoneChannel::Rotation,
+                },
+            ),
+        ] {
+            editor
+                .execute(EditorCommand::SetPreviewParameter {
+                    parameter_id: axis.clone(),
+                    value: at,
+                })
+                .unwrap();
+            let view = editor.document().unwrap().parameter_timeline().unwrap();
+            editor
+                .add_parameter_property(id, view.source(), &TimelineChannelId::Property(key))
+                .unwrap();
+            if at == -1. {
+                editor
+                    .execute(EditorCommand::SetPreviewParameter {
+                        parameter_id: axis.clone(),
+                        value: 1.,
+                    })
+                    .unwrap();
+                editor.key_function_selection(id).unwrap();
+            }
+        }
+        v.redraw(cx);
+        (axis, ObjectRef::new(ObjectKind::RigConstraint, constraint))
+    });
+    show(&h, PanelKind::Parameters, cx);
+    h.in_window(cx, |w, cx| w.click("parameters-filter-related", cx));
+    let name = format!("parameter-name-{axis}");
+    let link = format!("parameter-indirect-{axis}");
+    for (selection, direct, indirect, marked) in [
+        (vec![ik.clone()], true, false, vec![-1, 1]),
+        (vec![upper], false, true, vec![]),
+        (vec![forearm.clone()], true, true, vec![0]),
+        (vec![ik, forearm], true, true, vec![-1, 0, 1]),
+        (vec![goal], false, false, vec![]),
+    ] {
+        h.update_view(cx, |v, _, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.select_workspace_objects(id, selection).unwrap();
+            v.redraw(cx);
+        });
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.try_find(name.clone()).is_some(), direct || indirect);
+            assert_eq!(w.try_find(link.clone()).is_some(), indirect);
+            if direct || indirect {
+                assert_eq!(
+                    w.find(name.clone())
+                        .label()
+                        .unwrap()
+                        .contains("Directly controls"),
+                    direct
+                );
+                for x in [-1, 0, 1] {
+                    assert_eq!(
+                        w.find(format!("parameter-key-{axis}-{x}")).selected(),
+                        Some(marked.contains(&x)),
+                        "axis position {x}, expected keys {marked:?}"
+                    );
+                }
+            }
+        });
+    }
 }

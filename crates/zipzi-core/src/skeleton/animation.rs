@@ -6,7 +6,7 @@ fn invalid(detail: &str) -> Status {
     Status::error("INVALID_SKELETAL_CLIP", detail)
 }
 
-fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
+pub(crate) fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
     let mut last = 0.;
     for time in times {
         if !time.is_finite() || time < last {
@@ -17,32 +17,20 @@ fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
     Ok(last)
 }
 
-pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
+pub fn curve_duration(curve: &NumericCurve) -> Result<f32, Status> {
     let mut last = times(std::iter::once(curve.initial.time))?;
     if !curve.initial.value.is_finite() {
         return Err(invalid("Invalid initial value"));
     }
     for seg in curve.segments.iter() {
-        let end = seg.end;
-        if !end.time.is_finite() || end.time < last || !end.value.is_finite() {
-            return Err(invalid("Invalid curve segment"));
-        }
-        if let Some(controls) = &seg.spine_bezier {
-            if seg.stepped
-                || !seg.interior.is_empty()
-                || controls
-                    .iter()
-                    .any(|p| !p.time.is_finite() || !p.value.is_finite())
-            {
-                return Err(invalid("Invalid Spine Bezier controls"));
-            }
-        }
-        if seg
-            .interior
-            .iter()
-            .any(|p| !p.time.is_finite() || !p.value.is_finite())
+        let end = seg.end.point();
+        if !end.time.is_finite()
+            || end.time < last
+            || !end.value.is_finite()
+            || !seg.channel_compatible()
+            || !seg.curve.valid_samples()
         {
-            return Err(invalid("Invalid curve sample"));
+            return Err(invalid("Invalid curve segment"));
         }
         last = end.time;
     }
@@ -52,6 +40,27 @@ pub fn curve_duration(curve: &ScalarCurve) -> Result<f32, Status> {
 pub(crate) fn validate_clips(
     doc: &impl EvaluationModel,
     rig: Option<&Skeleton>,
+) -> Result<(), Status> {
+    let mut names = HashSet::new();
+    let clips = doc.skeletal_motions().map(|motion| {
+        if !names.insert(&motion.binding_name) {
+            return Err(invalid("Invalid motion binding identity"));
+        }
+        Ok(motion.channels.as_ref())
+    });
+    validate_timelines(
+        clips,
+        rig,
+        |id| doc.get_mesh(id),
+        |id| doc.get_transform(id),
+    )
+}
+
+pub(crate) fn validate_timelines<'a, 'b>(
+    clips: impl Iterator<Item = Result<&'a SkeletalChannels, Status>>,
+    rig: Option<&Skeleton>,
+    get_mesh: impl Fn(&str) -> Option<&'b crate::Mesh>,
+    get_transform: impl Fn(&str) -> Option<&'b crate::Transform>,
 ) -> Result<(), Status> {
     let bones: HashSet<_> = rig
         .into_iter()
@@ -68,18 +77,13 @@ pub(crate) fn validate_clips(
         .flat_map(Skeleton::members)
         .map(|m| (m.target_id(), m))
         .collect();
-    let mut names = HashSet::new();
-    for motion in doc.skeletal_motions() {
-        if !names.insert(&motion.binding_name) {
-            return Err(invalid("Invalid motion binding identity"));
-        }
-        let clip = &motion.channels;
+    for clip in clips {
+        let clip = clip?;
         if rig.is_none()
             && (!clip.scalars.is_empty()
                 || !clip.attachments.is_empty()
                 || !clip.physics_resets.is_empty()
-                || clip.draw_order.keys.iter().any(|k| !k.values.is_empty())
-                || !clip.sequences.is_empty())
+                || clip.draw_order.keys.iter().any(|k| !k.values.is_empty()))
         {
             return Err(Status::error(
                 "MISSING_RIG",
@@ -132,13 +136,15 @@ pub(crate) fn validate_clips(
             }
             if k.mesh_values
                 .keys()
-                .any(|id| doc.get_mesh(id).is_none() || attachments.contains_key(id.as_str()))
+                .any(|id| get_mesh(id).is_none() || attachments.contains_key(id.as_str()))
             {
                 return Err(invalid("Draw order target must be an independent Mesh"));
             }
         }
         for (id, track) in &clip.sequences {
-            if !attachments.contains_key(id.as_str()) {
+            if !attachments.contains_key(id.as_str())
+                && get_mesh(id).is_none_or(|m| m.sequence.is_none())
+            {
                 return Err(invalid("Unknown sequence target"));
             }
             times(track.keys.iter().map(|k| k.time))?;
@@ -150,11 +156,31 @@ pub(crate) fn validate_clips(
                 return Err(invalid("Invalid sequence delay"));
             }
         }
+        for (id, track) in &clip.warps {
+            let warp = get_transform(id)
+                .and_then(|t| t.warp())
+                .ok_or_else(|| Status::error("INVALID_WARP_TARGET", id))?;
+            times(track.keys.iter().map(|k| k.time))?;
+            if track.keys.windows(2).any(|w| w[0].time >= w[1].time) {
+                return Err(invalid("Duplicate warp key time"));
+            }
+            for k in &track.keys {
+                if (k.rows, k.columns) != (warp.rows, warp.columns)
+                    || k.offsets.len() != warp.points.len()
+                    || k.offsets
+                        .iter()
+                        .any(|v| !v.x.is_finite() || !v.y.is_finite())
+                {
+                    return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", &k.id));
+                }
+                if let Some(b) = &k.bezier {
+                    b.validate().into_result()?;
+                }
+            }
+        }
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
-            let mesh = doc
-                .get_mesh(id)
-                .ok_or_else(|| invalid("Unknown mesh deform target"))?;
+            let mesh = get_mesh(id).ok_or_else(|| invalid("Unknown mesh deform target"))?;
             validate_mesh_deform_keys(mesh, keys)?;
         }
         for (id, track) in &clip.source_deforms {
@@ -165,9 +191,7 @@ pub(crate) fn validate_clips(
             let points = if let Some(control) = a.control() {
                 control.deform_point_count()
             } else {
-                let mesh = doc
-                    .get_mesh(id)
-                    .ok_or_else(|| invalid("Missing deform target"))?;
+                let mesh = get_mesh(id).ok_or_else(|| invalid("Missing deform target"))?;
                 mesh.skinning
                     .as_ref()
                     .map_or(mesh.vertex_ids.len(), |s| s.influence_count())

@@ -51,6 +51,8 @@ class ParameterCreateSpec(Value)
 
 Input for creating a document parameter; the host validates its range and supplies omitted defaults.
 
+Use unique explicit runtime IDs for animation controls. [Workflow](../functions.md)
+
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |

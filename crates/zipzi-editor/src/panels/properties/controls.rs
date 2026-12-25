@@ -25,6 +25,29 @@ impl SelectItem for Choice {
 
 pub(super) use compact::property_select;
 
+/// Only retain one inspector's raw candidates. Selection filtering and
+/// unknown imported values are per-control and never enter the cache.
+#[derive(Default)]
+pub(super) struct TreeChoices {
+    source: Option<(DocumentId, ObjectRef, u64, String)>,
+    fields: std::collections::HashMap<PropertyKey, Vec<Choice>>,
+}
+
+fn hierarchy_field(target: &InspectorTarget, id: PropertyKey) -> bool {
+    use zipzi_editor_core::{
+        ObjectKind,
+        property::{bone, deformer, mesh},
+    };
+    // MeshDeform also presents ordinary mesh fields. These object-scoped
+    // keys exclude timeline-only vertex, influence and curve selectors.
+    match target.object.kind {
+        ObjectKind::Mesh => [mesh::PART.key, mesh::ATTACHED_TO.key, mesh::MASKS.key].contains(&id),
+        ObjectKind::Deformer => [deformer::PART.key, deformer::PARENT.key].contains(&id),
+        ObjectKind::Bone => id == bone::PARENT.key,
+        _ => false,
+    }
+}
+
 #[derive(PartialEq, Eq)]
 struct ChoiceKey {
     revision: u64,
@@ -61,7 +84,7 @@ impl FieldControl {
 }
 
 impl PropertiesPanel {
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_isolate_pointers(&mut self, cx: &mut Context<Self>) {
         for control in self.controls.values() {
             if let Some(number) = &control.number {
@@ -79,7 +102,7 @@ impl PropertiesPanel {
         }
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_live_value(&self, id: PropertyKey, cx: &App) -> String {
         if let Some(color) = self.colors.get(&id) {
             return format!("{:?}", color.state.read(cx).benchmark_color());
@@ -92,7 +115,7 @@ impl PropertiesPanel {
         })
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_choices(&self, id: PropertyKey) -> Vec<(String, String)> {
         self.selects.get(&id).map_or_else(Vec::new, |control| {
             control

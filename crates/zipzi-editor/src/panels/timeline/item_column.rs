@@ -16,7 +16,7 @@ pub(super) struct ItemColumn {
 
 pub(crate) struct ItemColumnResized;
 
-impl EventEmitter<ItemColumnResized> for Timeline {}
+impl EventEmitter<ItemColumnResized> for FunctionEditor {}
 
 pub(super) struct ColumnDrag {
     origin: Pixels,
@@ -24,7 +24,7 @@ pub(super) struct ColumnDrag {
     width: Pixels,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn item_column_width(&self) -> Pixels {
         match &self.interaction {
             Some(TimelineInteraction::Divider(drag)) => drag.width,

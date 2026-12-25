@@ -151,13 +151,29 @@ fn test_import_external_v50() {
     // Verify explicit v50 multiply and screen colors are preserved
     let mesh = doc.mesh(&doc.mesh_order()[0]).unwrap();
     let b = doc.binding_for_mesh(&mesh.id).unwrap();
-    assert_eq!(b.keyforms.len(), 6);
+    assert_eq!(b.columns.len(), 6);
     // Keyform 0 color from create_v50_external_fixture: mul_r = 0.5, scr_r = 0.0
-    near(b.keyforms[0].appearance.multiply[0], 0.5, 100.0);
-    near(b.keyforms[0].appearance.screen[0], 0.0, 100.0);
+    near(
+        b.columns.appearance(0, Default::default()).multiply[0],
+        0.5,
+        100.0,
+    );
+    near(
+        b.columns.appearance(0, Default::default()).screen[0],
+        0.0,
+        100.0,
+    );
     // Keyform 5 color: mul_r = 0.5 + 5 * 0.08 = 0.9, scr_r = 0.05 * 5 = 0.25
-    near(b.keyforms[5].appearance.multiply[0], 0.9, 100.0);
-    near(b.keyforms[5].appearance.screen[0], 0.25, 100.0);
+    near(
+        b.columns.appearance(5, Default::default()).multiply[0],
+        0.9,
+        100.0,
+    );
+    near(
+        b.columns.appearance(5, Default::default()).screen[0],
+        0.25,
+        100.0,
+    );
 
     // Re-export and verify in PurismCore
     let re_export = encode_moc3(&capture_images(&doc).0).expect("Re-export failed");
@@ -234,9 +250,17 @@ fn test_import_external_v42() {
 
     let mesh_id = &doc.mesh_order()[0];
     let binding = doc.binding_for_mesh(mesh_id).unwrap();
-    assert_eq!(binding.keyforms.len(), 6);
-    near(binding.keyforms[0].appearance.multiply[0], 0.5, 100.0);
-    near(binding.keyforms[5].appearance.multiply[0], 0.9, 100.0);
+    assert_eq!(binding.columns.len(), 6);
+    near(
+        binding.columns.appearance(0, Default::default()).multiply[0],
+        0.5,
+        100.0,
+    );
+    near(
+        binding.columns.appearance(5, Default::default()).multiply[0],
+        0.9,
+        100.0,
+    );
 
     // 3. Runtime parity against PurismCore (and 5.0 re-export) across parameter space
     let samples: Vec<Vec<f32>> = vec![

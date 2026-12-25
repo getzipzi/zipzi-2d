@@ -6,6 +6,7 @@ mod controls;
 mod cursor_mapping;
 mod deformer;
 mod deformer_original;
+pub(crate) mod functions;
 mod glue;
 mod observe;
 pub(crate) mod physics;
@@ -37,6 +38,7 @@ pub struct PropertiesPanel {
     cursor_mapping: Option<Entity<cursor_mapping::CursorMappingView>>,
     pub(crate) timeline_id: zipzi_editor_core::TimelineId,
     target: Option<InspectorTarget>,
+    mapping_context: Option<zipzi_editor_core::InspectionContextToken>,
     locked_target: Option<(zipzi_editor_core::InspectionContextToken, InspectorTarget)>,
     form: PropertyForm,
     definition: properties::FormDefinition,
@@ -45,6 +47,7 @@ pub struct PropertiesPanel {
     readonly_rows: Arc<[Row]>,
     readonly_builds: u64,
     controls: std::collections::HashMap<PropertyKey, FieldControl>,
+    tree_choices: controls::TreeChoices,
     selects: std::collections::HashMap<PropertyKey, controls::SelectControl>,
     slot_color: Option<slot_skin::SlotColorControl>,
     slot_dark_color: Option<slot_skin::SlotColorControl>,
@@ -132,6 +135,7 @@ impl PropertiesPanel {
                 cursor_mapping: None,
                 timeline_id: zipzi_editor_core::TimelineId::new(),
                 target: None,
+                mapping_context: None,
                 locked_target: None,
                 form: PropertyForm::default(),
                 definition: Default::default(),
@@ -140,6 +144,7 @@ impl PropertiesPanel {
                 readonly_rows: Arc::from([]),
                 readonly_builds: 0,
                 controls: Default::default(),
+                tree_choices: Default::default(),
                 selects: Default::default(),
                 slot_color: None,
                 slot_dark_color: None,
@@ -304,7 +309,17 @@ impl PropertiesPanel {
                 return Some(target);
             }
         }
-        properties::target(editor)
+        if editor.inspected_motion_call().is_some() {
+            return None;
+        }
+        let mut target = properties::target(editor)?;
+        if target.object.kind == zipzi_editor_core::ObjectKind::Document
+            && self.mapping_context.is_some()
+            && self.mapping_context == editor.inspection_context_token()
+        {
+            target.subject = properties::InspectorSubject::CursorMapping;
+        }
+        Some(target)
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -407,6 +422,7 @@ impl PropertiesPanel {
             Row::BindingNavigate { object, .. } => {
                 Some(SharedString::from(format!("binding-inspect-{}", object.id)).into())
             }
+            Row::MapDiscrete(_) => Some("map-discrete".into()),
             Row::Navigation => Some("property-navigation".into()),
             Row::Constraint(row) => Some(row.key().into()),
             Row::Rig(row) => Some(row.id().into()),
@@ -510,6 +526,9 @@ impl PropertiesPanel {
             ),
             Row::Navigation => self.render_navigation(cx),
             Row::Constraint(row) => self.constraint_row(*row, window, cx),
+            Row::MapDiscrete(id) => {
+                crate::panels::timeline::mapped::property_menu(self.owner.clone(), id)
+            }
             Row::Rig(row) => self.slot_skin_row(row, window, cx),
             Row::WarpGrid => self.warp_density_fields(false, window, cx),
             Row::WarpBezierGrid => self.warp_density_fields(true, window, cx),
@@ -885,6 +904,12 @@ impl Render for PropertiesPanel {
         let Some(owner) = self.owner.upgrade() else {
             return root.into_any_element();
         };
+        if self.target.is_none()
+            && let Some(timeline) = owner.read(cx).dock.as_ref().map(|d| d.timeline.clone())
+            && let Some(properties) = timeline.update(cx, |panel, cx| panel.drive_inspector(cx))
+        {
+            return root.child(properties).into_any_element();
+        }
         let state = owner.read(cx);
         let Some(doc) = state.editor.document() else {
             self.scroll_key = None;
@@ -916,14 +941,14 @@ impl Render for PropertiesPanel {
                         "{clip} · {} {:.0} · {}",
                         t!("timeline.frame"),
                         frame,
-                        t!("skeletal.locate_modeling")
+                        t!("skeletal.locate_constraint")
                     ))
                     .on_click(move |_, win, cx| {
                         _ = owner.update(cx, |v, cx| {
                             if v.editor.active_id() != Some(document) {
                                 return;
                             }
-                            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, win, cx);
+
                             let result = v.show_object_properties(
                                 document,
                                 zipzi_editor_core::ObjectRef::new(
@@ -961,11 +986,13 @@ impl Render for PropertiesPanel {
                 .children(self.cursor_mapping.clone())
                 .into_any_element();
         }
+        let binding = super::bone_binding::inspector(&owner, &target.object, cx);
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();
         let panel = cx.entity();
         let summary = self.summary(cx);
         root.child(summary)
+            .children(binding)
             .child(
                 div()
                     .id("object-properties")

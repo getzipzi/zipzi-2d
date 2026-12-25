@@ -137,7 +137,7 @@ fn isolation_freezes_scope_and_filters_picking_overlays_and_marquee() -> anyhow:
 fn isolation_display_is_per_viewport_and_cached_without_re_evaluation() -> anyhow::Result<()> {
     let (mut editor, _assets, binding, objects) = setup()?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, editor.canvas_metrics());
     let other = editor.viewport_binding(other).unwrap();
     editor.execute(EditorCommand::SelectCanvasObjects(vec![objects[0].clone()]))?;

@@ -1,4 +1,4 @@
-use super::controls::{self, WORKSPACE_SWITCHER_HEIGHT, WORKSPACE_SWITCHER_WIDTH};
+use super::controls;
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::{
@@ -7,7 +7,10 @@ use gpui_kit::component::{
     menu::{DropdownMenu, PopupMenuItem},
 };
 use gpui_kit::{prelude::*, *};
-use zipzi_editor_core::CommandId;
+use zipzi_editor_core::{CommandId, EditTarget, EditingContext, PanelKind};
+
+const MODE_WIDTH: f32 = 248.;
+const MODE_HEIGHT: f32 = 24.;
 
 /// Extend the client area into the native title bar while retaining macOS controls.
 pub fn window_options() -> WindowOptions {
@@ -30,17 +33,25 @@ pub fn render_title_bar(
     let application_menu = view.application_menu.clone();
     let menu_expanded = !cfg!(target_os = "macos") && application_menu.read(cx).expanded();
     // Kit reserves 80px for macOS traffic lights, otherwise a 12px inset.
-    // Compensate for that inset so the segment stays at the window's center.
     let native_inset = px(if cfg!(target_os = "macos") && !window.is_fullscreen() {
         80.
     } else {
         12.
     });
-    let left_width = (window.viewport_size().width - compact::scaled(WORKSPACE_SWITCHER_WIDTH, cx))
-        / 2.
-        - native_inset;
-    let project_width =
-        (left_width - compact::scaled(compact::PADDING + 12., cx)).min(compact::scaled(160., cx));
+    // Center on the whole window, independent of native controls and project width.
+    let switch_width = compact::scaled(MODE_WIDTH, cx);
+    let switch_left = (window.viewport_size().width - switch_width) * 0.5;
+    let show_switch = !menu_expanded && view.editor.active_id().is_some();
+    let menu_width = if cfg!(target_os = "macos") {
+        px(0.)
+    } else {
+        compact::scaled(42., cx)
+    };
+    let left_width = switch_left - native_inset - menu_width;
+    let mut project_width = compact::scaled(160., cx);
+    if show_switch {
+        project_width = project_width.min((left_width - compact::scaled(20., cx)).max(px(48.)));
+    }
     let chrome = div()
         .absolute()
         .size_full()
@@ -48,12 +59,12 @@ pub fn render_title_bar(
         .items_center()
         .child(
             div()
-                .w(left_width)
+                .flex_1()
                 .min_w_0()
                 .h_full()
                 .flex()
-                .flex_shrink_0()
                 .items_center()
+                .when(show_switch, |left| left.max_w(switch_left - native_inset))
                 .gap(compact::rem(compact::PADDING))
                 .when(!cfg!(target_os = "macos"), |left| {
                     left.child(
@@ -80,10 +91,7 @@ pub fn render_title_bar(
                         .flex_1(),
                 ),
         )
-        .child(control_region("workspace-titlebar-switcher").child(
-            controls::render_workspace_switcher(view, &owner, modal, window, cx),
-        ))
-        .child(div().flex_1().h_full().min_w_0())
+        .when(show_switch, |bar| bar.child(div().flex_1().h_full()))
         .when(crate::updates::ready(cx), |bar| {
             bar.child(
                 control_region("workspace-update-control").child(
@@ -99,13 +107,21 @@ pub fn render_title_bar(
             )
         })
         .child(
-            control_region("workspace-titlebar-more")
-                .mr(compact::chrome_inset(cx))
-                .child(controls::render_more_menu(&owner, modal)),
+            // A layout switch invalidates the open menu and its captured dock targets.
+            control_region((
+                "workspace-titlebar-more",
+                view.editor.workspace_revision() as usize,
+            ))
+            .mr(compact::chrome_inset(cx))
+            .child(controls::render_more_menu(
+                &owner,
+                modal || view.editor.exiting(),
+            )),
         );
 
     div()
         .id("workspace-titlebar")
+        .relative()
         .test_support()
         .flex_shrink_0()
         .child(
@@ -113,13 +129,165 @@ pub fn render_title_bar(
                 .h(px(32.))
                 .bg(compact::workspace(cx))
                 .border_0()
-                .when(window.is_fullscreen(), |bar| bar.pl_0())
+                .when(window.is_fullscreen(), |bar| bar.pl(native_inset))
                 .child(div().relative().flex_1().min_w_0().h_full().child(chrome)),
+        )
+        .when(show_switch, |bar| {
+            bar.child(
+                control_region("edit-target")
+                    .test_support()
+                    .absolute()
+                    .left(switch_left)
+                    .top_0()
+                    .h_full()
+                    .child(mode_switcher(view, &owner, modal, window, cx)),
+            )
+        })
+}
+
+fn mode_switcher(
+    view: &EditorView,
+    owner: &Entity<EditorView>,
+    modal: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    use gpui_kit::base::{Tab, Tabs, spring};
+
+    const SEGMENT_WIDTH: f32 = (MODE_WIDTH - 6.) / 2.;
+    const SEGMENT_STEP: f32 = SEGMENT_WIDTH + 2.;
+    let token = view.editor.editing_context_token();
+    let target = view.editor.edit_target();
+    let setup = if target == EditTarget::SetupWeights {
+        t!("timeline.setup_weights")
+    } else {
+        t!("workspace.mode_setup")
+    };
+    let name = view.editor.current_function_name();
+    let destination = match target {
+        EditTarget::Result => t!("workspace.result_read_only").into_owned(),
+        EditTarget::Motion if view.editor.read_only_preview() => {
+            t!("workspace.parent_read_only").into_owned()
+        }
+        EditTarget::Unavailable => t!("workspace.target_unavailable").into_owned(),
+        _ => name.unwrap_or_else(|| t!("workspace.choose_target").into_owned()),
+    };
+    let modes = [
+        (EditingContext::Modeling, "edit-setup", setup.into_owned()),
+        (EditingContext::Animation, "edit-function", destination),
+    ];
+    let active = usize::from(!matches!(
+        view.editor.edit_target(),
+        EditTarget::Setup | EditTarget::SetupWeights
+    ));
+    let disabled = modal || token.is_none();
+    let owner = owner.downgrade();
+    let foreground = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let dark = cx.theme().is_dark();
+    let indicator_left = spring(
+        "edit-mode-indicator",
+        compact::scaled(2. + active as f32 * SEGMENT_STEP, cx),
+        cx.theme().motion_tokens().spring_move,
+        window,
+        cx,
+    );
+
+    Tabs::new("edit-mode-tabs")
+        .relative()
+        .flex()
+        .items_center()
+        .w(compact::rem(MODE_WIDTH))
+        .h(compact::rem(MODE_HEIGHT))
+        .p(compact::rem(2.))
+        .gap(compact::rem(2.))
+        .rounded(compact::rem(compact::RADIUS))
+        .border_0()
+        .when(disabled, |tabs| tabs.opacity(0.5))
+        .child(
+            div()
+                .absolute()
+                .left(indicator_left)
+                .top(compact::rem(2.))
+                .w(compact::rem(SEGMENT_WIDTH))
+                .h(compact::rem(20.))
+                .rounded(compact::rem(2.))
+                .bg(foreground.opacity(if dark { 0.08 } else { 0.07 })),
+        )
+        .children(
+            modes
+                .into_iter()
+                .enumerate()
+                .map(|(index, (context, id, label))| {
+                    let selected = index == active;
+                    let owner = owner.clone();
+                    Tab::new(id)
+                        .relative()
+                        .flex_1()
+                        .h_full()
+                        .rounded(compact::rem(2.))
+                        .text_xs()
+                        .text_color(if selected { foreground } else { muted })
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .selected(selected)
+                        .disabled(disabled)
+                        .min_w_0()
+                        .accessibility_label(label.clone())
+                        .set_position(index + 1, 2)
+                        .when(!selected && !disabled, |tab| {
+                            tab.cursor_pointer().hover(|style| {
+                                style.bg(foreground.opacity(0.06)).text_color(foreground)
+                            })
+                        })
+                        .child(div().min_w_0().truncate().child(label))
+                        .on_click(move |event, w, cx| {
+                            let Some(token) = token else { return };
+                            let _ = owner.update(cx, |o, cx| {
+                                if o.modal
+                                    || !o.editor.editing_context_token_valid(token)
+                                    || !o.prepare_property_inputs(token.document, w, cx)
+                                {
+                                    return;
+                                }
+                                // Keep arrow navigation for keyboard activation, but
+                                // release the tab's focus after a pointer click.
+                                if matches!(event, ClickEvent::Mouse(_)) {
+                                    w.focus(&o.focus, cx);
+                                }
+                                // Clicking the active mode can reveal a closed Function Editor
+                                // without restarting playback or leaving a read-only preview.
+                                let open = context == EditingContext::Animation;
+                                let target = o.editor.edit_target();
+                                if (!open && target == EditTarget::Setup)
+                                    || (open
+                                        && !matches!(
+                                            target,
+                                            EditTarget::Setup | EditTarget::SetupWeights
+                                        ))
+                                {
+                                    if open {
+                                        o.show_panel(PanelKind::FunctionEditor, w, cx);
+                                    }
+                                    return;
+                                }
+                                let result =
+                                    o.editor.switch_viewport_context(token.document, context);
+                                if open && result.is_ok() {
+                                    o.show_panel(PanelKind::FunctionEditor, w, cx);
+                                }
+                                o.complete_edit(result, cx);
+                            });
+                        })
+                }),
         )
 }
 
 /// Controls must not arm native window dragging or double-click zooming.
-fn control_region(id: &'static str) -> Stateful<Div> {
+fn control_region(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -161,7 +329,7 @@ fn render_project_select(
     let owner = cx.weak_entity();
     compact::button(Button::new("project-select"))
         .ghost()
-        .h(compact::rem(WORKSPACE_SWITCHER_HEIGHT))
+        .h(compact::rem(24.))
         .w(width)
         .min_w_0()
         .icon(if empty {

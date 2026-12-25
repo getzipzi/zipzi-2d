@@ -206,7 +206,7 @@ impl crate::Builder {
                 mesh.base_positions
                     .push(Vec2::new(x - origin.x, origin.y - y));
             }
-            let [u0, v0, u1, v1] = uv;
+            let [u0, v1, u1, v0] = uv;
             mesh.uvs.extend([
                 Vec2::new(u0, v0),
                 Vec2::new(u1, v0),

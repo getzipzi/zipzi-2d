@@ -6,30 +6,22 @@ pub use zipzi_contract::model::{
 pub use zipzi_contract::model::{
     BoneKeyform, DeformerOriginal, DeformerOriginalAction, DeformerOriginalShape,
     DeformerOriginalSnapshot, DeformerOriginalSource, Part, PartKeyform, RotationKeyform,
-    RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpTransform,
+    RotationTransform, SceneKeyform, Transform, TransformData, WarpKeyform, WarpSkinning,
+    WarpTransform,
 };
 
-/// Borrowed projection for interpolation and external formats. Neutral values
-/// are synthesized, never stored in the document as irrelevant source fields.
-pub struct SceneSample<'a> {
-    pub keys: &'a [f32],
-    pub positions: &'a [Vec2],
-    pub rotation: RotationPose,
-    pub appearance: Appearance,
-    pub draw_order: f32,
-}
-
 pub use zipzi_contract::model::Mesh;
+pub use zipzi_eval::transform::{SceneSample, SceneSamples};
 
 pub use zipzi_contract::model::{MeshConstraint, MeshConstraintKind, MeshMeshing};
 
 pub use zipzi_contract::model::{Parameter, ParameterKind};
 
 pub use zipzi_contract::model::{
-    BindingAxis, BindingSample, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
-    BlendShapeTargetKind, ConstraintSample, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform,
-    DeltaOffscreenKeyform, DeltaPartKeyform, DeltaRotationKeyform, DeltaWarpKeyform, Glue,
-    GlueBinding, GlueKeyform, GlueVertexPair,
+    BindingAxis, BindingSample, BlendConstraintMix, BlendShapeBinding, BlendShapeConstraint,
+    BlendShapeKeyTable, BlendShapeTargetKind, ConstraintSample, DeltaGlueKeyform, DeltaKeyforms,
+    DeltaMeshKeyform, DeltaOffscreenKeyform, DeltaPartKeyform, DeltaRotationKeyform,
+    DeltaWarpKeyform, Glue, GlueBinding, GlueKeyform, GlueVertexPair,
 };
 
 pub trait BindingAxisEditing: Sized {
@@ -64,49 +56,11 @@ impl BindingAxisEditing for BindingAxis {
         self.keys = values;
     }
 }
-pub use zipzi_contract::model::{MeshBinding, MeshKeyform, Offscreen, OffscreenKeyform};
+pub use zipzi_contract::model::{
+    MeshBinding, MeshCellValue, MeshSamples, Offscreen, OffscreenKeyform,
+};
 
-pub trait OffscreenLookup {
-    fn keyform_index(
-        &self,
-        slot: usize,
-        bound_key_count: Option<usize>,
-    ) -> Result<Option<usize>, Status>;
-}
-impl OffscreenLookup for Offscreen {
-    /// Resolve a Part key slot. None is a neutral appearance, including negative
-    /// sentinels. Only an unbound Part may implicitly use static keyform zero.
-    fn keyform_index(
-        &self,
-        slot: usize,
-        bound_key_count: Option<usize>,
-    ) -> Result<Option<usize>, Status> {
-        let count = bound_key_count.unwrap_or(1);
-        if slot >= count
-            || (!self.part_keyform_indices.is_empty() && self.part_keyform_indices.len() != count)
-        {
-            return Err(Status::error("INVALID_LENGTH", &self.id));
-        }
-        let index = self
-            .part_keyform_indices
-            .get(slot)
-            .copied()
-            .unwrap_or_else(|| {
-                if bound_key_count.is_none() && !self.keyforms.is_empty() {
-                    0
-                } else {
-                    -1
-                }
-            });
-        if index < 0 {
-            return Ok(None);
-        }
-        if index as usize >= self.keyforms.len() {
-            return Err(Status::error("INDEX_OUT_OF_BOUNDS", &self.id));
-        }
-        Ok(Some(index as usize))
-    }
-}
+pub use zipzi_eval::composite::{OffscreenLookup, OffscreenView};
 
 pub use zipzi_contract::model::{PartId, SpaceParentId, TransformId};
 
@@ -115,50 +69,12 @@ pub use zipzi_contract::model::SceneTrack;
 pub trait SceneTrackEvaluation {
     fn sample(&self, index: usize) -> SceneSample<'_>;
     fn reorder(&mut self, order: &[usize]);
-    fn replace(&mut self, form: SceneKeyform) -> Status;
+    fn replace(&mut self, slot: usize, form: SceneKeyform) -> Status;
     fn samples(&self) -> impl ExactSizeIterator<Item = SceneSample<'_>>;
 }
 impl SceneTrackEvaluation for SceneTrack {
     fn sample(&self, index: usize) -> SceneSample<'_> {
-        match self {
-            Self::Warp { keyforms, .. } => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &f.positions,
-                    rotation: RotationPose::default(),
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Rotation { keyforms, .. } => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: f.rotation,
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Part { keyforms, .. } => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: RotationPose::default(),
-                    appearance: Appearance::default(),
-                    draw_order: f.draw_order,
-                }
-            }
-            Self::Bone { keyforms, .. } => SceneSample {
-                keys: &keyforms[index].keys,
-                positions: &[],
-                rotation: RotationPose::default(),
-                appearance: Appearance::default(),
-                draw_order: 0.,
-            },
-        }
+        SceneSamples::from(self).sample(index)
     }
     fn reorder(&mut self, order: &[usize]) {
         fn apply<T>(values: &mut Vec<T>, order: &[usize]) {
@@ -172,9 +88,12 @@ impl SceneTrackEvaluation for SceneTrack {
             Self::Bone { keyforms, .. } => apply(keyforms, order),
         }
     }
-    fn replace(&mut self, form: SceneKeyform) -> Status {
-        fn update<T>(forms: &mut [T], form: T, keys: impl Fn(&T) -> &[f32]) -> Status {
-            if let Some(slot) = forms.iter_mut().find(|v| keys(v) == keys(&form)) {
+    fn replace(&mut self, slot: usize, form: SceneKeyform) -> Status {
+        fn update<T: crate::function::GridRow>(slot: usize, forms: &mut [T], form: T) -> Status {
+            if let Some(slot) = forms
+                .get_mut(slot)
+                .filter(|v| v.samples() == form.samples())
+            {
                 *slot = form;
                 Status::ok()
             } else {
@@ -182,18 +101,12 @@ impl SceneTrackEvaluation for SceneTrack {
             }
         }
         match (self, form) {
-            (Self::Warp { keyforms, .. }, SceneKeyform::Warp(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
+            (Self::Warp { keyforms, .. }, SceneKeyform::Warp(f)) => update(slot, keyforms, f),
             (Self::Rotation { keyforms, .. }, SceneKeyform::Rotation(f)) => {
-                update(keyforms, f, |f| &f.keys)
+                update(slot, keyforms, f)
             }
-            (Self::Part { keyforms, .. }, SceneKeyform::Part(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
-            (Self::Bone { keyforms, .. }, SceneKeyform::Bone(f)) => {
-                update(keyforms, f, |f| &f.keys)
-            }
+            (Self::Part { keyforms, .. }, SceneKeyform::Part(f)) => update(slot, keyforms, f),
+            (Self::Bone { keyforms, .. }, SceneKeyform::Bone(f)) => update(slot, keyforms, f),
             _ => Status::error("INVALID_KEYFORM_TYPE", "Keyform must match its track"),
         }
     }

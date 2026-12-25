@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 impl ParentMap {
     pub(super) fn warp(w: &WarpTransform, parent: Self) -> Result<Self, Status> {
-        require_ok(crate::geometry::validate_positions(&w.points))?;
+        crate::geometry::validate_positions(&w.points).into_result()?;
         let o = w.points[0];
         let x = w.points[w.columns as usize];
         let y = w.points[(w.rows * (w.columns + 1)) as usize];
@@ -85,7 +85,7 @@ impl Model<'_> {
                     ));
                 }
                 if let Some(controller) = &next.bezier {
-                    require_ok(controller.validate())?;
+                    controller.validate().into_result()?;
                 }
                 "WARP"
             }
@@ -94,10 +94,13 @@ impl Model<'_> {
         };
         let mut replacement = transform.clone();
         replacement.data = next.clone();
-        require_ok(self.validate_transform(&replacement))?;
+        self.validate_transform(&replacement).into_result()?;
         let mut ancestor = id;
         while !ancestor.is_empty() {
-            if self.binding_for_scene(ancestor).is_some()
+            if self
+                .get_transform(ancestor)
+                .is_some_and(|t| t.warp_skinning.is_some())
+                || self.binding_for_scene(ancestor).is_some()
                 || !self.blend_bindings_for_target(ancestor).is_empty()
                 || (self.bone_part(ancestor).is_some()
                     && !self.reparent_drivers(ancestor)?.is_empty())
@@ -120,12 +123,13 @@ impl Model<'_> {
             ),
             _ => {
                 let mut candidate = SceneWorkspace::new(self);
-                require_ok({
+                {
                     candidate
                         .transforms
                         .insert(replacement.id.clone(), Arc::new(replacement.clone()));
                     Status::ok()
-                })?;
+                }
+                .into_result()?;
                 (
                     self.reparent_parent_map(id, &context, false, true)?,
                     candidate
@@ -153,6 +157,12 @@ impl Model<'_> {
             control.checkpoint()?;
             self.authoring_unlocked(child)?;
             affected.push(child.clone());
+            if self
+                .get_transform(child)
+                .is_some_and(|t| t.parent() == id && t.warp_skinning.is_some())
+            {
+                return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", child));
+            }
             drivers.extend(self.reparent_drivers(child)?);
             let binding_ids: Vec<_> = self
                 .binding_for_mesh(child)
@@ -219,8 +229,8 @@ impl Model<'_> {
                 delta.meshes.push(mesh);
                 if let Some(binding) = self.binding_for_mesh(child) {
                     let mut binding = binding.clone();
-                    for form in &mut binding.keyforms {
-                        convert(&mut form.positions, false)?;
+                    for points in binding.columns.position_rows_mut() {
+                        convert(points, false)?;
                     }
                     delta.bindings.push(binding);
                 }
@@ -368,16 +378,14 @@ impl Model<'_> {
             control.checkpoint()?;
             let mut before = crate::DrawableFrame::default();
             let mut after = crate::DrawableFrame::default();
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
-                self,
-                &input,
-                &mut before,
-            ))?;
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
+            crate::evaluation::evaluate_frame_including_hidden(self, &input, &mut before)
+                .into_result()?;
+            crate::evaluation::evaluate_frame_including_hidden(
                 &candidate.model(),
                 &input,
                 &mut after,
-            ))?;
+            )
+            .into_result()?;
             for a in before
                 .drawables
                 .iter()

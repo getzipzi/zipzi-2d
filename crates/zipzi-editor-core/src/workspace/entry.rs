@@ -3,7 +3,6 @@ use super::*;
 
 pub(super) struct Entry {
     pub(super) id: DocumentId,
-    pub(super) workspace: WorkspaceKind,
     pub(super) context: crate::EditingContext,
     state: EntryState,
 }
@@ -36,11 +35,14 @@ pub(super) enum DeferredClose {
     Exit,
 }
 impl Entry {
-    pub(super) fn new(id: DocumentId, workspace: WorkspaceKind, session: DocumentSession) -> Self {
+    pub(super) fn new(id: DocumentId, mut session: DocumentSession) -> Self {
+        session
+            .document
+            .tabs
+            .start_editing(session.document.session.preview_values());
         Self {
             id,
-            workspace,
-            context: workspace.into(),
+            context: crate::EditingContext::Animation,
             state: EntryState::Ready(session),
         }
     }

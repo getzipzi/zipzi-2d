@@ -1,8 +1,6 @@
 use super::common::*;
 use zipzi_animation::MotionPreview;
-use zipzi_core::{
-    evaluate_frame, BindingAxis, DrawableFrame, Mesh, MeshBinding, MeshKeyform, Vec2,
-};
+use zipzi_core::{evaluate_frame, BindingAxis, DrawableFrame, Mesh, MeshBinding, Vec2};
 
 #[test]
 fn cached_seek_matches_cold_replay_for_complete_runtime_state() {
@@ -39,6 +37,24 @@ fn cached_seek_matches_cold_replay_for_complete_runtime_state() {
     cold.set_base_parameter(PARAM, 0.4).unwrap();
     assert_eq!(cached.seek_cache_stats().checkpoints, 0);
     assert_eq!(cached.seek(2.0).unwrap(), cold.seek(2.0).unwrap());
+}
+
+#[test]
+fn exact_hit_retains_the_last_write_for_isolated_trace() {
+    let mut preview = combined_cache_preview();
+    preview.seek(2.5).unwrap();
+    for time in [1., 1., 2.] {
+        let shown = preview.seek(time).unwrap().clone();
+        let stats = preview.seek_cache_stats();
+        assert_eq!(stats.last_replayed_steps, 0);
+        let operation = preview.operation().clone();
+        let (_, trace) = preview
+            .observe_with_trace(time, PARAM, |_, total| total == 1, None, None)
+            .unwrap();
+        assert_eq!(trace.operation, operation);
+        assert_eq!(preview.snapshot(), &shown);
+        assert_eq!(preview.seek_cache_stats(), stats);
+    }
 }
 
 #[test]
@@ -124,15 +140,17 @@ fn geometry_workspace_preserves_owned_frames_and_shared_reads() {
                 parameter_id: PARAM.into(),
                 keys: vec![0., 1.],
             }],
-            keyforms: [0., 1.]
+            columns: [0., 1.]
                 .into_iter()
-                .map(|key| MeshKeyform {
-                    keys: vec![key],
-                    positions: positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + key * 20., p.y))
-                        .collect(),
-                    ..Default::default()
+                .map(|key| {
+                    (
+                        positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + key * 20., p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })

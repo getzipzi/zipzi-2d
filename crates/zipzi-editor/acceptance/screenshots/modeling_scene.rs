@@ -36,16 +36,26 @@ pub(crate) fn modeling_and_parameters_screenshots(
     let baseline_canvas = harness.canvas_image(&baseline)?;
 
     harness.cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         anyhow::ensure!(
-            window.try_find("animation-timeline").is_some(),
+            window.try_find("function-editor").is_some(),
             "Animation transport is missing"
         );
-        anyhow::ensure!(
-            window.try_find("tool_select").is_none(),
-            "Animation must hide modeling tools"
-        );
+        for tool in ["tool_select", "tool_lasso"] {
+            anyhow::ensure!(window.find(tool).visible(), "Missing animation tool {tool}");
+        }
+        for tool in [
+            "tool_brush_select",
+            "tool_glue",
+            "tool_generate_mesh",
+            "tool_hand",
+        ] {
+            anyhow::ensure!(
+                window.try_find(tool).is_none(),
+                "Unexpected modeling tool {tool}"
+            );
+        }
         Ok::<_, anyhow::Error>(())
     })??;
     let animation = harness.capture()?;
@@ -55,7 +65,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
         "Workspace switch must change the visible layout"
     );
     harness.cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
     })?;
     let restored = harness.capture()?;
     anyhow::ensure!(
@@ -134,12 +144,18 @@ pub(crate) fn modeling_and_parameters_screenshots(
         "Locking must remove the editable vertex marker"
     );
     let (w, h) = locked_canvas.dimensions();
-    anyhow::ensure!(
-        image::imageops::crop_imm(&locked_canvas, w / 2 - 10, h / 2 - 10, 20, 20).to_image()
-            == image::imageops::crop_imm(&selected_canvas, w / 2 - 10, h / 2 - 10, 20, 20)
-                .to_image(),
-        "Locking must preserve the rendered artwork"
-    );
+    // The selected diamond has a vertical mesh edge through its center.
+    // Sample the artwork inside each triangle, clear of that editing overlay.
+    for x in [w / 2 - 50, w / 2 + 30] {
+        let patch = |canvas: &image::RgbaImage| {
+            image::imageops::crop_imm(canvas, x, h / 2 - 10, 20, 20).to_image()
+        };
+        anyhow::ensure!(
+            patch(&locked_canvas) == patch(&selected_canvas)
+                && patch(&locked_canvas) == patch(&baseline_canvas),
+            "Locking must preserve the rendered artwork"
+        );
+    }
     save(&locked, directory, "editor-locked.png")?;
 
     harness.cx.update_window(harness.window, |_, window, cx| {
@@ -249,6 +265,19 @@ pub(crate) fn modeling_and_parameters_screenshots(
     harness
         .cx
         .update_window(harness.window, |_, window, cx| window.press("escape", cx))?;
+    // The cancelled drag used Shift. GPUI keeps it active for subsequent
+    // clicks in the same window until the modifier is explicitly released.
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        use gpui_kit::InputEvent as _;
+        window.dispatch_event(
+            gpui_kit::ModifiersChangedEvent {
+                modifiers: Default::default(),
+                capslock: window.capslock(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })?;
     let face = uuid::Uuid::from_u128(101).to_string();
     harness.cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-group-toggle-{face}"), cx);

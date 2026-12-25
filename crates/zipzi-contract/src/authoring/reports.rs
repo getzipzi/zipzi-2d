@@ -26,12 +26,12 @@ pub struct MotionSummary {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]
 pub enum MotionTrackKind {
-    Curve,
-    Scalar,
+    Numeric,
     Attachment,
     DrawOrder,
     PhysicsReset,
     Sequence,
+    Warp,
     MeshDeform,
     SourceDeform,
 }
@@ -160,6 +160,7 @@ fn node(k: ObjectKind, id: &str) -> DependencyNode {
 impl From<SkeletalNode<'_>> for DependencyNode {
     fn from(value: SkeletalNode<'_>) -> Self {
         let k = match value {
+            SkeletalNode::Motion(_) => ObjectKind::Motion,
             SkeletalNode::Bone(_) => ObjectKind::Bone,
             SkeletalNode::Slot(_) => ObjectKind::Slot,
             SkeletalNode::Mesh(_) => ObjectKind::Mesh,

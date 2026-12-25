@@ -15,12 +15,16 @@ The upstream files are `core/AdaptiveMeshGenerator.kt`, `core/AlphaEdgePreproces
 
 `generate_mesh(width, height, alpha, settings, stage)` is a deterministic CPU-only
 operation. Alpha is one byte per pixel, top-down. Positions use image pixels with
-bottom-left origin; UVs are normalized to the source image. It never modifies
+bottom-left origin; UVs use normalized top-left image coordinates. It never modifies
 pixels or the document. Settings have independent edge layout and interior fill
 strategies; each fill strategy retains its own controls.
 
 1. Maximum-alpha working-resolution reduction; layer-relative alpha hardening;
-   optional Euclidean-distance-transform closing (`wrap / 2`).
+   optional Euclidean-distance-transform closing (`wrap / 2`). With
+   `spine_compatible`, flood the exterior by shared pixel edges and fill
+   enclosed background in the mask. Validate one boundary per edge-connected
+   triangle island after clipping and welding. Interior fills preserve the
+   source contour and reject holes in this mode.
 2. Pixel-edge contours, precise and coarse simplification, bounded filtering,
    periodic cubic guides and curvature-weighted station/half-station sampling.
 3. Single contour row, double/triple staggered edge bands, or longitudinal

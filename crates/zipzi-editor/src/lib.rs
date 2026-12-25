@@ -79,6 +79,7 @@ struct EditorView {
     application_menu: Entity<workspace::application_menu::ApplicationMenu>,
     dev_session: Option<dev_session::DevSession>,
     presentation: presentation::PresentationHost,
+    source_trace: Option<panels::properties::functions::FrozenTrace>,
     project_io: project::ProjectIoController,
     spine_preparation: Option<transfer::SpinePreparation>,
     authoring: authoring::AuthoringSession,
@@ -96,8 +97,9 @@ impl EditorView {
             .as_ref()
             .map(|host| host.take_editor())
             .unwrap_or_else(|| (Editor::empty(), vec![]));
+
         editor
-            .set_workspace(cx.global::<settings::Settings>().workspace)
+            .set_layout(cx.global::<settings::Settings>().layouts.active)
             .unwrap();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -128,6 +130,7 @@ impl EditorView {
             application_menu,
             dev_session: dev_session::DevSession::from_env(),
             presentation: Default::default(),
+            source_trace: None,
             project_io: project::ProjectIoController::new(project_queue, window, cx),
             spine_preparation: None,
             authoring: Default::default(),
@@ -215,6 +218,7 @@ impl EditorView {
         if let Some(host) = &self.host {
             editor.rehost(host.runtime.clone()).expect("fixture host");
         }
+        self.source_trace = None;
         self.editor = editor;
         self.connect_runtime_events(cx);
     }
@@ -269,6 +273,12 @@ impl EditorView {
     ) {
         self.refresh_modeling_preview_for_input(result, input, cx);
         if let Some(dock) = &self.dock {
+            if dock.displayed(zipzi_editor_core::PanelKind::FunctionEditor, cx)
+                && self.editor.editing_context()
+                    == Some(zipzi_editor_core::EditingContext::Modeling)
+            {
+                App::notify(cx, dock.timeline.entity_id());
+            }
             for kind in [
                 zipzi_editor_core::PanelKind::Keyforms,
                 zipzi_editor_core::PanelKind::DrawOrder,
@@ -317,6 +327,14 @@ impl EditorView {
     }
 
     fn redraw_for_input(&mut self, input: u64, cx: &mut Context<Self>) {
+        self.redraw_after_edit(input, false, cx);
+    }
+
+    fn redraw_after_edit(&mut self, input: u64, motion_commit: bool, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(layer) = &self.presentation.layer_probe {
+            layer.check_capture(self);
+        }
         if self.authoring.constraint_audition.is_some() && self.audition_active().is_none() {
             self.authoring.constraint_audition = None;
         }
@@ -327,9 +345,24 @@ impl EditorView {
                 App::notify(cx, dock.bone_tree.entity_id());
             }
         }
-        self.sync_runtime_editor_context();
+        let first = motion_commit && Self::first_compose_enabled();
+        if !first {
+            self.sync_runtime_editor_context();
+        }
         self.sync_viewports();
-        self.request_preview_for_input(input);
+        self.request_edit_preview(input, motion_commit, false);
+        if first {
+            // Start evaluation before exporting editor context and rebuilding
+            // menus. A retained viewport must participate in the first frame
+            // to latch a result completed during layout.
+            self.sync_runtime_editor_context();
+            self.menus.after_commit = self.presentation.pending_commit;
+            if self.menus.after_commit.is_some() {
+                self.notify_canvas(cx);
+            }
+        } else {
+            self.menus.after_commit = None;
+        }
         self.sync_animation_clock(cx);
         self.sync_viewport_notice(cx);
         workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
@@ -350,10 +383,10 @@ impl EditorView {
     }
 
     fn request_animation_candidate(&mut self, input: u64) {
-        if let Some(worker) = &mut self.presentation.animation_worker
+        if self.presentation.animation_worker.is_some()
             && let Some(request) = self.editor.animation_request()
         {
-            worker.send_for_input(request, input);
+            self.queue_animation(request, input, false);
         }
     }
 
@@ -438,7 +471,7 @@ pub fn run() {
         #[cfg(windows)]
         // GUI executables do not inherit a console. Preserve redirected pipes.
         unsafe {
-            use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+            use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
             let _ = AttachConsole(ATTACH_PARENT_PROCESS);
         }
         match result {

@@ -18,49 +18,42 @@ fn animation_field_edits_then_undo_do_not_revive_draft_sources() {
         )
         .unwrap(),
     );
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_motion(MotionEdit::Create {
-                    id: id(2),
-                    name: "Motion".into(),
-                    registration_id: id(3),
-                    destination: MotionContainer::Root,
-                })?;
-                edit.edit_expression(ExpressionEdit::Create {
-                    id: id(4),
-                    name: "Expression".into(),
-                })?;
-                edit.edit_expression(ExpressionEdit::CreateEntry {
-                    owner: id(4),
-                    id: id(5),
-                    before: None,
-                })?;
-                edit.edit_physics(PhysicsEdit::CreateGroup {
-                    asset_id: id(6),
-                    id: id(7),
-                    name: "Physics".into(),
-                    before: None,
-                })?;
-                edit.edit_physics(PhysicsEdit::CreateInput {
-                    group_id: id(7),
-                    id: id(8),
-                    before: None,
-                })?;
-                edit.edit_pose(PoseEdit::CreateGroup {
-                    pose_id: id(9),
-                    id: id(10),
-                    name: "Pose".into(),
-                    before: None,
-                })
+    session
+        .edit("fixtures", |edit| {
+            edit.edit_motion(MotionEdit::Create {
+                id: id(2),
+                name: "Motion".into(),
+                registration_id: id(3),
+                destination: MotionContainer::Root,
+            })?;
+            edit.edit_expression(ExpressionEdit::Create {
+                id: id(4),
+                name: "Expression".into(),
+            })?;
+            edit.edit_expression(ExpressionEdit::CreateEntry {
+                owner: id(4),
+                id: id(5),
+                before: None,
+            })?;
+            edit.edit_physics(PhysicsEdit::CreateGroup {
+                asset_id: id(6),
+                id: id(7),
+                name: "Physics".into(),
+                before: None,
+            })?;
+            edit.edit_physics(PhysicsEdit::CreateInput {
+                group_id: id(7),
+                id: id(8),
+                before: None,
+            })?;
+            edit.edit_pose(PoseEdit::CreateGroup {
+                pose_id: id(9),
+                id: id(10),
+                name: "Pose".into(),
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixtures")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+        })
+        .unwrap();
 
     for domain in 0..4 {
         let mut stale = session.begin_draft();

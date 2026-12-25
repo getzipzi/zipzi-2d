@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
+from . import meshes as meshes
 from . import parameters as parameters
 from . import rig as rig
 from . import scene as scene
@@ -163,6 +164,26 @@ class ConversionDomain(Value):
     minimum: float
     maximum: float
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class GridAxis(Value):
+    """GridAxis contract value.
+
+    Fields:
+    unassigned: Pending editing axes have no argument and contribute no coordinate.
+    """
+    _type = 'GridAxis'
+    unassigned: bool = field(default_factory=lambda: _default(GridAxis, 'unassigned'))
+    id: str
+    samples: tuple[BindingSample, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class GridInsertion(Value):
+    """One new stable sample on an existing axis.
+    """
+    _type = 'GridInsertion'
+    axis_id: str
+    sample: BindingSample
+
 class GridOperation(Value):
     """Edit an ordinary binding grid using stable axis and sample identities.
     """
@@ -233,6 +254,16 @@ class GridOperationInsertSample(GridOperation):
     value: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class GridOperationInsertSamples(GridOperation):
+    """Insert several samples using the same source grid for all intersections.
+
+    Fields:
+    samples: Axis ID and new sample, ordered as submitted. Every ID must be unique.
+    """
+    _variant = 'InsertSamples'
+    samples: tuple[GridInsertion, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class GridOperationMoveSample(GridOperation):
     """Change the coordinate of an existing stable sample.
 
@@ -271,24 +302,6 @@ class GridOperationRemoveAxis(GridOperation):
     keep_pending: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class MeshBinding(Value):
-    """Ordinary parameter grid that drives mesh shapes and appearance.
-
-    Fields:
-    id: Stable document object ID used by references; it is distinct from the exported runtime_id.
-    mesh_id: Stable ID of the target mesh in this document.
-    axes: Ordered parameter axes; keyform coordinates follow this order and samples retain their
-    own identities.
-    keyforms: One shape per Cartesian combination of active axis samples, with the first axis varying
-    fastest. Empty when no axis is active; the mesh base shape is then used.
-    """
-    _type = 'MeshBinding'
-    id: str
-    mesh_id: str
-    axes: tuple[BindingAxis, ...]
-    keyforms: tuple[MeshKeyform, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshBindingAxisSpec(Value):
     """One driving parameter and its ordered sample coordinates for a new ordinary mesh binding.
 
@@ -309,14 +322,13 @@ class MeshBindingCreateSpec(Value):
     mesh_id: Stable ID of the target mesh in this document.
     axes: Ordered distinct Normal-parameter axes; a driven binding supports at most 16 axes. Each has finite,
     increasing keys within its parameter range. Keyform coordinates follow this order.
-    keyforms: For driven axes, supply exactly one shape per Cartesian key combination; input order
-    is normalized with the first axis varying fastest. With no active axes this must be empty.
+    columns: Supply columns in first-axis-fastest order. Each present column covers the full grid.
     id: Optional new binding UUID; None allocates a fresh UUID when the create operation executes.
     """
     _type = 'MeshBindingCreateSpec'
     mesh_id: str
     axes: tuple[MeshBindingAxisSpec, ...]
-    keyforms: tuple[MeshKeyformSpec, ...]
+    columns: MeshSamples
     id: str | None = None
 
 class MeshBindingEdit(Value):
@@ -398,6 +410,41 @@ class MeshBindingEditUpdate(MeshBindingEdit):
     _variant = 'update'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshCellEdit(Value):
+    """A write to one member column at stable active-axis sample IDs.
+    """
+    _type = 'MeshCellEdit'
+    samples: tuple[str, ...]
+    value: MeshCellValue
+
+class MeshCellValue(Value):
+    """MeshCellValue variants; inspect subclasses for constructors.
+    """
+    _type = 'MeshCellValue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshCellValuePositions(MeshCellValue):
+    """Positions variant of MeshCellValue.
+    """
+    _variant = 'positions'
+    positions: tuple[common.Vec2, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshCellValueScalar(MeshCellValue):
+    """Scalar variant of MeshCellValue.
+    """
+    _variant = 'scalar'
+    channel: meshes.MeshAppearanceChannel
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshCellValueOrder(MeshCellValue):
+    """Order variant of MeshCellValue.
+    """
+    _variant = 'order'
+    value: float | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshConstraint(Value):
     """An internal mesh edge identified by two stable vertex IDs and its origin.
     The edge must exist in the triangulation; boundary edges belong to MeshMeshing.boundary.
@@ -417,46 +464,17 @@ class MeshConstraintKind(StrEnum):
     EDGE_SUPPORT = 'edge_support'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class MeshKeyform(Value):
-    """Ordinary mesh shape at a combination of binding sample identities; positions are absolute.
+class MeshSamples(Value):
+    """Ordinary columns in first-active-axis-fastest order. A missing column
+    belongs to another source. An absent order within a column uses base order.
 
     Fields:
-    samples: Stable sample IDs, one per active binding axis in axis order; not numeric sample
-    coordinates.
-    positions: Absolute mesh-local shape positions in target mesh vertex order; not displacement vectors.
-    appearance: Opacity and multiply/screen color factors for this object or shape.
-    draw_order: Optional keyform drawing-order coordinate; None lets native evaluation use its
-    unoverridden order.
+    components: Opacity, Multiply RGB and Screen RGB, in MeshAppearanceChannel order.
     """
-    _type = 'MeshKeyform'
-    samples: tuple[str, ...] = field(default_factory=lambda: _default(MeshKeyform, 'samples'))
-    positions: tuple[common.Vec2, ...]
-    appearance: common.Appearance
-    draw_order: float | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class MeshKeyformSpec(Value):
-    """An ordinary mesh shape at one combination of parameter coordinates, using absolute vertex positions.
-
-    Fields:
-    keys: One actual parameter sample value per binding axis, in axis order; each must match a
-    declared axis sample.
-    positions: Absolute mesh-local positions, one per target mesh vertex in vertex_ids order; not
-    displacement vectors.
-    opacity: Optional finite nonnegative opacity factor; None uses the native neutral default 1.
-    Values above 1 are retained for import roundtrips.
-    multiply: Optional RGB multiply factors; None uses neutral (1, 1, 1).
-    screen: Optional RGB screen factors; None uses neutral (0, 0, 0).
-    draw_order: Optional keyform drawing-order coordinate; None leaves the order unspecified for native
-    evaluation.
-    """
-    _type = 'MeshKeyformSpec'
-    keys: tuple[float, ...]
-    positions: tuple[common.Vec2, ...]
-    opacity: float | None = None
-    multiply: tuple[float, ...] | None = None
-    screen: tuple[float, ...] | None = None
-    draw_order: float | None = None
+    _type = 'MeshSamples'
+    positions: tuple[tuple[common.Vec2, ...], ...] | None = None
+    components: tuple[tuple[float, ...] | None, ...]
+    order: tuple[float | None, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OffscreenKeyform(Value):
@@ -688,17 +706,18 @@ __all__ = [
     'AxisReduction', 'AxisReductionSlice', 'AxisReductionResample', 'BindingAxis',
     'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
     'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
-    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridOperation',
-    'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes',
-    'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
-    'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
-    'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights', 'MeshBindingEditAuto',
-    'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate', 'MeshConstraint',
-    'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
-    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
-    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
-    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
-    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
-    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
-    'WarpKeyform',
+    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridAxis',
+    'GridInsertion', 'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter',
+    'GridOperationSetParameter', 'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples',
+    'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec',
+    'MeshBindingCreateSpec', 'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain',
+    'MeshBindingEditTransferWeights', 'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune',
+    'MeshBindingEditUpdate', 'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions',
+    'MeshCellValueScalar', 'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind',
+    'MeshSamples', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
+    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding',
+    'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart',
+    'SceneKeyformBone', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
+    'SceneTrackPart', 'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase',
+    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'WarpKeyform',
 ]

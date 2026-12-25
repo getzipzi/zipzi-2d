@@ -46,6 +46,8 @@ pub struct TimelineCurveSettings {
     pub restricted_conversion_locked: bool,
     pub capabilities: MotionIntervalCapabilities,
     pub sampled: bool,
+    /// Selecting Bézier would switch at least one sampled interval to continuous evaluation.
+    pub converts_samples: bool,
 }
 impl TimelineCurveSettings {
     pub fn enabled(&self) -> bool {
@@ -97,7 +99,7 @@ impl TimelineProjection {
         let capabilities = intervals
             .iter()
             .map(|key| key.interval_capabilities)
-            .min()
+            .reduce(MotionIntervalCapabilities::intersection)
             .unwrap_or(MotionIntervalCapabilities::ReadOnly);
         let disabled = if events_selected {
             Some(TimelineCurveDisabled::EventsSelected)
@@ -146,14 +148,34 @@ impl TimelineProjection {
             disabled,
             capabilities,
             sampled,
+            converts_samples: capabilities.supports_interpolation(MotionInterpolation::Bezier)
+                && intervals.iter().any(|key| key.outgoing_sampled),
             restricted_conversion_locked: self.restricted_beziers
+                && intervals
+                    .iter()
+                    .any(|key| key.interval_capabilities == MotionIntervalCapabilities::Curve)
                 && self
                     .tracks
                     .values()
-                    .filter(|track| track.curve().is_some())
+                    .filter(|track| track.compiled().is_some())
                     .any(|track| {
-                        track.keys.iter().any(|key| {
-                            key.outgoing == Some(MotionInterpolation::Bezier) && key.outgoing_locked
+                        track.keys.iter().enumerate().any(|(index, key)| {
+                            if key.outgoing != Some(MotionInterpolation::Bezier)
+                                || !key.outgoing_locked
+                            {
+                                return false;
+                            }
+                            let Some(curve) = track.bone_curve() else {
+                                return true;
+                            };
+                            let segment = &curve.segments[index];
+                            segment.handles().is_some_and(|[a, b]| {
+                                (a.time, b.time)
+                                    != zipzi_core::curve::editing::thirds(
+                                        key.time as f32,
+                                        segment.end.time,
+                                    )
+                            })
                         })
                     }),
         }

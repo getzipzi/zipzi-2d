@@ -33,33 +33,6 @@ fn pending_blend_constraint_entries_pair_weights_by_id_and_export_explicitly() {
     roundtrip(&s);
     let projection = s.snapshot().document().available_binding_export().unwrap();
     assert!(projection.blend_binding(&b).is_none());
-    let strict = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options::default(),
-    )
-    .unwrap_err();
-    let zipzi_project::Cmo3Error::Unsupported(report) = strict else {
-        panic!("expected a pending binding diagnostic, got {strict:?}");
-    };
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
-    let out = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options {
-            loss_policy: zipzi_project::LossPolicy::Allow,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(out
-        .report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
     assert!(s.snapshot().document().blend_binding(&b).is_some());
     apply(
         &mut s,
@@ -207,16 +180,7 @@ fn shared_rebase_constraints_locks_limits_and_missing_base_reject_without_histor
         .unwrap()
         .clone();
     b.constraint_ids.push(c);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(b))
-            .and_then(|value| {
-                let prepared = draft.prepare("constrain")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("constrain", |e| e.replace_blend_binding(b)).unwrap();
     let before = s.version();
     let h = s.history_state();
     assert_eq!(
@@ -278,7 +242,8 @@ fn noop_shared_edits_preserve_redo_and_native_invalid_ids_are_rejected() {
         s.snapshot().resources(),
     );
     let mut wire = crate::support::archive::project_json(&bytes);
-    wire["document"]["bindings"][0]["axes"][0]["id"] = serde_json::json!("");
+    wire["document"]["function_graph"]["functions"][format!("mesh/{BINDING_ID}")]["axes"][0]
+        ["id"] = serde_json::json!("");
     assert!(
         crate::support::archive::load_native(&crate::support::archive::replace_project_json(
             &bytes, &wire
@@ -337,16 +302,8 @@ fn conversion_preparation_enforces_limits_and_publishes_one_validated_change() {
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("hide child")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("hide child", |e| e.replace_editor_state(flags))
+        .unwrap();
     op(
         &mut s,
         BINDING_ID,

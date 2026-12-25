@@ -548,7 +548,7 @@ impl<'a> ManualMeshSource<'a> {
         let ordinary = source.binding;
         let blends = &source.blends;
         let shape_count = 1
-            + ordinary.map_or(0, |b| b.keyforms.len())
+            + ordinary.map_or(0, |b| b.columns.positions.as_ref().map_or(0, |v| v.len()))
             + blends
                 .iter()
                 .map(|b| match &b.keyforms {
@@ -652,8 +652,10 @@ impl<'a> ManualMeshSource<'a> {
         mesh.meshing = geometry.meshing.clone();
         let mut binding = ordinary.cloned();
         if let Some(b) = &mut binding {
-            for f in &mut b.keyforms {
-                remap(&mut f.positions)?;
+            for points in b.columns.position_rows_mut() {
+                if !points.is_empty() {
+                    remap(points)?;
+                }
             }
         }
         let mut blend_bindings: Vec<_> = blends.iter().copied().cloned().collect();
@@ -672,7 +674,7 @@ impl<'a> ManualMeshSource<'a> {
             .collect();
         let mut seeds = HashMap::new();
         let mut skin_extension = HashMap::new();
-        if source.skeletal {
+        if source.skeletal || source.sampled_geometry {
             for (i, ((&vertex, &uv), origin)) in geometry
                 .vertex_ids
                 .iter()

@@ -1,6 +1,7 @@
 use super::*;
 mod prune;
 mod spatial;
+mod warp;
 use crate::manual_mesh_transfer::UvSampler;
 use spatial::{chain_weights, WeightTransfer};
 use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
@@ -53,16 +54,11 @@ impl Commands<'_> {
             }
             let edit = match target {
                 MeshBindTarget::Rigid { bone } => {
-                    let record = doc
-                        .bone_record(&bone)
+                    doc.bone(&bone)
                         .ok_or_else(|| Status::error("INVALID_BIND_BONE", &bone))?;
                     for id in &meshes {
-                        let mesh = doc
-                            .mesh(id)
+                        doc.mesh(id)
                             .ok_or_else(|| Status::error("MISSING_MESH", id))?;
-                        if mesh.part_id != record.part_id.as_str() {
-                            return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
-                        }
                     }
                     return this.reparent_binding_geometry(
                         meshes,
@@ -132,21 +128,11 @@ impl Commands<'_> {
         self.run(|this| {
             this.unlocked(mesh)?;
             let doc = this.read_document()?;
-            let record = doc
-                .mesh(mesh)
-                .ok_or_else(|| Status::error("MISSING_MESH", mesh))?;
-            if !doc
-                .bone_record(bone)
-                .is_some_and(|b| b.part_id.as_str() == record.part_id)
-            {
-                return Err(Status::error(
-                    "INVALID_BIND_BONE",
-                    "Choose a bone in the mesh's Part",
-                ));
-            }
-            let original = record
-                .skinning
-                .as_deref()
+
+            doc.bone(bone)
+                .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone))?;
+            let original = doc
+                .geometry_skinning(mesh)
                 .ok_or_else(|| Status::error("MISSING_SKINNING", mesh))?;
             if updates.is_empty() {
                 return Ok(());
@@ -190,7 +176,13 @@ impl Commands<'_> {
                 changed |= bone_weight(&skin.vertices[slot], bone) != before;
             }
             if changed {
-                this.set_mesh_skinning(mesh, Some(skin))?;
+                this.set_geometry_weights(
+                    mesh,
+                    Some(skin),
+                    doc.transform(mesh)
+                        .and_then(|t| t.warp())
+                        .map(|w| [w.rows, w.columns]),
+                )?;
             }
             Ok(())
         })
@@ -209,6 +201,9 @@ impl Commands<'_> {
         self.run(|this| {
             this.unlocked(id)?;
             let source = this.read_document()?;
+            if source.transform(id).is_some() {
+                return this.edit_warp_binding(id, edit, values, limits, control);
+            }
             let mesh = source
                 .mesh(id)
                 .ok_or_else(|| Status::error("MISSING_MESH", id))?;
@@ -229,7 +224,10 @@ impl Commands<'_> {
             {
                 let skin = prune::clean(
                     &source,
-                    mesh,
+                    id,
+                    mesh.skinning
+                        .as_deref()
+                        .ok_or_else(|| Status::error("MISSING_SKINNING", id))?,
                     vertices.as_deref(),
                     *max_influences,
                     *threshold,
@@ -252,9 +250,6 @@ impl Commands<'_> {
                 let other = source
                     .mesh(source_mesh)
                     .ok_or_else(|| Status::error("MISSING_MESH", source_mesh))?;
-                if other.part_id != mesh.part_id {
-                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", source_mesh));
-                }
                 let skin = other
                     .skinning
                     .as_deref()
@@ -303,7 +298,7 @@ impl Commands<'_> {
             if ids.is_empty() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
                 return Err(Status::error(
                     "INVALID_BIND_BONE",
-                    "Expected distinct bones in the mesh's Part",
+                    "Expected at least one bone, without duplicates",
                 ));
             }
             let auto = first
@@ -324,19 +319,7 @@ impl Commands<'_> {
             // The first write to SharedVec copies every existing influence and bone ID,
             // including vertices outside an Auto selection.
             if let Some(skin) = &mesh.skinning {
-                for vertex in &skin.vertices {
-                    control.check()?;
-                    charge_binding(
-                        &mut budget,
-                        vertex
-                            .influences
-                            .len()
-                            .saturating_mul(size_of::<MeshSkinInfluence>()),
-                    )?;
-                    for influence in &vertex.influences {
-                        charge_binding(&mut budget, influence.bind.bone_id.len())?;
-                    }
-                }
+                charge_existing_influences(skin, &mut budget, control)?;
             }
             let slots: HashMap<_, _> = mesh
                 .vertex_ids
@@ -374,22 +357,50 @@ impl Commands<'_> {
                 // subsequent painting must retain the captured modeling pose.
                 AddBindPoints::All
             };
-            let (points, worlds) = mesh_binding_pose(&source, id, values)?;
+            let (displayed, worlds) = mesh_binding_pose(&source, id, values)?;
             let rig = source
                 .prepared_rig()
                 .map_err(Clone::clone)?
                 .ok_or_else(|| Status::error("MISSING_RIG", id))?;
+            let deformer = matches!(
+                mesh.parent_id,
+                Some(zipzi_core::SpaceParentId::Transform(_))
+            );
+            let reference = if deformer && (first || update) {
+                Some(
+                    zipzi_core::evaluation::MeshParentSpace::new(&source, mesh.parent(), values)?
+                        .skin_reference(id)?,
+                )
+            } else {
+                mesh.skinning.as_ref().and_then(|s| s.reference)
+            };
+            let projected;
+            let points = if let Some(frame) = reference {
+                let mut local = authoring_mesh_positions(&source, id, values)?;
+                if !first {
+                    let index = source
+                        .mesh_order()
+                        .iter()
+                        .position(|key| key == id)
+                        .unwrap();
+                    rig.evaluate_mesh_geometry(index, mesh, &worlds, &mut local, None)?;
+                }
+                BoneWorld::skin_reference(frame).apply_points(&mut local);
+                projected = local;
+                &projected
+            } else {
+                &displayed
+            };
             let poses: HashMap<_, _> = source
                 .bone_order()
                 .iter()
                 .map(String::as_str)
-                .zip(worlds.into_iter().zip(rig.bind_worlds()))
+                .zip(worlds.into_iter().zip(rig.skin_bind()))
                 .collect();
             let mut bones = Vec::with_capacity(ids.len());
             for bone_id in ids {
                 let record = source
                     .bone_record(bone_id)
-                    .filter(|b| b.part_id.as_str() == mesh.part_id)
                     .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone_id))?;
                 let (world, bind) = poses[bone_id];
                 bones.push(Bone {
@@ -415,7 +426,7 @@ impl Commands<'_> {
                 }
                 Some(chain_weights(
                     &bones,
-                    &points,
+                    points,
                     sigma,
                     root_anchor_radius,
                     control,
@@ -441,7 +452,7 @@ impl Commands<'_> {
                     ));
                 }
                 charge_binding(&mut budget, plan.weight_workspace_bytes(bones.len()))?;
-                Some(plan.solve(&points, &segments, || control.check())?)
+                Some(plan.solve(points, &segments, || control.check())?)
             } else {
                 None
             };
@@ -452,7 +463,7 @@ impl Commands<'_> {
                     Ok(WeightTransfer::new(other, skin, &points, authored))
                 })
                 .transpose()?;
-            if first && mesh.parent_id.is_some() {
+            if first && !deformer && mesh.parent_id.is_some() {
                 this.reparent_binding_geometry(
                     vec![id.to_owned()],
                     String::new(),
@@ -471,6 +482,7 @@ impl Commands<'_> {
                 .as_deref()
                 .cloned()
                 .unwrap_or_else(|| MeshSkinning {
+                    reference: None,
                     vertices: mesh
                         .vertex_ids
                         .iter()
@@ -480,6 +492,10 @@ impl Commands<'_> {
                         })
                         .collect(),
                 });
+            skin.reference = reference;
+            let transfer_locals = transfer
+                .as_ref()
+                .is_some_and(|t| t.same_reference(reference));
             let columns: HashMap<_, _> = bones.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
             let mut transferred = false;
             for v in skin.vertices.iter_mut() {
@@ -504,8 +520,9 @@ impl Commands<'_> {
                     f64::from(authored[i].x) - f64::from(mesh.base_positions[i].x),
                     f64::from(authored[i].y) - f64::from(mesh.base_positions[i].y),
                 ];
+                let delta = reference.map_or(delta, |f| BoneWorld::skin_reference(f).vector(delta));
                 let sample = if let Some(transfer) = &transfer {
-                    match transfer.sample(points[i], delta, &bones, &columns)? {
+                    match transfer.sample(displayed[i], delta, &bones, &columns)? {
                         Some(sample) => {
                             transferred = true;
                             Some(sample)
@@ -536,7 +553,10 @@ impl Commands<'_> {
                         .as_ref()
                         .map(|s| s.weights.as_slice())
                         .or_else(|| weights.as_ref().map(|w| w[i].as_slice())),
-                    sample.as_ref().map(|s| s.locals.as_slice()),
+                    sample
+                        .as_ref()
+                        .filter(|_| transfer_locals)
+                        .map(|s| s.locals.as_slice()),
                     &mut budget,
                 )?;
             }
@@ -552,6 +572,27 @@ impl Commands<'_> {
             Ok(())
         })
     }
+}
+
+fn charge_existing_influences(
+    skin: &MeshSkinning,
+    budget: &mut usize,
+    control: &ConversionControl,
+) -> Result<(), Status> {
+    for vertex in &skin.vertices {
+        control.check()?;
+        charge_binding(
+            budget,
+            vertex
+                .influences
+                .len()
+                .saturating_mul(size_of::<MeshSkinInfluence>()),
+        )?;
+        for influence in &vertex.influences {
+            charge_binding(budget, influence.bind.bone_id.len())?;
+        }
+    }
+    Ok(())
 }
 
 fn charge_binding(remaining: &mut usize, bytes: usize) -> Result<(), Status> {

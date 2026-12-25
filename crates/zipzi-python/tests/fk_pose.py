@@ -11,8 +11,11 @@ from zipzi.docs.recipes import read_all
 
 def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     clip_id = str(uuid4())
-    track = v.MotionTrack(id=str(uuid4()), initial=v.MotionKey(id=str(uuid4()), time=0, value=0.5),
-                          target=v.MotionTrackTargetParameter(parameter_id=bend), segments=(), extensions={})
+    track = v.TrackData(
+        id=str(uuid4()), extensions={},
+        binding=v.TrackBindingProperty(key=v.PropertyKeyParameter(parameter=bend), contribution=v.Contribution.ABSOLUTE),
+        content=v.TrackContentNumeric(before_first=v.BeforeFirst.EVALUATE,
+            initial=v.MotionKey(id=str(uuid4()), time=0, value=0.5), segments=()))
     clip = v.MotionClip(id=clip_id, name='Lift sword', duration=1, fps=30, looping=False,
                         restricted_beziers=False, tracks=(track,), track_order=(), events=(),
                         extensions={}, meta_extensions={})
@@ -43,8 +46,8 @@ def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     def tracks():
         result = session.query(v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip_id),)))
         saved, = result.records(v.MotionClip)
-        test.assertEqual(saved.tracks, (track,))
-        return {(t.target, t.channel.value): t for t in saved.skeletal.channels.scalars}
+        test.assertEqual(saved.tracks[0], track)
+        return {(t.binding.key.bone, t.binding.key.channel): t for t in saved.tracks[1:]}
 
     initial = sample()
     scope = dict(session=session, forearm=arm.id, wrist=wrist, clip_id=clip_id)
@@ -69,7 +72,7 @@ def check_arm_pose(test, session, example, arm, wrist, bend, blade):
     test.assertEqual(original.keys(), updated.keys())
     for key, old in original.items():
         if key == (wrist, v.BoneChannel.ROTATION):
-            test.assertEqual((old.id, old.initial_key_id), (updated[key].id, updated[key].initial_key_id))
+            test.assertEqual((old.id, old.content.initial.id), (updated[key].id, updated[key].content.initial.id))
         else:
             test.assertEqual(updated[key], old)
     near([direction(worlds(sample())[wrist])], [-30])

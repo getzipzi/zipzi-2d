@@ -227,6 +227,7 @@ pub(crate) struct SlideNumberInput {
     readout_format: Option<fn(f64) -> String>,
     preview_text: Option<SharedString>,
     xsmall: bool,
+    #[cfg(feature = "benchmark")]
     ignore_mouse_move: Option<fn() -> bool>,
     _observe: Subscription,
     _activation: Subscription,
@@ -273,6 +274,7 @@ impl SlideNumberInput {
             readout_format: None,
             preview_text: None,
             xsmall: false,
+            #[cfg(feature = "benchmark")]
             ignore_mouse_move: None,
         }
     }
@@ -337,6 +339,7 @@ impl SlideNumberInput {
         self
     }
 
+    /// Format the resting and sliding readout without changing the editable text.
     pub fn readout_format(mut self, format: fn(f64) -> String) -> Self {
         self.readout_format = Some(format);
         self
@@ -413,7 +416,7 @@ impl SlideNumberInput {
         }
     }
 
-    /// Fine-step text fields (such as proof tolerances) must also show fine changes at rest.
+    /// Don't shorten custom readouts again or hide fine-step edits in text fields.
     fn full_precision(&self) -> bool {
         self.readout_format.is_some() || (self.write_text_on_release && self.options.step < 0.1)
     }
@@ -446,7 +449,7 @@ impl SlideNumberInput {
             // the text already on screen is identical.
             let repaint = self.label != label
                 || self.options.disabled != options.disabled
-                || (self.is_sliding()
+                || ((self.is_sliding() || self.readout_format.is_some())
                     && self.sliding_text(self.options.value) != self.sliding_text(options.value));
             // Caller feedback may be rounded or scaled. The pointer gesture
             // owns its accumulator and snap anchor: rebasing either here would
@@ -476,8 +479,8 @@ impl SlideNumberInput {
         self.drag.as_ref().is_some_and(|drag| drag.sliding)
     }
 
+    #[cfg(feature = "benchmark")]
     /// Isolate injected drags from unrelated native hover moves in benchmarks.
-    /// Normal editor controls leave this unset.
     pub(crate) fn ignore_mouse_moves_when(&mut self, predicate: Option<fn() -> bool>) {
         self.ignore_mouse_move = predicate;
     }
@@ -526,6 +529,7 @@ impl SlideNumberInput {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        #[cfg(feature = "benchmark")]
         if self.ignore_mouse_move.is_some_and(|ignore| ignore()) {
             return false;
         }
@@ -740,7 +744,14 @@ impl Render for SlideNumberInput {
                 let input = NumberTextInput {
                     full_precision: self.full_precision(),
                     input: self.input.clone(),
-                    preview_text: self.preview_text.clone(),
+                    preview_text: self.preview_text.clone().or_else(|| {
+                        if editing && !disabled {
+                            return None;
+                        }
+                        let format = self.readout_format?;
+                        let text = format(self.options.value);
+                        (self.input.read(cx).value().as_ref() != text).then(|| text.into())
+                    }),
                     id: ("input", self.input.entity_id()).into(),
                     label: self.label.clone(),
                     suffix: self.suffix.clone(),
@@ -766,11 +777,14 @@ impl Render for SlideNumberInput {
                 element.child(
                     div()
                         .id("slide-number-surface")
+                        .test_support()
                         .absolute()
                         .inset_0()
                         // The caller controls drag formatting separately from precision.
                         .when(sliding, |surface| {
+                            let text = SharedString::from(self.sliding_text(self.options.value));
                             surface
+                                .aria_value(text.clone())
                                 .bg(theme.input_background())
                                 .rounded(compact::rem(compact::RADIUS))
                                 .border_1()
@@ -783,7 +797,7 @@ impl Render for SlideNumberInput {
                                 .font_family(".AppleSystemUIFontMonospaced")
                                 .text_color(theme.foreground)
                                 .overflow_hidden()
-                                .child(self.sliding_text(self.options.value))
+                                .child(text)
                                 .when_some(self.suffix.clone(), |surface, suffix| {
                                     surface.gap(px(4.)).pr(px(8.)).child(suffix)
                                 })

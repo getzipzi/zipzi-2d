@@ -27,6 +27,8 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 - [zipzi.values.Part](values-scene.md#zipzi-values-part)
 - [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+- [zipzi.values.RotationChannel](values-scene.md#zipzi-values-rotationchannel)
+- [zipzi.values.RotationOutput](values-scene.md#zipzi-values-rotationoutput)
 - [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
 - [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform)
 - [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference)
@@ -48,8 +50,10 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpBezierGrid](values-scene.md#zipzi-values-warpbeziergrid)
 - [zipzi.values.WarpBezierNode](values-scene.md#zipzi-values-warpbeziernode)
 - [zipzi.values.WarpGridPreviewMetrics](values-scene.md#zipzi-values-warpgridpreviewmetrics)
+- [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
+- [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
 
 <a id="zipzi-values-canvas"></a>
@@ -279,8 +283,10 @@ Persistent Editor preferences, independent of runtime deformation.
 | `rotation_bone_angle_offsets` | `Mapping[str, float]` | `{}` | Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0. |
 | `cursor_preview_bindings` | `Mapping[str, CursorPreviewBinding] \| None` | `null` (`None`) | Custom cursor mappings by parameter UUID. None uses standard parameter IDs. |
 | `breath_preview_parameters` | `tuple[str, ...] \| None` | `null` (`None`) | Interactive breath targets by parameter UUID. None uses ParamBreath if present. |
+| `breath_preset` | `common.BreathDef \| None` | `null` (`None`) | Optional interactive breath settings shared by all selected targets. |
+| `blink_timing` | `common.AutoEyeBlinkDef \| None` | `null` (`None`) | Automatic blink scheduler durations in seconds. Does not affect keyed blinks. |
 
-Related: [zipzi.values.CursorPreviewBinding](values-scene.md#zipzi-values-cursorpreviewbinding), [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
+Related: [zipzi.values.AutoEyeBlinkDef](values-common.md#zipzi-values-autoeyeblinkdef), [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef), [zipzi.values.CursorPreviewBinding](values-scene.md#zipzi-values-cursorpreviewbinding), [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 
 <a id="zipzi-values-exportsettings"></a>
 
@@ -366,6 +372,40 @@ Persistent scene object identifier.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `str` | Required | Persistent scene object identifier. |
+
+<a id="zipzi-values-rotationchannel"></a>
+
+## zipzi.values.RotationChannel
+
+```python
+class RotationChannel(StrEnum)
+```
+
+RotationChannel choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ORIGIN_X` | `'origin_x'` |  |
+| `ORIGIN_Y` | `'origin_y'` |  |
+| `ANGLE` | `'angle'` |  |
+| `SCALE` | `'scale'` |  |
+| `REFLECT_X` | `'reflect_x'` |  |
+| `REFLECT_Y` | `'reflect_y'` |  |
+
+<a id="zipzi-values-rotationoutput"></a>
+
+## zipzi.values.RotationOutput
+
+```python
+class RotationOutput(Value)
+```
+
+A local rotation offset applied to the corresponding driven bone.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `port` | `str` | Required |  |
+| `weight` | `float` | Required |  |
 
 <a id="zipzi-values-rotationpose"></a>
 
@@ -524,11 +564,12 @@ Document deformation transform with independent organization and deformation par
 | `data` | `TransformData` | Required | Typed Warp or Rotation deformation definition; its variant determines lattice versus<br>rotation-pose interpretation. |
 | `enabled` | `bool` | Required | Whether this object participates in evaluation; editor hiding is a separate state. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
+| `warp_skinning` | `WarpSkinning \| None` | `null` (`None`) | Weighted lattice points evaluated before the geometric parent. Warp only. |
 | `warp_authoring` | `WarpAuthoringSettings \| None` | `null` (`None`) | Persistent Warp editing policy; never used for runtime deformation evaluation. |
 | `rotation_scale_unit` | `float \| None` | `null` (`None`) | Unit multiplier already applied to an imported Rotation's scale channel.<br>Retains its BlendShape clamp limits and export units without multiplying<br>the pose again. None uses native authoring units (1). |
 | `original_shape` | `DeformerOriginal \| None` | `null` (`None`) | Independent original shape and its first-key update policy, retained only by native projects. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings), [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
 
 <a id="zipzi-values-transformdata"></a>
 
@@ -710,6 +751,27 @@ WarpGridPreviewMetrics contract value.
 | `controller_samples_per_shape` | `int` | Required |  |
 | `maximum_controller_error` | `float \| None` | `null` (`None`) |  |
 
+<a id="zipzi-values-warpkey"></a>
+
+## zipzi.values.WarpKey
+
+```python
+class WarpKey(Value)
+```
+
+WarpKey contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `rows` | `int` | Required |  |
+| `columns` | `int` | Required |  |
+| `offsets` | `tuple[common.Vec2, ...]` | Required | Row-major local displacements, with one entry per lattice node. |
+| `bezier` | `WarpBezier \| None` | `null` (`None`) | Optional authoring controller for this displacement lattice. |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2), [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
+
 <a id="zipzi-values-warppointpatch"></a>
 
 ## zipzi.values.WarpPointPatch
@@ -742,6 +804,25 @@ Choose how to synchronize a stored Warp controller and baked shape.
 | --- | --- | --- |
 | `RESET_CONTROLLER` | `'reset_controller'` | Refit a controller from the existing baked lattice, preserving the baked points. |
 | `REFORM` | `'reform'` | Replace baked points by sampling the controller. |
+
+<a id="zipzi-values-warpskinning"></a>
+
+## zipzi.values.WarpSkinning
+
+```python
+class WarpSkinning(Value)
+```
+
+Frozen local rest positions and row-major weights of a Warp lattice.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `columns` | `int` | Required | Horizontal cell count at binding or last resampling. |
+| `rows` | `int` | Required | Vertical cell count at binding or last resampling. |
+| `setup` | `tuple[common.Vec2, ...]` | Required | Local base shape at binding. Edits to the base remain visible as deltas. |
+| `binding` | `meshes.MeshSkinning` | Required | Vertex IDs are one plus the row-major point index. |
+
+Related: [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-warptransform"></a>
 
@@ -789,6 +870,7 @@ These names are also available from this module.
 - <a id="zipzi-values-rigeditcreateskin"></a>[RigEditCreateSkin](values-rig.md#zipzi-values-rigeditcreateskin)
 - <a id="zipzi-values-rigeditcreateslot"></a>[RigEditCreateSlot](values-rig.md#zipzi-values-rigeditcreateslot)
 - <a id="zipzi-values-rigeditmoveconstraint"></a>[RigEditMoveConstraint](values-rig.md#zipzi-values-rigeditmoveconstraint)
+- <a id="zipzi-values-rigeditmovedrawing"></a>[RigEditMoveDrawing](values-rig.md#zipzi-values-rigeditmovedrawing)
 - <a id="zipzi-values-rigeditputconstraint"></a>[RigEditPutConstraint](values-rig.md#zipzi-values-rigeditputconstraint)
 - <a id="zipzi-values-rigeditputcontrolshape"></a>[RigEditPutControlShape](values-rig.md#zipzi-values-rigeditputcontrolshape)
 - <a id="zipzi-values-rigeditputslot"></a>[RigEditPutSlot](values-rig.md#zipzi-values-rigeditputslot)

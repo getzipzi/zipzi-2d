@@ -219,7 +219,7 @@ fn native_roundtrip_preserves_bone_display_and_region_identity() {
     assert_eq!(reopened.rig().unwrap().bone_display, rig.bone_display);
     assert_eq!(reopened.rig().unwrap().slots, rig.slots);
     let mut old = support::project_json(&bytes);
-    let record = old["document"]["bones"]
+    let record = old["document"]["scene"]["skeletal"]["bones"]
         .as_array_mut()
         .unwrap()
         .iter_mut()

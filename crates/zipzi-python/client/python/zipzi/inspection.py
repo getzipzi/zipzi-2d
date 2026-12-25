@@ -1,7 +1,7 @@
 """Diagnostics over frozen Session jobs and observation packets.
 
 Bone picking, framing, geometry comparison and interval scanning use the base client.
-Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
+Image decoding, annotation and comparison (`straight_rgba`, `vertex_weight_pies` and `compare_packets`)
 require the optional `zipzi[inspection]` Pillow dependency.
 """
 
@@ -78,7 +78,7 @@ def pick_bones(
         raise ValueError("Point lies outside the original observation PNG")
     if not math.isfinite(radius_px) or radius_px < 0:
         raise ValueError("radius_px must be finite and nonnegative")
-    ranked = []
+    ranked: list[tuple[tuple[int, float, float], int, BonePixelHit]] = []
     for order, target in enumerate(data["targets"]):
         ox, oy = target["root"]
         tx, ty = target["tip"]
@@ -265,10 +265,8 @@ def observe_framed(
         yield framing, packet
 
 
-def _display(
-    packet: Packet, background: tuple[int, int, int]
-) -> tuple[PillowImage, PillowImage, str | None]:
-    from PIL import Image, ImageChops, ImageOps
+def _decode_rgba(packet: Packet) -> tuple[PillowImage, str | None]:
+    from PIL import Image
 
     header, png = packet
     with Image.open(BytesIO(png), formats=("PNG",)) as source:
@@ -280,12 +278,47 @@ def _display(
         ) != source.size:
             raise ValueError("PNG extent differs from header")
         rgba = source.convert("RGBA")
-    alpha = rgba.getchannel("A")
     mode = header.get(
         "alpha_mode", "premultiplied" if "input_sha256" in header else None
     )
     if mode not in ("premultiplied", "straight", None):
         raise ValueError("Unknown alpha representation")
+    return rgba, mode
+
+
+def straight_rgba(packet: Packet) -> PillowImage:
+    """Decode a Session.observe packet to a straight-alpha Pillow RGBA image.
+
+    Use this before alpha compositing or writing PSD layers. Requires
+    `zipzi[inspection]`. Straight input stays unchanged. Premultiplied
+    pixels with zero alpha become transparent black. Low-alpha color
+    precision lost during rendering cannot be recovered.
+    """
+    from PIL import Image, ImageMath
+
+    rgba, mode = _decode_rgba(packet)
+    if mode is None:
+        raise ValueError("Missing observation alpha_mode")
+    if mode == "straight":
+        return rgba
+    red, green, blue, alpha = rgba.split()
+    # Pillow integer image division returns zero for zero divisors.
+    channels = [
+        ImageMath.lambda_eval(
+            lambda p: (p["c"] * 255 + p["a"] / 2) / p["a"], c=channel, a=alpha
+        ).convert("L")
+        for channel in (red, green, blue)
+    ]
+    return Image.merge("RGBA", (*channels, alpha))
+
+
+def _display(
+    packet: Packet, background: tuple[int, int, int]
+) -> tuple[PillowImage, PillowImage, str | None]:
+    from PIL import Image, ImageChops, ImageOps
+
+    rgba, mode = _decode_rgba(packet)
+    alpha = rgba.getchannel("A")
     rgb = rgba.convert("RGB")
     if mode != "premultiplied":
         rgb = Image.composite(rgb, Image.new("RGB", rgb.size), alpha)
@@ -806,6 +839,7 @@ __all__ = [
     "pick_bones",
     "preview_bone_chain",
     "observe_framed",
+    "straight_rgba",
     "vertex_weight_pies",
     "compare_packets",
     "scan_interval",

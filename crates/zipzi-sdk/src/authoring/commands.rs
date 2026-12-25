@@ -12,6 +12,7 @@ mod mesh;
 mod mesh_pose;
 mod mesh_weights;
 mod motions;
+mod motion_tracks;
 mod organization;
 mod parameter_keyforms;
 mod parameters;
@@ -49,6 +50,31 @@ pub struct Commands<'a> {
     mesh_transfer_inputs_ready: bool,
 }
 impl<'a> Commands<'a> {
+    pub fn edit_function(
+        &mut self,
+        edit: zipzi_core::function::FunctionEdit,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_function(edit))
+    }
+
+    pub fn edit_function_batch(
+        &mut self,
+        edits: Vec<zipzi_core::function::FunctionEdit>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_function_batch(edits))
+    }
+
+    /// Edit composite wiring and standalone function bodies in this Draft.
+    pub fn edit_functions(
+        &mut self,
+        edit: impl FnOnce(
+            &mut zipzi_core::function::FunctionGraph,
+            &mut zipzi_core::state::function_data::FunctionCatalog,
+        ) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_functions(edit))
+    }
+
     /// Freeze the current candidate for dependent reads within this batch.
     pub fn read_document(&self) -> Result<zipzi_core::state::DocumentState, Status> {
         self.builder.preview()
@@ -138,6 +164,9 @@ impl<'a> Commands<'a> {
     pub fn create_mesh(&mut self, mesh: Mesh) -> Result<(), Status> {
         self.run(|this| {
             this.unlocked(&mesh.part_id)?;
+            if mesh.sequence.is_some() {
+                return Err(Status::error("READ_ONLY_SEQUENCE", &mesh.id));
+            }
             this.builder.create_mesh(mesh)
         })
     }

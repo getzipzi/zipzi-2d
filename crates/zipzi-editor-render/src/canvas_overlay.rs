@@ -15,7 +15,8 @@ pub const GLUE_WEIGHT_B: u32 = 0x39bf69;
 const BONE_SHAFT_OPACITY: f32 = 0.9;
 const BONE_CONTROL_OPACITY: f32 = 0.8;
 const BONE_PARENT_LINK_COLOR: Color = [0.92, 0.25, 0.25, 0.9];
-const BONE_HANDLE: u32 = 0xff0000;
+pub const SETUP_HANDLE: u32 = 0xff0000;
+pub const FUNCTION_HANDLE: u32 = 0xff7800;
 const PIVOT_RIM_FRACTION: f32 = 0.30;
 const ICON_FACE_OPACITY: f32 = 0.45;
 /// Logical pixels. Bone shapes and glyphs use this width at every zoom.
@@ -85,6 +86,7 @@ pub struct CanvasPalette {
     pub deformer_frame: Color,
     pub glue: Color,
     pub mesh_selected: Color,
+    pub bone_handle: Color,
     pub hollow: Color,
     pub restricted: Color,
     pub restricted_border: Color,
@@ -126,6 +128,7 @@ impl CanvasPalette {
             deformer_frame: rgb(if dark { 0x669eff } else { 0x2864dc }),
             glue: rgb(0xffd000),
             mesh_selected: rgb(0xff0000),
+            bone_handle: rgb(SETUP_HANDLE),
             hollow: rgb(0xffffff),
             restricted: rgb(0xb0b0b0),
             restricted_border: rgb(0x505050),

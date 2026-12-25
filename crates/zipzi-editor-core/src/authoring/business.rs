@@ -631,7 +631,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &BusinessPlan,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_setup_resource(document)?;
         let result = self
             .active_session_mut()
             .unwrap()

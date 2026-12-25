@@ -29,8 +29,8 @@ fn mesh(n: u32) -> Mesh {
         ..Default::default()
     }
 }
-fn clip() -> MotionClip {
-    MotionClip {
+fn clip() -> MotionClipView {
+    MotionClipView {
         id: id(30),
         name: "motion".into(),
         duration: 1.,
@@ -39,11 +39,13 @@ fn clip() -> MotionClip {
         restricted_beziers: false,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(31),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: id(4),
+            target: MotionTrackTarget::Property {
+                key: crate::function::PropertyKey::Parameter { parameter: id(4) },
             },
             initial: MotionKey {
                 id: id(32),
@@ -110,18 +112,12 @@ fn owned() -> OwnedDocument {
         id: id(8),
         mesh_id: id(6),
         axes: vec![BindingAxis::new(id(4), vec![0., 1.])],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![0.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.],
-                positions: mesh(6).base_positions,
-                ..Default::default()
-            },
-        ],
+        columns: vec![
+            (mesh(6).base_positions, Default::default(), None),
+            (mesh(6).base_positions, Default::default(), None),
+        ]
+        .into_iter()
+        .collect(),
     });
     input.scene_bindings.push(SceneBinding {
         id: id(9),
@@ -147,6 +143,7 @@ fn owned() -> OwnedDocument {
         samples: vec![],
     });
     input.blend_bindings.push(BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: id(12),
         target_kind: BlendShapeTargetKind::Mesh,
         target_id: id(6),
@@ -462,7 +459,13 @@ fn owned_construction_covers_every_persistent_domain_and_moves_geometry() {
             .as_slice(),
         &[1, 2, 3]
     );
-    assert_eq!(state.binding(&id(8)).unwrap().keyforms[1].samples.len(), 1);
+    assert_eq!(
+        crate::function::GridLayout::new(&state.binding(&id(8)).unwrap().axes)
+            .sample_ids(1)
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(state.blend_key_table(&id(10)).unwrap().samples.len(), 2);
     assert_eq!(state.blend_constraint(&id(11)).unwrap().samples.len(), 2);
     assert!(state.builder().freeze().unwrap().writes.is_empty());
@@ -980,4 +983,560 @@ fn typed_collection_queries_validate_roles_and_inherit_locks() {
         before.collection_capabilities(&entries).unwrap().create,
         C::Available
     ));
+}
+
+#[test]
+fn glue_grid_links_only_to_its_declared_scene_target() {
+    use crate::function::*;
+    let mut input = owned();
+    let axis = BindingAxis::new(id(4), vec![0., 1.]);
+    input.glues[0].binding = Some(GlueBinding {
+        keyforms: axis
+            .samples
+            .iter()
+            .map(|s| GlueKeyform {
+                samples: vec![s.id.clone()],
+                intensity: s.value,
+            })
+            .collect(),
+        axes: vec![axis],
+    });
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.glue_grid(&id(13)).unwrap();
+    let (input, driver) = state.character_input(&id(4)).unwrap();
+    let mut graph = FunctionGraph::default();
+    graph.functions.insert(
+        source.call.function_id.clone(),
+        FunctionDef::GlueGrid(source.definition.clone()),
+    );
+    graph.functions.insert(
+        "character".into(),
+        FunctionDef::Composite(Composite {
+            inputs: vec![input.clone()],
+            calls: vec![source.call.clone()],
+            outputs: vec![source.export()],
+        }),
+    );
+    graph.instances.insert(
+        "actor".into(),
+        Instance {
+            mix_modes: Default::default(),
+            function_id: "character".into(),
+            drivers: BTreeMap::from([(input.id.clone(), driver.clone())]),
+            applications: vec![source.application.clone()],
+        },
+    );
+    let targets = SceneTargets {
+        glues: std::slice::from_ref(state.glue(&id(13)).unwrap()),
+        ..Default::default()
+    };
+    let plan = FunctionPlan::compile_scene(&graph, "actor", &[], targets).unwrap();
+    assert!(
+        matches!(&plan.applications("actor").unwrap()[0].output, BoundOutput::Glue {grid, inputs} if *grid == &source.definition && inputs == &[input])
+    );
+    assert_eq!(
+        FunctionPlan::compile_scene(&graph, "actor", &[], Default::default())
+            .err()
+            .unwrap()
+            .code,
+        "MISSING_GLUE"
+    );
+    let FunctionDef::GlueGrid(grid) = graph.functions.get_mut(&source.call.function_id).unwrap()
+    else {
+        unreachable!()
+    };
+    grid.table.rows[0].intensity = f32::NAN;
+    assert_eq!(
+        FunctionPlan::compile_scene(&graph, "actor", &[], targets)
+            .err()
+            .unwrap()
+            .code,
+        "INVALID_GLUE"
+    );
+}
+
+#[test]
+fn shared_weight_calls_link_to_two_delta_sources_independent_of_declaration_order() {
+    use crate::function::*;
+    let mut input = owned();
+    let mut other = input.blend_bindings[0].clone();
+    other.id = id(72);
+    other.target_id = id(7);
+    input.blend_bindings.push(other);
+    let state = DocumentState::from_owned(input).unwrap();
+    let table = state.weight_function(&id(10)).unwrap();
+    let constraint = state.constraint_function(&id(11)).unwrap();
+    let mut graph = FunctionGraph::default();
+    let mut character = Composite::default();
+    let mut actor = Instance {
+        mix_modes: Default::default(),
+        function_id: "character".into(),
+        drivers: BTreeMap::new(),
+        applications: vec![],
+    };
+    for id in state.parameter_order() {
+        let (input, driver) = state.character_input(id).unwrap();
+        character.inputs.push(input.clone());
+        actor.drivers.insert(id.clone(), driver.clone());
+    }
+    for id in state.blend_binding_order() {
+        let delta = state.delta_function(id).unwrap();
+        character.calls.push(delta.call.clone());
+        actor.applications.push(delta.application.clone());
+        character.outputs.push(delta.export());
+        graph.functions.insert(
+            delta.call.function_id.clone(),
+            FunctionDef::Delta(delta.definition.clone()),
+        );
+    }
+    character
+        .calls
+        .extend([table.call.clone(), constraint.call.clone()]);
+    graph.functions.insert(
+        table.call.function_id.clone(),
+        FunctionDef::SampleWeights(table.definition.clone()),
+    );
+    graph.functions.insert(
+        constraint.call.function_id.clone(),
+        FunctionDef::WeightConstraint(constraint.definition.clone()),
+    );
+    graph
+        .functions
+        .insert("character".into(), FunctionDef::Composite(character));
+    graph.instances.insert("actor".into(), actor);
+    let mut reopened: FunctionGraph =
+        serde_json::from_slice(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    assert_eq!(reopened, graph);
+    let meshes = [
+        state.mesh(&id(6)).unwrap().clone(),
+        state.mesh(&id(7)).unwrap().clone(),
+    ];
+    let plan = FunctionPlan::compile(&reopened, "actor", &[], &meshes).unwrap();
+    let apps = plan.applications("actor").unwrap();
+    assert_eq!(apps.len(), 2);
+    assert_ne!(apps[0].source_id, apps[1].source_id);
+    let bound: Vec<_> = apps
+        .iter()
+        .map(|app| {
+            let BoundOutput::Delta {
+                weights, inputs, ..
+            } = &app.output
+            else {
+                panic!("expected deltas")
+            };
+            assert!(weights.active());
+            assert_eq!(inputs[0].id, id(5));
+            assert_eq!(inputs[1].id, id(4));
+            assert_eq!(weights.constraints, [&constraint.definition]);
+            weights.table.unwrap()
+        })
+        .collect();
+    assert!(std::ptr::eq(bound[0], bound[1]));
+    let failure = |graph: &FunctionGraph| {
+        FunctionPlan::compile(graph, "actor", &[], &meshes)
+            .err()
+            .unwrap()
+            .code
+    };
+    let FunctionDef::SampleWeights(def) =
+        reopened.functions.get_mut(&table.call.function_id).unwrap()
+    else {
+        unreachable!()
+    };
+    def.samples[1].id = id(99);
+    assert_eq!(failure(&reopened), "INVALID_SAMPLE_REFERENCE");
+    let FunctionDef::Composite(def) = graph.functions.get_mut("character").unwrap() else {
+        unreachable!()
+    };
+    def.calls[0].weights.as_mut().unwrap().table = Some(constraint.call.id.clone());
+    assert_eq!(failure(&graph), "INCOMPATIBLE_FUNCTION_INPUT");
+
+    let FunctionRecord::Published { view, .. } = state.content.blend_bindings.get(&id(12)).unwrap()
+    else {
+        panic!()
+    };
+    state.prepared_evaluation().unwrap();
+    assert!(
+        view.get().is_none(),
+        "preparation must not copy all vertex deltas"
+    );
+}
+
+#[test]
+fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations() {
+    let mut input = owned();
+    let mut root = input.motion_groups[0].entries[0].clone();
+    root.id = id(70);
+    root.fade_in = Some(0.3);
+    input.motion_roots.push(root);
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.motion_source(&id(30)).unwrap();
+    assert_eq!(source.duration(), 1.);
+    assert_eq!(source.fps(), 30.);
+    assert!(!source.looping());
+    for n in [36, 70] {
+        assert!(std::ptr::eq(
+            source,
+            state.registered_motion_source(&id(n)).unwrap()
+        ));
+    }
+    let first = state.motion_handle(&source.id).unwrap();
+    assert!(Arc::ptr_eq(
+        &first,
+        &state.motion_handle(&source.id).unwrap()
+    ));
+    let mut changed = (*first).clone();
+    changed.looping = true;
+    changed.fps = 24.;
+    changed.fade_in = Some(0.8);
+    let mut draft = state.builder();
+    draft.replace_motion(changed.clone()).unwrap();
+    let after = draft.freeze().unwrap();
+    assert_eq!(after.writes.records().len(), 1);
+    let current = after.state.registered_motion_source(&id(36)).unwrap();
+    assert_eq!(current.function_id, source.function_id);
+    assert_eq!(current.id, source.id);
+    assert!(current.looping());
+    assert_eq!(current.fps(), 24.);
+    assert_eq!(current.fade_in, Some(0.8));
+    assert_eq!(
+        after.state.motion_registration(&id(70)).unwrap().1.fade_in,
+        Some(0.3)
+    );
+    assert_eq!(after.state.motion(&id(30)), Some(&changed));
+    assert_eq!(first.fps, 30.);
+    assert!(Arc::ptr_eq(&source.tracks, &current.tracks));
+    let curve = source.tracks.get(&id(31)).unwrap();
+    assert!(Arc::ptr_eq(
+        &curve.motion_channel_curve().segments,
+        &first.tracks[0].segments
+    ));
+    assert_eq!(
+        curve.application.target,
+        crate::function::Target::parameter(id(4), crate::document::ExpressionBlend::Overwrite)
+    );
+    assert!(std::ptr::eq(&source.events()[0], &current.events()[0]));
+}
+
+#[test]
+fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_keys() {
+    let mut input = owned();
+    let clip = &mut input.motions[0];
+    let mut second = clip.tracks[0].clone();
+    second.id = id(71);
+    second.initial.id = id(72);
+    Arc::make_mut(&mut second.segments)[0].end.id = id(73);
+    second.target = MotionTrackTarget::Property {
+        key: crate::function::PropertyKey::PartOpacity { part: id(2) },
+    };
+    clip.push_curve_track(second);
+    let state = DocumentState::from_owned(input).unwrap();
+    let before = &state.motion_source(&id(30)).unwrap().tracks;
+    let first = before.get(&id(31)).unwrap();
+    let second = before.get(&id(71)).unwrap();
+    assert_ne!(first.call.function_id, second.call.function_id);
+    let mut edited = state.motion(&id(30)).unwrap().clone();
+    Arc::make_mut(&mut edited.tracks[0].segments)[0].end.value = 0.25;
+    edited.tracks[1].fade_out = Some(0.7);
+    edited.track_order = vec![id(71), id(31)];
+    let mut draft = state.builder();
+    draft.replace_motion(edited.clone()).unwrap();
+    let after = draft.freeze().unwrap().state;
+    let current = &after.motion_source(&id(30)).unwrap().tracks;
+    assert_eq!(current.iter().next().unwrap().call, first.call);
+    assert_eq!(
+        current
+            .get(&id(31))
+            .unwrap()
+            .motion_channel_curve()
+            .segments[0]
+            .end
+            .value,
+        0.25
+    );
+    assert_eq!(first.motion_channel_curve().segments[0].end.value, 1.0);
+    assert!(Arc::ptr_eq(
+        &current.get(&id(71)).unwrap().definition,
+        &second.definition
+    ));
+    assert_eq!(after.motion(&id(30)), Some(&edited));
+}
+
+#[test]
+fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits() {
+    use crate::function::Timeline;
+    use crate::skeleton::{SkeletalChannels, SkeletalMotion};
+    let mut input = owned();
+    let clip = &mut input.motions[0];
+    let mut channels = SkeletalChannels::default();
+    channels.draw_order.id = id(74);
+    clip.skeletal = Some(SkeletalMotion {
+        binding_name: "original".into(),
+        channels: Arc::new(channels),
+    });
+    let mut earlier = clip.events[0].clone();
+    earlier.id = id(76);
+    earlier.time = 0.;
+    clip.events[0].time = 0.7;
+    clip.events.push(earlier);
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.motion_source(&id(30)).unwrap();
+    let timelines = &source.tracks;
+    assert!(
+        matches!(&*timelines.get(&id(74)).unwrap().definition,crate::function::FunctionDef::Timeline(Timeline::DrawOrder(keys)) if keys.is_empty())
+    );
+    assert_eq!(
+        source
+            .preview_events()
+            .map(|event| event.time)
+            .collect::<Vec<_>>(),
+        [0.7, 0.]
+    );
+    let mut clip = state.motion(&id(30)).unwrap().clone();
+    assert!(Arc::ptr_eq(
+        &clip.skeletal.as_ref().unwrap().channels,
+        timelines.channels()
+    ));
+    clip.events[0].value = "updated".into();
+    let mut draft = state.builder();
+    draft.replace_motion(clip.clone()).unwrap();
+    let edited = draft.freeze().unwrap().state;
+    let after = edited.motion_source(&id(30)).unwrap();
+    assert!(Arc::ptr_eq(&source.tracks, &after.tracks));
+    assert_ne!(source.events()[0].value, after.events()[0].value);
+    assert_eq!(edited.motion(&id(30)), Some(&clip));
+}
+
+#[test]
+fn complete_function_data_uses_stable_inputs_and_no_domain_cache() {
+    let state = complete();
+    let data = state.function_data().unwrap();
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let parsed: FunctionData = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(data, parsed);
+    let actor = &data.function_graph.instances[&data.character_instance];
+    for id in state.parameter_order() {
+        assert_eq!(
+            Some(&actor.drivers[id]),
+            state.character_input(id).map(|p| p.1)
+        );
+    }
+    assert_eq!(data.motion_instances, state.motion_order());
+    let source = state.motion_source(&id(30)).unwrap();
+    let motion = &data.function_graph.instances[&source.id];
+    assert_eq!(motion.applications.len(), source.tracks.iter().len() + 1);
+    assert_eq!(
+        motion.applications.last(),
+        Some(&source.event_stream.as_ref().unwrap().application)
+    );
+}
+
+fn static_scene() -> OwnedDocument {
+    let mut scene = owned();
+    scene.parameters.clear();
+    scene.bindings.clear();
+    scene.scene_bindings.clear();
+    scene.blend_key_tables.clear();
+    scene.blend_constraints.clear();
+    scene.blend_bindings.clear();
+    scene.glues.clear();
+    scene.offscreens.clear();
+    scene.motions.clear();
+    scene.expressions.clear();
+    scene
+}
+
+#[test]
+fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let curve = state
+        .motion_source(&id(30))
+        .unwrap()
+        .tracks
+        .get(&id(31))
+        .unwrap();
+    data.function_graph
+        .functions
+        .insert("unused".into(), (*curve.definition).clone());
+    let restored = DocumentState::from_function_data(static_scene(), data.clone()).unwrap();
+    assert_eq!(restored.function_data().unwrap(), data);
+    assert_eq!(restored.motion(&id(30)), state.motion(&id(30)));
+    let mut edited = restored.motion(&id(30)).unwrap().clone();
+    edited.name = "different".into();
+    let mut draft = restored.builder();
+    draft.replace_motion(edited).unwrap();
+    let next = draft.freeze().unwrap().state;
+    data.motion_properties.get_mut(&id(30)).unwrap().name = "different".into();
+    assert_eq!(next.function_data().unwrap(), data);
+    assert!(DocumentState::from_function_data(owned(), data).is_err());
+}
+
+#[test]
+fn deleted_bindings_release_private_functions_without_changing_previous_snapshots() {
+    let state = complete();
+    let mut draft = state.builder();
+    draft.remove_scene_binding(&id(9)).unwrap();
+    draft.remove_blend_binding(&id(12)).unwrap();
+    draft.remove_blend_key_table(&id(10)).unwrap();
+    draft.remove_blend_constraint(&id(11)).unwrap();
+    draft.remove_binding(&id(8)).unwrap();
+    let next = draft.freeze().unwrap().state;
+    let before = state.function_data().unwrap().function_graph;
+    let after = next.function_data().unwrap().function_graph;
+    for (prefix, n) in [
+        ("mesh", 8),
+        ("scene", 9),
+        ("weights", 10),
+        ("constraint", 11),
+        ("delta", 12),
+    ] {
+        let name = format!("{prefix}/{}", id(n));
+        assert!(before.functions.contains_key(&name));
+        assert!(!after.functions.contains_key(&name), "{name}");
+    }
+}
+
+#[test]
+fn loading_collects_only_unreferenced_native_binding_bodies() {
+    use crate::function::{Composite, FunctionDef};
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let functions = &mut data.function_graph.functions;
+    let grid = functions[&format!("scene/{}", id(9))].clone();
+    let unused = format!("scene/{}", id(80));
+    let shared = format!("scene/{}", id(81));
+    let other = format!("mesh/{}", id(82));
+    for name in [&unused, &shared, &other] {
+        functions.insert(name.clone(), grid.clone());
+    }
+    let custom = format!("mesh/{}", id(83));
+    let FunctionDef::Table(mut table) = functions[&format!("mesh/{}", id(8))].clone() else {
+        panic!("Expected a native mesh table");
+    };
+    let positions = table.outputs.remove("positions").unwrap();
+    table.outputs.insert("opacity".into(), positions);
+    functions.insert(custom.clone(), FunctionDef::Table(table.clone()));
+    functions.insert("scene/artist".into(), grid.clone());
+    functions.insert(
+        "saved-composite".into(),
+        FunctionDef::Composite(Composite {
+            calls: vec![crate::function::Call {
+                id: "read".into(),
+                function_id: shared.clone(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    );
+    let restored = DocumentState::from_function_data(static_scene(), data).unwrap();
+    let after = restored.function_data().unwrap().function_graph.functions;
+    assert!(!after.contains_key(&unused));
+    assert_eq!(after[&shared], grid);
+    assert_eq!(after[&other], grid);
+    assert_eq!(after[&custom], FunctionDef::Table(table));
+    assert_eq!(after["scene/artist"], grid);
+}
+
+#[test]
+fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let grid = state.mesh_shape(&state.binding_order()[0]).unwrap();
+    data.function_graph.functions.insert(
+        "detached-grid".into(),
+        crate::function::FunctionDef::Table(grid.definition.clone()),
+    );
+    let before = DocumentState::from_function_data(static_scene(), data).unwrap();
+    let mut draft = before.builder();
+    draft
+        .edit_motion(MotionEdit::DeleteClip { clip: id(30) })
+        .unwrap();
+    let frozen = draft.freeze().unwrap();
+    let after = &frozen.state.content.function_library;
+    assert!(Arc::ptr_eq(
+        &before.content.function_library["detached-grid"],
+        &after["detached-grid"]
+    ));
+    let root = &before.motion_source(&id(30)).unwrap().function_id;
+    assert!(after.contains_key(root));
+    assert!(
+        frozen.writes.estimated_bytes()
+            >= 2 * std::mem::size_of::<Content>()
+                + 2 * std::mem::size_of::<crate::function::FunctionDef>()
+    );
+}
+
+#[test]
+fn part_opacity_resolves_real_parameter_and_guards_new_aliases() {
+    use crate::function::{PropertyAddress, PropertyKey as K};
+    let part = K::PartOpacity { part: id(2) };
+    let parameter = K::Parameter { parameter: id(4) };
+    let setup = || {
+        let mut input = owned();
+        input.parts[0].runtime_id = input.parameters[0].runtime_id.clone();
+        input
+    };
+    let state = DocumentState::from_owned(setup()).unwrap();
+    let mut input = setup();
+    let list = state.properties(PropertyHost::Motion(&id(30))).unwrap();
+    let alias = list.iter().find(|d| d.key == part).unwrap();
+    assert_eq!(alias.resolved.as_ref(), Some(&parameter));
+    assert_eq!(alias.unavailable, Some("BINDING_CONFLICT"));
+    assert_eq!(alias.applications, [id(31)]);
+    let slot = state
+        .property_slot(&PropertyAddress::State {
+            key: part.clone(),
+            application: None,
+            blend: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(slot.address,PropertyAddress::State{key,blend:Some(ExpressionBlend::Overwrite),..}if key==parameter)
+    );
+    let mut alias = input.motions[0].tracks[0].clone();
+    alias.id = id(71);
+    alias.initial.id = id(72);
+    alias.segments = Arc::new(vec![]);
+    alias.target = MotionTrackTarget::Property { key: part.clone() };
+    input.motions[0].push_curve_track(alias);
+    let mut b = state.builder();
+    assert_eq!(
+        b.replace_authored_motion(input.motions[0].clone())
+            .unwrap_err()
+            .code,
+        "BINDING_CONFLICT"
+    );
+    // Previous order is preserved when importing a file that already has both.
+    let imported = DocumentState::from_owned(input).unwrap();
+    let mut clip = imported.motion(&id(30)).unwrap().clone();
+    clip.tracks[1].initial.value = 0.25;
+    let mut b = imported.builder();
+    b.replace_authored_motion(clip).unwrap();
+    b.freeze().unwrap();
+}
+
+#[test]
+fn part_opacity_virtual_channel_reports_missing_pose_host() {
+    use crate::function::PropertyKey as K;
+    let mut input = owned();
+    input.pose = None;
+    let state = DocumentState::from_owned(input).unwrap();
+    for (host, reason) in [
+        (
+            PropertyHost::Parameter(&id(4)),
+            Some("POSE_PLAYBACK_REQUIRED"),
+        ),
+        (PropertyHost::Motion(&id(30)), None),
+    ] {
+        let d = state
+            .properties(host)
+            .unwrap()
+            .into_iter()
+            .find(|d| matches!(d.key, K::PartOpacity { .. }))
+            .unwrap();
+        assert_eq!(d.unavailable, reason);
+        assert_eq!(d.diagnostic, Some("PART_OPACITY_WITHOUT_POSE"));
+        assert!(d.resolved.is_none());
+    }
 }

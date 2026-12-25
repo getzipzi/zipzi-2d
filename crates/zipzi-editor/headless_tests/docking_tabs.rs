@@ -48,7 +48,7 @@ fn panel_selector_switches_and_context_menu_closes_only_the_active_panel(cx: &mu
             PanelId::from(dock.document_panels[&PanelKind::DrawOrder].entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(selector(&area, mesh, cx), cx);
         window.render_frame(cx);
         assert!(window.find(format!("dock-select-{draw_order:?}")).visible());
@@ -64,24 +64,20 @@ fn panel_selector_switches_and_context_menu_closes_only_the_active_panel(cx: &mu
         assert!(window.find(format!("dock-tab-{draw_order:?}")).visible());
         assert!(window.try_find(format!("dock-tab-{mesh:?}")).is_none());
         assert!(window.try_find("parts-panel-toolbar").is_none());
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.right_click(selector(&area, draw_order, cx), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click(format!("dock-close-{draw_order:?}"), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(area.read(cx).panel(draw_order).is_none());
         assert!(area.read(cx).panel(mesh).is_some());
         assert!(window.find("parts-panel-toolbar").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -96,7 +92,7 @@ fn single_panel_has_a_padded_draggable_tab_and_context_actions_without_a_selecto
             PanelId::from(dock.properties.entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let dock = harness.view.read(cx).dock.as_ref().unwrap();
         let layout = DockLayout::h_split()
             .child(
@@ -126,23 +122,21 @@ fn single_panel_has_a_padded_draggable_tab_and_context_actions_without_a_selecto
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
         right_click_header_padding(window, header_id, cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find(format!("dock-close-{panel:?}")).visible());
         // Creation is reachable through the tab context menu even with one tab.
         window.within("popup-menu").hover(0usize, cx);
         window.render_frame(cx);
         assert!(window.try_find("submenu").is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn selector_keeps_every_grouped_panel_reachable_without_a_tab_strip(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let (area, last) = harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let mut layout = DockLayout::tabs();
@@ -175,8 +169,7 @@ fn selector_keeps_every_grouped_panel_reachable_without_a_tab_strip(cx: &mut Tes
         assert!(window.find(format!("dock-tab-{last:?}")).visible());
         let header_id = selector(&area, last, cx).replace("dock-selector-", "dock-header-");
         assert_eq!(window.find(header_id).bounds().size.height, px(26.));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -191,28 +184,26 @@ fn active_panel_drags_from_tab_and_full_header_between_groups(cx: &mut TestAppCo
             PanelId::from(dock.part_tree.entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         area.update(cx, |area, cx| area.select_panel(source, window, cx));
         window.render_frame(cx);
         let source_bounds = window.find(format!("dock-tab-{source:?}")).bounds();
         let target_bounds = window.find(format!("dock-tab-{target:?}")).bounds();
         window.drag(source_bounds.center(), target_bounds.center(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     area.read_with(cx, |area, _| {
         let tree = area.layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(source), tree.find_panel_node(target));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let header = window
             .find(selector(&area, source, cx).replace("dock-selector-", "dock-header-"))
             .bounds();
         let target = window.find(format!("dock-tab-{mesh:?}")).bounds();
         window.drag(header.center(), target.center(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     area.read_with(cx, |area, _| {
         let tree = area.layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(source), tree.find_panel_node(mesh));
@@ -223,7 +214,7 @@ fn active_panel_drags_from_tab_and_full_header_between_groups(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn selecting_header_search_text_does_not_drag_the_panel(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("select this text", cx);
         let search = window.find("parts-tree-search").bounds();
@@ -244,8 +235,7 @@ fn selecting_header_search_text_does_not_drag_the_panel(cx: &mut TestAppContext)
             assert!(!cx.has_active_drag(), "{id} started a dock drag");
             super::slide_number_input::release(window, to, cx);
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -259,12 +249,12 @@ fn canvas_drags_from_header_background_and_keeps_zoom_controls(cx: &mut TestAppC
             PanelId::from(dock.part_tree.entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let header = window
             .find(selector(&area, canvas, cx).replace("dock-selector-", "dock-header-"))
             .bounds();
         let target = window.find(format!("dock-tab-{mesh:?}")).bounds();
-        let from = gpui_kit::point(header.right() - px(140.), header.center().y);
+        let from = window.find("viewport-header-drag").bounds().center();
         super::slide_number_input::press(window, from, cx);
         super::slide_number_input::slide(
             window,
@@ -281,23 +271,21 @@ fn canvas_drags_from_header_background_and_keeps_zoom_controls(cx: &mut TestAppC
         window.render_frame(cx);
         super::slide_number_input::release(window, target.center(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     // Dock moves arrive through TabGroupEvent after the input dispatch returns.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(canvas), tree.find_panel_node(mesh));
         assert!(window.find("canvas-zoom-controls").visible());
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn collapsed_bottom_selector_reopens_the_selected_panel(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let (area, resources, pose) = harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let resources = dock.document_panels[&PanelKind::Resources].clone();
@@ -323,50 +311,48 @@ fn collapsed_bottom_selector_reopens_the_selected_panel(cx: &mut TestAppContext)
         window.render_frame(cx);
         assert!(area.read(cx).is_dock_open(DockPlacement::Bottom));
         assert!(window.find(format!("dock-tab-{pose:?}")).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{CommandId, WorkspaceKind};
+    use zipzi_editor_core::{CommandId, LayoutTemplate};
     let harness = setup(cx);
-    let (area, motions, bone_tree, group) = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::AnimationWorkspace, window, cx);
-            });
-            window.render_frame(cx);
-            window.simulate_next_frame(cx);
-            let (area, motions, bone_tree) = harness.view.read_with(cx, |view, _| {
-                let dock = view.dock.as_ref().unwrap();
-                (
-                    dock.area.clone(),
-                    PanelId::from(dock.animation_motions.entity_id()),
-                    PanelId::from(dock.bone_tree.entity_id()),
-                )
-            });
-            let group = area
-                .read(cx)
-                .layout(DockPlacement::Bottom)
-                .unwrap()
-                .find_panel_node(motions)
-                .unwrap();
-            assert!(
-                window
-                    .try_find(format!("dock-add-panel-{}", group.as_u64()))
-                    .is_none()
-            );
-            assert!(
-                window
-                    .try_find(format!("dock-menu-{}", group.as_u64()))
-                    .is_none()
-            );
-            right_click_header_padding(window, format!("dock-header-{}", group.as_u64()), cx);
-            (area, motions, bone_tree, group)
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let (area, motions, bone_tree, group) = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.run_command(CommandId::BoneTree, window, cx);
+        });
+        window.render_frame(cx);
+        window.simulate_next_frame(cx);
+        let (area, motions, bone_tree) = harness.view.read_with(cx, |view, _| {
+            let dock = view.dock.as_ref().unwrap();
+            (
+                dock.area.clone(),
+                PanelId::from(dock.assets.entity_id()),
+                PanelId::from(dock.bone_tree.entity_id()),
+            )
+        });
+        let group = area
+            .read(cx)
+            .layout(DockPlacement::Bottom)
+            .unwrap()
+            .find_panel_node(motions)
+            .unwrap();
+        assert!(
+            window
+                .try_find(format!("dock-add-panel-{}", group.as_u64()))
+                .is_none()
+        );
+        assert!(
+            window
+                .try_find(format!("dock-menu-{}", group.as_u64()))
+                .is_none()
+        );
+        right_click_header_padding(window, format!("dock-header-{}", group.as_u64()), cx);
+        (area, motions, bone_tree, group)
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         // Tab context menu > Add Panel > first unopened Animation panel.
         window.within("popup-menu").hover(0usize, cx);
@@ -391,10 +377,10 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
             tree.find_panel_node(bone_tree),
             tree.find_panel_node(motions)
         );
-        crate::docking::validate_layout(&area.read(cx).dump(cx), WorkspaceKind::Animation).unwrap();
+        crate::docking::validate_layout(&area.read(cx).dump(cx), LayoutTemplate::Animation)
+            .unwrap();
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -405,10 +391,10 @@ fn targeted_panel_splits_preserve_direction_and_reject_stale_or_foreign_targets(
     use zipzi_editor_core::{CommandId, PanelKind};
     let harness = setup(cx);
     for placement in [Placement::Right, Placement::Bottom] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
             });
             window.render_frame(cx);
             window.simulate_next_frame(cx);
@@ -450,7 +436,7 @@ fn targeted_panel_splits_preserve_direction_and_reject_stale_or_foreign_targets(
                 _ => unreachable!(),
             }
             harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
                 let dock = view.dock.as_ref().unwrap();
                 dock.show(
                     PanelKind::AnimationPose,
@@ -489,8 +475,7 @@ fn targeted_panel_splits_preserve_direction_and_reject_stale_or_foreign_targets(
                     "canvas accepts grouped panels"
                 );
             });
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -499,7 +484,7 @@ fn adding_to_collapsed_dock_reveals_the_new_panel(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::InsertTarget;
     use zipzi_editor_core::{CommandId, PanelKind};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
         });
@@ -538,29 +523,27 @@ fn adding_to_collapsed_dock_reveals_the_new_panel(cx: &mut TestAppContext) {
         });
         window.render_frame(cx);
         assert!(window.find("AnimationPose").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn workspace_restoration_keeps_each_windows_own_panel_instances(cx: &mut TestAppContext) {
     use zipzi_editor_core::CommandId;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
             view.run_command(CommandId::ModelingWorkspace, window, cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let (_other_window, other) = cx.update(|cx| {
         crate::host::open_test_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| crate::EditorView::new(window, cx))
         })
         .unwrap()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
             view.run_command(CommandId::ModelingWorkspace, window, cx);
@@ -578,24 +561,24 @@ fn workspace_restoration_keeps_each_windows_own_panel_instances(cx: &mut TestApp
             assert!(dock.area.read(cx).panel(own).is_some());
             assert!(dock.area.read(cx).panel(PanelId::from(foreign)).is_none());
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
     use zipzi_editor_core::CommandId;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.run_command(CommandId::BoneTree, window, cx);
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         assert!(window.try_find("workspace-add-panel").is_none());
         window.click("workspace-layout-menu", cx);
         window.render_frame(cx);
-        window.within("popup-menu").hover(0usize, cx);
+        window.within("popup-menu").hover(2usize, cx);
         window.render_frame(cx);
         window.within("submenu").click(0usize, cx);
         window.render_frame(cx);
@@ -604,55 +587,54 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
         assert!(panel.left() >= canvas.right());
         assert!(panel.size.width > px(0.));
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ApplyLive2dLayout, window, cx)
+        });
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("bone-tree-panel").is_none());
+        assert!(window.find("bone-tree-panel").visible());
         assert!(window.find("properties-panel").visible());
-        assert!(window.find("AnimationMotions").visible());
-    })
-    .unwrap();
+        assert!(window.find("workspace-assets").visible());
+    });
 }
 
 #[gpui_kit::test]
 fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{CommandId, PanelKind};
+    use zipzi_editor_core::CommandId;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             view.run_command(CommandId::ModelingWorkspace, window, cx);
         });
         let saved = cx
             .global::<crate::settings::Settings>()
             .store
-            .read::<crate::docking::LayoutConfig>("layout-animation.json")
+            .read::<crate::docking::LayoutConfig>("layout-function-animation.json")
             .unwrap()
             .unwrap();
         fn contains(node: &gpui_kit::component::dock::PanelState) -> bool {
-            node.panel_name == "AnimationPhysics" || node.children.iter().any(contains)
+            node.panel_name == "Assets" || node.children.iter().any(contains)
         }
         assert!(contains(saved.layout.bottom_dock.as_ref().unwrap().panel()));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
-fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
+fn preset_command_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
     use zipzi_editor_core::{CommandId, PanelKind};
     let harness = setup(cx);
     for workspace in [CommandId::ModelingWorkspace, CommandId::AnimationWorkspace] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.run_command(workspace, window, cx);
                 view.dock.as_ref().unwrap().area.update(cx, |area, cx| {
@@ -661,17 +643,18 @@ fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
             });
             window.render_frame(cx);
             assert!(!harness.view.read(cx).dock.as_ref().unwrap().contains(
-                PanelKind::primary_viewport(harness.view.read(cx).editor.workspace()),
+                PanelKind::primary_viewport(harness.editor(cx).workspace()),
                 cx
             ));
-            super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
-        })
-        .unwrap();
-        cx.update_window(harness.window, |_, window, cx| {
+            harness.view.update(cx, |view, cx| {
+                view.run_command(CommandId::ApplyLive2dLayout, window, cx)
+            });
+        });
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let dock = harness.view.read(cx).dock.as_ref().unwrap();
             assert!(dock.contains(
-                PanelKind::primary_viewport(harness.view.read(cx).editor.workspace()),
+                PanelKind::primary_viewport(harness.editor(cx).workspace()),
                 cx
             ));
             assert!(dock.contains(
@@ -682,8 +665,7 @@ fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
                 },
                 cx
             ));
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -698,7 +680,7 @@ fn first_row_owns_tree_controls_and_preserves_search_when_switching(cx: &mut Tes
             PanelId::from(dock.document_panels[&PanelKind::DrawOrder].entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let header = window
             .find(selector(&area, mesh, cx).replace("dock-selector-", "dock-header-"))
             .bounds();
@@ -709,9 +691,8 @@ fn first_row_owns_tree_controls_and_preserves_search_when_switching(cx: &mut Tes
         }
         window.click("parts-tree-search", cx);
         window.input("kept", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         area.update(cx, |area, cx| area.select_panel(order, window, cx));
         window.render_frame(cx);
         assert!(window.try_find("parts-tree-search").is_none());
@@ -719,14 +700,12 @@ fn first_row_owns_tree_controls_and_preserves_search_when_switching(cx: &mut Tes
         window.render_frame(cx);
         assert_eq!(window.find("parts-tree-search").value(), Some("kept"));
         window.click("parts-tree-clear", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("parts-tree-search").value(), Some(""));
         assert!(window.try_find("parts-tree-clear").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -736,7 +715,7 @@ fn narrow_panel_keeps_selector_and_tools_accessible(cx: &mut TestAppContext) {
         let dock = view.dock.as_ref().unwrap();
         (dock.area.clone(), PanelId::from(dock.part_tree.entity_id()))
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let layout = DockLayout::h_split()
@@ -751,10 +730,9 @@ fn narrow_panel_keeps_selector_and_tools_accessible(cx: &mut TestAppContext) {
             area.update(cx, |area, cx| area.set_center(layout, window, cx));
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let header_id = selector(&area, mesh, cx).replace("dock-selector-", "dock-header-");
         let header = window.find(header_id.clone()).bounds();
@@ -767,14 +745,12 @@ fn narrow_panel_keeps_selector_and_tools_accessible(cx: &mut TestAppContext) {
         assert!(window.find("parts-tree-search").visible());
         window.click("parts-tree-search", cx);
         window.input("popup", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("parts-tree-search").value(), Some("popup"));
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -789,7 +765,7 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
             PanelId::from(dock.part_tree.entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         area.update(cx, |area, cx| {
             let node = area
                 .layout(DockPlacement::Center)
@@ -813,24 +789,22 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
         assert!(window.try_find("parts-tree-search").is_none());
         crate::docking::validate_layout(
             &area.read(cx).dump(cx),
-            zipzi_editor_core::WorkspaceKind::Modeling,
+            zipzi_editor_core::LayoutTemplate::Modeling,
         )
         .unwrap();
         window.click(selector(&area, canvas, cx), cx);
         window.render_frame(cx);
         window.click(format!("dock-select-{mesh:?}"), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("canvas-toolbar").is_none());
         assert!(window.find("parts-tree-search").visible());
         window.click(selector(&area, mesh, cx), cx);
         window.render_frame(cx);
         window.click(format!("dock-select-{canvas:?}"), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("canvas-toolbar").visible());
         assert!(harness.view.read(cx).feedback.error.is_none());
@@ -844,15 +818,14 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
                 .viewport_panel_id(),
             canvas
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn canvas_in_a_side_dock_remains_a_valid_target_for_new_panels(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{PanelKind, WorkspaceKind};
+    use zipzi_editor_core::{LayoutTemplate, PanelKind};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             dock.area.update(cx, |area, cx| {
@@ -875,12 +848,11 @@ fn canvas_in_a_side_dock_remains_a_valid_target_for_new_panels(cx: &mut TestAppC
             assert!(right.find_panel_node(dock.viewport_panel_id()).is_some());
             let keyforms = PanelId::from(dock.document_panels[&PanelKind::Keyforms].entity_id());
             assert!(right.find_panel_node(keyforms).is_some());
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Modeling).unwrap();
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Modeling).unwrap();
         });
         window.render_frame(cx);
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -895,7 +867,7 @@ fn properties_lock_uses_the_left_header_toolbar_and_updates_without_owner_redraw
             PanelId::from(dock.properties.entity_id()),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let dock = harness.view.read(cx).dock.as_ref().unwrap();
         let layout = DockLayout::h_split()
             .child(
@@ -908,10 +880,9 @@ fn properties_lock_uses_the_left_header_toolbar_and_updates_without_owner_redraw
             );
         area.update(cx, |area, cx| area.set_center(layout, window, cx));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let header_id = selector(&area, panel, cx).replace("dock-selector-", "dock-header-");
         let header = window.find(header_id.clone()).bounds();
@@ -952,6 +923,5 @@ fn properties_lock_uses_the_left_header_toolbar_and_updates_without_owner_redraw
             window.find("property-inspection-lock").checked(),
             Some(false)
         );
-    })
-    .unwrap();
+    });
 }

@@ -667,8 +667,9 @@ def verify(packet: Path, private: Path) -> dict:
                     and clip.fade_in == clip.fade_out == 0
                     and len(clip.tracks) == 1
                     and track.id == data["track_id"]
-                    and isinstance(track.target, v.MotionTrackTargetParameter)
-                    and track.target.parameter_id == data["parameter_id"]
+                    and isinstance(track.target, v.MotionTrackTargetProperty)
+                    and isinstance(track.target.key, v.PropertyKeyParameter)
+                    and track.target.key.parameter == data["parameter_id"]
                     and track.initial.id == data["start_key_id"]
                     and track.initial.time == 0
                     and track.initial.value == -20

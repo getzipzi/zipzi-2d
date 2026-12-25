@@ -101,7 +101,6 @@ impl Skeleton {
         let id = member.target_id();
         member.mesh_id().is_some()
             && !animated
-            && member.sequence().is_none()
             && member.timeline_source().is_none()
             && !self
                 .skins
@@ -195,9 +194,6 @@ pub enum SlotMember {
         /// Marks a region attachment represented by mesh geometry.
         region: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// Optional image sequence with per-frame texture coordinates.
-        sequence: Option<AttachmentSequence>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// Member ID whose deformation timeline this member shares.
         timeline_source: Option<String>,
     },
@@ -230,12 +226,6 @@ impl SlotMember {
             _ => None,
         }
     }
-    pub fn sequence(&self) -> Option<&AttachmentSequence> {
-        match self {
-            Self::Mesh { sequence, .. } => sequence.as_ref(),
-            _ => None,
-        }
-    }
     pub fn timeline_source(&self) -> Option<&str> {
         match self {
             Self::Mesh {
@@ -246,14 +236,6 @@ impl SlotMember {
     }
     pub fn deform_source(&self) -> &str {
         self.timeline_source().unwrap_or_else(|| self.target_id())
-    }
-    pub fn has_frame_positions(&self) -> bool {
-        self.sequence().is_some_and(|sequence| {
-            sequence
-                .frames
-                .iter()
-                .any(|frame| frame.positions.is_some())
-        })
     }
     pub fn target_id(&self) -> &str {
         match self {
@@ -385,6 +367,10 @@ pub struct BoneInfluence {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct MeshSkinning {
+    /// Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
+    /// Required for a Mesh under a deformer. Absent for model space and control shapes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<[f64; 6]>,
     /// One binding per geometry vertex, matched by vertex ID.
     pub vertices: crate::SharedVec<MeshSkinVertex>,
 }
@@ -424,6 +410,13 @@ pub struct MeshSkinInfluence {
 }
 
 impl MeshSkinning {
+    pub fn model_delta(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        match self.reference {
+            Some([_, _, a, b, c, d]) => [a * x + c * y, b * x + d * y],
+            None => [x, y],
+        }
+    }
+
     /// Packed deform follows geometry vertex order, then each vertex's ordered influences.
     pub fn packed_layout(&self) -> std::collections::BTreeMap<VertexId, Vec<(u32, &str)>> {
         self.vertices
@@ -460,6 +453,7 @@ impl MeshSkinning {
 impl From<Vec<WeightedVertex>> for MeshSkinning {
     fn from(weights: Vec<WeightedVertex>) -> Self {
         Self {
+            reference: None,
             vertices: weights
                 .into_iter()
                 .map(|vertex| MeshSkinVertex {
@@ -481,20 +475,68 @@ impl From<Vec<WeightedVertex>> for MeshSkinning {
 }
 
 /// Setup transform and hierarchy of one bone in a Part.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 pub struct Bone {
     /// Stable bone ID used by children, slots, constraints and skinning influences.
     pub id: String,
     /// Display name of the bone.
     pub name: String,
-    /// Parent bone ID in the same Part. Omit for a root bone.
+    /// Parent bone ID in any Part. Omit for a root bone.
     pub parent_id: Option<String>,
     /// Setup length from the origin to the tip along local positive X, in model units.
     pub length: f32,
     /// Selects which components of the parent transform affect the bone axes.
     pub inherit: Inherit,
+    /// Frozen model-space parent for skinning only. Constraints keep the live parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_space: Option<MotionSpace>,
+    /// Optional independent surface driver on a root bone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_anchor: Option<SurfaceAnchor>,
     /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
+}
+
+/// Sample the displacement of a point from the source's unanimated setup.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct SurfaceAnchor {
+    /// Independent Warp or Rotation. All ancestors must also be independent of bones.
+    pub transform_id: String,
+    /// Warp UV or Rotation-local XY.
+    pub point: [f32; 2],
+    /// Follow the change in direction of the surface's positive horizontal tangent.
+    pub orient: bool,
+}
+
+/// Chain boundary between the simulation pose and the skinning pose.
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub struct MotionSpace {
+    /// Origin, X axis and Y axis of the neutral parent.
+    pub neutral: [f64; 6],
 }
 
 /// A bone and its optional authored viewport appearance.
@@ -536,7 +578,16 @@ pub struct SkeletalRecords {
 
 /// How a child bone composes its local axes with its parent transform.
 #[derive(
-    Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq, zipzi_api_derive::ApiShape,
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
 )]
 pub enum Inherit {
     /// Inherit the full parent transform.

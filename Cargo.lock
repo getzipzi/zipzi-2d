@@ -10669,7 +10669,6 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "zopfli",
 ]
 
 [[package]]
@@ -10683,6 +10682,7 @@ dependencies = [
  "zipzi-api-derive",
  "zipzi-contract",
  "zipzi-core",
+ "zipzi-eval",
  "zipzi-project",
 ]
 
@@ -10696,30 +10696,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "zipzi-cmo3"
-version = "0.9.0-alpha.2"
-dependencies = [
- "crc32fast",
- "flate2",
- "png 0.17.16",
- "roxmltree 0.20.0",
- "serde",
- "serde_json",
- "thiserror 2.0.20",
- "uuid",
- "zip 9.0.3",
- "zipzi-animation",
- "zipzi-core",
- "zipzi-live2d",
-]
-
-[[package]]
 name = "zipzi-contract"
 version = "0.9.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.20",
  "uuid",
  "zipzi-api-derive",
 ]
@@ -10737,6 +10718,7 @@ dependencies = [
  "uuid",
  "zipzi-api-derive",
  "zipzi-contract",
+ "zipzi-eval",
 ]
 
 [[package]]
@@ -10745,6 +10727,7 @@ version = "0.9.0-alpha.2"
 dependencies = [
  "anyhow",
  "async-channel",
+ "block2 0.6.2",
  "ed25519-dalek",
  "embed-resource",
  "gpui-fast-apple",
@@ -10754,12 +10737,13 @@ dependencies = [
  "libc",
  "metal",
  "objc2 0.6.4",
+ "objc2-core-foundation",
+ "raw-window-handle",
  "rust-i18n",
  "serde",
  "serde_json",
  "sha2 0.11.0",
  "sys-locale",
- "sysinfo 0.39.6",
  "tempfile",
  "toml 0.8.23",
  "ureq",
@@ -10792,7 +10776,6 @@ dependencies = [
  "uuid",
  "zip 9.0.3",
  "zipzi-animation",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-project",
@@ -10810,6 +10793,8 @@ dependencies = [
  "i_overlay",
  "lyon",
  "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "png 0.17.16",
  "usvg 0.46.0",
  "wgpu 29.0.4",
@@ -10822,6 +10807,15 @@ dependencies = [
  "zipzi-render-d3d11",
  "zipzi-render-metal",
  "zipzi-render-wgpu",
+]
+
+[[package]]
+name = "zipzi-eval"
+version = "0.9.0-alpha.2"
+dependencies = [
+ "serde",
+ "thiserror 2.0.20",
+ "zipzi-contract",
 ]
 
 [[package]]
@@ -10904,7 +10898,6 @@ dependencies = [
  "zip 9.0.3",
  "zipzi-animation",
  "zipzi-api-derive",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-live2d",
@@ -10958,7 +10951,9 @@ name = "zipzi-render"
 version = "0.9.0-alpha.2"
 dependencies = [
  "bytemuck",
+ "zipzi-contract",
  "zipzi-core",
+ "zipzi-eval",
 ]
 
 [[package]]
@@ -11021,6 +11016,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+ "sysinfo 0.39.6",
  "tempfile",
  "thiserror 2.0.20",
  "uuid",
@@ -11033,6 +11029,27 @@ dependencies = [
  "zipzi-observe",
  "zipzi-project",
  "zipzi-project-preview",
+ "zipzi-sdk",
+]
+
+[[package]]
+name = "zipzi-rust"
+version = "0.9.0-alpha.2"
+dependencies = [
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "zipzi-animation",
+ "zipzi-api-derive",
+ "zipzi-contract",
+ "zipzi-core",
+ "zipzi-eval",
+ "zipzi-project",
+ "zipzi-render",
+ "zipzi-render-metal",
  "zipzi-sdk",
 ]
 
@@ -11054,7 +11071,6 @@ dependencies = [
  "zip 9.0.3",
  "zipzi-animation",
  "zipzi-api-derive",
- "zipzi-cmo3",
  "zipzi-contract",
  "zipzi-core",
  "zipzi-project",

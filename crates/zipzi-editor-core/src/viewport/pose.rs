@@ -1,4 +1,5 @@
 //! Bone and vertex gestures in Modeling and Animation.
+use zipzi_core::function::PropertyKey as StateProperty;
 mod animation;
 mod hit_test;
 mod mesh;
@@ -8,7 +9,6 @@ use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::SceneTrackEvaluation;
 use zipzi_sdk::Version;
 
 pub(crate) struct PoseDrag {
@@ -39,6 +39,10 @@ struct DeferredPose {
 }
 
 enum PoseTarget {
+    Parameter {
+        edit: Box<crate::document::ParameterBoneEdit>,
+        previous_selection: Option<Vec<ObjectRef>>,
+    },
     Modeling {
         patch: PropertyPatch,
         draft: Option<PropertyEditToken>,
@@ -79,7 +83,8 @@ impl Editor {
     pub fn canvas_modeling_pose_preview(&self) -> bool {
         self.pose_drag.as_ref().is_some_and(|drag| {
             self.viewport_interaction_valid(drag.owner)
-                && matches!(drag.target, PoseTarget::Modeling { draft: Some(_), .. })
+                && (matches!(drag.target, PoseTarget::Modeling { draft: Some(_), .. })
+                    || matches!(&drag.target, PoseTarget::Parameter { edit, .. } if edit.serial.is_some()))
         })
     }
 
@@ -89,35 +94,64 @@ impl Editor {
             return None;
         }
         let document = self.document()?;
+        let model = document.model();
+        if matches!(drag.target, PoseTarget::Parameter { .. }) {
+            return Some(document.sampled_bone_values(&model, object));
+        }
         Some(Document::property_values_in(
-            &document.model(),
+            &model,
             object,
             &document.property_scope(object),
         ))
     }
 
-    fn check_modeling_handle_context(
+    fn modeling_handle_access(
         &self,
         document: &Document,
+        object: &ObjectRef,
         scope: &PropertyScope,
+        view: Option<&ParameterTimeline>,
         binding: ViewportBinding,
-    ) -> Result<()> {
+    ) -> impl Fn(BoneHandle) -> Result<()> + use<> {
         let own_drag = self
             .pose_drag
             .as_ref()
             .is_some_and(|d| d.owner.binding == binding);
-        ensure!(
-            own_drag || !document.has_pending_edit(),
-            "Finish the current edit before posing a bone"
-        );
-        ensure!(
-            matches!(
-                scope,
-                PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-            ),
-            "Locate or create a parameter keyform"
-        );
-        Ok(())
+        let access = (|| {
+            if own_drag {
+                return Ok(None);
+            }
+            ensure!(
+                !document.has_pending_edit(),
+                "Finish the current edit before posing a bone"
+            );
+            if self.edit_target() == EditTarget::Character {
+                ensure!(
+                    !matches!(scope, PropertyScope::BlendShapeBaseRequired),
+                    "Return BlendShapes to their base pose"
+                );
+                return document
+                    .parameter_bone_sources(
+                        object,
+                        view.ok_or_else(|| anyhow!("Missing parameter axis"))?,
+                    )
+                    .map(Some);
+            }
+            ensure!(
+                self.property_target_writable(scope)
+                    && matches!(
+                        scope,
+                        PropertyScope::Object | PropertyScope::BoneKeyform { .. }
+                    ),
+                "Select the matching edit target"
+            );
+            Ok(None)
+        })();
+        move |handle| match &access {
+            Ok(Some(sources)) => sources.check(handle.channels()),
+            Ok(None) => Ok(()),
+            Err(error) => Err(anyhow!("{error}")),
+        }
     }
 
     pub(crate) fn hovered_bone_handle_access(&self) -> Option<Result<()>> {
@@ -179,11 +213,13 @@ impl Editor {
                 .find(|b| &b.object == selected)?;
             let handle = bone.modeling_handle_at(document, tools, frame, point, true)?;
             bone.handle_access(&frame.geometry.skeleton, document)(handle).and_then(|_| {
-                self.check_modeling_handle_context(
+                self.modeling_handle_access(
                     document,
+                    selected,
                     &document.property_scope(selected),
+                    document.parameter_timeline().as_ref(),
                     binding,
-                )
+                )(handle)
             })
         };
         Some(result)
@@ -219,13 +255,44 @@ impl Editor {
         );
         let prepared = (|| {
             let scope = document.property_scope(&object);
+            let parameter = if self.edit_target() == EditTarget::Character {
+                ensure!(
+                    !matches!(scope, PropertyScope::BlendShapeBaseRequired),
+                    "Return BlendShapes to their base pose"
+                );
+                let view = document
+                    .parameter_timeline()
+                    .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+                document
+                    .parameter_bone_sources(&object, &view)?
+                    .into_edit(handle.channels(), &scope)?
+            } else {
+                None
+            };
+            let drag = BoneDrag::new(
+                handle,
+                point,
+                frame.transform,
+                bone,
+                &scene.skeleton,
+                &document.model(),
+            )?;
+            if let Some(edit) = parameter {
+                return Ok((
+                    PoseTarget::Parameter {
+                        edit: Box::new(edit),
+                        previous_selection: None,
+                    },
+                    drag,
+                ));
+            }
             ensure!(
-                matches!(
-                    scope,
-                    PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-                ),
-                "{}: locate or create a parameter keyform",
-                document.object_index().name(&object)
+                self.property_target_writable(&scope)
+                    && matches!(
+                        scope,
+                        PropertyScope::Object | PropertyScope::BoneKeyform { .. }
+                    ),
+                "Select the matching edit target"
             );
             let expected: PropertyValues = handle
                 .properties()
@@ -239,15 +306,14 @@ impl Editor {
                 expected,
             };
             document.validate_property_preview(&object, &patch)?;
-            let drag = BoneDrag::new(
-                handle,
-                point,
-                frame.transform,
-                bone,
-                &scene.skeleton,
-                &document.model(),
-            )?;
-            Ok((patch, drag))
+            Ok::<_, anyhow::Error>((
+                PoseTarget::Modeling {
+                    patch,
+                    draft: None,
+                    previous_selection: None,
+                },
+                drag,
+            ))
         })();
         let previous_selection = if document.context().selection.as_ref() != Some(&object) {
             let (selection, original) =
@@ -264,7 +330,18 @@ impl Editor {
         } else {
             None
         };
-        let (patch, drag) = prepared?;
+        let (mut target, drag) = prepared?;
+        match &mut target {
+            PoseTarget::Modeling {
+                previous_selection: s,
+                ..
+            }
+            | PoseTarget::Parameter {
+                previous_selection: s,
+                ..
+            } => *s = previous_selection,
+            _ => unreachable!(),
+        }
         self.start_pose_drag(
             binding,
             object,
@@ -273,11 +350,7 @@ impl Editor {
                 handle,
                 drag: Some(drag),
             },
-            PoseTarget::Modeling {
-                patch,
-                draft: None,
-                previous_selection,
-            },
+            target,
         )
         .map(Some)
     }
@@ -315,6 +388,14 @@ impl Editor {
                     .document()
                     .is_some_and(|document| document.session.version() == drag.version)
                 && match &drag.target {
+                    PoseTarget::Parameter { edit, .. } => {
+                        let doc = self.document().unwrap();
+                        self.edit_target() == EditTarget::Character
+                            && self.active_tool() == ToolId::Select
+                            && self.active_parameter_axis() == Some(edit.axis.as_str())
+                            && doc.preview_revision() == drag.preview_revision
+                            && edit.serial.is_none_or(|id| doc.owns_parameter_bone(id))
+                    }
                     PoseTarget::Modeling { draft, .. } => {
                         self.document().unwrap().preview_revision() == drag.preview_revision
                             && self.active_tool() == ToolId::Select
@@ -531,6 +612,17 @@ impl PoseDrag {
             return Ok(self.discard_draft(editor));
         }
         match &mut self.target {
+            PoseTarget::Parameter { edit, .. } => {
+                let session = editor.active_session_mut().unwrap();
+                session
+                    .document
+                    .preview_parameter_bone(&self.object, edit, values)?;
+                session.invalidate_scene();
+                if finish {
+                    editor.execute_for(self.owner.binding.document, EditorCommand::FinishEdit)?;
+                    edit.serial = None;
+                }
+            }
             PoseTarget::Modeling { patch, draft, .. } => {
                 let PoseControl::Bone { handle, .. } = &self.control else {
                     unreachable!()
@@ -566,10 +658,10 @@ impl PoseDrag {
                         values,
                     },
                     PoseControl::Bone { handle, .. } => TimelineCommand::WriteValue {
-                        channel: TimelineChannelId::Bone {
-                            bone_id: self.object.id.clone(),
+                        channel: TimelineChannelId::Property(StateProperty::Bone {
+                            bone: self.object.id.clone(),
                             channel: handle.channels()[0],
-                        },
+                        }),
                         track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
                         selected_key: keys[0].clone(),
                         value: values[0].unwrap(),
@@ -624,6 +716,10 @@ impl PoseDrag {
         if let PoseTarget::Modeling {
             previous_selection: Some(original),
             ..
+        }
+        | PoseTarget::Parameter {
+            previous_selection: Some(original),
+            ..
         } = &self.target
             && editor.active_id() == Some(self.owner.binding.document)
             && let Some(session) = editor.active_session_mut()
@@ -649,6 +745,18 @@ impl PoseDrag {
     // and capture until release or cancellation so the drag can reverse.
     fn discard_draft(&mut self, editor: &mut Editor) -> bool {
         match &mut self.target {
+            PoseTarget::Parameter { edit, .. } => {
+                if let Some(serial) = edit.take_serial()
+                    && editor
+                        .document()
+                        .is_some_and(|d| d.owns_parameter_bone(serial))
+                {
+                    let _ =
+                        editor.execute_for(self.owner.binding.document, EditorCommand::CancelEdit);
+                    return true;
+                }
+                false
+            }
             PoseTarget::Modeling { draft, .. } => {
                 let Some(token) = draft.take() else {
                     return false;

@@ -69,9 +69,7 @@ fn runtime_preflight_and_publication_report_the_same_missing_mesh_texture() {
     edit.replace_mesh(mesh).unwrap();
     let state = edit.freeze().unwrap().state;
     let snapshot = TransferSnapshot::new(state, resources, vec![]).unwrap();
-    let err = snapshot
-        .check_export(TransferFormat::Runtime, false)
-        .unwrap_err();
+    let err = snapshot.check_export(TransferFormat::Runtime).unwrap_err();
     assert_eq!(err.code, "SCENE_NEEDS_CONFIGURATION");
     assert!(err.message.contains(&id(3)));
     let dir = tempfile::tempdir().unwrap();
@@ -177,40 +175,6 @@ fn runtime_package_import_captures_textures_and_preserves_geometry_after_sources
         .contains(&root.path().join(entry).canonicalize().unwrap()));
     drop(root);
     captured(&imported);
-}
-#[test]
-fn cubism_import_returns_owned_resource_values_and_roundtrips_model_positions() {
-    let (state, resources) = model();
-    let artifact = encode_document_cmo3(
-        &state,
-        &resources,
-        &Cmo3Options {
-            loss_policy: LossPolicy::Allow,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("model.cmo3");
-    fs::write(&path, artifact.bytes).unwrap();
-    let imported = ProjectImporter::default()
-        .import_cubism_authoring(&path)
-        .unwrap();
-    captured(&imported);
-    drop(root);
-    captured(&imported);
-    let source = frame(&state);
-    let result = frame(&imported.document);
-    for (a, b) in source.drawables[0]
-        .positions
-        .iter()
-        .zip(&result.drawables[0].positions)
-    {
-        assert!(
-            (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3,
-            "{a:?} {b:?}"
-        );
-    }
 }
 #[test]
 fn psd_capture_and_native_save_keep_every_pixel_resource() {
@@ -496,10 +460,10 @@ fn psd_roundtrip_preserves_native_resolution_pixels_without_resampling_drift() {
         Vec2::new(0., -8.),
     ];
     mesh.uvs = vec![
-        Vec2::new(0., 1.),
-        Vec2::new(1., 1.),
-        Vec2::new(1., 0.),
         Vec2::new(0., 0.),
+        Vec2::new(1., 0.),
+        Vec2::new(1., 1.),
+        Vec2::new(0., 1.),
     ];
     mesh.triangles = vec![[1, 2, 3], [1, 3, 4]];
     builder.replace_mesh(mesh).unwrap();

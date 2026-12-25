@@ -113,6 +113,7 @@ impl Background {
                 self.client,
                 source,
                 SampleRequest {
+                    function_target: None,
                     input,
                     queries: Vec::new(),
                     quality: false,

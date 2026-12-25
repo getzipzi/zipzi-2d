@@ -66,15 +66,54 @@ impl<T, Cache: Default> Records<T, Cache> {
         Arc::make_mut(&mut self.values)
     }
 
+    /// Transform an admitted value without detaching or changing its order.
+    pub(super) fn transform(&mut self, id: &str, transform: impl FnOnce(T) -> T)
+    where
+        T: Clone,
+    {
+        // A storage conversion preserves all admitted identities, including
+        // any cached motion child ID set computed during validation.
+        let values = Arc::make_mut(&mut self.values);
+        let (id, old) = values.remove_entry(id).expect("admitted record");
+        values.insert(id, Arc::new(transform(Arc::unwrap_or_clone(old))));
+    }
+
     pub fn insert(&mut self, id: String, value: T) {
         if !self.values.contains_key(&id) {
             Arc::make_mut(&mut self.order).push(id.clone());
         }
         self.values_mut().insert(id, Arc::new(value));
     }
+    /// Decide against the original directory and rebuild its order at most once.
+    /// A no-op must leave the shared directory and its lookup cache intact.
+    pub(super) fn retain(&mut self, mut keep: impl FnMut(&str, &T) -> bool) -> Vec<String> {
+        let removed: Vec<_> = self
+            .values
+            .iter()
+            .filter(|(id, value)| !keep(id, value))
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.remove_many(&removed);
+        removed
+    }
+
+    // Scene edits carry IDs from several domains. Ignore unrelated IDs without
+    // detaching this directory, and rebuild the order just once on a hit.
+    pub(super) fn remove_existing(&mut self, ids: &[String]) -> Vec<String> {
+        let removed: Vec<_> = ids
+            .iter()
+            .filter(|id| self.values.contains_key(*id))
+            .cloned()
+            .collect();
+        self.remove_many(&removed);
+        removed
+    }
+
     pub fn remove_many(&mut self, ids: &[String]) {
-        if ids.is_empty() {
-            return;
+        match ids {
+            [] => return,
+            [id] => return self.remove(id),
+            _ => {}
         }
         let values = self.values_mut();
         for id in ids {
@@ -183,7 +222,7 @@ macro_rules! with_record_field {
     ($domain:expr, $visit:ident) => {
         match $domain {
             RecordDomain::Asset => $visit!(assets),
-            RecordDomain::Parameter => $visit!(parameters),
+            RecordDomain::Parameter => $visit!(character_inputs),
             RecordDomain::Part => $visit!(parts),
             RecordDomain::Transform => $visit!(transforms),
             RecordDomain::Mesh => $visit!(meshes),
@@ -205,3 +244,35 @@ macro_rules! with_record_field {
     };
 }
 pub(super) use with_record_field;
+
+#[cfg(test)]
+mod tests {
+    use super::Records;
+
+    #[test]
+    fn bulk_removal_preserves_sharing_on_misses_and_order_on_hits() {
+        let mut records = Records::<usize, usize>::default();
+        for (index, id) in ["d", "c", "a", "b"].into_iter().enumerate() {
+            records.insert(id.into(), index);
+        }
+        records.cache = 17;
+        let original = records.clone();
+        assert!(records.retain(|_, _| true).is_empty());
+        assert!(records.remove_existing(&["unknown".into()]).is_empty());
+        assert!(records.shares_order(&original));
+        assert!(records.shares_values(&original));
+        assert_eq!(records.cache, 17);
+
+        let removed = records.remove_existing(&["b".into(), "unknown".into(), "c".into()]);
+        assert_eq!(removed, ["b", "c"]);
+        assert_eq!(records.order(), ["d", "a"]);
+        assert_eq!(original.order(), ["d", "c", "a", "b"]);
+        assert_eq!(records.cache, 0);
+        assert!(std::ptr::eq(
+            records.get("d").unwrap(),
+            original.get("d").unwrap()
+        ));
+        assert_eq!(records.retain(|id, _| id != "a"), ["a"]);
+        assert_eq!(records.order(), ["d"]);
+    }
+}

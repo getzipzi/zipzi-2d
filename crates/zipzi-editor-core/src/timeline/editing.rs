@@ -2,7 +2,8 @@ use super::*;
 use crate::{AnimationSource, DocumentId, DocumentSession, Editor, MotionSelection};
 use anyhow::{Result, ensure};
 use std::borrow::Cow;
-use zipzi_core::document::{MotionClip, MotionEdit, MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::document::{MotionClipView, MotionEdit, MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_sdk::{MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -11,10 +12,96 @@ pub struct TimelineCandidateIdentity {
     pub revision: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallKeySelection {
+    pub binding: crate::TimelineBinding,
+    pub source: String,
+    pub keys: Vec<String>,
+}
+
+impl Editor {
+    pub fn call_key_selection(&self) -> Option<&CallKeySelection> {
+        self.focused_function_curve().filter(|s| !s.keys.is_empty())
+    }
+
+    /// A focused lane can accept K without supplying keys for Delete or Copy.
+    pub fn focused_function_curve(&self) -> Option<&CallKeySelection> {
+        let selection = self.function_view_state()?.function_keys.as_ref()?;
+        (self.timeline_binding_valid(selection.binding)
+            && matches!(
+                self.edit_target(),
+                crate::EditTarget::Motion
+                    | crate::EditTarget::Definition
+                    | crate::EditTarget::Character
+            ))
+        .then_some(selection)
+    }
+    pub fn focus_motion_call(&mut self, binding: TimelineBinding, call: Option<String>) {
+        if !self.timeline_binding_valid(binding) || self.edit_target() != crate::EditTarget::Motion
+        {
+            return;
+        }
+        let Some(view) = self.function_view_mut() else {
+            return;
+        };
+        let changed = view.focused_call != call || view.function_keys.is_some();
+        if call.is_some() {
+            view.keys.clear();
+            view.events.clear();
+        }
+        let inspect = call.is_some();
+        view.focused_call = call;
+        view.function_keys = None;
+        if changed {
+            view.selection_revision += 1;
+        }
+        if inspect {
+            let selection = &mut self
+                .active_session_mut()
+                .unwrap()
+                .animation
+                .playback
+                .selection;
+            selection.inspected = None;
+            selection.inspected_field = None;
+        }
+    }
+
+    pub fn set_call_key_selection(
+        &mut self,
+        binding: crate::TimelineBinding,
+        selection: Option<CallKeySelection>,
+    ) {
+        if !self.timeline_binding_valid(binding) {
+            return;
+        }
+        if selection.as_ref().is_some_and(|s| s.binding != binding) {
+            return;
+        }
+        let Some(view) = self.function_view_mut() else {
+            return;
+        };
+        if view.function_keys == selection {
+            return;
+        }
+        view.selection_revision += 1;
+        if selection.is_some() {
+            view.keys.clear();
+            view.events.clear();
+        }
+        view.function_keys = selection;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum TimelineCommand {
     /// Absolute field values and vertex positions evaluated against one gesture baseline.
     WriteSelection(Vec<TimelineCommand>),
+    /// Reuse another track's definition, or detach this call for local editing.
+    CurveSource {
+        track: String,
+        source_track: Option<String>,
+    },
     WriteValue {
         channel: TimelineChannelId,
         track_id: Option<String>,
@@ -25,6 +112,16 @@ pub enum TimelineCommand {
         bone: String,
         selected_keys: [Option<TimelineKeyRef>; 2],
         values: [Option<f32>; 2],
+    },
+    WriteWarpPoint {
+        deformer: String,
+        row: u32,
+        column: u32,
+        offset: zipzi_core::Vec2,
+    },
+    WriteDrawOrder {
+        member: String,
+        value: Option<i32>,
     },
     WriteSlotColor {
         slot: String,
@@ -110,12 +207,15 @@ pub enum TimelineCommand {
 #[derive(PartialEq)]
 enum TimelineEditTarget<'a> {
     Selection,
+    CurveSource(&'a str),
     Write(
         &'a TimelineChannelId,
         Option<&'a str>,
         Option<&'a TimelineKeyRef>,
     ),
     BoneTranslation(&'a str, &'a [Option<TimelineKeyRef>; 2]),
+    WarpPoint(&'a str, u32, u32),
+    DrawOrder(&'a str),
     SlotColor(&'a str),
     SlotDarkColor(&'a str),
     SlotAttachment(&'a str),
@@ -139,11 +239,78 @@ enum TimelineEditTarget<'a> {
     Timing,
 }
 
+/// How a gesture can change a motion projection. Keep key discovery and
+/// incremental updates together so each new command declares its behavior.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreviewChange {
+    /// Absolute writes can either change existing values or create keys.
+    AbsoluteWrite,
+    InsertKey,
+    Values,
+    RebuildWithNewKeys,
+    Rebuild,
+}
+
+impl PreviewChange {
+    fn may_insert(self) -> bool {
+        matches!(
+            self,
+            Self::AbsoluteWrite | Self::InsertKey | Self::RebuildWithNewKeys
+        )
+    }
+
+    fn incremental(
+        self,
+        projection: &TimelineProjection,
+        model: &zipzi_core::state::DocumentState,
+        previous: &MotionClipView,
+        next: &MotionClipView,
+    ) -> Option<TimelineProjection> {
+        match self {
+            Self::AbsoluteWrite => projection
+                .with_value_changes(previous, next)
+                .or_else(|| projection.with_key_changes(model, previous, next)),
+            Self::InsertKey => projection.with_key_changes(model, previous, next),
+            Self::Values => projection.with_value_changes(previous, next),
+            Self::RebuildWithNewKeys | Self::Rebuild => None,
+        }
+    }
+}
+
 impl TimelineCommand {
+    fn preview_change(&self) -> PreviewChange {
+        use PreviewChange as P;
+        match self {
+            Self::WriteValue { .. }
+            | Self::WriteSelection(_)
+            | Self::WriteBoneTranslation { .. }
+            | Self::WriteMeshDeform { .. } => P::AbsoluteWrite,
+            Self::InsertKey { .. } => P::InsertKey,
+            Self::WriteWarpPoint { .. }
+            | Self::WriteDrawOrder { .. }
+            | Self::WriteSlotColor { .. }
+            | Self::WriteSlotDarkColor { .. }
+            | Self::WriteSlotAttachment { .. } => P::RebuildWithNewKeys,
+            Self::MoveKeys { time_delta, .. } if *time_delta == 0. => P::Values,
+            Self::Handle { .. } | Self::AlignedHandle { .. } | Self::SetKey { .. } => P::Values,
+            Self::MoveKeys { .. }
+            | Self::CurveSource { .. }
+            | Self::Delete { .. }
+            | Self::Interpolation { .. }
+            | Self::EasingPreset { .. }
+            | Self::FrameStep { .. }
+            | Self::TidyHandles { .. }
+            | Self::Event { .. }
+            | Self::ScaleTime(_)
+            | Self::Timing { .. } => P::Rebuild,
+        }
+    }
+
     fn target(&self) -> TimelineEditTarget<'_> {
         use TimelineEditTarget as T;
         match self {
             Self::WriteSelection(_) => T::Selection,
+            Self::CurveSource { track, .. } => T::CurveSource(track),
             Self::WriteValue {
                 channel,
                 track_id,
@@ -160,6 +327,13 @@ impl TimelineCommand {
                 selected_keys,
                 ..
             } => T::BoneTranslation(bone, selected_keys),
+            Self::WriteWarpPoint {
+                deformer,
+                row,
+                column,
+                ..
+            } => T::WarpPoint(deformer, *row, *column),
+            Self::WriteDrawOrder { member, .. } => T::DrawOrder(member),
             Self::WriteSlotColor { slot, .. } => T::SlotColor(slot),
             Self::WriteSlotDarkColor { slot, .. } => T::SlotDarkColor(slot),
             Self::WriteSlotAttachment { slot, .. } => T::SlotAttachment(slot),
@@ -199,17 +373,29 @@ impl TimelineCommand {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum MappingTarget {
+    Keys(String, Vec<String>),
+    Sample {
+        call: String,
+        port: String,
+        curve: String,
+        create: bool,
+    },
+}
+
 pub struct TimelineEdit {
     pub(crate) draft: crate::runtime_host::HostedDraft,
     pub owner: Option<crate::TimelineBinding>,
     pub identity: TimelineCandidateIdentity,
     pub base_version: Version,
     pub local_time: f64,
-    pub candidate: zipzi_core::document::MotionClip,
-    original_candidate: zipzi_core::document::MotionClip,
+    pub candidate: zipzi_core::document::MotionClipView,
+    original_candidate: zipzi_core::document::MotionClipView,
     original_projection: Arc<TimelineProjection>,
     source: Arc<AnimationSource>,
-    first_command: Option<TimelineCommand>,
+    last_command: Option<TimelineCommand>,
+    function_key: Option<MappingTarget>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
     // A gesture always writes against the original clip, even after a preview.
     mesh_poses: HashMap<String, (f32, zipzi_animation::MeshDeformPose)>,
@@ -217,12 +403,31 @@ pub struct TimelineEdit {
 
 #[derive(Default)]
 struct TimelineChanges {
-    replacement: Option<MotionClip>,
+    replacement: Option<MotionClipView>,
     curves: Vec<MotionCurveEdit>,
     motion: Option<MotionEdit>,
 }
 
 impl TimelineEdit {
+    fn stage(&mut self, clip_id: &str, command: &TimelineCommand, snap: bool) -> Result<()> {
+        let TimelineChanges {
+            replacement,
+            curves,
+            motion,
+        } = self.prepare(command, snap)?;
+        self.draft.preview_from_baseline(|commands| {
+            if let Some(clip) = replacement {
+                commands.replace_motion(clip)?;
+            }
+            if let Some(motion) = motion {
+                commands.edit_motion(motion)?;
+            }
+            commands.edit_motion_curves(clip_id, curves)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     fn prepare(&mut self, command: &TimelineCommand, snap: bool) -> Result<TimelineChanges> {
         if let TimelineCommand::WriteSelection(writes) = command {
             ensure!(!writes.is_empty(), "Select at least one field or vertex");
@@ -231,6 +436,11 @@ impl TimelineEdit {
                     matches!(
                         write,
                         TimelineCommand::WriteValue { .. }
+                            | TimelineCommand::SetKey { .. }
+                            | TimelineCommand::CurveSource {
+                                source_track: None,
+                                ..
+                            }
                             | TimelineCommand::InsertKey { .. }
                             | TimelineCommand::WriteMeshDeform { .. }
                     ),
@@ -243,7 +453,9 @@ impl TimelineEdit {
                     } = write
                     && !self.mesh_poses.contains_key(mesh)
                 {
-                    let channel = TimelineChannelId::MeshDeform(mesh.clone());
+                    let channel = TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    });
                     let time = self.mesh_deform_time(&channel, selected_key.as_ref(), snap)?;
                     let pose = zipzi_animation::MeshDeformPose::sample(
                         self.source.document(),
@@ -282,18 +494,26 @@ impl TimelineEdit {
         match command {
             TimelineCommand::WriteValue { channel, .. }
             | TimelineCommand::InsertKey { channel, .. } => register(channel.clone()),
+            TimelineCommand::WriteWarpPoint { deformer, .. } => register(
+                StateProperty::WarpPoints {
+                    deformer: deformer.clone(),
+                }
+                .into(),
+            ),
             TimelineCommand::WriteMeshDeform { mesh, .. } => {
-                register(TimelineChannelId::MeshDeform(mesh.clone()))
+                register(TimelineChannelId::Property(StateProperty::MeshGeometry {
+                    mesh: mesh.clone(),
+                }))
             }
             TimelineCommand::WriteBoneTranslation { bone, .. } => {
                 for channel in [
                     zipzi_core::skeleton::BoneChannel::X,
                     zipzi_core::skeleton::BoneChannel::Y,
                 ] {
-                    register(TimelineChannelId::Bone {
-                        bone_id: bone.clone(),
+                    register(TimelineChannelId::Property(StateProperty::Bone {
+                        bone: bone.clone(),
                         channel,
-                    });
+                    }));
                 }
             }
             _ => {}
@@ -309,7 +529,7 @@ impl TimelineEdit {
         &self,
         command: &TimelineCommand,
         snap: bool,
-        clip: &mut Cow<'_, MotionClip>,
+        clip: &mut Cow<'_, MotionClipView>,
         changes: &mut TimelineChanges,
     ) -> Result<()> {
         let TimelineChanges { curves, motion, .. } = changes;
@@ -331,6 +551,20 @@ impl TimelineEdit {
             Ok(settings.keys.iter().map(TimelineKeyRef::sdk).collect())
         };
         match command {
+            TimelineCommand::CurveSource {
+                track,
+                source_track,
+            } => {
+                curves.push(match source_track {
+                    Some(source_track) => MotionCurveEdit::Share {
+                        track: track.clone(),
+                        source_track: source_track.clone(),
+                    },
+                    None => MotionCurveEdit::MakeIndependent {
+                        track: track.clone(),
+                    },
+                });
+            }
             TimelineCommand::WriteSelection(_) => {
                 unreachable!("selection is expanded before preparation")
             }
@@ -350,10 +584,10 @@ impl TimelineEdit {
                             projection,
                             clip,
                             curves,
-                            &TimelineChannelId::Bone {
-                                bone_id: bone.clone(),
+                            &TimelineChannelId::Property(StateProperty::Bone {
+                                bone: bone.clone(),
                                 channel,
-                            },
+                            }),
                             None,
                             selected.as_ref(),
                             Some(*value),
@@ -361,6 +595,59 @@ impl TimelineEdit {
                         )?;
                     }
                 }
+            }
+            TimelineCommand::WriteWarpPoint {
+                deformer,
+                row,
+                column,
+                offset,
+            } => {
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                let w = self
+                    .source
+                    .document()
+                    .transform(deformer)
+                    .and_then(|t| t.warp())
+                    .ok_or_else(|| anyhow::anyhow!("Missing Warp"))?;
+                ensure!(
+                    *row <= w.rows && *column <= w.columns,
+                    "Point outside Warp lattice"
+                );
+                let channel = TimelineChannelId::Property(StateProperty::WarpPoints {
+                    deformer: deformer.clone(),
+                });
+                ensure!(
+                    projection.channel(&channel).is_some_and(|c| c.editable),
+                    "Warp is read-only"
+                );
+                let ids = self.ids_for(&channel);
+                let track = clip
+                    .skeletal
+                    .as_ref()
+                    .and_then(|s| s.channels.warps.get(deformer));
+                let mut offsets = track
+                    .and_then(|t| zipzi_core::skeleton::WarpKey::sample(&t.keys, time))
+                    .unwrap_or_else(|| vec![zipzi_core::Vec2::default(); w.points.len()]);
+                offsets[*row as usize * (w.columns as usize + 1) + *column as usize] = *offset;
+                let bezier = track
+                    .and_then(|t| t.keys.iter().find(|k| k.time == time))
+                    .and_then(|k| k.bezier.clone());
+                curves.push(MotionCurveEdit::WriteWarpKey {
+                    deformer: deformer.clone(),
+                    track_id: ids.0.into(),
+                    key_id: ids.1.into(),
+                    time,
+                    offsets: Some(offsets),
+                    bezier,
+                });
+            }
+            TimelineCommand::WriteDrawOrder { member, value } => {
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                curves.push(MotionCurveEdit::WriteDrawOrder {
+                    member: member.clone(),
+                    time,
+                    value: *value,
+                });
             }
             TimelineCommand::WriteSlotColor { slot, color } => {
                 use zipzi_core::skeleton::SlotColorChannel as C;
@@ -635,7 +922,8 @@ impl TimelineEdit {
         else {
             unreachable!("mesh deform command required");
         };
-        let channel_id = TimelineChannelId::MeshDeform(mesh.clone());
+        let channel_id =
+            TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh.clone() });
         let ids = self.ids_for(&channel_id);
         let time = self.mesh_deform_time(&channel_id, selected_key.as_ref(), snap)?;
         let single;
@@ -771,7 +1059,7 @@ impl TimelineEdit {
     fn write(
         &self,
         projection: &TimelineProjection,
-        clip: &mut Cow<'_, zipzi_core::document::MotionClip>,
+        clip: &mut Cow<'_, zipzi_core::document::MotionClipView>,
         curves: &mut Vec<MotionCurveEdit>,
         channel_id: &TimelineChannelId,
         track_id: Option<&str>,
@@ -825,7 +1113,33 @@ impl TimelineEdit {
             |key| Ok(key.time as f32),
         )?;
         match channel_id {
-            TimelineChannelId::Constraint { id, channel } => {
+            TimelineChannelId::Property(StateProperty::WarpPoints { deformer }) => {
+                ensure!(value.is_none(), "Select the Warp control points");
+                curves.push(MotionCurveEdit::WriteWarpKey {
+                    deformer: deformer.clone(),
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
+                    time,
+                    offsets: None,
+                    bezier: None,
+                });
+                return Ok(());
+            }
+            TimelineChannelId::Property(StateProperty::SlotColor { slot, channel }) => {
+                curves.push(MotionCurveEdit::WriteSlotColorKey {
+                    slot: slot.clone(),
+                    channel: *channel,
+                    track_id: ids.0.to_owned(),
+                    key_id: ids.1.to_owned(),
+                    time,
+                    value,
+                });
+                return Ok(());
+            }
+            TimelineChannelId::Property(StateProperty::Constraint {
+                constraint: id,
+                channel,
+            }) => {
                 curves.push(MotionCurveEdit::WriteConstraintKey {
                     constraint: id.clone(),
                     channel: *channel,
@@ -848,10 +1162,10 @@ impl TimelineEdit {
             }
             _ => {}
         }
-        if let TimelineChannelId::Bone {
-            bone_id,
+        if let TimelineChannelId::Property(StateProperty::Bone {
+            bone: bone_id,
             channel: component,
-        } = channel_id
+        }) = channel_id
         {
             let value = value
                 .map(|value| projection.bone_contribution(channel, time, value))
@@ -896,6 +1210,7 @@ impl TimelineEdit {
             }
         } else {
             clip.to_mut().push_curve_track(MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: ids.0.to_owned(),
                 target: channel_id
                     .target()
@@ -919,6 +1234,17 @@ impl TimelineEdit {
     }
 }
 
+impl TimelineProjection {
+    fn keys_added_since(&self, before: &Self) -> Vec<TimelineKeyRef> {
+        self.tracks
+            .values()
+            .flat_map(|track| &track.keys)
+            .filter(|key| before.key(&key.reference).is_none())
+            .map(|key| key.reference.clone())
+            .collect()
+    }
+}
+
 impl DocumentSession {
     pub(crate) fn cancel_timeline_edit(&mut self) {
         if let Some(edit) = self.animation.timeline.edit.take() {
@@ -939,15 +1265,25 @@ impl DocumentSession {
         }
     }
     pub(crate) fn finish_timeline_edit(&mut self) -> Result<()> {
+        self.publish_timeline_edit(false)
+    }
+
+    fn publish_timeline_edit(&mut self, staged_selection: bool) -> Result<()> {
         if let Some(mut edit) = self.animation.timeline.edit.take() {
+            let previous_frame = self.document.committed_model().frame_input_id();
             let result = self.document.commit_timeline_draft(&mut edit.draft);
             if result.is_err() && edit.draft.is_active() {
                 self.animation.timeline.edit = Some(edit);
                 return result.map(|_| ());
             }
             self.animation.playback.set_candidate(None);
+            // A mapped motion can drive Modeling even while Animation owns
+            // the active viewport. Retire its cached scene on publication.
+            let published = self.document.committed_model();
+            if published.frame_input_id() != previous_frame {
+                self.invalidate_scene();
+            }
             if let Some(state) = self.animation.timeline.current_mut() {
-                let published = self.document.committed_model();
                 let clip_id = &edit.original_candidate.id;
                 let current = state.projection.clip_id == *clip_id;
                 match &result {
@@ -963,11 +1299,12 @@ impl DocumentSession {
                     }
                     Ok(receipt)
                         if current
-                            && edit.identity.revision != 0
+                            && (staged_selection || edit.identity.revision != 0)
                             && receipt.version.generation == edit.base_version.generation
                             && receipt.version.revision == edit.base_version.revision + 1
                             && receipt.content == published.content_id()
-                            && published.motion(clip_id) == Some(&edit.candidate)
+                            && (staged_selection
+                                || published.motion(clip_id) == Some(&edit.candidate))
                             && !receipt.writes.setup_changed()
                             && receipt.writes.changed_orders().next().is_none()
                             && receipt.writes.changed_content_roots().next().is_none()
@@ -979,7 +1316,23 @@ impl DocumentSession {
                                     && write.id == *clip_id
                             }) =>
                     {
-                        state.record_published_input(&published);
+                        if !staged_selection {
+                            state.record_published_input(&published);
+                        } else if let Some(projection) =
+                            published.motion(clip_id).and_then(|next| {
+                                edit.original_projection.with_key_changes(
+                                    &published,
+                                    &edit.original_candidate,
+                                    next,
+                                )
+                            })
+                        {
+                            state.projection = Arc::new(projection);
+                            state.record_published_input(&published);
+                            state.refresh_visible();
+                        } else {
+                            state.timeline_input_id = None;
+                        }
                     }
                     _ => state.timeline_input_id = None,
                 }
@@ -987,6 +1340,23 @@ impl DocumentSession {
             self.reconcile_animation();
             result?;
             if let Some(state) = self.animation.timeline.current_mut() {
+                // The single-command path never exposed a candidate. Resolve
+                // key identities and selection only from the published clip.
+                if staged_selection
+                    && state.projection.clip_id == edit.original_candidate.id
+                    && self
+                        .animation
+                        .playback
+                        .selection
+                        .inspected
+                        .as_ref()
+                        .is_none_or(|r| matches!(r.kind, crate::ObjectKind::Motion))
+                {
+                    let added = state.projection.keys_added_since(&edit.original_projection);
+                    if !added.is_empty() {
+                        state.reveal(&added);
+                    }
+                }
                 state.follow_first_key(&edit.original_projection);
             }
         }
@@ -1054,13 +1424,26 @@ impl Editor {
         self.active_session()?.animation.timeline.edit.as_ref()
     }
 
+    /// Mapping lanes only need the sampled program, not a complete object index.
+    pub fn call_curve_model(&self) -> Option<zipzi_core::state::DocumentState> {
+        let session = self.active_session()?;
+        if let Some(edit) = &session.animation.timeline.edit
+            && edit.function_key.is_some()
+            && let Some(source) = &session.animation.playback.frames.source
+        {
+            return Some(source.evaluation_snapshot().document().clone());
+        }
+        Some(session.document.skeletal_document())
+    }
+
     /// Inspect the exact model used by the current Timeline projection.
     pub fn timeline_document_view(&self) -> Option<crate::DocumentView> {
         let session = self.active_session()?;
         let document = &session.document;
         if let Some(edit) = &session.animation.timeline.edit
             && let Some(source) = &session.animation.playback.frames.source
-            && source.snapshot.source == edit.source.snapshot.source
+            && (edit.function_key.is_some()
+                || source.snapshot.source == edit.source.snapshot.source)
             && let Some(candidate) = &source.candidate
         {
             return Some(document.view_of_motion_edit(
@@ -1127,6 +1510,13 @@ impl Editor {
                 && view.scroll >= 0.,
             "Invalid timeline view"
         );
+        if state.view.search != view.search {
+            view.scroll = 0.;
+        }
+        if selection_changed || state.view.search != view.search {
+            view.focused_call = None;
+            view.function_keys = None;
+        }
         self.cancel_timeline_edit();
         if selection_changed {
             self.active_session_mut()
@@ -1208,8 +1598,15 @@ impl Editor {
         &mut self,
         document: DocumentId,
     ) -> Result<crate::OperationResult> {
-        self.ensure_animation_target(document)?;
-        self.cancel_timeline_edit();
+        ensure!(
+            self.active_id() == Some(document)
+                && !self.is_busy()
+                && !self.exiting()
+                && !self.read_only_preview()
+                && self.edit_target() != crate::EditTarget::SetupWeights,
+            "Exit preview before creating a motion"
+        );
+        self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
         let result = self
             .active_session_mut()
             .unwrap()
@@ -1237,6 +1634,7 @@ impl Editor {
         label: impl Into<String>,
     ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
+        ensure!(self.motion_target_writable(), "Choose an editable function");
         self.set_physics_manual(document, false)?;
         ensure!(
             !self.animation().unwrap().playing,
@@ -1315,13 +1713,219 @@ impl Editor {
             source,
             candidate,
             local_time: f64::from(session.animation.playback.edit_time),
-            first_command: None,
+            last_command: None,
+            function_key: None,
             channel_ids: Default::default(),
             mesh_poses: Default::default(),
         });
         session.animation.playback.set_candidate(Some(identity));
         Ok(identity)
     }
+    /// Call mappings have no MotionTrack. They still use the owning panel's
+    /// Timeline draft, cancellation barriers and single publication on release.
+    pub(super) fn update_call_curve(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+        source: &str,
+        keys: &[String],
+        change: crate::FunctionCurveEdit,
+    ) -> Result<TimelineCandidateIdentity> {
+        use zipzi_core::function::FunctionDef;
+        self.preview_mapping(
+            document,
+            gesture,
+            MappingTarget::Keys(source.to_owned(), keys.to_vec()),
+            |edit| {
+                let owner = &edit.original_projection.context.definition;
+                let program = edit
+                    .source
+                    .document()
+                    .function_program()
+                    .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
+                let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+                    anyhow::bail!("Missing owner");
+                };
+                ensure!(
+                    body.calls.iter().any(|call| call.function_id == source)
+                        && program.caller_count(source) == 1,
+                    "Select a local mapping"
+                );
+                let (_, next) = crate::document::changed_curve(program, source, keys, change)?;
+                preview_curve(&mut edit.draft, source, next)?;
+                Ok(())
+            },
+        )
+    }
+
+    /// One inline drag targets one call argument at a fixed parent coordinate.
+    /// Rebuild from the original graph so a previously unkeyed sample is inserted once.
+    pub fn preview_motion_sample(
+        &mut self,
+        binding: crate::TimelineBinding,
+        gesture: TimelineCandidateIdentity,
+        change: zipzi_core::function::FunctionEdit,
+    ) -> Result<TimelineCandidateIdentity> {
+        use zipzi_core::function::{Argument, FunctionDef, FunctionEdit};
+        ensure!(
+            self.timeline_edit_owned(binding, gesture),
+            "Sample gesture changed"
+        );
+        let FunctionEdit::ArgumentKey {
+            ref call,
+            ref port,
+            ref curve,
+            create,
+            ..
+        } = change
+        else {
+            anyhow::bail!("Expected a motion sample");
+        };
+        let target = MappingTarget::Sample {
+            call: call.clone(),
+            port: port.clone(),
+            curve: curve.clone(),
+            create,
+        };
+        self.preview_mapping(binding.document, gesture, target, |edit| {
+            let FunctionEdit::ArgumentKey {
+                owner,
+                axis,
+                coordinate,
+                call,
+                port,
+                curve,
+                ..
+            } = &change
+            else {
+                unreachable!()
+            };
+            let view = &edit.original_projection.context;
+            ensure!(
+                *owner == view.definition
+                    && *axis == view.axis.id
+                    && f64::from(*coordinate) == edit.local_time,
+                "Sample target changed"
+            );
+            if !create {
+                let program = edit
+                    .source
+                    .document()
+                    .function_program()
+                    .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
+                let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+                    anyhow::bail!("Missing owner")
+                };
+                let Some(Argument::Output { call_id, .. }) = body
+                    .calls
+                    .iter()
+                    .find(|c| &c.id == call)
+                    .and_then(|c| c.arguments.get(port))
+                else {
+                    anyhow::bail!("Missing mapping")
+                };
+                ensure!(
+                    program.caller_count(curve) == 1
+                        && !body.outputs.iter().any(|o| &o.call_id == call_id)
+                        && body
+                            .calls
+                            .iter()
+                            .flat_map(|c| c.arguments.values())
+                            .filter(
+                                |a| matches!(a, Argument::Output {call_id:id,..} if id==call_id)
+                            )
+                            .count()
+                            == 1,
+                    "Select a local mapping"
+                );
+            }
+            edit.draft
+                .preview_from_baseline(|commands| commands.edit_function_batch(vec![change]))?;
+            Ok(())
+        })
+    }
+
+    fn preview_mapping(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+        target: MappingTarget,
+        update: impl FnOnce(&mut TimelineEdit) -> Result<()>,
+    ) -> Result<TimelineCandidateIdentity> {
+        self.ensure_animation_target(document)?;
+        ensure!(self.motion_target_writable(), "Function changed");
+        let session = self.active_session_mut().unwrap();
+        let edit = session
+            .animation
+            .timeline
+            .edit
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("No timeline edit"))?;
+        ensure!(
+            edit.identity.edit == gesture.edit
+                && edit.base_version == session.document.session.version()
+                && edit.last_command.is_none()
+                && edit
+                    .function_key
+                    .as_ref()
+                    .is_none_or(|previous| previous == &target),
+            "Gesture target changed"
+        );
+        update(edit)?;
+        let candidate = Arc::new(edit.draft.read_snapshot()?);
+        edit.function_key.get_or_insert(target);
+        edit.identity.revision += 1;
+        session
+            .animation
+            .playback
+            .set_candidate(Some(edit.identity));
+        // Both the compiled function program and its clip must come from the
+        // candidate. The published program still has the old argument curve.
+        session.animation.playback.frames.source = Some(Arc::new(AnimationSource {
+            physics_edit: None,
+            snapshot: candidate.clone(),
+            textures: edit.source.textures.clone(),
+            candidate: Some(candidate),
+        }));
+        Ok(edit.identity)
+    }
+
+    /// Returning to the press value must also undo any track or key inserted by
+    /// the preview. Keep the draft so cancellation and version checks still apply.
+    pub(crate) fn restore_timeline_baseline(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+    ) -> Result<TimelineCandidateIdentity> {
+        self.ensure_animation_target(document)?;
+        let session = self.active_session_mut().unwrap();
+        let timeline = &mut session.animation.timeline;
+        let edit = timeline
+            .edit
+            .as_mut()
+            .filter(|edit| edit.identity == gesture && edit.function_key.is_none())
+            .ok_or_else(|| anyhow::anyhow!("Timeline gesture changed"))?;
+        ensure!(
+            edit.base_version == session.document.session.version(),
+            "Timeline edit is stale"
+        );
+        edit.draft.preview_from_baseline(|_| Ok(()))?;
+        edit.last_command = None;
+        edit.candidate = edit.original_candidate.clone();
+        edit.identity.revision += 1;
+        let identity = edit.identity;
+        session.animation.playback.set_candidate(Some(identity));
+        session.animation.playback.frames.source = Some(edit.source.clone());
+        let projection = edit.original_projection.clone();
+        let state = timeline.current_mut().unwrap();
+        let same_rows = Arc::ptr_eq(&state.projection.rows, &projection.rows);
+        state.projection = projection;
+        if !same_rows {
+            state.refresh_visible();
+        }
+        Ok(identity)
+    }
+
     /// Keep the gesture token returned by begin across updates. Only its edit ID
     /// is matched here; the returned revision identifies each immutable candidate.
     pub fn update_timeline_edit(
@@ -1331,14 +1935,16 @@ impl Editor {
         command: TimelineCommand,
     ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
+        let allow_snap = matches!(command, TimelineCommand::MoveKeys { .. });
         let session = self.active_session_mut().unwrap();
-        let snap = session
-            .animation
-            .timeline
-            .current()
-            .ok_or_else(|| anyhow::anyhow!("Select a motion"))?
-            .view
-            .snap;
+        let snap = allow_snap
+            && session
+                .animation
+                .timeline
+                .current()
+                .ok_or_else(|| anyhow::anyhow!("Select a motion"))?
+                .view
+                .snap;
         let previous_projection = session
             .animation
             .timeline
@@ -1361,27 +1967,22 @@ impl Editor {
             "Timeline edit is stale"
         );
         ensure!(
-            edit.first_command
-                .as_ref()
-                .is_none_or(|first| first.same_target(&command)),
+            edit.function_key.is_none()
+                && edit
+                    .last_command
+                    .as_ref()
+                    .is_none_or(|first| first.same_target(&command)),
             "Gesture target changed"
         );
+        // A pointer-up normally repeats the last absolute pose. The draft
+        // already contains that exact command, including all vertex writes.
+        // Keep the generation checks above, and never elide relative edits.
+        let change = command.preview_change();
+        if change == PreviewChange::AbsoluteWrite && edit.last_command.as_ref() == Some(&command) {
+            return Ok(edit.identity);
+        }
         let clip_id = edit.original_candidate.id.clone();
-        let TimelineChanges {
-            replacement,
-            curves,
-            motion,
-        } = edit.prepare(&command, snap)?;
-        edit.draft.preview_from_baseline(|commands| {
-            if let Some(clip) = replacement {
-                commands.replace_motion(clip)?;
-            }
-            if let Some(motion) = motion {
-                commands.edit_motion(motion)?;
-            }
-            commands.edit_motion_curves(&clip_id, curves)?;
-            Ok(())
-        })?;
+        edit.stage(&clip_id, &command, snap)?;
         let snapshot = edit.draft.read_snapshot()?;
         let candidate = snapshot
             .snapshot
@@ -1389,57 +1990,33 @@ impl Editor {
             .motion(&clip_id)
             .expect("Timeline clip")
             .clone();
-        if edit.first_command.is_none() {
-            edit.first_command = Some(command.clone());
-        }
+        edit.last_command = Some(command);
         if candidate != edit.candidate {
-            let fixed_key_layout = match command {
-                TimelineCommand::WriteValue { .. }
-                | TimelineCommand::WriteSelection(_)
-                | TimelineCommand::WriteBoneTranslation { .. }
-                | TimelineCommand::WriteMeshDeform { .. }
-                | TimelineCommand::Handle { .. }
-                | TimelineCommand::AlignedHandle { .. }
-                | TimelineCommand::SetKey { .. } => true,
-                TimelineCommand::MoveKeys { time_delta, .. } => time_delta == 0.,
-                _ => false,
-            };
-            let incremental = fixed_key_layout
-                .then(|| previous_projection.with_value_changes(&edit.candidate, &candidate))
-                .flatten();
+            let incremental = change.incremental(
+                &previous_projection,
+                snapshot.snapshot.document(),
+                &edit.candidate,
+                &candidate,
+            );
             let projection = Arc::new(match incremental {
                 Some(projection) => projection,
                 None => {
-                    let view = session.document.view_of_motion_edit(
-                        &edit.source.snapshot,
-                        &snapshot,
-                        &clip_id,
-                    );
-                    TimelineProjection::from_clip(&view, &candidate)
+                    // A timeline command can change tracks and keys, never the
+                    // names of the rig objects they target. Use the exact base
+                    // for labels and the candidate for all motion data.
+                    let names = session.document.committed_view().object_index();
+                    TimelineProjection::from_motion(
+                        snapshot.snapshot.document(),
+                        &candidate,
+                        &names,
+                    )
                 }
             });
             let same_rows = Arc::ptr_eq(&previous_projection.rows, &projection.rows);
-            let may_insert = matches!(
-                command,
-                TimelineCommand::WriteValue { .. }
-                    | TimelineCommand::WriteSelection(_)
-                    | TimelineCommand::WriteBoneTranslation { .. }
-                    | TimelineCommand::WriteSlotColor { .. }
-                    | TimelineCommand::WriteSlotDarkColor { .. }
-                    | TimelineCommand::WriteSlotAttachment { .. }
-                    | TimelineCommand::InsertKey { .. }
-                    | TimelineCommand::WriteMeshDeform { .. }
-            );
-            let added: Vec<_> = if same_rows || !may_insert {
+            let added: Vec<_> = if same_rows || !change.may_insert() {
                 vec![]
             } else {
-                projection
-                    .tracks
-                    .values()
-                    .flat_map(|track| &track.keys)
-                    .filter(|key| edit.original_projection.key(&key.reference).is_none())
-                    .map(|key| key.reference.clone())
-                    .collect()
+                projection.keys_added_since(&edit.original_projection)
             };
             edit.candidate = candidate;
             edit.identity.revision += 1;
@@ -1493,6 +2070,20 @@ impl Editor {
         command: TimelineCommand,
     ) -> Result<()> {
         let gesture = self.begin_timeline_edit(document, "Edit motion")?;
+        if matches!(command, TimelineCommand::WriteSelection(_)) {
+            // K is synchronous. Keep multi-row validation and the same hosted
+            // draft, but do not project or schedule an intermediate pose.
+            let session = self.active_session_mut().unwrap();
+            let edit = session.animation.timeline.edit.as_mut().unwrap();
+            let clip_id = edit.original_candidate.id.clone();
+            let result = edit
+                .stage(&clip_id, &command, false)
+                .and_then(|_| session.publish_timeline_edit(true));
+            if result.is_err() {
+                session.cancel_timeline_edit();
+            }
+            return result;
+        }
         if let Err(error) = self.update_timeline_edit(document, gesture, command) {
             self.cancel_timeline_edit();
             return Err(error);

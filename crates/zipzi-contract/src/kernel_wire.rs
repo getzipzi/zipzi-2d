@@ -22,8 +22,6 @@ pub enum ImportFormat {
     Model3,
     /// Layered Adobe Photoshop `.psd` artwork with clipped layer textures.
     Psd,
-    /// Live2D Cubism `.cmo3` / `.can3` authoring project.
-    Cubism,
     /// PSD artwork with editable bitmap-mask meshes and original layer pixels.
     PsdEditableMasks,
     /// Spine JSON or binary skeleton, preserving imported slots.
@@ -64,7 +62,7 @@ pub enum MotionIntervalAction {
         /// Target interpolation mode to check.
         kind: MotionInterpolation,
     },
-    /// Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
+    /// Check whether the selected outgoing intervals accept an easing preset on ordinary or bone curves.
     EasingPreset {
         /// Easing preset to check.
         preset: crate::motion_curve::MotionEasingPreset,
@@ -83,6 +81,14 @@ pub struct AnimationRangeProgress {
     pub local: f32,
 }
 
+/// A call is local to a definition. A path identifies an occurrence in one root.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FunctionCallAddress {
+    Local { owner: String, call: String },
+    Path { instance: String, path: Vec<String> },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "query", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
@@ -93,9 +99,90 @@ pub enum Query {
     /// Page mesh metadata in document order without serializing geometry or skinning.
     /// Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
     /// and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+    /// Includes sequence_frame_count (zero for static meshes)
+    /// and timeline_source (linked source mesh ID, null for an independent timeline).
     MeshSummaries {
         offset: usize,
         limit: usize,
+    },
+    /// Page callable definitions in stable ID order. Each entry includes its
+    /// name, definition ID, direct instance count and reusability. Limit 1–256.
+    FunctionCatalog {
+        offset: usize,
+        limit: usize,
+    },
+    /// Read a definition, ports, labels, session requirements and application presets.
+    FunctionDefinition {
+        definition: String,
+    },
+    /// Page direct instances of a definition in ID order. Limit 1–256.
+    FunctionInstances {
+        definition: String,
+        offset: usize,
+        limit: usize,
+    },
+    /// Read one root's definition ID, drivers, ordered applications and stage binding.
+    FunctionInstance {
+        instance: String,
+    },
+    /// Page direct and nested occurrences in root ID and local call order. Limit 1–256.
+    FunctionLocations {
+        definition: String,
+        offset: usize,
+        limit: usize,
+    },
+    /// Read a call, its enclosing scopes and exports. Page its readers in authoring order.
+    FunctionCall {
+        address: FunctionCallAddress,
+        offset: usize,
+        limit: usize,
+    },
+    /// Resolve a property and page compatible sources, mappings and rejection reasons.
+    /// Each page accepts 1 to 32 records.
+    FunctionConnections {
+        address: crate::function::PropertyAddress,
+        offset: usize,
+        limit: usize,
+    },
+    /// Check a property edit on a disposable candidate and list the concrete changes.
+    FunctionSourcePlan {
+        address: crate::function::PropertyAddress,
+        source: Option<crate::function::FunctionValue>,
+    },
+    /// Sample a composite without playback or events. Supply every declared
+    /// input in native units. An empty outputs list requests all outputs.
+    /// Each result includes the leaf ID, call path, arguments and typed value.
+    FunctionSamples {
+        definition: String,
+        inputs: crate::evaluation::PreviewValues,
+        outputs: Vec<String>,
+    },
+    /// Apply the character's ordered contributions, without running physics or playback.
+    /// Omitted inputs use their declared defaults. Read parameters, contributions and
+    /// any explicitly requested character outputs at the resulting coordinates.
+    FunctionControls {
+        inputs: crate::evaluation::PreviewValues,
+        outputs: Vec<String>,
+    },
+    /// Read the complete list of Character applications for a table edit.
+    /// Omit output for a layout change. Otherwise supply a definition-local port.
+    FunctionTableReaders {
+        binding: String,
+        output: Option<String>,
+    },
+    /// Page property capabilities for exactly one parameter axis or motion.
+    FunctionProperties {
+        parameter: Option<String>,
+        motion: Option<String>,
+        offset: usize,
+        limit: usize,
+    },
+    /// List potential writers and their upstream inputs for an object, binding,
+    /// group or source row. Does not sample curves or advance playback.
+    FunctionSources {
+        object: String,
+        /// Restrict the first lookup to a scalar property, preserving upstream dependencies.
+        channel: Option<crate::skeleton::Channel>,
     },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
@@ -107,6 +194,16 @@ pub enum Query {
     MotionTracks {
         clip: String,
         kind: Option<crate::authoring::reports::MotionTrackKind>,
+        offset: usize,
+        limit: usize,
+    },
+    /// Read complete bindings and key payloads of direct tracks in request order.
+    /// Offset and limit count intervals for numeric tracks and keys otherwise.
+    /// Empty tracks and single-key curves occupy one unit. Consecutive numeric
+    /// pages repeat the boundary key. Pin the same source throughout.
+    MotionTrackData {
+        clip: String,
+        tracks: Vec<String>,
         offset: usize,
         limit: usize,
     },
@@ -242,9 +339,23 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("CollectionCapabilities", Named("CollectionCapabilities")),
         ("Summary", Named("Summary")),
         ("MeshSummaries", Named("Collection")),
+        ("FunctionCatalog", Record),
+        ("FunctionDefinition", Record),
+        ("FunctionInstances", Record),
+        ("FunctionInstance", Record),
+        ("FunctionLocations", Record),
+        ("FunctionCall", Record),
+        ("FunctionConnections", Record),
+        ("FunctionSourcePlan", Record),
+        ("FunctionSamples", Record),
+        ("FunctionControls", Record),
+        ("FunctionTableReaders", Records),
+        ("FunctionProperties", Record),
+        ("FunctionSources", Records),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),
+        ("MotionTrackData", Named("Collection")),
         ("MeshPlacement", Named("MeshPlacement")),
         ("MeshRemeshSource", Named("MeshRemeshSource")),
         ("ParameterRuntimeId", Null),
@@ -308,13 +419,17 @@ pub enum Operation {
     PreflightExport {
         source: QuerySource,
         format: crate::kernel_tasks::ExportFormat,
+        /// Bake unsupported animation and rig features for Spine export.
+        #[serde(default)]
+        bake: bool,
     },
     Export {
         source: QuerySource,
         path: std::path::PathBuf,
         format: crate::kernel_tasks::ExportFormat,
+        /// Bake unsupported animation and rig features for Spine export.
         #[serde(default)]
-        allow_loss: bool,
+        bake: bool,
     },
     CreateBlob {
         length: usize,
@@ -446,9 +561,6 @@ pub enum Operation {
     RequestStatus {
         request_id: u64,
     },
-    EditorMeshGenerate {
-        input: serde_json::Value,
-    },
     /// Start detached mesh generation owned by this client, even without an open session.
     EditorMeshGenerateJob {
         input: serde_json::Value,
@@ -458,5 +570,10 @@ pub enum Operation {
     },
     ShowWindow {
         session: Option<SessionKey>,
+    },
+    /// Save a staged Function project at a new path without modifying the original.
+    SaveUpgradeCopy {
+        expected: Version,
+        path: std::path::PathBuf,
     },
 }

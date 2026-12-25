@@ -280,11 +280,9 @@ impl Model<'_> {
                 }
                 m.remap_mask_targets(map);
                 if let Some(owner) = self.hierarchy_order().mesh_bone_owners.get(id) {
-                    if self.bone_part(owner) == Some(m.part_id.as_str()) {
-                        hierarchy
-                            .mesh_bone_owners
-                            .insert(m.id.clone(), owner.clone());
-                    }
+                    hierarchy
+                        .mesh_bone_owners
+                        .insert(m.id.clone(), mapped(map, owner));
                 }
                 plan.delta.meshes.push(m);
             } else if let Some(t) = self.get_transform(id) {
@@ -331,11 +329,7 @@ impl Model<'_> {
             b.id = map[id].clone();
             b.mesh_id = mapped(map, &b.mesh_id);
             copy_axes(&mut b.axes, map);
-            for f in &mut b.keyforms {
-                for s in &mut f.samples {
-                    *s = mapped(map, s);
-                }
-            }
+
             plan.delta.bindings.push(b);
         }
         for id in self.scene_binding_order() {
@@ -868,13 +862,9 @@ pub(crate) fn unique(base: &str, used: &mut HashSet<String>) -> String {
 }
 pub(crate) fn copy_axes(axes: &mut [BindingAxis], map: &mut BTreeMap<String, String>) {
     for a in axes {
-        let id = new_id();
-        map.insert(a.id.clone(), id.clone());
-        a.id = id;
+        a.id = map.entry(a.id.clone()).or_insert_with(new_id).clone();
         for s in &mut a.samples {
-            let id = new_id();
-            map.insert(s.id.clone(), id.clone());
-            s.id = id;
+            s.id = map.entry(s.id.clone()).or_insert_with(new_id).clone();
         }
     }
 }

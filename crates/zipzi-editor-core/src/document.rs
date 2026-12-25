@@ -36,8 +36,8 @@ pub use sorting::{OrganizationDestination, ParameterDestination, ReorderPosition
 #[path = "parameter.rs"]
 mod parameter;
 pub use parameter::{
-    NewParameter, ParameterCreateError, ParameterDraft, ParameterGroupOption, ParameterGroupValue,
-    ParameterManagementError, ParameterValidationError,
+    ParameterDraft, ParameterGroupOption, ParameterGroupValue, ParameterManagementError,
+    ParameterValidationError,
 };
 
 #[path = "parameter_group.rs"]
@@ -71,24 +71,73 @@ pub struct ParameterValue {
     pub decimal_places: usize,
 }
 
-/// Presentation data derived from the bindings, rather than persisted on a parameter.
+impl ParameterValue {
+    pub fn slider_step(&self) -> f32 {
+        let span = self.maximum - self.minimum;
+        10_f32
+            .powi(-(self.decimal_places as i32))
+            .min(span)
+            .max(span / 1000.)
+            .max(f32::EPSILON)
+    }
+}
+
+/// Navigable samples in a reusable function, separate from editable parameter keys.
 #[derive(Clone, Debug, PartialEq)]
+pub struct FunctionKeySource {
+    pub definition: String,
+    pub input: String,
+    pub label: String,
+    pub values: Vec<f32>,
+    pub targets: Vec<String>,
+}
+
+/// One projection for the label, filter, slider and paired pad.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParameterVisual {
     pub kind: ParameterKind,
     pub repeat: bool,
     pub keys: Vec<ParameterKey>,
+    pub function_sources: Vec<FunctionKeySource>,
+    pub directly_related: bool,
+    /// Nearest source for an indirect match in the workspace selection.
+    pub indirect_source: Option<crate::ObjectRef>,
+    pub direct_count: usize,
+    pub indirect_count: usize,
+    pub selection_size: usize,
+}
+
+impl ParameterVisual {
+    pub fn matches_filter(&self) -> bool {
+        self.selection_size == 0 || self.directly_related || self.indirect_source.is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParameterKey {
     pub value: f32,
-    /// At least one selected target has this key.
     pub selected: bool,
-    /// Some, but not all, selected targets have this key.
     pub partial: bool,
-    /// Direct binding targets; inherited deformer effects are not direct bindings.
-    pub targets: Vec<String>,
+    pub targets: Vec<crate::ObjectRef>,
     pub base: bool,
+    pub properties: Vec<String>,
+    // The same occurrence ID is used on all of its axes, even after merging
+    // equal coordinates from distinct calls, columns and property rows.
+    samples: Vec<ParameterSample>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ParameterSample {
+    source: usize,
+    selected: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParameterGridPoint {
+    pub x: f32,
+    pub y: f32,
+    pub selected: bool,
+    pub partial: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,9 +149,13 @@ enum Gesture {
     BoneWeights,
     Properties(u64),
     ExpressionEntry(Uuid),
+    ScalarCurve(crate::TimelineBinding, Uuid),
+    ParameterBone(Uuid),
 }
 
 enum PendingOriginal {
+    Driver(String, zipzi_core::state::ContentId),
+    ScalarCurve(String, Box<zipzi_core::function::Curve>),
     RotationLength(String, Option<f32>),
     GlueWeights(zipzi_core::Glue),
     ExpressionEntry(crate::FieldCapture<zipzi_contract::document::ExpressionEntryFields>),
@@ -116,7 +169,7 @@ enum PendingOriginal {
 impl PendingOriginal {
     fn id(&self) -> &str {
         match self {
-            Self::RotationLength(id, _) => id,
+            Self::Driver(id, _) | Self::ScalarCurve(id, _) | Self::RotationLength(id, _) => id,
             Self::GlueWeights(glue) => &glue.id,
             Self::ExpressionEntry(address) => &address.id,
             Self::Controls(original) => original.id(),
@@ -125,6 +178,11 @@ impl PendingOriginal {
     }
     fn unchanged(&self, model: &zipzi_core::state::DocumentState) -> bool {
         match self {
+            Self::Driver(_, baseline) => model.content_id() == *baseline,
+            Self::ScalarCurve(id, baseline) => matches!(
+                model.function_program().and_then(|p| p.definition(id)),
+                Some(zipzi_core::function::FunctionDef::Curve(curve)) if curve == baseline.as_ref()
+            ),
             Self::RotationLength(id, value) => {
                 model.editor_state().rotation_bone_lengths.get(id).copied() == *value
             }
@@ -224,10 +282,13 @@ pub struct Document {
     object_clipboard: authoring::ObjectClipboardState,
     projection_revision: u64,
     animation_input_revision: u64,
+    // (last observed publication, last revision affecting hierarchy choices)
+    hierarchy_revisions: (u64, u64),
     preview_revision: u64,
     pending_effect: std::sync::Mutex<DocumentEffect>,
     projections: Arc<view::DocumentProjections>,
     authoring_capability_cache: std::sync::Mutex<authoring::AuthoringCapabilityCache>,
+    pub(crate) asset_index: std::sync::Mutex<Option<Arc<crate::AssetIndex>>>,
     pub(crate) animation_catalog: std::sync::Mutex<Option<(u64, Arc<crate::AnimationCatalog>)>>,
     canvas_topology: std::sync::Mutex<Option<Arc<crate::canvas_topology::CanvasTopology>>>,
     canvas_topology_source:
@@ -242,6 +303,8 @@ pub struct Document {
             std::sync::Arc<std::sync::Mutex<zipzi_sdk::ManualVertexIdAllocator>>,
         >,
     >,
+    pub(crate) parameter_timeline: Option<crate::timeline::ParameterAxis>,
+    pub(crate) tabs: crate::timeline::FunctionTabs,
     next_property_edit: u64,
     textures: textures::DocumentTextures,
     pristine_blank: Option<zipzi_sdk::Version>,
@@ -249,22 +312,25 @@ pub struct Document {
 
 #[path = "authoring.rs"]
 mod authoring;
+pub(crate) use authoring::canvas_keys::{CanvasSample, ParameterBoneEdit};
+pub(crate) use authoring::function_curve::changed_curve;
 pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, ConstraintSelectionError, DocumentChange, DocumentEffect, EditPreview,
-    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, IkControlPosition,
-    MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, ObjectPastePlan, OperationResult,
-    OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
-    OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
-    PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
-    PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction, PathSketch,
-    PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
-    ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
-    SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
-    SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
-    TreeDeletionPlan, TreeDeletionTask, unique_name,
+    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, FunctionCurveEdit,
+    FunctionTarget, IkControlPosition, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
+    ObjectPastePlan, OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture,
+    OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
+    PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
+    PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
+    PathSketch, PathSketchError, PhysicsAuthoringCapabilities, PhysicsChannelAction,
+    PoseAuthoringCapabilities, ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities,
+    SamplePlan, SamplingAction, SamplingChange, SamplingPlan, SamplingTarget,
+    SceneAuthoringCapabilities, SceneContentAuthoringCapabilities, SceneObjectCreationPlan,
+    SceneObjectType, SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation,
+    TreeDeletionCompletion, TreeDeletionPlan, TreeDeletionTask, unique_name,
 };
 mod weight_binding;
 pub(crate) use weight_binding::WeightBindingEdit;
@@ -272,7 +338,7 @@ mod edits;
 mod glue;
 mod physics;
 mod projection;
-pub use projection::ParameterKeyformAvailability;
+
 mod properties;
 mod textures;
 mod transfer;
@@ -429,6 +495,16 @@ impl Document {
         self.consume_authoring_receipt(&receipt, Some(&before));
         Ok(())
     }
+    /// Revision for scene parent, part and mask candidates. A gap in the
+    /// publication stream conservatively invalidates the cached candidates.
+    pub fn hierarchy_choices_revision(&self) -> u64 {
+        let revision = self.model_generation();
+        match self.hierarchy_revisions {
+            (seen, choices) if seen == revision => choices,
+            _ => revision,
+        }
+    }
+
     pub fn model_generation(&self) -> u64 {
         // SDK generation identifies project replacement; revision advances on
         // every committed content change, including checkpoint Undo / Redo.
@@ -623,6 +699,7 @@ impl Document {
         };
         Self {
             animation_input_revision: version.revision,
+            hierarchy_revisions: (version.revision, version.revision),
             session,
             import_name: None,
             context: crate::PanelContext::default(),
@@ -632,6 +709,7 @@ impl Document {
             pending_effect: Default::default(),
             projections: Arc::new(view::DocumentProjections::new(captured, projection)),
             authoring_capability_cache: Default::default(),
+            asset_index: Default::default(),
             animation_catalog: std::sync::Mutex::new(None),
             canvas_topology: std::sync::Mutex::new(None),
             canvas_topology_source: std::sync::Mutex::new(None),
@@ -641,6 +719,8 @@ impl Document {
             selected: None,
             active_candidate: None,
             manual_vertex_ids: Default::default(),
+            parameter_timeline: None,
+            tabs: Default::default(),
             next_property_edit: 0,
             textures,
             pristine_blank,
@@ -748,6 +828,19 @@ impl Document {
         self.view().layers()
     }
 
+    pub(crate) fn replace_character_exclusions(
+        &mut self,
+        exclusions: zipzi_core::preview::CharacterExclusions,
+    ) {
+        self.session.preview.set_character_exclusions(exclusions);
+        self.preview_revision += 1;
+    }
+
+    pub(crate) fn replace_shape_slice(&mut self, values: zipzi_core::PreviewValues) {
+        self.session.preview.set_shape_slice(values);
+        self.preview_revision += 1;
+    }
+
     pub fn preview_revision(&self) -> u64 {
         self.preview_revision
     }
@@ -764,6 +857,12 @@ impl Document {
         values: &[(String, f32)],
         model_revision: Option<u64>,
     ) -> Result<()> {
+        ensure!(
+            !values
+                .iter()
+                .any(|(id, _)| self.session.preview.shape_slice().contains_key(id)),
+            "Switch to linked preview before changing an isolated input"
+        );
         let mut next = self.session.preview_values().clone();
         let mut changed = false;
         for (id, value) in values {
@@ -855,9 +954,8 @@ impl Document {
         index: &crate::ObjectIndex,
     ) {
         let primary = unique.last().cloned();
-        self.context.selections = unique;
+        self.context.set_selection(unique, primary.clone());
         self.context.inspected = primary.clone();
-        self.context.selection = primary.clone();
         self.selected = primary
             .as_ref()
             .filter(|r| r.kind == crate::ObjectKind::Mesh)
@@ -910,8 +1008,7 @@ impl Document {
     pub fn navigate_back(&mut self) -> Result<()> {
         self.finish_context_edit()?;
         if let Some(n) = self.context.back.pop() {
-            self.context.selections = n.selections;
-            self.context.selection = n.selection;
+            self.context.set_selection(n.selections, n.selection);
             self.context.parameter_focus = n.parameter_focus;
             self.context.active_binding = n.active_binding;
             self.context.inspected = n.inspected;
@@ -1053,6 +1150,9 @@ impl Document {
                     ActiveCandidate::ManualMesh(pending) => &mut pending.preview,
                     ActiveCandidate::MeshGeneration(pending) => &mut pending.preview,
                 };
+                preview.set_shape_slice(self.session.preview.shape_slice().clone());
+                preview
+                    .set_character_exclusions(self.session.preview.character_exclusions().clone());
                 preview
                     .replace(model, 0, self.session.preview_values().clone())
                     .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;

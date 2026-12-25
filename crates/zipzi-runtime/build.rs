@@ -43,7 +43,6 @@ fn main() {
         "zipzi-moc3",
         "zipzi-moc3-psd",
         "zipzi-psd",
-        "zipzi-cmo3",
     ] {
         let path = root.join("crates").join(name);
         println!("cargo:rerun-if-changed={}", path.join("src").display());

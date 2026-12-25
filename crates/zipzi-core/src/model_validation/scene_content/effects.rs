@@ -305,9 +305,8 @@ impl Model<'_> {
                 let crate::SceneTrack::Part { keyforms, .. } = &b.track else {
                     return Err(Status::error("WRONG_PART_SLOT", part_id));
                 };
-                keyforms
-                    .iter()
-                    .position(|f| super::mesh::same_samples(&f.samples, samples))
+                crate::function::GridLayout::new(&b.axes)
+                    .sample_slot(samples, keyforms)
                     .ok_or_else(|| Status::error("MISSING_PART_KEYFORM", part_id))
             }
             _ => Err(Status::error(

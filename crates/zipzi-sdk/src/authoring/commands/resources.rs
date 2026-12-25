@@ -92,17 +92,6 @@ impl Commands<'_> {
             Ok(clips)
         })
     }
-    /// Compatibility entry point for callers that previously imported only FK clips.
-    pub fn import_spine_fk(
-        &mut self,
-        part: zipzi_core::PartId,
-        json: &str,
-        atlas: &str,
-        pages: &HashMap<String, String>,
-    ) -> Result<std::collections::BTreeMap<String, zipzi_animation::skeletal::SkeletalClip>, Status>
-    {
-        self.import_spine(part, json, atlas, pages)
-    }
 }
 
 impl Commands<'_> {
@@ -222,6 +211,8 @@ impl Commands<'_> {
                     parent_id: spec.parent,
                     length,
                     setup,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                 },
             )?;

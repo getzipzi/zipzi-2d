@@ -195,9 +195,9 @@ fn texture_alpha(t: &crate::SceneTexture, uv: Vec2) -> f32 {
         return 0.;
     }
     let x = uv.x.clamp(0., 1.) * t.width as f32 - 0.5;
-    // Drawable UVs are bottom-up; decoded RGBA rows are top-down. Match the
+    // Drawable UVs and decoded RGBA rows are top-down. Match the
     // conversion in zipzi_render::gpu::append_vertices_for for draws and masks.
-    let y = (1. - uv.y).clamp(0., 1.) * t.height as f32 - 0.5;
+    let y = uv.y.clamp(0., 1.) * t.height as f32 - 0.5;
     let sample = |x: i32, y: i32| {
         let i = ((y.clamp(0, t.height as i32 - 1) as u32 * t.width
             + x.clamp(0, t.width as i32 - 1) as u32)

@@ -124,6 +124,7 @@ fn clip_and_playback_use_effective_opacity_without_changing_geometry() {
     );
     for input in [
         SampleInput::Clip {
+            selection: None,
             clip: clip.clone(),
             times: vec![0.5, 0.9],
             unit: MotionTimeUnit::Seconds,
@@ -193,6 +194,7 @@ fn finish(rt: &mut Runtime, c: ClientId, job: JobId) -> Result<ReadResult> {
 
 fn request(input: SampleInput, queries: Vec<Q>) -> SampleRequest {
     SampleRequest {
+        function_target: None,
         input,
         queries,
         quality: false,

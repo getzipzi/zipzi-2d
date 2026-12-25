@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::super::harness::{Harness, command, update};
 use super::common::{clip, drain, elapsed, pointer, pump, select, stats};
 use anyhow::{Context as _, ensure};
@@ -92,7 +93,7 @@ pub(crate) fn performance(
         })
         .context("no key outside motion fades with room for an upward drag")?;
     let key = sample_key.reference.clone();
-    let TimelineChannelId::Parameter(parameter) = &chosen.id else {
+    let TimelineChannelId::Property(StateProperty::Parameter { parameter }) = &chosen.id else {
         anyhow::bail!("pixel drag requires a resolved parameter channel");
     };
     update(h, |view, _, cx| -> anyhow::Result<()> {

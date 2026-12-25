@@ -24,6 +24,64 @@ fn canonical_sampling_reports_playback_local_time_distinct_from_raw_curve() {
 }
 
 #[test]
+fn canonical_cycles_keep_the_activation_tick_and_fire_the_first_local_key_on_time() {
+    // 120 ticks of motion plus the two-tick loop tail, as in the Hair recording.
+    let mut source: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
+    source["Meta"]["Duration"] = 2.into();
+    source["Meta"]["Fps"] = 30.into();
+    source["Curves"][0]["Segments"] = serde_json::json!([0, 0, 0, 2, 1]);
+    source["Meta"]["UserDataCount"] = 1.into();
+    source["Meta"]["TotalUserDataSize"] = 4.into();
+    source["UserData"] = serde_json::json!([{"Time":1_f32/60., "Value":"tick"}]);
+    let doc = import_motion3(&document(), MOTION, "Clock", &source.to_string())
+        .unwrap()
+        .candidate;
+    let mut player = MotionPreview::new(&doc);
+    player.schedule_motion(MOTION, 0.).unwrap();
+    for tick in 1..=246 {
+        let frame = player
+            .advance_to_with_progress(tick as f32 / 60., |_, _| true)
+            .unwrap();
+        let position = &frame.motion_positions[0];
+        // An exact end still belongs to the preceding cycle.
+        let cycle = (tick - 2).max(0) / 122;
+        let origin = 1 + 122 * cycle;
+        let local = tick - origin;
+        assert_eq!(position.loop_index, cycle as u64, "tick {tick}");
+        assert_eq!(position.local_time, local as f32 / 60., "tick {tick}");
+        assert_eq!(position.cycle_origin, origin as f32 / 60., "tick {tick}");
+        if local <= 120 {
+            assert_eq!(frame.parameters[PARAM], local as f32 / 120., "tick {tick}");
+        }
+        assert_eq!(
+            frame.fired_events.len(),
+            usize::from(local == 1),
+            "tick {tick}"
+        );
+    }
+    let first_key = 124_f32 / 60.;
+    assert!(player
+        .seek(first_key.next_down())
+        .unwrap()
+        .fired_events
+        .is_empty());
+    assert_eq!(player.seek(first_key).unwrap().fired_events.len(), 1);
+    assert!(player
+        .seek(first_key.next_up())
+        .unwrap()
+        .fired_events
+        .is_empty());
+
+    // A single update that spans two full cycles must include the same key.
+    player.reset();
+    player.advance(0.).unwrap();
+    let frame = player.advance(245. / 60.).unwrap();
+    assert_eq!(frame.motion_positions[0].loop_index, 2);
+    assert_eq!(frame.motion_positions[0].local_time, 1. / 60.);
+    assert_eq!(frame.fired_events.len(), 3);
+}
+
+#[test]
 fn bypassing_motion_fades_preserves_expression_blending_across_seeks() {
     let mut source: serde_json::Value = serde_json::from_str(LOOP_MOTION3).unwrap();
     source["Curves"][0]["FadeInTime"] = 1.into();
@@ -267,7 +325,7 @@ fn loop_v2_matches_official_framework_frames() {
 }
 
 #[test]
-fn event_cursor_and_virtual_target_coverage_are_explicit() {
+fn event_cursor_and_virtual_target_diagnostics_are_explicit() {
     let imported = import_motion3(&document(), MOTION, "Typed", TYPED_MOTION3).unwrap();
     let mut preview = MotionPreview::new(&imported.candidate);
     preview.schedule_motion(MOTION, 0.0).unwrap();
@@ -286,18 +344,18 @@ fn event_cursor_and_virtual_target_coverage_are_explicit() {
     preview
         .schedule_motion("00000000-0000-4000-8000-000000000d04", 0.0)
         .unwrap();
-    assert!(!preview.advance(0.5).unwrap().coverage.is_empty());
+    assert!(!preview.advance(0.5).unwrap().diagnostics.is_empty());
 }
 
 #[test]
 fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
     use zipzi_core::binary_wire::WireWrite;
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionEvent, MotionKey, MotionTrack, MotionTrackTarget,
     };
     let mut builder = document().builder();
     builder
-        .create_motion(MotionClip {
+        .create_motion(MotionClipView {
             id: MOTION.into(),
             name: "Short loop".into(),
             duration: 0.001,
@@ -306,8 +364,10 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
             restricted_beziers: false,
             fade_in: Some(1.),
             fade_out: Some(1.),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: vec![MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: "00000000-0000-4000-8000-000000000d04".into(),
                 target: MotionTrackTarget::Unresolved {
                     category: "Parameter".into(),
@@ -353,15 +413,123 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
             } else {
                 preview.seek(time).unwrap()
             };
-            assert_eq!(frame.coverage.len(), 1);
+            assert_eq!(frame.diagnostics.len(), 1);
             assert!(
                 frame
                     .fired_events
                     .expansion_bytes()
-                    .saturating_add(frame.coverage.expansion_bytes())
+                    .saturating_add(frame.diagnostics.expansion_bytes())
                     .saturating_add(frame.motion_positions.expansion_bytes())
                     <= bound
             );
         }
+    }
+}
+
+const LINK_OUTPUT: &str = "00000000-0000-4000-8000-000000000d0c";
+const LINK_EXPRESSION: &str = "00000000-0000-4000-8000-000000000d0d";
+
+fn physics_with_character_link() -> (DocumentState, DocumentState) {
+    use zipzi_core::{document::ExpressionBlend, function::*};
+    const JOY: &str = "00000000-0000-4000-8000-000000000d0f";
+    let mut b = document().builder();
+    for (id, name, minimum) in [(JOY, "Joy", 0.), (LINK_OUTPUT, "ParamY", -1.)] {
+        b.create_parameter(Parameter {
+            id: id.into(),
+            runtime_id: name.into(),
+            name: name.into(),
+            minimum,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let doc = b.freeze().unwrap().state;
+    let doc=import_expression3(&doc,LINK_EXPRESSION,"Base",r#"{"Type":"Live2D Expression","FadeInTime":0,"Parameters":[{"Id":"ParamX","Value":0.5,"Blend":"Overwrite"}]}"#).unwrap().candidate;
+    let doc = import_physics3(
+        &doc,
+        "00000000-0000-4000-8000-000000000d0e",
+        MISSING_PHYSICS3,
+    )
+    .unwrap()
+    .candidate;
+    let mut b = doc.builder();
+    b.edit_function_batch(vec![
+        FunctionEdit::ScalarKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "add".into(),
+            axis: JOY.into(),
+            unit: Unit::Control,
+            coordinate: 0.,
+            value: 0.25,
+        },
+        FunctionEdit::ApplyControl {
+            id: "result".into(),
+            call: "add".into(),
+            output: "value".into(),
+            parameter: PARAM.into(),
+            blend: ExpressionBlend::Add,
+            weight: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        },
+    ])
+    .unwrap();
+    let linked = b.freeze().unwrap().state;
+    (doc, linked)
+}
+
+#[test]
+fn character_controls_read_expressions_before_physics_and_replay_once() {
+    let (doc, linked) = physics_with_character_link();
+    let mut actual = MotionPreview::new(&linked);
+    actual.schedule_expression(LINK_EXPRESSION, 0.).unwrap();
+    let mut reference = MotionPreview::new(&doc);
+    reference.set_base_parameter(PARAM, 0.75).unwrap();
+    let mut moved = false;
+    for time in [0.05, 0.25, 1., 0.05, 0.25] {
+        let state = actual.seek(time).unwrap();
+        let expected = reference.seek(time).unwrap();
+        assert_eq!(state.parameters[PARAM], 0.75);
+        assert_eq!(
+            state.parameters[LINK_OUTPUT],
+            expected.parameters[LINK_OUTPUT]
+        );
+        moved |= state.parameters[LINK_OUTPUT].abs() > 0.01;
+    }
+    assert!(moved);
+}
+
+#[test]
+fn stabilization_uses_linked_inputs_once_before_and_after_advancing() {
+    let (doc, linked) = physics_with_character_link();
+    let mut actual = MotionPreview::new(&linked);
+    let mut reference = MotionPreview::new(&doc);
+    reference.set_base_parameter(PARAM, 0.25).unwrap();
+    for _ in 0..2 {
+        actual.stabilize_physics();
+        reference.stabilize_physics();
+        assert_eq!(
+            actual.snapshot().parameters,
+            reference.snapshot().parameters
+        );
+        assert_eq!(
+            actual.advance(0.05).unwrap().parameters,
+            reference.advance(0.05).unwrap().parameters
+        );
+    }
+    actual.set_physics_stabilized_start(true);
+    reference.set_physics_stabilized_start(true);
+    for t in [0., 0.05, 0.1, 0., 0.05] {
+        assert_eq!(
+            actual.seek(t).unwrap().parameters,
+            reference.seek(t).unwrap().parameters
+        );
+        assert_eq!(
+            actual.evaluate_drawables().unwrap().parameters[0].value,
+            0.25
+        );
     }
 }

@@ -7,6 +7,7 @@ and how to interpret their output. Historical results are kept in
 | Guide | Use it for |
 | --- | --- |
 | [Authoring workflow comparison](#authoring-workflow-comparison) | Paired SDK history, project I/O, latency and process memory |
+| [Motion track authoring](../../docs/plans/motion-track-authoring.md#基准和验收) | Python Local motion creation, Bézier edits and replay of complete clips |
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
 | [Standalone GPUI comparison](gpui-standalone/README.md) | Compare Kit and GPUI backends with five display-paced macOS workloads |
@@ -441,6 +442,19 @@ navigation. The report's `timeline` section counts input scopes and window
 draws during the measured phase even if navigation reused the canvas texture.
 The driver's changed count includes warmup. The dispatch distribution omits it.
 The `playback` section tracks animation requests and their first presentation.
+For playback without a drag, omit the Timeline variant and drag variables.
+Use `ZIPZI_BENCH_EDITING_MOTION=Idle` with Joy and set
+`ZIPZI_BENCH_REGULAR_DEFORMERS=off` for a view without deformer handles.
+Set `ZIPZI_BENCH_PLAYBACK_SWITCH=1` with an unselected compact-capable motion
+to exercise pointer inspection, visible controls, pause, canvas picking and
+resume before timing. The probe compares the paused snapshot and drawable
+frame with an independent full evaluation. Use a separate run for forced capture.
+Set `ZIPZI_BENCH_CAPTURE_POSE=1` for the full capture control. Check
+`animation_evaluate_end.compact` in the trace to confirm the active route.
+`enqueue_to_present_ms` measures the time from animation enqueue to the first
+presentation of that request's surface. It excludes unpublished frames and
+headless runs. Use the request and present counts to track those separately.
+
 The reporter verifies the preview ID and Metal texture together on tagged
 captures. Keep `frame-trace-report.py` beside the animation reporter. Run it
 separately for measured input latency on `number` and `timeline_seek`.
@@ -1033,3 +1047,209 @@ A publish timestamp on the new path is an asynchronous submission boundary;
 it no longer implies that model GPU execution has completed. Do not interpret
 publish-to-paint or platform-return metrics as screen latency. Image atlas events
 may still occur for unrelated UI icons and thumbnails.
+
+### Native Function key authoring
+
+On macOS, run from the repository root with an unlocked, active desktop. Use a
+fresh output directory and an isolated runtime for each process. The probe opens
+a disposable motion on the existing model and does not save it.
+
+```sh
+model=models/local/demon_slayer_2k/demon_slayer_2k.zipzi
+base=target/function-$(date +%Y%m%d-%H%M%S)
+for kind in property property_text property_drag row shortcut row_drag translate rotate scale mesh multi; do
+    env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+        ZIPZI_RUNTIME_DIR="$(mktemp -d /tmp/zfn.XXXXXX)" ZIPZI_RUNTIME_PROFILE=benchmark \
+        ZIPZI_BENCH_FUNCTION="$kind" ZIPZI_BENCH_WARMUP=2 \
+        tools/benchmarks/window-benchmark.sh "$model" "$base/$kind" 10 120 || exit 1
+done
+```
+
+The default bone is `c09_nezuko_Root`. The mesh is `02_body_base`. Override
+`ZIPZI_BENCH_TARGET` with a visible object name or unique object ID when testing another rig.
+Use `row` for the channel diamond and `shortcut` for K with that row focused.
+Both seed a rotation key at zero. Each trial seeks to a fresh 1/30 s coordinate.
+The probe checks the expected channel, playhead, absence of a remaining draft
+and one history entry per action. Each drag has 18 moves. The sample count
+specifies whole actions. The timer yields at least 1 ms between pointer moves.
+
+Read `metrics.json` and `actions.csv` from `function-trace-report.py`.
+Dispatch starts at click, text entry, K or pointer release and ends after
+synchronous event processing. Presentation uses the first composition of the
+matching published animation preview. A dispatch_window link indicates an
+untagged request enqueued during dispatch for that exact animation time.
+Move percentiles and delivered Hz exclude gaps between gestures. Always report
+the number of moves correlated with visible previews. For stepped controls,
+compare `requested` (moves that enqueued a matching preview) to `moves` (all
+ticks) and `visible` (moves with a distinct presentation). `requested95`
+uses the same first-equivalent-or-newer frame as `covered95`, restricted to
+those requests. This retains superseded requests without charging unchanged
+input steps for time spent waiting for the next value. Existing-key retiming
+uses the separate `ZIPZI_BENCH_ANIMATION_DRAG=timeline_key` workload.
+
+### Single-viewport latency experiment on macOS
+
+The following switches are independent and off by default. Run with one
+visible viewport, a fixed window size and a foreground window. Keep display
+sync enabled and use a separate output directory for every run.
+
+| Variable | Effect |
+| --- | --- |
+| `ZIPZI_DIRECT_PREVIEW=1` | Prepares a request on the UI thread for one non-isolated editing viewport with a timeline candidate. The evaluator can submit the evaluated scene directly to the preview worker. |
+| `ZIPZI_DEFER_KEY_STYLING=1` | Allows a clean, focused Function Editor to dispatch an unmodified K before refreshing keyboard hover styles. Existing invalidations, pending key sequences and text input keep synchronous routing. |
+| `ZIPZI_DRAG_LAYER=1` | Enables a temporary Metal surface for a captured Select-tool pose or modeling drag in one viewport. Available in the normal macOS editor and the native benchmark. |
+| `ZIPZI_LAYER_PROBE=1` | Adds a benchmark-only CAMetalLayer above the canvas. The layer samples a matched preview and overlay after the normal UI acceptance checks. GPUI continues drawing the window behind it. |
+| `ZIPZI_LAYER_INFLIGHT=1`, `2` or `3` | Caps submitted child-layer drawables awaiting presentation. Defaults to 3. The Metal drawable pool still contains up to 3 resources. |
+| `ZIPZI_LAYER_CONTROL=solid` or `frozen` | Sends a color or a pre-existing model and handle packet directly from each Function move tick. A small marker in the GPUI canvas records the corresponding paint. These controls measure presentation overhead under load and cannot count as live edits. |
+
+```sh
+model="$PWD/models/local/demon_slayer_2k/demon_slayer_2k.zipzi"
+ZIPZI_BENCH_FUNCTION=mesh tools/benchmarks/window-benchmark.sh "$model" target/base-mesh 10 120
+ZIPZI_BENCH_FUNCTION=mesh ZIPZI_DIRECT_PREVIEW=1 ZIPZI_LAYER_PROBE=1 \
+  tools/benchmarks/window-benchmark.sh "$model" target/layer-mesh 10 120
+ZIPZI_BENCH_FUNCTION=rotate ZIPZI_DIRECT_PREVIEW=1 ZIPZI_LAYER_PROBE=1 \
+  tools/benchmarks/window-benchmark.sh "$model" target/layer-rotate 10 120
+ZIPZI_BENCH_FUNCTION=rotate ZIPZI_DIRECT_PREVIEW=1 ZIPZI_DRAG_LAYER=1 \
+  tools/benchmarks/window-benchmark.sh "$model" target/drag-rotate 10 120
+ZIPZI_BENCH_FUNCTION=shortcut ZIPZI_DEFER_KEY_STYLING=1 \
+  tools/benchmarks/window-benchmark.sh "$model" target/focused-key 10 120
+ZIPZI_BENCH_FUNCTION=mesh ZIPZI_LAYER_PROBE=1 ZIPZI_LAYER_CONTROL=solid \
+  tools/benchmarks/window-benchmark.sh "$model" target/layer-control 10 120
+```
+
+GPUI metrics describe the base window even when another layer covers it.
+For Function edits read `layer-metrics.json` and `layer-actions.csv`. The report
+requires a real presented timestamp for every final edit and matches the
+accepted and published textures. For Setup drags and presentation controls
+read `layer-summary.json`. Compare `matched_markers` only for inputs observed
+in both layers. A layer timeout or discarded drawable has no positive
+presentation timestamp. Never infer a visible update from a GPU submission.
+
+For absolute position gestures `covered95` measures the delay to the first
+presented update at least as new as each input, using final release if needed.
+`scheduled95` includes benchmark timer lateness. `interval95` describes gaps
+between distinct move presentations within a gesture. Quote independent
+presentation counts, coverage and release latency together. Numeric controls
+can intentionally produce no change below the step threshold. For these
+controls compare changed values separately from pointer samples.
+
+The diagnostic layer uses a solid background and may cover floating controls,
+labels and popups. It retains the regular window to exercise real event routing.
+Do not use the probe for interactive work, visual acceptance or multiple
+viewports. Disable it to restore the normal canvas.
+
+### Interactive Metal drag trial
+
+Run `ZIPZI_DRAG_LAYER=1 ZIPZI_DIRECT_PREVIEW=1 cargo run --locked --release -p zipzi-editor`
+from a clean terminal on macOS to try the temporary surface in the editor.
+Unset the variables and restart to disable it. The pinned benchmark probe
+takes precedence if both are requested during a benchmark.
+
+The temporary surface is attached for one capture. Every new capture uses
+a fresh target so that queued drawables from the preceding drag cannot
+reach it. The editor still paints the standard canvas underneath. Text input,
+K, numeric scrubs and timeline drags continue through GPUI. Multiple visible
+viewports, isolation, the checkerboard, brushes, dialogs and sheets are
+excluded. Floating labels and toolbars can disappear during capture.
+
+On a successful edit the child can present the committed preview while the
+window catches up. The editor watches the matching texture in GPUI and
+removes the child on the first UI frame after a positive drawable presentation
+receipt. Cancellation, loss of focus or invalid geometry can retire the layer
+early. A 180 ms deadline checked on UI frames bounds normal handoff waits.
+The trial does not replace visual acceptance.
+
+For Function `mesh`, `multi`, `translate`, `rotate` and `scale`, use
+`drag-metrics.json` and `drag-actions.csv`. The report uses the first
+presented layer drawable as the start of coverage and UI removal as the
+end. It ignores late layer callbacks and hidden window frames. The first
+visible final frame can be on either surface. If the window displayed the
+committed texture behind the layer, count it at removal only when the
+matching presentation receipt was observed. This is a visibility estimate.
+Native layer tree changes can become visible after the CPU records them.
+Missing captures, empty intervals, handoff timeouts and missing final
+presentations fail the report.
+The regular metrics still describe the underlying GPUI window only.
+Use `tools/benchmarks/function-trace-report.py --drag-layer` with the run
+directory to reprocess this mode. Setup reports are window-only unless
+using the pinned probe with the separate layer report.
+
+### Window pacing and Motion shortcut experiment
+
+These controls are opt-in on macOS. Restart the editor after changing them.
+Use the same binary and input rate when comparing configurations.
+
+- `ZIPZI_COALESCE_WINDOW=1` works with `ZIPZI_DRAG_LAYER=1`. After the first
+  confirmed presentation for that capture, ordinary window frames can be
+  coalesced to approximately 30 Hz. The child layer still consumes the newest
+  accepted preview. Required presentation, recovery, pending frame callbacks
+  and active scene animations bypass this limit. Release and cancellation
+  clear it before window handoff. Other dock panels can look less fluid.
+- `ZIPZI_DRAG_IMMEDIATE=1` requests unsynchronized presentation on the
+  temporary child layer only. This is a separate diagnostic. It can tear,
+  and the operating system can still synchronize presentation.
+- `ZIPZI_FAST_KEY=1` enables the deferred shortcut styling path. A successful
+  plain K in a paused editable Motion can pair its matching key-up with the
+  current focus route. The release still propagates through the dispatch
+  tree. Intervening input, draw, invalidation, changed focus or text entry
+  invalidates the pair. A single visible, non-isolated animation viewport
+  can send the committed evaluation straight to the renderer. The UI
+  still checks the result against the current document and viewport.
+  Repeats and text input do not opt into the pair.
+- `ZIPZI_DIRECT_COMMIT=1` also enables direct submission on successful
+  Motion pose releases. When a direct commit is pending at prepaint, the
+  viewport checks for a ready preview without waiting. This applies to
+  fast K and eligible releases. A viewport binding or document version
+  mismatch prevents reuse. Playback and isolated views keep their normal
+  route.
+
+For example, in the project root with the model variable set as above:
+
+```sh
+ZIPZI_BENCH_FUNCTION=mesh ZIPZI_DIRECT_PREVIEW=1 ZIPZI_DRAG_LAYER=1 \
+ZIPZI_COALESCE_WINDOW=1 tools/benchmarks/window-benchmark.sh "$model" target/paced-mesh 6 120
+ZIPZI_BENCH_FUNCTION=shortcut ZIPZI_FAST_KEY=1 \
+  tools/benchmarks/window-benchmark.sh "$model" target/fast-key 6 120
+```
+
+For viewport drags compare `drag-metrics.json` across arms. `window_deferred`
+counts pacing deferrals and `window_submitted` counts window compositions
+submitted during action dispatch, including the moves of a drag. Multiple
+deferrals may correspond to the same pending frame. For K use `metrics.json`.
+`sync_draws` and `paired_releases` are counts across measured actions.
+`key_call95` covers the editor's selection command. `keyed_row95` uses the
+first presented CPU frame containing a keyed rotation row paint for the
+fixture time. The one-channel Motion fixture makes this match unambiguous.
+The metric remains empty when any action lacks that observation, including
+possible retained paints. This is a row-level proxy. It cannot determine
+pixel visibility through an occluding window. `present95` still measures
+the corresponding committed viewport preview.
+
+### Presentation phase and first composition
+
+The projection and picking cache changes apply to ordinary editing. An
+existing curve, bone or mesh key write can reuse the channel layout if
+the track targets and membership are unchanged. Document identity and
+canvas topology identity guard reuse of picking data. New poses still
+compare positions before sharing per-mesh geometry.
+
+Two opt-in macOS scheduling probes are available on restart.
+
+- `ZIPZI_DISPLAY_PHASE=1` requires the interactive `ZIPZI_DRAG_LAYER=1`.
+  With two outstanding drawables and a stable measured interval, the
+  renderer can wait once for a newer pose in the same refresh interval.
+  The budget is at most 3 ms and reserves 3 ms for encoding and GPU work.
+  A replacement, release or callback can wake the renderer early. The
+  `phase_window` and `phase_wake` events record budget and replacement.
+  The wait is included in the input-to-presentation metrics.
+- `ZIPZI_FIRST_COMPOSE=1` applies to direct Motion commits from
+  `ZIPZI_FAST_KEY=1` or `ZIPZI_DIRECT_COMMIT=1`. The editor starts
+  evaluation before runtime context synchronization and invalidates the
+  viewport for the first composition. The viewport may consume a ready
+  preview during rendering. The native menu can refresh after the first
+  draw for a matching foreground commit, so menu state can lag briefly.
+  Monitor `native_menus_begin` and `native_menus_end` for synchronous
+  installation time, including platform work.
+
+Compare each switch independently on the same executable and model.
+Collect stack samples in separate runs because sampling affects timings.

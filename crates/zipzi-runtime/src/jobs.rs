@@ -91,7 +91,6 @@ pub(crate) enum Task {
         snapshot: Box<zipzi_project::TransferSnapshot>,
         path: PathBuf,
         format: zipzi_project::TransferFormat,
-        allow_loss: bool,
     },
     Render {
         snapshot: SourcedSnapshot,
@@ -374,13 +373,8 @@ impl Work {
                     snapshot,
                     path,
                     format,
-                    allow_loss,
                 } => {
-                    let receipt = snapshot.publish_with_options(
-                        format,
-                        &path,
-                        &zipzi_project::TransferPublishOptions { allow_loss },
-                    )?;
+                    let receipt = snapshot.publish(format, &path)?;
                     Ok(Output::Export(ExportReceipt {
                         source: identity.source.expect("session-backed export"),
                         path,
@@ -396,8 +390,8 @@ impl Work {
                 Task::MeshGenerate { input, max_bytes } => {
                     let geometry = input.run(|| !cancel.is_cancelled())?;
                     cancel.check()?;
-                    // The legacy operation serializes through Value, expanding each f32
-                    // into its exact f64 representation before encoding the wire bytes.
+                    // Match object queries by expanding f32 coordinates to exact f64
+                    // values before JSON encoding. Python compares the two directly.
                     let bytes = serde_json::to_vec(&serde_json::json!(geometry))
                         .map_err(|e| error("MESH_GENERATION_FAILED", &e.to_string()))?;
                     if bytes.capacity() > max_bytes {

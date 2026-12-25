@@ -158,6 +158,7 @@ impl WriteSet {
 /// Independently shared persistent singleton/metadata roots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum RootDomain {
+    Functions,
     SkinSettings,
     /// The authored drawing hierarchy was enabled or disabled.
     DrawOrderGroups,
@@ -195,13 +196,17 @@ impl<'a> EditorStateDiff<'a> {
             rotation_bone_angle_offsets,
             cursor_preview_bindings,
             breath_preview_parameters,
+            breath_preset,
+            blink_timing,
         } = before;
         let mut diff = Self {
             preferences: *rotation_bone_lengths != after.rotation_bone_lengths
                 || *rotation_bone_reference_scales != after.rotation_bone_reference_scales
                 || *rotation_bone_angle_offsets != after.rotation_bone_angle_offsets
                 || *cursor_preview_bindings != after.cursor_preview_bindings
-                || *breath_preview_parameters != after.breath_preview_parameters,
+                || *breath_preview_parameters != after.breath_preview_parameters
+                || *breath_preset != after.breath_preset
+                || *blink_timing != after.blink_timing,
             ..Self::default()
         };
         for id in objects

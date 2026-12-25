@@ -9,17 +9,7 @@ fn id(n: u32) -> String {
     format!("30000000-0000-4000-8000-{n:012x}")
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 fn run(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
     let p = crate::support::prepared(&s, |candidate_commands| {
@@ -58,21 +48,13 @@ fn member(s: &mut AuthoringSession, n: u32, c: C) {
     );
 }
 fn parameter(s: &mut AuthoringSession, n: u32) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(Parameter {
-                    id: id(n),
-                    runtime_id: format!("Param{n}"),
-                    ..Default::default()
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Parameter")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Parameter", |e| {
+        e.create_parameter(Parameter {
+            id: id(n),
+            runtime_id: format!("Param{n}"),
+            ..Default::default()
+        })
+    })
     .unwrap();
 }
 fn patch(s: &mut AuthoringSession, n: u32, f: F) -> zipzi_sdk::Publication {
@@ -96,47 +78,29 @@ fn lock(s: &mut AuthoringSession, n: u32) {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock", |e| e.replace_editor_state(state)).unwrap();
 }
 fn mesh(s: &mut AuthoringSession, n: u32, nonempty: bool) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_mesh({
-                    let mut value = Mesh {
-                        id: id(n),
-                        vertex_ids: if nonempty { vec![1] } else { vec![] },
-                        base_positions: if nonempty {
-                            vec![Vec2::new(2., 3.)]
-                        } else {
-                            vec![]
-                        },
-                        uvs: if nonempty {
-                            vec![Vec2::new(0., 0.)]
-                        } else {
-                            vec![]
-                        },
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Mesh")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Mesh", |e| {
+        crate::support::insert_fixture_mesh(
+            e,
+            Mesh {
+                id: id(n),
+                vertex_ids: if nonempty { vec![1] } else { vec![] },
+                base_positions: if nonempty {
+                    vec![Vec2::new(2., 3.)]
+                } else {
+                    vec![]
+                },
+                uvs: if nonempty {
+                    vec![Vec2::new(0., 0.)]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
 }
 #[test]
@@ -166,7 +130,7 @@ fn empty_roots_pending_members_and_hit_areas_are_native_and_persistent() {
     );
     {
         let kind = ObjectKind::ModelParameterGroup;
-        let object_id = (&id(100)).to_owned();
+        let object_id = id(100);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -175,7 +139,7 @@ fn empty_roots_pending_members_and_hit_areas_are_native_and_persistent() {
     .unwrap();
     {
         let kind = ObjectKind::ModelParameterMember;
-        let object_id = (&id(101)).to_owned();
+        let object_id = id(101);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -184,7 +148,7 @@ fn empty_roots_pending_members_and_hit_areas_are_native_and_persistent() {
     .unwrap();
     {
         let kind = ObjectKind::ModelHitArea;
-        let object_id = (&id(300)).to_owned();
+        let object_id = id(300);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -193,7 +157,7 @@ fn empty_roots_pending_members_and_hit_areas_are_native_and_persistent() {
     .unwrap();
     {
         let kind = ObjectKind::CdiCombinedMember;
-        let object_id = (&id(201)).to_owned();
+        let object_id = id(201);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -342,7 +306,7 @@ fn dissolve_keeps_members_but_rejects_duplicate_business_targets_atomically() {
     member(&mut s, 101, C::ModelParameterMembers { group_id: id(100) });
     let h = {
         let kind = ObjectKind::ModelParameterMember;
-        let object_id = (&id(101)).to_owned();
+        let object_id = id(101);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -612,25 +576,17 @@ fn lock_guards_cover_raw_replacements_and_deleted_ids_cannot_revive() {
     let mut settings = s.snapshot().document().model3_settings().clone();
     settings.groups = Some(vec![]);
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_model3_settings(settings))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Bypass")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("Bypass", |e| e.replace_model3_settings(settings))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     set(&mut s, 200);
     member(&mut s, 201, C::CdiCombinedMembers { set_id: id(200) });
     let h = {
         let kind = ObjectKind::CdiCombinedMember;
-        let object_id = (&id(201)).to_owned();
+        let object_id = id(201);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -668,26 +624,19 @@ fn failed_batches_noops_and_wrong_collections_leave_history_unchanged() {
         ))
         .is_err()
     );
-    let err = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_reference(E::CreateCdiCombinedSet {
-                    id: id(200),
-                    before: None,
-                })?;
-                e.edit_reference(E::Move {
-                    ids: vec![id(100)],
-                    destination: C::CdiCombinedSets,
-                    before: None,
-                })
+    let err = s
+        .edit("Batch", |e| {
+            e.edit_reference(E::CreateCdiCombinedSet {
+                id: id(200),
+                before: None,
+            })?;
+            e.edit_reference(E::Move {
+                ids: vec![id(100)],
+                destination: C::CdiCombinedSets,
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Batch")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap_err();
+        })
+        .unwrap_err();
     assert_eq!(err.code.as_str(), "WRONG_REFERENCE_COLLECTION");
     assert_eq!(s.version(), v);
     assert!(!s
@@ -734,7 +683,7 @@ fn cdi_import_matches_set_contents_and_retains_member_identities_when_reordered(
     );
     let h = {
         let kind = ObjectKind::CdiCombinedMember;
-        let object_id = (&id(201)).to_owned();
+        let object_id = id(201);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -746,19 +695,11 @@ fn cdi_import_matches_set_contents_and_retains_member_identities_when_reordered(
             .unwrap();
     wire["CombinedParameters"].as_array_mut().unwrap().reverse();
     let text = wire.to_string();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let imported = zipzi_project::import_cdi3(&e.read_document()?, &text)
-                    .map_err(|e| zipzi_sdk::Status::error(e.code, e.path))?;
-                e.replace_display_info(imported.candidate.display_info().clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Import reordered")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Import reordered", |e| {
+        let imported = zipzi_project::import_cdi3(&e.read_document()?, &text)
+            .map_err(|e| zipzi_sdk::Status::error(e.code, e.path))?;
+        e.replace_display_info(imported.candidate.display_info().clone())
+    })
     .unwrap();
     assert_eq!(
         s.snapshot()
@@ -853,7 +794,7 @@ fn raw_remove_reinsert_does_not_revive_handles_and_unresolved_duplicates_are_rej
     .is_err());
     let h = {
         let kind = ObjectKind::ModelParameterMember;
-        let object_id = (&id(101)).to_owned();
+        let object_id = id(101);
         s.snapshot()
             .document()
             .require_object(kind, &object_id)
@@ -861,20 +802,12 @@ fn raw_remove_reinsert_does_not_revive_handles_and_unresolved_duplicates_are_rej
     }
     .unwrap();
     let settings = s.snapshot().document().model3_settings().clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut empty = settings.clone();
-                empty.groups = Some(vec![]);
-                e.replace_model3_settings(empty)?;
-                e.replace_model3_settings(settings)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Replace identities")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Replace identities", |e| {
+        let mut empty = settings.clone();
+        empty.groups = Some(vec![]);
+        e.replace_model3_settings(empty)?;
+        e.replace_model3_settings(settings)
+    })
     .unwrap();
     assert_eq!(s.read_snapshot().source, h.2);
     assert!(s
@@ -919,109 +852,93 @@ fn offscreen_masks_and_blend_constraints_share_reference_validation_and_history(
     let mut s = session();
     mesh(&mut s, 20, true);
     mesh(&mut s, 21, true);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(30),
+    s.edit("Reference owners", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(30),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(31),
+                part_id: id(30),
+                ..Default::default()
+            },
+        )?;
+        e.create_parameter(Parameter {
+            id: id(10),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.create_parameter(Parameter {
+            id: id(11),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(40),
+                    parameter_id: id(10),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: Default::default(),
+                    base_sample_id: Default::default(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    id: id(41),
+                    parameter_id: id(11),
+                    keys: vec![0., 1.],
+                    weights: vec![1., 1.],
+                    samples: Default::default(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(42),
+                target_id: id(20),
+                target_kind: BlendShapeTargetKind::Mesh,
+                key_table_id: id(40),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Mesh(vec![
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::default()],
                         ..Default::default()
                     };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(31),
-                        part_id: id(30),
-                        ..Default::default()
-                    },
-                )?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(10),
-                        kind: ParameterKind::BlendShape,
-                        minimum: 0.,
-                        maximum: 1.,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(11),
-                        minimum: 0.,
-                        maximum: 1.,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(40),
-                            parameter_id: id(10),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: Default::default(),
-                            base_sample_id: Default::default(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
-                        constraint: BlendShapeConstraint {
-                            id: id(41),
-                            parameter_id: id(11),
-                            keys: vec![0., 1.],
-                            weights: vec![1., 1.],
-                            samples: Default::default(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(42),
-                        target_id: id(20),
-                        target_kind: BlendShapeTargetKind::Mesh,
-                        key_table_id: id(40),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Mesh(vec![
-                            DeltaMeshKeyform {
-                                positions: vec![Vec2::default()],
-                                ..Default::default()
-                            };
-                            2
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Reference owners")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    2
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     for (owner, field, targets) in [
         (31, S::OffscreenMasks, vec![id(21)]),

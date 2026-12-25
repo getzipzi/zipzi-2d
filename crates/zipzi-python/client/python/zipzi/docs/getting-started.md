@@ -16,6 +16,37 @@ separate host: it does not attach to documents already open in the Editor.
 Editor-specific services require a Connected Editor; inspect
 `runtime.capabilities()` before using optional services.
 
+For image switching, see [Slot attachments](frame-animation.md).
+
+## Inspect an existing project
+
+Local, read-only. Run this script with the absolute path to a project copy.
+It owns its Runtime. Opening a file and reading summaries leave the file untouched.
+
+<!-- example: existing-project -->
+```python
+from importlib.resources import files
+from pathlib import Path
+import sys
+import zipzi
+
+print(files("zipzi").joinpath("docs/guide.md"))
+with zipzi.local() as runtime:
+    session = runtime.sessions.create()
+    with session.open(Path(sys.argv[1]).resolve()) as job:
+        job.wait()
+    print(session.info()["document_id"], session.model.describe())
+```
+
+The script requires a client with `Session.model`. For a native command
+inventory use [the direct query route](animation.md#native-route).
+For Connected, use the session selector below. The recipe
+`session, created = open_or_attach(runtime, path)` returns both the attachment
+and a flag indicating whether it created the Session. Verify the document ID before
+running the [inventory](guide.md#inventory-an-unfamiliar-project) on that
+Session. Leave the user's document open. If the ID differs, stop and select
+again. A count of zero parameters is valid.
+
 ## Install into a dedicated environment
 
 Create an environment using your CPython 3.14 executable:

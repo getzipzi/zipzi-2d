@@ -1,6 +1,6 @@
 //! Native Metal preview adapter. No document editing or project IO lives here.
 pub use crate::overlay::MetalOverlayRenderer;
-use crate::scene_cache::{SceneCache, same_scene, viewport_config};
+use crate::scene_cache::{SceneCache, SceneInput, same_scene, viewport_config};
 use anyhow::{Result, anyhow, ensure};
 use std::collections::HashSet;
 use zipzi_editor_core::{SceneSnapshot, ViewState, ViewportMetrics, ViewportTransform};
@@ -104,12 +104,39 @@ impl MetalSceneRenderer {
         config: MetalTargetConfig,
         scene: &SceneSnapshot,
         transform: ViewportTransform,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<SubmittedFrame> {
+        self.submit_scene(queue, config, SceneInput::Full(scene), transform, boundary)
+    }
+
+    pub fn submit_playback(
+        &mut self,
+        queue: &metal::CommandQueueRef,
+        config: MetalTargetConfig,
+        frame: zipzi_editor_core::PlaybackFrame<'_>,
+        transform: ViewportTransform,
+    ) -> Result<SubmittedFrame> {
+        self.submit_scene(
+            queue,
+            config,
+            SceneInput::Playback(frame),
+            transform,
+            |_| {},
+        )
+    }
+    pub fn submit_scene(
+        &mut self,
+        queue: &metal::CommandQueueRef,
+        config: MetalTargetConfig,
+        scene: SceneInput<'_>,
+        transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<SubmittedFrame> {
+        let sources = scene.textures();
         ensure!(transform.metrics.visible(), "Hidden canvas");
         self.draws += 1;
         let keys = self.cache.prepare(
-            scene,
+            sources,
             self.context.max_texture_dimension(),
             true,
             |source, prepared| {
@@ -125,8 +152,7 @@ impl MetalSceneRenderer {
         )?;
         // Asset ids are local aliases for this scene; cache identity is immutable content.
         let mut textures = MetalTextureCatalog::new(
-            scene
-                .textures
+            sources
                 .iter()
                 .zip(&keys)
                 .map(|(source, key)| {
@@ -142,7 +168,7 @@ impl MetalSceneRenderer {
                 })
                 .collect(),
         );
-        for (source, key) in scene.textures.iter().zip(&keys) {
+        for (source, key) in sources.iter().zip(&keys) {
             let texture = self.cache.texture(key);
             textures.set_revision(source.asset_id.clone(), texture.revision);
             textures.set_repeat(source.asset_id.clone(), true);
@@ -150,15 +176,25 @@ impl MetalSceneRenderer {
         boundary("textures_ready");
         let output = self.context.output_texture(config).map_err(status)?;
         self.renderer.resize(config).map_err(status)?;
-        if !self
-            .synced_scene
-            .as_ref()
-            .is_some_and(|last| same_scene(last, scene))
-        {
-            self.renderer
-                .sync_model_shared(scene.render_frame()?, &textures)
-                .map_err(status)?;
-            self.synced_scene = Some(scene.clone());
+        match scene {
+            SceneInput::Playback(frame) => {
+                self.renderer
+                    .sync_playback(frame.view, &textures)
+                    .map_err(status)?;
+                self.synced_scene = None;
+            }
+            SceneInput::Full(scene)
+                if !self
+                    .synced_scene
+                    .as_ref()
+                    .is_some_and(|last| same_scene(last, scene)) =>
+            {
+                self.renderer
+                    .sync_model_shared(scene.render_frame()?, &textures)
+                    .map_err(status)?;
+                self.synced_scene = Some(scene.clone());
+            }
+            SceneInput::Full(_) => {}
         }
         boundary("model_synced");
         self.renderer

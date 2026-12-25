@@ -79,8 +79,16 @@ impl Commands<'_> {
                     this.replace_mesh(value)?;
                     None
                 }
-                Command::SetMeshSkinning { mesh, binding } => {
-                    this.set_mesh_skinning(&mesh, binding)?;
+                Command::PatchMesh { id, patch } => {
+                    this.patch_mesh(&id, patch)?;
+                    None
+                }
+                Command::SetMeshSkinning {
+                    mesh,
+                    binding,
+                    warp_grid,
+                } => {
+                    this.set_geometry_weights(&mesh, binding, warp_grid)?;
                     None
                 }
                 Command::EditParameterKeyforms {
@@ -136,17 +144,33 @@ impl Commands<'_> {
                 }
                 Command::EditMeshBinding {
                     mesh,
+                    warp_grid,
                     edit,
                     parameter_values,
                 } => {
+                    use zipzi_contract::kernel_commands::MeshBindingEdit;
+                    if warp_grid.is_some()
+                        || matches!(
+                            &edit,
+                            MeshBindingEdit::Auto { vertices: Some(_) }
+                                | MeshBindingEdit::Prune {
+                                    vertices: Some(_),
+                                    ..
+                                }
+                        )
+                    {
+                        this.check_weight_grid(&mesh, warp_grid)?;
+                    }
                     this.edit_mesh_binding(&mesh, edit, &parameter_values, limits, control)?;
                     None
                 }
                 Command::AdjustMeshWeights {
                     mesh,
+                    warp_grid,
                     bone,
                     updates,
                 } => {
+                    this.check_weight_grid(&mesh, warp_grid)?;
                     this.adjust_mesh_weights(&mesh, &bone, &updates)?;
                     None
                 }
@@ -182,12 +206,8 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateBinding { spec } => Some(this.create_mesh_binding_spec(spec)?),
-                Command::PutBinding { value } => {
-                    this.replace_binding(value)?;
-                    None
-                }
-                Command::MeshKeyform { binding, value } => {
-                    this.set_mesh_keyform_spec(&binding, value)?;
+                Command::MeshCell { binding, value } => {
+                    this.set_mesh_cell(&binding, value)?;
                     None
                 }
                 Command::CreateSceneBinding { value } => {
@@ -264,11 +284,25 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateMotion { value } => {
-                    this.create_motion(value)?;
+                    let view = zipzi_core::state::project_motion(value)?;
+                    this.create_motion(view)?;
                     None
                 }
                 Command::PutMotion { value } => {
-                    this.replace_motion(value)?;
+                    let view = zipzi_core::state::project_motion(value)?;
+                    this.replace_motion(view)?;
+                    None
+                }
+                Command::Function { edits } => {
+                    this.run(|this| this.builder.edit_function_batch_controlled(edits, control))?;
+                    None
+                }
+                Command::MotionTracks {
+                    clip,
+                    changes,
+                    sharing,
+                } => {
+                    this.edit_tracks(&clip, changes, sharing, control)?;
                     None
                 }
                 Command::MotionCurve { clip, edit } => {

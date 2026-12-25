@@ -40,10 +40,7 @@ pub fn parent_positions<'a>(
     positions: &'a [Vec2],
 ) -> Result<&'a [Vec2], Status> {
     doc.coordinate_space(parent)?;
-    let s = validate_positions(positions);
-    if !s.is_ok() {
-        return Err(s);
-    }
+    validate_positions(positions).into_result()?;
     Ok(positions)
 }
 
@@ -54,9 +51,6 @@ pub fn parent_origin(
 ) -> Result<Vec2, Status> {
     doc.coordinate_space(parent)?;
     let p = Vec2::new(origin.x as f32, origin.y as f32);
-    let status = validate_positions(&[p]);
-    if !status.is_ok() {
-        return Err(status);
-    }
+    validate_positions(&[p]).into_result()?;
     Ok(p)
 }

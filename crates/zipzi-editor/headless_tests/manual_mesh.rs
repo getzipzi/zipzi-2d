@@ -1,5 +1,5 @@
 use super::{Harness, document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 
 fn canvas_cursor(h: &Harness, cx: &gpui_kit::App) -> Option<gpui_kit::CursorStyle> {
     let view = h.view.read(cx);
@@ -18,7 +18,7 @@ fn canvas_cursor_kind(h: &Harness, cx: &gpui_kit::App) -> Option<crate::tool_cur
 
 pub(super) fn present(h: &Harness, cx: &mut TestAppContext) {
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
 
@@ -34,18 +34,16 @@ pub(super) fn present(h: &Harness, cx: &mut TestAppContext) {
             cx.notify();
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
 }
 fn enter(cx: &mut TestAppContext) -> Harness {
     let (doc, assets) = document_fixture::alpha_document().unwrap();
     let h = setup_with_document(cx, doc, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         window.click("tool_manual_mesh", cx);
-    })
-    .unwrap();
+    });
     assert!(
         !cx.has_pending_prompt(),
         "Mesh Edit must open directly without source-image confirmation"
@@ -104,7 +102,7 @@ fn double_click_mesh_enters_edit_without_adding_or_moving_points(cx: &mut TestAp
         (frame.transform.to_viewport(point), target)
     });
     let press = |count, h: &Harness, cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             let position = window.find("canvas-body").bounds().origin
                 + point(px(click_point.x), px(click_point.y));
             window.dispatch_event(
@@ -128,8 +126,7 @@ fn double_click_mesh_enters_edit_without_adding_or_moving_points(cx: &mut TestAp
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
     };
     press(1, &h, cx);
     assert!(!h.view.read_with(cx, |view, _| view.editor.manual_active()));
@@ -151,21 +148,20 @@ fn double_click_mesh_enters_edit_without_adding_or_moving_points(cx: &mut TestAp
 #[gpui_kit::test]
 fn manual_mesh_v_exits_to_the_select_tool(cx: &mut TestAppContext) {
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("v", cx);
-        assert!(!h.view.read(cx).editor.manual_active());
+        assert!(!h.editor(cx).manual_active());
         assert_eq!(
-            h.view.read(cx).editor.active_tool(),
+            h.editor(cx).active_tool(),
             zipzi_editor_core::ToolId::Select
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn manual_mesh_failed_click_explains_why_and_next_valid_click_recovers(cx: &mut TestAppContext) {
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let transform = h.view.read(cx).modeling_frame().unwrap().canvas.transform;
         let p = transform.to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 244. });
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
@@ -177,31 +173,26 @@ fn manual_mesh_failed_click_explains_why_and_next_valid_click_recovers(cx: &mut 
         );
         let p = transform.to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 128. });
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
-        assert!(h.view.read(cx).editor.canvas_notice().is_none());
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        assert!(h.editor(cx).canvas_notice().is_none());
+    });
 }
 
 #[gpui_kit::test]
 fn manual_mesh_toolbar_only_shows_relevant_tools(cx: &mut TestAppContext) {
     let (doc, assets) = document_fixture::alpha_document().unwrap();
     let h = setup_with_document(cx, doc, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("tool_manual_create").is_none());
         assert!(window.try_find("tool_manual_exit").is_none());
         assert!(window.try_find("mesh-edit-actions").is_none());
         assert!(window.try_find("tool_generate_mesh").is_none());
         window.click("tool_manual_mesh", cx);
-    })
-    .unwrap();
+    });
     assert!(!cx.has_pending_prompt());
     present(&h, cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.find("tool_select").visible());
         assert!(window.find("tool_lasso").visible());
         assert!(window.find("tool_glue").visible());
@@ -230,16 +221,13 @@ fn manual_mesh_toolbar_only_shows_relevant_tools(cx: &mut TestAppContext) {
         assert!(window.try_find("tool_manual_exit").is_none());
         assert!(window.try_find("manual-mesh-help").is_none());
         assert!(secondary.contains(&window.find("tool_generate_mesh").bounds().center()));
-    })
-    .unwrap();
-    cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))
-        .unwrap();
+    });
+    h.in_window(cx, |window, cx| window.click("tool_select", cx));
     present(&h, cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.try_find("mesh-edit-actions").is_none());
         assert!(window.try_find("tool_generate_mesh").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -254,16 +242,12 @@ fn manual_mesh_box_and_lasso_buttons_choose_their_mode_without_toggling_off(
         ("tool_manual_select", ManualTool::Select),
         ("tool_manual_select", ManualTool::Select),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.click(button, cx);
-            assert!(h.view.read(cx).editor.manual_active());
-            assert_eq!(h.view.read(cx).editor.manual_tool(), Some(tool));
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                (0, 0)
-            );
-        })
-        .unwrap();
+            assert!(h.editor(cx).manual_active());
+            assert_eq!(h.editor(cx).manual_tool(), Some(tool));
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+        });
         present(&h, cx);
     }
 }
@@ -278,16 +262,10 @@ fn manual_mesh_source_padding_button_updates_texture_and_undo_in_both_views(
             view.editor.manual_target().unwrap().texture.clone()
         });
         if source_view {
-            cx.update_window(h.window, |_, window, cx| {
-                window.click("tool_manual_source", cx)
-            })
-            .unwrap();
+            h.in_window(cx, |window, cx| window.click("tool_manual_source", cx));
             present(&h, cx);
         }
-        cx.update_window(h.window, |_, window, cx| {
-            window.click("tool_manual_pad_source", cx)
-        })
-        .unwrap();
+        h.in_window(cx, |window, cx| window.click("tool_manual_pad_source", cx));
         present(&h, cx);
         h.view.read_with(cx, |view, _| {
             assert!(view.editor.manual_active());
@@ -299,8 +277,7 @@ fn manual_mesh_source_padding_button_updates_texture_and_undo_in_both_views(
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             assert!(view.feedback.error.is_none());
         });
-        cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| window.press("cmd-z", cx));
         present(&h, cx);
         h.view.read_with(cx, |view, _| {
             assert!(view.editor.manual_active());
@@ -320,17 +297,16 @@ fn manual_mesh_source_padding_button_updates_texture_and_undo_in_both_views(
 fn manual_mesh_entry_reports_shared_source_texture(cx: &mut TestAppContext) {
     let (doc, assets) = document_fixture::rectangle_document(true).unwrap();
     let h = setup_with_document(cx, doc, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         window.click("tool_manual_mesh", cx);
-        assert!(!h.view.read(cx).editor.manual_active());
+        assert!(!h.editor(cx).manual_active());
         assert!(
             h.view.read(cx).feedback.error.is_some(),
             "Unsupported targets need an explanation, not an inert button"
         );
-    })
-    .unwrap();
+    });
     assert!(!cx.has_pending_prompt());
 }
 
@@ -341,23 +317,18 @@ fn manual_mesh_tool_switch_retains_completed_edits_and_undo(cx: &mut TestAppCont
     let point = zipzi_editor_core::ModelPoint { x: 128., y: 128. };
     pointer_gesture(&h, cx, point, point, gpui_kit::Modifiers::default());
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.click("tool_select", cx));
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(!h.view.read(cx).editor.manual_active());
+    h.in_window(cx, |window, cx| {
+        assert!(!h.editor(cx).manual_active());
         assert!(window.try_find("tool_manual_exit").is_none());
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 5);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(h.editor(cx).layers()[0].vertices, 5);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
         window.press("cmd-z", cx);
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 4);
+        assert_eq!(h.editor(cx).layers()[0].vertices, 4);
         window.click("tool_lasso", cx);
-        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::Lasso);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).active_tool(), ToolId::Lasso);
+    });
 }
 
 pub(super) fn pointer_gesture(
@@ -369,7 +340,7 @@ pub(super) fn pointer_gesture(
 ) {
     use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
     present(h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let transform = h.view.read(cx).modeling_frame().unwrap().canvas.transform;
         let origin = window.find("canvas-body").bounds().origin;
         let screen = |p| {
@@ -411,8 +382,7 @@ pub(super) fn pointer_gesture(
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -422,10 +392,7 @@ fn manual_mesh_plain_mouse_and_delete_key_leave_select_active(cx: &mut TestAppCo
     for lasso in [false, true] {
         let h = enter(cx);
         if lasso {
-            cx.update_window(h.window, |_, window, cx| {
-                window.click("tool_manual_lasso", cx)
-            })
-            .unwrap();
+            h.in_window(cx, |window, cx| window.click("tool_manual_lasso", cx));
             present(&h, cx);
         }
         let tool = Some(if lasso {
@@ -446,28 +413,25 @@ fn manual_mesh_plain_mouse_and_delete_key_leave_select_active(cx: &mut TestAppCo
             assert_eq!(view.editor.layers()[0].vertices, 5);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
         });
-        cx.update_window(h.window, |_, window, cx| window.press("delete", cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| window.press("delete", cx));
         h.view.read_with(cx, |view, _| {
             assert_eq!(view.editor.layers()[0].vertices, 4);
             assert_eq!(view.editor.manual_tool(), tool);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
         });
         present(&h, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.press("cmd-z", cx);
-            assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 5);
-        })
-        .unwrap();
+            assert_eq!(h.editor(cx).layers()[0].vertices, 5);
+        });
         present(&h, cx);
         // Plain click + Backspace uses the existing selection deletion shortcut.
         pointer_gesture(&h, cx, moved, moved, Modifiers::default());
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.press("backspace", cx);
-            assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 4);
-            assert_eq!(h.view.read(cx).editor.manual_tool(), tool);
-        })
-        .unwrap();
+            assert_eq!(h.editor(cx).layers()[0].vertices, 4);
+            assert_eq!(h.editor(cx).manual_tool(), tool);
+        });
     }
 }
 
@@ -519,7 +483,7 @@ fn manual_selection_cursor_uses_the_shared_operation(cx: &mut TestAppContext, la
     };
     use zipzi_editor_core::CanvasSelectionOperation as O;
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(
             if lasso {
                 "tool_manual_lasso"
@@ -528,8 +492,7 @@ fn manual_selection_cursor_uses_the_shared_operation(cx: &mut TestAppContext, la
             },
             cx,
         )
-    })
-    .unwrap();
+    });
     for (modifiers, operation) in [
         (
             Modifiers {
@@ -548,7 +511,7 @@ fn manual_selection_cursor_uses_the_shared_operation(cx: &mut TestAppContext, la
     ] {
         // Tool changes and cancellation can retire a frame without writing geometry.
         present(&h, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             let transform = h.view.read(cx).modeling_frame().unwrap().canvas.transform;
             let point_on_canvas =
                 transform.to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 128. });
@@ -590,7 +553,7 @@ fn manual_selection_cursor_uses_the_shared_operation(cx: &mut TestAppContext, la
                 .to_platform_input(),
                 cx,
             );
-            assert!(h.view.read(cx).editor.gesture_active());
+            assert!(h.editor(cx).gesture_active());
             window.dispatch_event(
                 ModifiersChangedEvent {
                     modifiers: Modifiers::default(),
@@ -611,12 +574,8 @@ fn manual_selection_cursor_uses_the_shared_operation(cx: &mut TestAppContext, la
             window.press("escape", cx);
             window.render_frame(cx);
             assert_eq!(canvas_cursor_kind(&h, cx), Some(ToolCursor::MeshAdd));
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                (0, 0)
-            );
-        })
-        .unwrap();
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+        });
     }
 }
 
@@ -627,8 +586,8 @@ fn manual_mesh_delete_cursor_keeps_the_pressed_operation_until_cancel(cx: &mut T
         InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     };
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
-        let vertex = h.view.read(cx).editor.overlay().vertices[0].position;
+    h.in_window(cx, |window, cx| {
+        let vertex = h.editor(cx).overlay().vertices[0].position;
         let position =
             window.find("canvas-body").bounds().origin + point(px(vertex.x), px(vertex.y));
         let modifiers = Modifiers {
@@ -660,18 +619,14 @@ fn manual_mesh_delete_cursor_keeps_the_pressed_operation_until_cancel(cx: &mut T
         window.render_frame(cx);
         assert_eq!(canvas_cursor_kind(&h, cx), Some(ToolCursor::MeshDelete));
         assert_eq!(
-            h.view.read(cx).editor.manual_tool(),
+            h.editor(cx).manual_tool(),
             Some(zipzi_editor_core::ManualTool::Select)
         );
         window.press("escape", cx);
         window.render_frame(cx);
         assert_ne!(canvas_cursor_kind(&h, cx), Some(ToolCursor::MeshDelete));
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -693,7 +648,7 @@ fn manual_mesh_native_cursor_yields_to_shortcuts_and_modal(cx: &mut TestAppConte
         .unwrap()
         .id(),
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.tool_cursors.mesh_add = custom;
             let command = view
@@ -753,8 +708,7 @@ fn manual_mesh_native_cursor_yields_to_shortcuts_and_modal(cx: &mut TestAppConte
         });
         window.render_frame(cx);
         assert_eq!(cursor(cx), None);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -766,7 +720,7 @@ fn manual_mesh_cmd_cursor_updates_without_hint_overlay_and_click_fixes_an_edge(
         MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     };
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let view = h.view.read(cx);
         let binding = view.editor.primary_viewport_binding().unwrap();
         let (a, b) = view.editor.overlay_for_viewport(binding).automatic_lines[0];
@@ -837,15 +791,11 @@ fn manual_mesh_cmd_cursor_updates_without_hint_overlay_and_click_fixes_an_edge(
             .to_platform_input(),
             cx,
         );
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 4);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).layers()[0].vertices, 4);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.try_find("manual-mesh-connection-hint").is_none());
         let editor = &h.view.read(cx).editor;
         assert!(
@@ -881,12 +831,8 @@ fn manual_mesh_cmd_cursor_updates_without_hint_overlay_and_click_fixes_an_edge(
         window.render_frame(cx);
         assert!(window.try_find("manual-mesh-connection-hint").is_none());
         window.press("cmd-z", cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 1)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (0, 1));
+    });
 }
 
 #[gpui_kit::test]
@@ -897,7 +843,7 @@ fn manual_mesh_connect_preview_tracks_target_after_cmd_release(cx: &mut TestAppC
     };
     use zipzi_editor_core::{ManualMeshFeedback, ModelPoint};
     let h = enter(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let frame = h.view.read(cx).modeling_frame().unwrap().canvas.clone();
         let binding = frame.version.binding;
         let origin = window.find("canvas-body").bounds().origin;
@@ -942,7 +888,7 @@ fn manual_mesh_connect_preview_tracks_target_after_cmd_release(cx: &mut TestAppC
                 cx,
             );
             window.render_frame(cx);
-            let overlay = h.view.read(cx).editor.overlay_for_viewport(binding);
+            let overlay = h.editor(cx).overlay_for_viewport(binding);
             assert_eq!(overlay.feedback.manual_mesh_feedback, Some(expected));
             assert_eq!(overlay.gizmo_lines.len(), 1);
             assert_eq!(canvas_cursor(&h, cx), Some(cursor));
@@ -964,13 +910,9 @@ fn manual_mesh_connect_preview_tracks_target_after_cmd_release(cx: &mut TestAppC
             .to_platform_input(),
             cx,
         );
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 4);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).layers()[0].vertices, 4);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -979,7 +921,7 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
     let point = zipzi_editor_core::ModelPoint { x: 128., y: 128. };
     pointer_gesture(&h, cx, point, point, gpui_kit::Modifiers::default());
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let p = h
             .view
             .read(cx)
@@ -995,27 +937,20 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
                 .with_button(gpui_kit::MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some());
         assert!(window.find("tool_manual_reconnect").visible());
-        assert!(h.view.read(cx).editor.manual_active());
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 5);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
+        assert!(h.editor(cx).manual_active());
+        assert_eq!(h.editor(cx).layers()[0].vertices, 5);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
         let reconnect = window.within("popup-menu").find(1usize);
         // Disabled menu rows do not expose a disabled snapshot flag; verify
         // that clicking the unavailable action cannot mutate the document.
         window.within("popup-menu").click(0usize, cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
         assert!(h.view.read(cx).feedback.error.is_none());
         assert_eq!(
             reconnect.label(),
@@ -1023,17 +958,15 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
         );
         assert_ne!(reconnect.disabled(), Some(true));
         window.within("popup-menu").click(1usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
-        assert!(h.view.read(cx).editor.manual_active());
-        assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 5);
+        assert!(h.editor(cx).manual_active());
+        assert_eq!(h.editor(cx).layers()[0].vertices, 5);
         assert!(h.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1041,7 +974,7 @@ fn manual_mesh_tree_selection_exits_and_selects_in_one_click(cx: &mut TestAppCon
     use zipzi_editor_core::{ObjectKind, ObjectRef};
     let h = enter(cx);
     let other = ObjectRef::new(ObjectKind::Part, uuid::Uuid::from_u128(903).to_string());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Part:{}", other.id), cx);
         let view = h.view.read(cx);
         assert!(!view.editor.manual_active());
@@ -1055,8 +988,7 @@ fn manual_mesh_tree_selection_exits_and_selects_in_one_click(cx: &mut TestAppCon
         );
         assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1066,17 +998,16 @@ fn manual_mesh_property_rename_and_new_parameter_exit_and_complete(cx: &mut Test
         .view
         .read_with(cx, |view, _| view.editor.manual_target().unwrap().object);
     super::properties::fill(&h, "property-input-name", "Renamed during Mesh Edit", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-        assert!(!h.view.read(cx).editor.manual_active());
+        assert!(!h.editor(cx).manual_active());
         window.click("tool_manual_mesh", cx);
         window.render_frame(cx);
-        assert!(h.view.read(cx).editor.manual_active());
+        assert!(h.editor(cx).manual_active());
         super::create_panel_object(window, "parameters-create", 0, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -1106,7 +1037,7 @@ fn manual_mesh_other_tool_buttons_and_shortcuts_exit_in_one_action(cx: &mut Test
         (None, "l", ToolId::Lasso),
         (None, "", ToolId::Glue),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if let Some(button) = button {
                 window.click(button, cx);
             } else if !shortcut.is_empty() {
@@ -1122,16 +1053,15 @@ fn manual_mesh_other_tool_buttons_and_shortcuts_exit_in_one_action(cx: &mut Test
                 });
             }
             assert!(
-                !h.view.read(cx).editor.manual_active(),
+                !h.editor(cx).manual_active(),
                 "{tool:?} did not exit Mesh Edit"
             );
-            assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+            assert_eq!(h.editor(cx).active_tool(), tool);
             assert!(h.view.read(cx).feedback.error.is_none());
             window.render_frame(cx);
             window.click("tool_manual_mesh", cx);
-            assert!(h.view.read(cx).editor.manual_active());
-        })
-        .unwrap();
+            assert!(h.editor(cx).manual_active());
+        });
         present(&h, cx);
     }
 }
@@ -1166,7 +1096,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
     };
     let before = mesh(cx);
     assert_eq!(before.meshing.as_ref().unwrap().constraints.len(), 1);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let p = h
             .view
             .read(cx)
@@ -1182,10 +1112,9 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
                 .with_button(gpui_kit::MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let release = window.within("popup-menu").find(0usize);
         assert_eq!(
@@ -1194,8 +1123,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
         );
         assert_ne!(release.disabled(), Some(true));
         window.within("popup-menu").click(0usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let after = mesh(cx);
     assert_eq!(after.vertex_ids, before.vertex_ids);
@@ -1208,17 +1136,15 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
         assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
     });
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-z", cx));
     assert_eq!(mesh(cx).meshing, before.meshing);
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-shift-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-shift-z", cx));
     assert_eq!(mesh(cx).meshing, after.meshing);
 
     // The released edge is now automatic; fix it again through the menu,
     // without Command or inserting either endpoint.
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let p = h
             .view
             .read(cx)
@@ -1234,10 +1160,9 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
                 .with_button(gpui_kit::MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let fix = window.within("popup-menu").find(0usize);
         assert_eq!(
@@ -1245,8 +1170,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
             Some(crate::t!("editor.manual_constrain_edge").as_ref())
         );
         window.within("popup-menu").click(0usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let fixed = mesh(cx);
     assert_eq!(fixed.meshing, before.meshing);
@@ -1259,8 +1183,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
         assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
     });
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-z", cx));
     assert_eq!(mesh(cx).meshing, after.meshing);
 }
 
@@ -1268,15 +1191,14 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
 fn manual_mesh_mixed_dependencies_enter_edit_and_generate_interior(cx: &mut TestAppContext) {
     let (doc, assets) = document_fixture::mixed_document().unwrap();
     let h = setup_with_document(cx, doc, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         window.click("tool_manual_mesh", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     assert!(h.view.read_with(cx, |v, _| v.editor.manual_active()));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let view = h.view.read(cx);
         let frame = &view.modeling_frame().unwrap().canvas;
         assert!(
@@ -1299,8 +1221,7 @@ fn manual_mesh_mixed_dependencies_enter_edit_and_generate_interior(cx: &mut Test
             y: (mesh.vertices[0].1.y + mesh.vertices[1].1.y + mesh.vertices[4].1.y) / 3.,
         });
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     h.view.read_with(cx, |v, _| {
         let doc = v.editor.document().unwrap();
@@ -1312,22 +1233,17 @@ fn manual_mesh_mixed_dependencies_enter_edit_and_generate_interior(cx: &mut Test
         let id = "a8210000-0000-4000-8000-000000000002";
         assert_eq!(model.mesh(id).unwrap().vertex_ids.len(), 6);
         assert_eq!(
-            model.binding_for_mesh(id).unwrap().keyforms[0]
-                .positions
-                .len(),
-            6
+            model.binding_for_mesh(id).unwrap().columns.positions(0).unwrap().len(),6
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("tool_generate_mesh", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.find("mesh-generation-stage-interior").visible());
         assert!(window.find("mesh-generation-stage-edges").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1353,10 +1269,9 @@ fn manual_mesh_model_and_source_views_both_edit_and_keep_their_cameras(cx: &mut 
         assert!(!v.editor.viewport_isolated(frame.version.binding));
         v.editor.viewport_view(frame.version.binding).unwrap()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("tool_manual_source", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     h.view.read_with(cx, |v, _| {
         let frame = &v.modeling_frame().unwrap().canvas;
@@ -1374,25 +1289,23 @@ fn manual_mesh_model_and_source_views_both_edit_and_keep_their_cameras(cx: &mut 
             4
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let frame = &h.view.read(cx).modeling_frame().unwrap().canvas;
         let p = frame.transform.to_viewport(zipzi_editor_core::ModelPoint {
             x: 96. * 0.4,
             y: 64. * 0.3,
         });
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     assert_eq!(
         h.view
             .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths()),
         (1, 0)
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("tool_manual_source", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     h.view.read_with(cx, |v, _| {
         let frame = &v.modeling_frame().unwrap().canvas;
@@ -1410,15 +1323,14 @@ fn manual_mesh_model_and_source_views_both_edit_and_keep_their_cameras(cx: &mut 
             1
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let frame = &h.view.read(cx).modeling_frame().unwrap().canvas;
         let p = frame.transform.to_viewport(zipzi_editor_core::ModelPoint {
             x: 24. + 208. * 0.7,
             y: 24. + 208. * 0.6,
         });
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     assert_eq!(
         h.view
@@ -1439,16 +1351,15 @@ fn object_deletion_mesh_edit_context_menu_deletes_geometry(cx: &mut TestAppConte
         5
     );
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             "canvas-body",
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let i = (0..24usize)
             .find(|&i| {
@@ -1459,8 +1370,7 @@ fn object_deletion_mesh_edit_context_menu_deletes_geometry(cx: &mut TestAppConte
             .unwrap();
         assert!(window.within("popup-menu").try_find(i + 1).is_none());
         window.within("popup-menu").click(i, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.editor.manual_active());

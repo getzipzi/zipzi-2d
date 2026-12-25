@@ -276,6 +276,7 @@ fn repeated_blend_target_groups_are_not_silently_merged() {
     for (n, mesh) in [original, other].iter().enumerate() {
         doc = prepare(&doc, |builder| {
             builder.create_blend_binding(BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(423 + n as i32),
                 target_id: mesh.id.clone(),
                 target_kind: BlendShapeTargetKind::Mesh,

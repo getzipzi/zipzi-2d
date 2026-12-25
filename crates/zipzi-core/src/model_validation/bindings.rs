@@ -1,30 +1,10 @@
 use super::*;
 
-/// Payload checks shared by whole-binding admission and edits to an already
-/// admitted keyform. The caller proves the coordinate grid separately.
-pub(crate) fn validate_mesh_keyform_payload(
-    id: &str,
-    vertices: usize,
-    form: &MeshKeyform,
-) -> Status {
-    if form.positions.len() != vertices {
-        return Status::error(
-            "INVALID_LENGTH",
-            format!("{id}.keyforms: positions must match mesh"),
-        );
+pub(crate) fn validate_mesh_positions(id: &str, vertices: usize, positions: &[Vec2]) -> Status {
+    if positions.len() != vertices {
+        return Status::error("INVALID_LENGTH", format!("{id}: positions must match mesh"));
     }
-    let status = validate_positions(&form.positions);
-    if !status.is_ok() {
-        return Status::error(status.code, format!("{id}.keyforms: {}", status.message));
-    }
-    let status = validate_appearance(&form.appearance, id);
-    if !status.is_ok() {
-        return status;
-    }
-    if let Some(order) = form.draw_order {
-        return validate_draw_order(order, id);
-    }
-    Status::ok()
+    validate_positions(positions)
 }
 
 pub(crate) fn validate_warp_keyform_payload(
@@ -47,6 +27,12 @@ pub(crate) fn validate_warp_keyform_payload(
                 "Keyform controller density differs from the Warp editing configuration",
             );
         }
+    }
+    validate_warp_row(id, form)
+}
+
+pub(crate) fn validate_warp_row(id: &str, form: &crate::WarpKeyform) -> Status {
+    if let Some(controller) = &form.bezier {
         let status = controller.validate();
         if !status.is_ok() {
             return status;
@@ -72,6 +58,13 @@ thread_local! {
     static VALIDATION_COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 #[cfg(test)]
+pub(crate) fn count_mesh_validation() {
+    VALIDATION_COUNTS.with(|counts| {
+        let (mesh, scene) = counts.get();
+        counts.set((mesh + 1, scene));
+    });
+}
+#[cfg(test)]
 pub(crate) fn take_validation_counts() -> (usize, usize) {
     VALIDATION_COUNTS.with(|counts| counts.replace((0, 0)))
 }
@@ -94,10 +87,7 @@ impl Model<'_> {
 
     pub(crate) fn validate_admitted_binding(&self, binding: &MeshBinding) -> Status {
         #[cfg(test)]
-        VALIDATION_COUNTS.with(|counts| {
-            let (mesh, scene) = counts.get();
-            counts.set((mesh + 1, scene));
-        });
+        count_mesh_validation();
         self.canonicalize_binding_forms(&mut binding.clone(), true)
     }
 
@@ -135,7 +125,7 @@ impl Model<'_> {
         }
         // An undriven binding owns no duplicate of the Mesh's base shape.
         if b.axes.iter().all(|a| a.parameter_id.is_empty()) {
-            return if b.keyforms.is_empty() {
+            return if b.columns.is_empty() {
                 Status::ok()
             } else {
                 Status::error("ZERO_AXIS_KEYFORMS", "Edit the target base shape instead")
@@ -188,67 +178,37 @@ impl Model<'_> {
                 }
             }
         }
-        if b.keyforms.len() != total {
+        if b.columns.lengths().any(|n| n != total) {
             return Status::error(
                 "INCOMPLETE_KEYFORMS",
                 format!("{}: require every Cartesian key combination", b.id),
             );
         }
-        let mut ordered = vec![MeshKeyform::default(); total];
-        let mut occupied = vec![false; total];
-        for mut form in b.keyforms.drain(..) {
-            if let Err(s) = crate::model_validation::binding_coordinates::coordinates(
-                &b.axes,
-                &mut form.keys,
-                &mut form.samples,
-            ) {
-                return s;
+        if let Some(values) = &b.columns.positions {
+            for row in values.iter() {
+                let status = validate_mesh_positions(&b.id, mesh.vertex_ids.len(), row);
+                if !status.is_ok() {
+                    return status;
+                }
             }
-            if form.keys.len() != b.axes.iter().filter(|a| !a.parameter_id.is_empty()).count()
-                || form.positions.len() != mesh.vertex_ids.len()
-            {
-                return Status::error(
-                    "INVALID_LENGTH",
-                    format!(
-                        "{}.keyforms: axes and positions must match binding and mesh",
-                        b.id
-                    ),
-                );
-            }
-            let s = validate_mesh_keyform_payload(&b.id, mesh.vertex_ids.len(), &form);
-            if !s.is_ok() {
-                return s;
-            }
-            let mut index = 0usize;
-            let mut stride = 1usize;
-            for (a, axis) in b
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .enumerate()
-            {
-                let key_pos = match axis.keys.iter().position(|&k| k == form.keys[a]) {
-                    Some(idx) => idx,
-                    None => {
-                        return Status::error(
-                            "INVALID_KEY_COMBINATION",
-                            format!("{}.keyforms: unknown key value", b.id),
-                        );
-                    }
-                };
-                index += key_pos * stride;
-                stride *= axis.keys.len();
-            }
-            if occupied[index] {
-                return Status::error(
-                    "DUPLICATE_KEYFORM",
-                    format!("{}.keyforms: repeated combination", b.id),
-                );
-            }
-            occupied[index] = true;
-            ordered[index] = form;
         }
-        b.keyforms = ordered;
+        if b.columns.components.iter().any(Option::is_some) {
+            for i in 0..total {
+                let status =
+                    validate_appearance(&b.columns.appearance(i, Default::default()), &b.id);
+                if !status.is_ok() {
+                    return status;
+                }
+            }
+        }
+        if let Some(order) = &b.columns.order {
+            for &z in order.iter().flatten() {
+                let status = validate_draw_order(z, &b.id);
+                if !status.is_ok() {
+                    return status;
+                }
+            }
+        }
         Status::ok()
     }
     pub(crate) fn canonicalize_scene_binding(&self, binding: &mut SceneBinding) -> Status {
@@ -374,52 +334,40 @@ impl Model<'_> {
                 }
             }
         }
-        let normalize = |keys: &mut Vec<f32>, samples: &mut Vec<String>| {
-            crate::model_validation::binding_coordinates::coordinates(&b.axes, keys, samples)
+        let layout = crate::function::GridLayout::new(&b.axes);
+        let mut ordered = vec![usize::MAX; total];
+        let mut normalize = |source_slot: usize,
+                             keys: &mut Vec<f32>,
+                             samples: &mut Vec<String>|
+         -> Result<(), Status> {
+            crate::model_validation::binding_coordinates::coordinates(&b.axes, keys, samples)?;
+            let index = layout.ordered_slot(samples)?;
+            if ordered[index] != usize::MAX {
+                return Err(Status::error("DUPLICATE_KEYFORM", &b.id));
+            }
+            ordered[index] = source_slot;
+            Ok(())
         };
-        let status: Result<(), Status> = match &mut b.track {
+        let status = match &mut b.track {
             SceneTrack::Warp { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Rotation { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Part { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
             SceneTrack::Bone { keyforms, .. } => keyforms
                 .iter_mut()
-                .try_for_each(|f| normalize(&mut f.keys, &mut f.samples)),
+                .enumerate()
+                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
         };
         if let Err(s) = status {
             return s;
-        }
-        let mut ordered = vec![0; total];
-        let mut occupied = vec![false; total];
-        for (source_slot, f) in b.track.samples().enumerate() {
-            if f.keys.len() != b.axes.iter().filter(|a| !a.parameter_id.is_empty()).count() {
-                return Status::error("INVALID_LENGTH", &b.id);
-            }
-            let mut index = 0usize;
-            let mut stride = 1usize;
-            for (a, axis) in b
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .enumerate()
-            {
-                let key_pos = match axis.keys.iter().position(|&k| k == f.keys[a]) {
-                    Some(pos) => pos,
-                    None => return Status::error("INVALID_KEY_COMBINATION", &b.id),
-                };
-                index += key_pos * stride;
-                stride *= axis.keys.len();
-            }
-            if occupied[index] {
-                return Status::error("DUPLICATE_KEYFORM", &b.id);
-            }
-            occupied[index] = true;
-            ordered[index] = source_slot;
         }
         if let Some(os) = self.offscreen_for_part(b.target_id()) {
             if !os.part_keyform_indices.is_empty() && os.part_keyform_indices.len() != total {

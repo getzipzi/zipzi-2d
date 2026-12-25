@@ -20,6 +20,7 @@ Import from `zipzi.values.commands` or `zipzi.values`; both expose the same clas
 - [zipzi.values.CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh)
 - [zipzi.values.CommandCreateMeshUnder](values-commands.md#zipzi-values-commandcreatemeshunder)
 - [zipzi.values.CommandPutMesh](values-commands.md#zipzi-values-commandputmesh)
+- [zipzi.values.CommandPatchMesh](values-commands.md#zipzi-values-commandpatchmesh)
 - [zipzi.values.CommandSetMeshSkinning](values-commands.md#zipzi-values-commandsetmeshskinning)
 - [zipzi.values.CommandEditParameterKeyforms](values-commands.md#zipzi-values-commandeditparameterkeyforms)
 - [zipzi.values.CommandBindMatchedGlueVertices](values-commands.md#zipzi-values-commandbindmatchedgluevertices)
@@ -37,8 +38,7 @@ Import from `zipzi.values.commands` or `zipzi.values`; both expose the same clas
 - [zipzi.values.CommandDisplaceMeshPose](values-commands.md#zipzi-values-commanddisplacemeshpose)
 - [zipzi.values.CommandVertexPositions](values-commands.md#zipzi-values-commandvertexpositions)
 - [zipzi.values.CommandCreateBinding](values-commands.md#zipzi-values-commandcreatebinding)
-- [zipzi.values.CommandPutBinding](values-commands.md#zipzi-values-commandputbinding)
-- [zipzi.values.CommandMeshKeyform](values-commands.md#zipzi-values-commandmeshkeyform)
+- [zipzi.values.CommandMeshCell](values-commands.md#zipzi-values-commandmeshcell)
 - [zipzi.values.CommandCreateSceneBinding](values-commands.md#zipzi-values-commandcreatescenebinding)
 - [zipzi.values.CommandPutSceneBinding](values-commands.md#zipzi-values-commandputscenebinding)
 - [zipzi.values.CommandSceneKeyform](values-commands.md#zipzi-values-commandscenekeyform)
@@ -63,6 +63,8 @@ Import from `zipzi.values.commands` or `zipzi.values`; both expose the same clas
 - [zipzi.values.CommandCreateMotion](values-commands.md#zipzi-values-commandcreatemotion)
 - [zipzi.values.CommandPutMotion](values-commands.md#zipzi-values-commandputmotion)
 - [zipzi.values.CommandMotion](values-commands.md#zipzi-values-commandmotion)
+- [zipzi.values.CommandFunction](values-commands.md#zipzi-values-commandfunction)
+- [zipzi.values.CommandMotionTracks](values-commands.md#zipzi-values-commandmotiontracks)
 - [zipzi.values.CommandMotionCurve](values-commands.md#zipzi-values-commandmotioncurve)
 - [zipzi.values.CommandCreateExpression](values-commands.md#zipzi-values-commandcreateexpression)
 - [zipzi.values.CommandPutExpression](values-commands.md#zipzi-values-commandputexpression)
@@ -94,7 +96,7 @@ class Command(Value)
 Commands run atomically in one Draft batch. Source checking is on the batch,
 so positional selectors cannot be replayed against a different query source.
 
-Variants: [CommandRename](values-commands.md#zipzi-values-commandrename), [CommandCreateParameter](values-commands.md#zipzi-values-commandcreateparameter), [CommandPutParameter](values-commands.md#zipzi-values-commandputparameter), [CommandPatchParameter](values-commands.md#zipzi-values-commandpatchparameter), [CommandCreatePart](values-commands.md#zipzi-values-commandcreatepart), [CommandCreateBone](values-commands.md#zipzi-values-commandcreatebone), [CommandCreateBoneSegment](values-commands.md#zipzi-values-commandcreatebonesegment), [CommandPutBone](values-commands.md#zipzi-values-commandputbone), [CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh), [CommandCreateMeshUnder](values-commands.md#zipzi-values-commandcreatemeshunder), [CommandPutMesh](values-commands.md#zipzi-values-commandputmesh), [CommandSetMeshSkinning](values-commands.md#zipzi-values-commandsetmeshskinning), [CommandEditParameterKeyforms](values-commands.md#zipzi-values-commandeditparameterkeyforms), [CommandBindMatchedGlueVertices](values-commands.md#zipzi-values-commandbindmatchedgluevertices), [CommandPaintGlueWeights](values-commands.md#zipzi-values-commandpaintglueweights), [CommandBindMeshes](values-commands.md#zipzi-values-commandbindmeshes), [CommandWriteBonePose](values-commands.md#zipzi-values-commandwritebonepose), [CommandEditMeshBinding](values-commands.md#zipzi-values-commandeditmeshbinding), [CommandAdjustMeshWeights](values-commands.md#zipzi-values-commandadjustmeshweights), [CommandCreateAsset](values-commands.md#zipzi-values-commandcreateasset), [CommandReplaceImage](values-commands.md#zipzi-values-commandreplaceimage), [CommandDuplicateAsset](values-commands.md#zipzi-values-commandduplicateasset), [CommandDeleteAsset](values-commands.md#zipzi-values-commanddeleteasset), [CommandClearImage](values-commands.md#zipzi-values-commandclearimage), [CommandReorderAssets](values-commands.md#zipzi-values-commandreorderassets), [CommandDisplaceMeshPose](values-commands.md#zipzi-values-commanddisplacemeshpose), [CommandVertexPositions](values-commands.md#zipzi-values-commandvertexpositions), [CommandCreateBinding](values-commands.md#zipzi-values-commandcreatebinding), [CommandPutBinding](values-commands.md#zipzi-values-commandputbinding), [CommandMeshKeyform](values-commands.md#zipzi-values-commandmeshkeyform), [CommandCreateSceneBinding](values-commands.md#zipzi-values-commandcreatescenebinding), [CommandPutSceneBinding](values-commands.md#zipzi-values-commandputscenebinding), [CommandSceneKeyform](values-commands.md#zipzi-values-commandscenekeyform), [CommandBindingGrid](values-commands.md#zipzi-values-commandbindinggrid), [CommandBlendShape](values-commands.md#zipzi-values-commandblendshape), [CommandPutBlendBinding](values-commands.md#zipzi-values-commandputblendbinding), [CommandParameterRange](values-commands.md#zipzi-values-commandparameterrange), [CommandManualMesh](values-commands.md#zipzi-values-commandmanualmesh), [CommandRemesh](values-commands.md#zipzi-values-commandremesh), [CommandPadMeshTexture](values-commands.md#zipzi-values-commandpadmeshtexture), [CommandRemeshTextureUvs](values-commands.md#zipzi-values-commandremeshtextureuvs), [CommandRectangleGrid](values-commands.md#zipzi-values-commandrectanglegrid), [CommandOrganization](values-commands.md#zipzi-values-commandorganization), [CommandDisplayInfo](values-commands.md#zipzi-values-commanddisplayinfo), [CommandScene](values-commands.md#zipzi-values-commandscene), [CommandGroupDeformer](values-commands.md#zipzi-values-commandgroupdeformer), [CommandSceneContent](values-commands.md#zipzi-values-commandscenecontent), [CommandPatchSceneContent](values-commands.md#zipzi-values-commandpatchscenecontent), [CommandDelete](values-commands.md#zipzi-values-commanddelete), [CommandReference](values-commands.md#zipzi-values-commandreference), [CommandModelSettings](values-commands.md#zipzi-values-commandmodelsettings), [CommandCreateMotion](values-commands.md#zipzi-values-commandcreatemotion), [CommandPutMotion](values-commands.md#zipzi-values-commandputmotion), [CommandMotion](values-commands.md#zipzi-values-commandmotion), [CommandMotionCurve](values-commands.md#zipzi-values-commandmotioncurve), [CommandCreateExpression](values-commands.md#zipzi-values-commandcreateexpression), [CommandPutExpression](values-commands.md#zipzi-values-commandputexpression), [CommandExpression](values-commands.md#zipzi-values-commandexpression), [CommandPutPose](values-commands.md#zipzi-values-commandputpose), [CommandPose](values-commands.md#zipzi-values-commandpose), [CommandPutPhysics](values-commands.md#zipzi-values-commandputphysics), [CommandPhysics](values-commands.md#zipzi-values-commandphysics), [CommandPatchPhysics](values-commands.md#zipzi-values-commandpatchphysics), [CommandAttachment](values-commands.md#zipzi-values-commandattachment), [CommandEditorState](values-commands.md#zipzi-values-commandeditorstate), [CommandDocument](values-commands.md#zipzi-values-commanddocument), [CommandProperty](values-commands.md#zipzi-values-commandproperty), [CommandRig](values-commands.md#zipzi-values-commandrig), [CommandReorderSiblings](values-commands.md#zipzi-values-commandreordersiblings), [CommandReparentBone](values-commands.md#zipzi-values-commandreparentbone), [CommandDuplicateBoneSubtree](values-commands.md#zipzi-values-commandduplicatebonesubtree), [CommandMoveBoneSubtree](values-commands.md#zipzi-values-commandmovebonesubtree), [CommandDissolveBone](values-commands.md#zipzi-values-commanddissolvebone)
+Variants: [CommandRename](values-commands.md#zipzi-values-commandrename), [CommandCreateParameter](values-commands.md#zipzi-values-commandcreateparameter), [CommandPutParameter](values-commands.md#zipzi-values-commandputparameter), [CommandPatchParameter](values-commands.md#zipzi-values-commandpatchparameter), [CommandCreatePart](values-commands.md#zipzi-values-commandcreatepart), [CommandCreateBone](values-commands.md#zipzi-values-commandcreatebone), [CommandCreateBoneSegment](values-commands.md#zipzi-values-commandcreatebonesegment), [CommandPutBone](values-commands.md#zipzi-values-commandputbone), [CommandCreateMesh](values-commands.md#zipzi-values-commandcreatemesh), [CommandCreateMeshUnder](values-commands.md#zipzi-values-commandcreatemeshunder), [CommandPutMesh](values-commands.md#zipzi-values-commandputmesh), [CommandPatchMesh](values-commands.md#zipzi-values-commandpatchmesh), [CommandSetMeshSkinning](values-commands.md#zipzi-values-commandsetmeshskinning), [CommandEditParameterKeyforms](values-commands.md#zipzi-values-commandeditparameterkeyforms), [CommandBindMatchedGlueVertices](values-commands.md#zipzi-values-commandbindmatchedgluevertices), [CommandPaintGlueWeights](values-commands.md#zipzi-values-commandpaintglueweights), [CommandBindMeshes](values-commands.md#zipzi-values-commandbindmeshes), [CommandWriteBonePose](values-commands.md#zipzi-values-commandwritebonepose), [CommandEditMeshBinding](values-commands.md#zipzi-values-commandeditmeshbinding), [CommandAdjustMeshWeights](values-commands.md#zipzi-values-commandadjustmeshweights), [CommandCreateAsset](values-commands.md#zipzi-values-commandcreateasset), [CommandReplaceImage](values-commands.md#zipzi-values-commandreplaceimage), [CommandDuplicateAsset](values-commands.md#zipzi-values-commandduplicateasset), [CommandDeleteAsset](values-commands.md#zipzi-values-commanddeleteasset), [CommandClearImage](values-commands.md#zipzi-values-commandclearimage), [CommandReorderAssets](values-commands.md#zipzi-values-commandreorderassets), [CommandDisplaceMeshPose](values-commands.md#zipzi-values-commanddisplacemeshpose), [CommandVertexPositions](values-commands.md#zipzi-values-commandvertexpositions), [CommandCreateBinding](values-commands.md#zipzi-values-commandcreatebinding), [CommandMeshCell](values-commands.md#zipzi-values-commandmeshcell), [CommandCreateSceneBinding](values-commands.md#zipzi-values-commandcreatescenebinding), [CommandPutSceneBinding](values-commands.md#zipzi-values-commandputscenebinding), [CommandSceneKeyform](values-commands.md#zipzi-values-commandscenekeyform), [CommandBindingGrid](values-commands.md#zipzi-values-commandbindinggrid), [CommandBlendShape](values-commands.md#zipzi-values-commandblendshape), [CommandPutBlendBinding](values-commands.md#zipzi-values-commandputblendbinding), [CommandParameterRange](values-commands.md#zipzi-values-commandparameterrange), [CommandManualMesh](values-commands.md#zipzi-values-commandmanualmesh), [CommandRemesh](values-commands.md#zipzi-values-commandremesh), [CommandPadMeshTexture](values-commands.md#zipzi-values-commandpadmeshtexture), [CommandRemeshTextureUvs](values-commands.md#zipzi-values-commandremeshtextureuvs), [CommandRectangleGrid](values-commands.md#zipzi-values-commandrectanglegrid), [CommandOrganization](values-commands.md#zipzi-values-commandorganization), [CommandDisplayInfo](values-commands.md#zipzi-values-commanddisplayinfo), [CommandScene](values-commands.md#zipzi-values-commandscene), [CommandGroupDeformer](values-commands.md#zipzi-values-commandgroupdeformer), [CommandSceneContent](values-commands.md#zipzi-values-commandscenecontent), [CommandPatchSceneContent](values-commands.md#zipzi-values-commandpatchscenecontent), [CommandDelete](values-commands.md#zipzi-values-commanddelete), [CommandReference](values-commands.md#zipzi-values-commandreference), [CommandModelSettings](values-commands.md#zipzi-values-commandmodelsettings), [CommandCreateMotion](values-commands.md#zipzi-values-commandcreatemotion), [CommandPutMotion](values-commands.md#zipzi-values-commandputmotion), [CommandMotion](values-commands.md#zipzi-values-commandmotion), [CommandFunction](values-commands.md#zipzi-values-commandfunction), [CommandMotionTracks](values-commands.md#zipzi-values-commandmotiontracks), [CommandMotionCurve](values-commands.md#zipzi-values-commandmotioncurve), [CommandCreateExpression](values-commands.md#zipzi-values-commandcreateexpression), [CommandPutExpression](values-commands.md#zipzi-values-commandputexpression), [CommandExpression](values-commands.md#zipzi-values-commandexpression), [CommandPutPose](values-commands.md#zipzi-values-commandputpose), [CommandPose](values-commands.md#zipzi-values-commandpose), [CommandPutPhysics](values-commands.md#zipzi-values-commandputphysics), [CommandPhysics](values-commands.md#zipzi-values-commandphysics), [CommandPatchPhysics](values-commands.md#zipzi-values-commandpatchphysics), [CommandAttachment](values-commands.md#zipzi-values-commandattachment), [CommandEditorState](values-commands.md#zipzi-values-commandeditorstate), [CommandDocument](values-commands.md#zipzi-values-commanddocument), [CommandProperty](values-commands.md#zipzi-values-commandproperty), [CommandRig](values-commands.md#zipzi-values-commandrig), [CommandReorderSiblings](values-commands.md#zipzi-values-commandreordersiblings), [CommandReparentBone](values-commands.md#zipzi-values-commandreparentbone), [CommandDuplicateBoneSubtree](values-commands.md#zipzi-values-commandduplicatebonesubtree), [CommandMoveBoneSubtree](values-commands.md#zipzi-values-commandmovebonesubtree), [CommandDissolveBone](values-commands.md#zipzi-values-commanddissolvebone)
 
 <a id="zipzi-values-commandrename"></a>
 
@@ -186,11 +188,11 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandCreateBone(Command)
 ```
 
-Add a bone to the Part's skeleton, creating it for the first root.
+Add a bone to the model skeleton.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `part_id` | `scene.PartId` | Required | Part that owns the new bone and its parent, if any. |
+| `part_id` | `scene.PartId` | Required | Part that owns the new bone. Its parent may belong to another Part. |
 | `bone` | `rig.Bone` | Required | New bone ID, hierarchy and setup pose. |
 
 Related: [zipzi.values.Bone](values-rig.md#zipzi-values-bone), [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
@@ -272,13 +274,31 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandPutMesh(Command)
 ```
 
-PutMesh variant of Command.
+Replace mesh properties while preserving imported frame data.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `meshes.Mesh` | Required |  |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.Mesh](values-meshes.md#zipzi-values-mesh)
+
+<a id="zipzi-values-commandpatchmesh"></a>
+
+## zipzi.values.CommandPatchMesh
+
+```python
+class CommandPatchMesh(Command)
+```
+
+Partially update a mesh's scalar and metadata fields (such as enabled, draw_order,
+part_id, appearance or masks) without querying or rewriting its geometry or skinning.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `patch` | `meshes.MeshPatch` | Required |  |
+
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshPatch](values-meshes.md#zipzi-values-meshpatch)
 
 <a id="zipzi-values-commandsetmeshskinning"></a>
 
@@ -288,13 +308,14 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandSetMeshSkinning(Command)
 ```
 
-Set per-vertex weights on a model-space mesh or remove an existing binding.
-A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
+A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
 A mesh in a slot keeps its membership and skin mappings.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required | Stable mesh ID. |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `binding` | `meshes.MeshSkinning \| None` | `null` (`None`) | Complete per-vertex binding. Omit to remove the mesh’s skinning. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning)
@@ -406,11 +427,12 @@ Related: [zipzi.values.BonePoseTarget](values-motion.md#zipzi-values-boneposetar
 class CommandEditMeshBinding(Command)
 ```
 
-Bind, automatically weight or update bind points at a parameter-defined pose.
+Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `edit` | `bindings.MeshBindingEdit` | Required |  |
 | `parameter_values` | `Mapping[str, float]` | `{}` |  |
 
@@ -424,12 +446,13 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandAdjustMeshWeights(Command)
 ```
 
-Absolute per-vertex weights for one bone. First use of a bone prepares
+Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
 zero-weight bind points in the setup pose on the rest of the mesh.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
+| `warp_grid` | `tuple[int, ...] \| None` | `null` (`None`) | Expected [rows, columns] for Warp point writes. Omit for Mesh targets. |
 | `bone` | `str` | Required |  |
 | `updates` | `tuple[tuple[int, float], ...]` | Required |  |
 
@@ -586,38 +609,22 @@ CreateBinding variant of Command.
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshBindingCreateSpec](values-bindings.md#zipzi-values-meshbindingcreatespec)
 
-<a id="zipzi-values-commandputbinding"></a>
+<a id="zipzi-values-commandmeshcell"></a>
 
-## zipzi.values.CommandPutBinding
-
-```python
-class CommandPutBinding(Command)
-```
-
-PutBinding variant of Command.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `bindings.MeshBinding` | Required |  |
-
-Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshBinding](values-bindings.md#zipzi-values-meshbinding)
-
-<a id="zipzi-values-commandmeshkeyform"></a>
-
-## zipzi.values.CommandMeshKeyform
+## zipzi.values.CommandMeshCell
 
 ```python
-class CommandMeshKeyform(Command)
+class CommandMeshCell(Command)
 ```
 
-MeshKeyform variant of Command.
+MeshCell variant of Command.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `binding` | `str` | Required |  |
-| `value` | `bindings.MeshKeyformSpec` | Required |  |
+| `value` | `bindings.MeshCellEdit` | Required |  |
 
-Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshKeyformSpec](values-bindings.md#zipzi-values-meshkeyformspec)
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshCellEdit](values-bindings.md#zipzi-values-meshcelledit)
 
 <a id="zipzi-values-commandcreatescenebinding"></a>
 
@@ -1017,6 +1024,40 @@ Motion variant of Command.
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MotionEdit](values-motion.md#zipzi-values-motionedit)
 
+<a id="zipzi-values-commandfunction"></a>
+
+## zipzi.values.CommandFunction
+
+```python
+class CommandFunction(Command)
+```
+
+Apply dependent function and call edits atomically, in declared units.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `edits` | `tuple[common.FunctionEdit, ...]` | Required | Ordered changes to the same candidate, validated as one graph. |
+
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-commandmotiontracks"></a>
+
+## zipzi.values.CommandMotionTracks
+
+```python
+class CommandMotionTracks(Command)
+```
+
+Edit direct tracks atomically. Deleting a track removes only its application.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+| `changes` | `tuple[motion.TrackChange, ...]` | Required |  |
+| `sharing` | `motion.TrackSharing` | Required |  |
+
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.TrackChange](values-motion.md#zipzi-values-trackchange), [zipzi.values.TrackSharing](values-motion.md#zipzi-values-tracksharing)
+
 <a id="zipzi-values-commandmotioncurve"></a>
 
 ## zipzi.values.CommandMotionCurve
@@ -1269,12 +1310,12 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandReparentBone(Command)
 ```
 
-Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+Change a bone's parent while preserving its Part and its bind and setup world transforms.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Bone whose parent changes. |
-| `parent` | `str \| None` | `null` (`None`) | New parent bone ID in the same Part. Omit to make the bone a root. |
+| `parent` | `str \| None` | `null` (`None`) | New parent bone ID in any Part. Omit to make the bone a root. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command)
 
@@ -1302,13 +1343,13 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command)
 class CommandMoveBoneSubtree(Command)
 ```
 
-Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Root of the chain to move. |
 | `part_id` | `scene.PartId` | Required | Destination Part. |
-| `parent` | `str \| None` | `null` (`None`) | New parent in the destination Part. Omit to make the chain a root. |
+| `parent` | `str \| None` | `null` (`None`) | New parent in any Part. Omit to make the chain a root. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
 

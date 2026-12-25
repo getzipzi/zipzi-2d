@@ -69,6 +69,12 @@ pub const GROUP_ID: PropertySpec = PropertySpec::new(
 )
 .allow_empty();
 
+pub const MIX_MODE: PropertySpec = PropertySpec::new(
+    ObjectKind::Parameter,
+    "mix_mode",
+    "mix_mode",
+    PropertyType::Text,
+);
 pub const FIELDS: &[PropertySpec] = &[
     NAME,
     RUNTIME_ID,
@@ -78,6 +84,7 @@ pub const FIELDS: &[PropertySpec] = &[
     DECIMAL_PLACES,
     REPEAT,
     KIND,
+    MIX_MODE,
     GROUP_ID,
 ];
 

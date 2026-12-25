@@ -1,10 +1,7 @@
 //! Parameter and hierarchy presentation derived from the current document.
 use super::*;
 use crate::HierarchyKind;
-use zipzi_core::{
-    document::ReferenceEntryAllocation,
-    state::{ContentId, DocumentState},
-};
+use zipzi_core::{document::ReferenceEntryAllocation, state::ContentId};
 
 #[cfg(test)]
 mod tests {
@@ -15,21 +12,21 @@ mod tests {
     #[test]
     fn parameter_visuals_keep_shared_base_across_preview_and_selection() -> Result<()> {
         let mut doc = Document::new_blank()?;
-        let id = doc.create_parameter(crate::NewParameter {
+        let id = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "Drive".into(),
             ..Default::default()
         })?;
         let base = doc.parameter_visuals();
         doc.set_preview_parameter(&id, 0.5)?;
         assert!(Arc::ptr_eq(&base, &doc.parameter_visuals()));
-        let targets = ["selected target".to_owned()];
+        let targets = [ObjectRef::new(ObjectKind::Mesh, "selected target")];
         let selection = doc.parameter_visuals_for_targets(&targets);
         assert!(Arc::ptr_eq(
             &selection,
             &doc.parameter_visuals_for_targets(&targets)
         ));
         assert!(Arc::ptr_eq(&base, &doc.parameter_visuals()));
-        doc.create_parameter(crate::NewParameter {
+        doc.create_parameter(crate::ParameterDraft {
             runtime_id: "Second".into(),
             ..Default::default()
         })?;
@@ -41,11 +38,11 @@ mod tests {
     #[test]
     fn parameter_links_refresh_reference_rows_and_keep_unrelated_index_slots() -> Result<()> {
         let mut doc = Document::new_blank()?;
-        let a = doc.create_parameter(crate::NewParameter {
+        let a = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "ParamX".into(),
             ..Default::default()
         })?;
-        let b = doc.create_parameter(crate::NewParameter {
+        let b = doc.create_parameter(crate::ParameterDraft {
             runtime_id: "ParamY".into(),
             ..Default::default()
         })?;
@@ -100,7 +97,52 @@ mod tests {
     }
 }
 
+fn object_node(
+    model: &zipzi_core::state::DocumentState,
+    object: &crate::ObjectRef,
+    name: String,
+    region: bool,
+) -> Option<TreeNode> {
+    use crate::ObjectKind as K;
+    let kind = match object.kind {
+        K::Part => TreeNodeKind::Part,
+        K::Bone | K::Slot | K::Placeholder | K::ControlShape => TreeNodeKind::Skeletal(object.kind),
+        K::Mesh => TreeNodeKind::Mesh,
+        K::Deformer => match model.transform(&object.id).map(|t| t.kind()) {
+            Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
+            _ => TreeNodeKind::WarpDeformer,
+        },
+        _ => return None,
+    };
+    let mut node = TreeNode::new(object.id.clone(), name, kind);
+    node.region = region;
+    node.offscreen = kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
+    Some(node)
+}
+
+fn is_region(member: &zipzi_core::skeleton::SlotMember) -> bool {
+    matches!(
+        member,
+        zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
+    )
+}
+
 impl Document {
+    /// Resolve a single visible object's icon without building its hierarchy.
+    pub fn tree_icon_node(&self, object: &crate::ObjectRef) -> Option<TreeNode> {
+        let model = self.model();
+        let region = object.kind == crate::ObjectKind::Mesh
+            && model
+                .slot_member(&object.id)
+                .is_some_and(|(_, m)| is_region(m));
+        let mut node = object_node(&model, object, String::new(), region)?;
+        (node.display_color, node.display_opacity) = node.display_color_and_opacity(&model);
+        if object.kind == crate::ObjectKind::Bone {
+            node.bone_icon = node.bone_icon_in(&model).map(str::to_owned);
+        }
+        Some(node)
+    }
+
     pub fn parameters(&self) -> Vec<ParameterValue> {
         let model = self.model();
         let groups: HashMap<_, _> = model
@@ -132,13 +174,7 @@ impl Document {
                     minimum: parameter.minimum,
                     maximum: parameter.maximum,
                     default_value: parameter.default_value,
-                    value: self
-                        .session
-                        .preview_values()
-                        .get(id)
-                        .copied()
-                        .unwrap_or(parameter.default_value)
-                        .clamp(parameter.minimum, parameter.maximum),
+                    value: self.parameter_edit_input(parameter),
                     decimal_places: parameter.decimal_places.clamp(0, 9) as usize,
                 })
             })
@@ -297,178 +333,6 @@ impl Document {
         Ok(self.authoring_result(receipt))
     }
 
-    pub fn parameter_visuals(&self) -> Arc<HashMap<String, ParameterVisual>> {
-        self.parameter_visuals_for_selection(
-            &self
-                .context
-                .selections
-                .iter()
-                .map(|target| target.id.as_str())
-                .collect::<Vec<_>>(),
-            self.context.active_binding.as_ref(),
-        )
-    }
-
-    /// Aggregate keys for an explicit selection without losing target coverage.
-    pub fn parameter_visuals_for_targets(
-        &self,
-        selected_targets: &[String],
-    ) -> Arc<HashMap<String, ParameterVisual>> {
-        let targets = selected_targets
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        self.parameter_visuals_for_selection(&targets, None)
-    }
-
-    fn parameter_visuals_for_selection(
-        &self,
-        targets: &[&str],
-        active_binding: Option<&crate::ObjectRef>,
-    ) -> Arc<HashMap<String, ParameterVisual>> {
-        let view = self.view();
-        let model = view.model();
-        let mut cache = self.projections.parameter_visuals.lock().unwrap();
-        if cache.content != Some(model.content_id()) {
-            cache.content = Some(model.content_id());
-            cache.base = Arc::new(build_parameter_visuals(model));
-            cache.selected = None;
-        }
-        if targets.is_empty() && active_binding.is_none() {
-            return cache.base.clone();
-        }
-        if let Some(selection) = &cache.selected
-            && selection
-                .targets
-                .iter()
-                .map(String::as_str)
-                .eq(targets.iter().copied())
-            && selection.active_binding.as_ref() == active_binding
-        {
-            return selection.visuals.clone();
-        }
-        let selected_targets: std::collections::HashSet<_> = targets.iter().copied().collect();
-        let mut visuals = cache.base.as_ref().clone();
-        for visual in visuals.values_mut() {
-            for key in &mut visual.keys {
-                let count = key
-                    .targets
-                    .iter()
-                    .filter(|id| selected_targets.contains(id.as_str()))
-                    .count();
-                key.selected = count > 0;
-                key.partial = count > 0 && count < selected_targets.len();
-            }
-        }
-        let index = active_binding.map(|_| view.object_index());
-        if let Some(b) = active_binding.and_then(|r| index.as_ref()?.binding(r)) {
-            for axis in &b.axes {
-                if let Some(v) = visuals.get_mut(&axis.parameter_id) {
-                    v.keys = axis
-                        .keys
-                        .iter()
-                        .map(|&value| ParameterKey {
-                            value,
-                            selected: true,
-                            partial: false,
-                            targets: vec![b.target.id.clone()],
-                            base: false,
-                        })
-                        .collect();
-                }
-            }
-        }
-        let visuals = Arc::new(visuals);
-        cache.selected = Some(SelectedParameterVisuals {
-            targets: targets.iter().map(|&target| target.to_owned()).collect(),
-            active_binding: active_binding.cloned(),
-            visuals: visuals.clone(),
-        });
-        visuals
-    }
-
-    pub fn parameter_keyform_availability(
-        &self,
-        parameter_id: &str,
-        current: f32,
-    ) -> ParameterKeyformAvailability {
-        use crate::ObjectKind::{Bone, Deformer, Mesh, MeshBinding, Part, SceneBinding};
-        use ParameterKeyformAvailability::*;
-        let view = self.view();
-        let model = view.model();
-        let Some(parameter) = model.parameter(parameter_id) else {
-            return SelectParameter;
-        };
-        if parameter.kind != ParameterKind::Normal {
-            return NormalOnly;
-        }
-        let targets = self
-            .context
-            .selections
-            .iter()
-            .filter(|target| matches!(target.kind, Mesh | Deformer | Part | Bone))
-            .collect::<Vec<_>>();
-        if targets.is_empty() {
-            return SelectTarget;
-        }
-
-        let content = model.content_id();
-        let mut coverage = self.projections.parameter_keyforms.lock().unwrap();
-        if coverage.content != Some(content)
-            || coverage.parameter != parameter_id
-            || !coverage.targets.iter().eq(targets.iter().copied())
-        {
-            let index = view.object_index();
-            let endpoints = [parameter.minimum, parameter.maximum];
-            let midpoint = endpoints[0] + (endpoints[1] - endpoints[0]) / 2.;
-            let axes: Vec<_> = targets
-                .iter()
-                .map(|&target| {
-                    index
-                        .bindings
-                        .iter()
-                        .find(|binding| {
-                            !binding.blend
-                                && matches!(binding.reference.kind, MeshBinding | SceneBinding)
-                                && &binding.target == target
-                        })
-                        .and_then(|binding| {
-                            binding
-                                .axes
-                                .iter()
-                                .find(|axis| axis.parameter_id == parameter_id)
-                        })
-                        .map(|axis| axis.keys.clone())
-                })
-                .collect();
-            *coverage = KeyformCoverage {
-                content: Some(content),
-                parameter: parameter_id.to_owned(),
-                targets: targets.into_iter().cloned().collect(),
-                endpoints_present: axes.iter().all(|axis| {
-                    axis.as_ref()
-                        .is_some_and(|keys| endpoints.iter().all(|key| keys.contains(key)))
-                }),
-                midpoints_present: axes
-                    .iter()
-                    .all(|axis| axis.as_ref().is_some_and(|keys| keys.contains(&midpoint))),
-                axes,
-            };
-        }
-        let covered = coverage
-            .axes
-            .iter()
-            .filter(|axis| axis.as_ref().is_some_and(|keys| keys.contains(&current)))
-            .count();
-        Actions {
-            add_current: covered != coverage.axes.len(),
-            delete_current: covered != 0,
-            add_endpoints: !coverage.endpoints_present,
-            add_three: !(coverage.endpoints_present && coverage.midpoints_present),
-            delete_all: coverage.axes.iter().any(Option::is_some),
-        }
-    }
-
     pub fn part_tree(&self) -> Vec<TreeNode> {
         self.structure_tree(HierarchyKind::Part)
     }
@@ -484,120 +348,8 @@ impl Document {
     }
 }
 
-pub enum ParameterKeyformAvailability {
-    SelectParameter,
-    NormalOnly,
-    SelectTarget,
-    Actions {
-        add_current: bool,
-        delete_current: bool,
-        add_endpoints: bool,
-        add_three: bool,
-        delete_all: bool,
-    },
-}
-
-#[derive(Default)]
-pub(super) struct KeyformCoverage {
-    content: Option<ContentId>,
-    parameter: String,
-    targets: Vec<crate::ObjectRef>,
-    axes: Vec<Option<Vec<f32>>>,
-    endpoints_present: bool,
-    midpoints_present: bool,
-}
-
-#[derive(Default)]
-pub(super) struct ParameterVisualCache {
-    content: Option<ContentId>,
-    base: Arc<HashMap<String, ParameterVisual>>,
-    selected: Option<SelectedParameterVisuals>,
-}
-
-struct SelectedParameterVisuals {
-    targets: Vec<String>,
-    active_binding: Option<crate::ObjectRef>,
-    visuals: Arc<HashMap<String, ParameterVisual>>,
-}
-
-fn build_parameter_visuals(model: &DocumentState) -> HashMap<String, ParameterVisual> {
-    let mut visuals: HashMap<_, _> = model
-        .parameter_order()
-        .iter()
-        .filter_map(|id| {
-            let p = model.parameter(id)?;
-            Some((
-                id.clone(),
-                ParameterVisual {
-                    kind: p.kind,
-                    repeat: p.repeat,
-                    keys: Vec::new(),
-                },
-            ))
-        })
-        .collect();
-    let mut add_axis = |parameter_id: &str, values: &[f32], target: &str, base: Option<f32>| {
-        if let Some(visual) = visuals.get_mut(parameter_id) {
-            for &value in values {
-                if let Some(key) = visual.keys.iter_mut().find(|key| key.value == value) {
-                    if !key.targets.iter().any(|id| id == target) {
-                        key.targets.push(target.to_owned());
-                    }
-                    key.base |= base == Some(value);
-                } else {
-                    visual.keys.push(ParameterKey {
-                        value,
-                        selected: false,
-                        partial: false,
-                        targets: vec![target.to_owned()],
-                        base: base == Some(value),
-                    });
-                }
-            }
-        }
-    };
-    for id in model.binding_order() {
-        if let Some(binding) = model.binding(id) {
-            for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, &binding.mesh_id, None);
-            }
-        }
-    }
-    for id in model.scene_binding_order() {
-        if let Some(binding) = model.scene_binding(id) {
-            for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, binding.target_id(), None);
-            }
-        }
-    }
-    for id in model.glue_order() {
-        if let Some(binding) = model.glue(id).and_then(|glue| glue.binding.as_ref()) {
-            for axis in &binding.axes {
-                add_axis(&axis.parameter_id, &axis.keys, id, None);
-            }
-        }
-    }
-    // A key table alone is not an object binding (it can exist unused).
-    for id in model.blend_binding_order() {
-        if let Some(binding) = model.blend_binding(id) {
-            if let Some(table) = model.blend_key_table(&binding.key_table_id) {
-                add_axis(
-                    &table.parameter_id,
-                    &table.keys,
-                    &binding.target_id,
-                    table.keys.get(table.base_key_idx).copied(),
-                );
-            }
-        }
-    }
-    for visual in visuals.values_mut() {
-        for key in &mut visual.keys {
-            key.targets.sort();
-        }
-        visual.keys.sort_by(|a, b| a.value.total_cmp(&b.value));
-    }
-    visuals
-}
+mod parameters;
+pub(super) use parameters::ParameterVisualCache;
 
 impl view::DocumentProjections {
     pub(super) fn retain_hierarchy_trees(
@@ -688,37 +440,27 @@ impl DocumentView {
             if layout.rank(&x.reference.id).is_none() {
                 continue;
             }
-            let kind = match x.reference.kind {
-                K::Part if hierarchy == HierarchyKind::Part => TreeNodeKind::Part,
-                K::Bone => TreeNodeKind::Skeletal(K::Bone),
-                kind @ (K::Slot | K::Placeholder | K::ControlShape)
-                    if hierarchy == HierarchyKind::Bone =>
-                {
-                    TreeNodeKind::Skeletal(kind)
+            match x.reference.kind {
+                K::Part if hierarchy != HierarchyKind::Part => continue,
+                K::Slot | K::Placeholder | K::ControlShape if hierarchy != HierarchyKind::Bone => {
+                    continue;
                 }
-                K::Mesh => TreeNodeKind::Mesh,
-                K::Deformer if hierarchy != HierarchyKind::Bone => {
-                    match model.transform(&x.reference.id).map(|t| t.kind()) {
-                        Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
-                        _ => TreeNodeKind::WarpDeformer,
-                    }
-                }
-                _ => continue,
-            };
+                K::Deformer if hierarchy == HierarchyKind::Bone => continue,
+                _ => {}
+            }
             let mesh_member = mesh_slots.get(x.reference.id.as_str()).copied();
-            let mut node = TreeNode::new(x.reference.id.clone(), x.name.clone(), kind);
+            let Some(mut node) = object_node(
+                &model,
+                &x.reference,
+                x.name.clone(),
+                mesh_member.is_some_and(|(_, m)| is_region(m)),
+            ) else {
+                continue;
+            };
             node.slot_setup_active = mesh_member
                 .is_some_and(|(_, member)| active.contains(member.target_id()))
                 || (x.reference.kind == K::ControlShape
                     && active.contains(x.reference.id.as_str()));
-            node.region = mesh_member.is_some_and(|(_, m)| {
-                matches!(
-                    m,
-                    zipzi_core::skeleton::SlotMember::Mesh { region: true, .. }
-                )
-            });
-            node.offscreen =
-                kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
             node.diagnostic = x.diagnostic.clone();
             node.visible = x
                 .reference

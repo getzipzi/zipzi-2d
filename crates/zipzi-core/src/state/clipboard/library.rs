@@ -202,6 +202,10 @@ impl ObjectClipboard {
                     .map(|(from, to)| (from.to_owned(), to.to_owned())),
             );
             builder.create_motion(clip)?;
+            builder.write_function_mix(
+                PropertyHost::Motion(&map[id]),
+                source.function_mix(PropertyHost::Motion(id)),
+            );
         }
         if !clips.is_empty() {
             insert_batch(&mut order, &clips, map, previous, false);
@@ -323,13 +327,24 @@ impl ObjectClipboard {
             ..entry.clone()
         };
         for asset in self.source.content.expressions.ordered() {
+            for entry in &asset.entries {
+                if let Some((new, curve)) = map.get(&entry.id).and_then(|new| {
+                    self.source
+                        .expression_curve(&asset.id, &entry.id)
+                        .map(|curve| (new, curve))
+                }) {
+                    let mut copy = curve.clone();
+                    copy.initial.id.clone_from(new);
+                    builder.contribution_edits.insert(new.clone(), Some(copy));
+                }
+            }
             if let Some(id) = map.get(&asset.id) {
                 assets.push(asset.id.clone());
                 let mut next = ExpressionAsset {
                     id: id.clone(),
                     name: names.next("expressions", &asset.name),
                     entries: asset.entries.iter().map(copy).collect(),
-                    ..asset.clone()
+                    ..asset.view().as_ref().clone()
                 };
                 if let Some(scene) = next.source_scene_mut() {
                     renew_motion_ids(scene, id.clone(), scene.name.clone(), |_| false);
@@ -362,6 +377,7 @@ impl ObjectClipboard {
             );
             builder.replace_expression(asset)?;
         }
+        builder.copy_expression_links(Some(&self.source), map)?;
         Ok(())
     }
 }

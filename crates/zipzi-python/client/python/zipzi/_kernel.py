@@ -50,7 +50,11 @@ def _run_steps[T](steps: Generator[Callable[[], Any], Any, T]) -> T:
         except StopIteration as done:
             return cast(T, done.value)
 
-    return run(next(steps))
+    try:
+        first = next(steps)
+    except StopIteration as done:
+        return cast(T, done.value)
+    return run(first)
 
 
 @dataclass(frozen=True, repr=False)
@@ -191,21 +195,24 @@ class Runtime:
         settings: Mapping[str, object] | None = None,
         geometry: v.MeshGeometry | None = None,
     ) -> v.MeshGeometry:
-        """Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
+        """Generate Y-up positions from the bottom left and normalized Y-down UVs from the top left.
 
         Edges and full take one top-down alpha byte per pixel. Interior fills an
         existing contour supplied as geometry. The soft_alpha preset keeps faint
         artwork and closes small gaps. Explicit settings override preset defaults.
+        Set settings["spine_compatible"] to True to cover enclosed holes while
+        tracing and require a single boundary per island. Interior preserves
+        authored contours and rejects existing holes with this setting.
         Explicit edge_mode and fill_algorithm
         override their entries in settings. Use the PSD layer recipe in docs/guide.md
         to preview the result in its authored coordinates and publish a remesh.
         If a reply is lost, recover_call() resumes the operation and returns its geometry.
-        Requires the editor_mesh_generate host capability.
+        Requires the editor_mesh_generate_job host capability.
         """
         info = self._backend.connection_info
-        if info is not None and "editor_mesh_generate" not in info.get("capabilities", ()):
+        if info is not None and "editor_mesh_generate_job" not in info.get("capabilities", ()):
             raise SdkFailure(
-                "UNSUPPORTED_OPERATION", "This host does not advertise editor_mesh_generate"
+                "UNSUPPORTED_OPERATION", "This host does not advertise editor_mesh_generate_job"
             )
         if (
             not 0 < width <= 16384
@@ -239,11 +246,7 @@ class Runtime:
         )
         if preset is not None:
             value["preset"] = preset
-        if info is None or "editor_mesh_generate_job" in info.get("capabilities", ()):
-            return _run_steps(self._mesh_job_steps(value))
-        return self._call(
-            v.OperationEditorMeshGenerate(input=value), v.MeshGeometry.from_wire
-        )
+        return _run_steps(self._mesh_job_steps(value))
 
     def _mesh_job_steps(
         self, value: dict[str, Any]
@@ -352,6 +355,15 @@ class Session:
         return v.Version.from_wire(self.info()["version"])
 
     @property
+    def model(self) -> Model:
+        """Capture a read-only animation model for discovery, editing and sampling."""
+        return _run_steps(self._model_steps())
+
+    def _model_steps(self) -> Generator[Callable[[], Any], Any, Model]:
+        info = yield self.info
+        return Model(self, v.QuerySourcePublished(value=v.Version.from_wire(info["version"])))
+
+    @property
     def source(self) -> v.QuerySource:
         """Read the published query source; reuse it for dependent reads."""
         return v.QuerySourcePublished(value=self.version)
@@ -391,11 +403,50 @@ class Session:
             | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
+            | v.QueryMotionTrackData
             | v.QueryCollection
         ),
         *,
         source: v.QuerySource | None = None,
     ) -> Snapshot[r.Collection]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryFunctionCatalog
+            | v.QueryFunctionDefinition
+            | v.QueryFunctionInstances
+            | v.QueryFunctionInstance
+            | v.QueryFunctionLocations
+            | v.QueryFunctionCall
+            | v.QueryFunctionConnections
+            | v.QueryFunctionSourcePlan
+            | v.QueryFunctionSamples
+            | v.QueryFunctionControls
+            | v.QueryFunctionProperties
+            | v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryFunctionTableReaders
+            | v.QueryFunctionSources
+            | v.QueryParameterExportDiagnostics
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,
@@ -424,29 +475,6 @@ class Session:
         *,
         source: v.QuerySource | None = None,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: (
-            v.QueryMeshDeformSample
-            | v.QueryMotionRangeEvents
-            | v.QueryWarpGridMetrics
-            | v.QueryMotionIntervals
-            | v.QueryParameterInfluences
-            | v.QueryBoneReparentDependencies
-            | v.QueryAnimationDeletionImpact
-            | v.QueryObservationTextures
-        ),
-        *,
-        source: v.QuerySource | None = None,
-    ) -> Snapshot[Mapping[str, object]]: ...
-    @overload
-    def query(
-        self,
-        query: v.QueryParameterExportDiagnostics,
-        *,
-        source: v.QuerySource | None = None,
-    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,
@@ -483,15 +511,38 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Snapshot: ...
     # END GENERATED Session.query overloads
+    def _call_read[T](
+        self,
+        source: v.QuerySource | None,
+        build: Callable[[v.QuerySource], v.Operation],
+        project: Callable[[Any], T],
+    ) -> T:
+        if source is not None:
+            return self.runtime._call(build(source), project)
+
+        def steps() -> Generator[Callable[[], Any], Any, T]:
+            for attempt in range(2):
+                resolved = yield lambda: self.source
+                try:
+                    return (yield lambda: self.runtime._call(build(resolved), project))
+                except SdkFailure as error:
+                    if attempt == 0 and error.code == "STALE_SOURCE":
+                        continue
+                    raise
+            raise AssertionError("unreachable")
+
+        return _run_steps(steps())
+
     def query(self, query: v.Query, *, source: v.QuerySource | None = None) -> Snapshot:
         """Read a typed response without changing content or history.
 
         Object and collection queries support snapshot.records(values.Mesh) for typed
         payloads. Summary returns counts; capabilities returns permission reasons.
         Metadata returns document roots for read/modify/write using from_wire.
-        Pass the original source for dependent reads and subsequent pages."""
-        return self.runtime._call(
-            v.OperationQuery(source=source or self.source, input=query), Snapshot.read
+        Pass the original source for dependent reads and subsequent pages. When source
+        is omitted, a transient STALE_SOURCE from a concurrent publication retries once."""
+        return self._call_read(
+            source, lambda src: v.OperationQuery(source=src, input=query), Snapshot.read
         )
 
     def undo(self, *, expected: v.Version | None = None) -> WireMap:
@@ -504,6 +555,18 @@ class Session:
         """Restore next history content; each publication advances the revision."""
         return self.runtime._call(
             v.OperationRedo(expected=expected or self.version), _freeze
+        )
+
+    def save_upgrade_copy(self, path: Path) -> Job[r.SaveReceipt]:
+        """Save a current-format project at a new absolute host path and switch to the copy.
+
+        The original file and undo history remain intact. An existing target is rejected.
+        """
+        if not path.is_absolute():
+            raise ValueError("Project path must be absolute on the host")
+        return self.runtime._call(
+            v.OperationSaveUpgradeCopy(expected=self.version, path=str(path)),
+            lambda job: Job[r.SaveReceipt](self.runtime, job, _freeze),
         )
 
     def save(
@@ -554,7 +617,7 @@ class Session:
     def import_project(
         self, path: Path, format: v.ImportFormat, *, expected: v.Version | None = None
     ) -> Job[WireMap]:
-        """Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
+        """Import PSD, Model3 or Spine from an absolute host path as an owned Job.
 
         Replaces content and resets history. The result includes resource diagnostics."""
         if not path.is_absolute():
@@ -573,8 +636,9 @@ class Session:
 
         Wait, then read job.blob() in chunks. The result includes the captured source.
         Sampling does not publish or change history. See docs/recipes.py."""
-        return self.runtime._call(
-            v.OperationSample(source=source or self.source, input=input),
+        return self._call_read(
+            source,
+            lambda src: v.OperationSample(source=src, input=input),
             lambda id: Job(self.runtime, id, _freeze),
         )
 
@@ -588,11 +652,14 @@ class Session:
         """Render frozen input into a Job blob; requires gpu_observation capability.
 
         Each packet is a 4-byte big-endian JSON-header length, header, then png_bytes
-        PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
+        PNG bytes. The PNG stores premultiplied RGBA (header alpha_mode).
+        Decode with zipzi.docs.recipes.observation_packets and use
+        zipzi.inspection.straight_rgba(packet) before compositing or writing PSD layers.
         For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
         the decoded (header, png) pair for zipzi.inspection.pick_bones."""
-        return self.runtime._call(
-            v.OperationObserve(source=source or self.source, input=input, view=view),
+        return self._call_read(
+            source,
+            lambda src: v.OperationObserve(source=src, input=input, view=view),
             lambda id: Job(self.runtime, id, _freeze),
         )
 
@@ -605,9 +672,10 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Job[v.RenderPlan]:
         """Inspect a frozen render with render_plan_v1, including blocking and advisory issues."""
-        return self.runtime._call(
-            v.OperationPlanRender(
-                source=source or self.source, scene=scene, render=render, output=output
+        return self._call_read(
+            source,
+            lambda src: v.OperationPlanRender(
+                source=src, scene=scene, render=render, output=output
             ),
             lambda id: Job(self.runtime, id, lambda result: v.RenderPlan.from_wire(result["plan"])),
         )
@@ -636,9 +704,10 @@ class Session:
         source: v.QuerySource | None = None,
     ) -> Job[WireMap]:
         """Use render_preview_v1 to render one frame as a PNG Job blob at fitted or original scale."""
-        return self.runtime._call(
-            v.OperationPreviewRender(
-                source=source or self.source, scene=scene, render=render,
+        return self._call_read(
+            source,
+            lambda src: v.OperationPreviewRender(
+                source=src, scene=scene, render=render,
                 output=output, frame=frame, view=view,
             ),
             lambda id: Job(self.runtime, id, _freeze),
@@ -678,19 +747,30 @@ class Session:
             lambda id: Job(self.runtime, id, lambda result: v.RenderReceipt.from_wire(result["receipt"])),
         )
 
+    def _check_spine_baking(self, format: v.ExportFormat, bake: bool) -> None:
+        if not bake:
+            return
+        if format != v.ExportFormat.SPINE:
+            raise ValueError("Baking is only available for Spine export")
+        info = self.runtime._backend.connection_info
+        if info is not None and "spine_export_baking_v1" not in info.get("capabilities", ()):
+            raise SdkFailure("UNSUPPORTED_OPERATION", "This host does not advertise spine_export_baking_v1")
+
     def preflight_export(
-        self, format: v.ExportFormat, *, source: v.QuerySource | None = None,
+        self, format: v.ExportFormat, *, source: v.QuerySource | None = None, bake: bool = False,
     ) -> Job[v.ExportPreflightReport]:
         """Check a frozen published or Draft source for editable Spine export.
 
         wait() returns all staged diagnostics, including blockers. No destination or
         GPU is required. The full report is also available via job.blob().
+        Pass the same source and bake flag to export. The default is strict.
         """
+        self._check_spine_baking(format, bake)
         info = self.runtime._backend.connection_info
         if info is not None and "spine_export_preflight_v1" not in info.get("capabilities", ()):
             raise SdkFailure("UNSUPPORTED_OPERATION", "This host does not advertise spine_export_preflight_v1")
         return self.runtime._call(
-            v.OperationPreflightExport(source=source or self.source, format=format),
+            v.OperationPreflightExport(source=source or self.source, format=format, bake=bake),
             lambda id: _PreflightJob(self.runtime, id, _identity),
         )
 
@@ -699,13 +779,16 @@ class Session:
         path: Path,
         format: v.ExportFormat,
         *,
-        allow_loss: bool = False,
         source: v.QuerySource | None = None,
+        bake: bool = False,
     ) -> Job[WireMap]:
         """Export captured content to an absolute host path as an owned Job.
 
-        Check the receipt for publication, durability and format-loss notices.
-        allow_loss explicitly permits lossy conversions."""
+        Spine uses strict export by default. Set bake=True to sample continuous
+        curves and unsupported rigs. Final-pose baking can flatten the hierarchy
+        and retain only the default skin. The native document stays unchanged.
+        Check the receipt for publication, durability and format-loss notices."""
+        self._check_spine_baking(format, bake)
         if not path.is_absolute():
             raise ValueError("Export path must be absolute on the host")
         return self.runtime._call(
@@ -713,7 +796,7 @@ class Session:
                 source=source or self.source,
                 path=str(path),
                 format=format,
-                allow_loss=allow_loss,
+                bake=bake,
             ),
             lambda id: Job(self.runtime, id, _freeze),
         )
@@ -780,6 +863,12 @@ class Draft:
     def state(self) -> Literal["ready", "working", "ended"]:
         """Local lifecycle: ready, working during apply_async, or ended after publication/failure."""
         return self._state
+
+    @property
+    def model(self) -> Model:
+        """Capture a read-only animation model for discovery, editing and sampling."""
+        self._ready()
+        return Model(self.session, v.QuerySourceDraft(value=self.source))
 
     @property
     def source(self) -> v.DraftSource:
@@ -887,9 +976,44 @@ class Draft:
             | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
+            | v.QueryMotionTrackData
             | v.QueryCollection
         ),
     ) -> Snapshot[r.Collection]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryFunctionCatalog
+            | v.QueryFunctionDefinition
+            | v.QueryFunctionInstances
+            | v.QueryFunctionInstance
+            | v.QueryFunctionLocations
+            | v.QueryFunctionCall
+            | v.QueryFunctionConnections
+            | v.QueryFunctionSourcePlan
+            | v.QueryFunctionSamples
+            | v.QueryFunctionControls
+            | v.QueryFunctionProperties
+            | v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryFunctionTableReaders
+            | v.QueryFunctionSources
+            | v.QueryParameterExportDiagnostics
+        ),
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,
@@ -910,25 +1034,6 @@ class Draft:
         self,
         query: v.QueryBlendEditTarget,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: (
-            v.QueryMeshDeformSample
-            | v.QueryMotionRangeEvents
-            | v.QueryWarpGridMetrics
-            | v.QueryMotionIntervals
-            | v.QueryParameterInfluences
-            | v.QueryBoneReparentDependencies
-            | v.QueryAnimationDeletionImpact
-            | v.QueryObservationTextures
-        ),
-    ) -> Snapshot[Mapping[str, object]]: ...
-    @overload
-    def query(
-        self,
-        query: v.QueryParameterExportDiagnostics,
-    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,
@@ -1108,7 +1213,7 @@ class Job[T]:
             yield self.cancel
             try:
                 while not self._resolved:
-                    yield partial(Job.wait, self)
+                    yield partial(Job[T].wait, self)
             except SdkFailure:
                 if not self._resolved:
                     raise
@@ -1191,8 +1296,37 @@ class Blob:
         """Verify the complete upload and make it immutable; return its length."""
         return int(self.runtime._call(v.OperationSealBlob(blob=self.id)))
 
-    def read(self, offset: int, length: int) -> bytes:
-        """Read length bytes from offset; request chunks of at most 1 MiB."""
+    def __len__(self) -> int:
+        return self.length
+
+    def read(self, offset: int = 0, length: int | None = None) -> bytes:
+        """Read up to length bytes from offset, or all remaining bytes if omitted.
+
+        Reads stop at EOF. Larger reads use recoverable chunks of at most 1 MiB.
+        """
+        if type(offset) is not int or (length is not None and type(length) is not int):
+            raise TypeError("Expected integer offset and length")
+        if offset < 0 or (length is not None and length < 0):
+            raise ValueError("Expected nonnegative offset and length")
+        remaining = max(0, self.length - offset)
+        size = remaining if length is None else min(length, remaining)
+        if size <= _BLOB_CHUNK_BYTES:
+            return self._read_chunk(min(offset, self.length), size)
+
+        def steps() -> Generator[Callable[[], Any], Any, bytes]:
+            payload = bytearray()
+            while len(payload) < size:
+                start = offset + len(payload)
+                count = min(_BLOB_CHUNK_BYTES, size - len(payload))
+                chunk = yield partial(self._read_chunk, start, count)
+                if not chunk:
+                    raise ValueError("Unexpected end of Blob")
+                payload.extend(chunk)
+            return bytes(payload)
+
+        return _run_steps(steps())
+
+    def _read_chunk(self, offset: int, length: int) -> bytes:
         return self.runtime._binary(
             v.OperationReadBlobBinary(blob=self.id, offset=offset, length=length),
             b"",
@@ -1219,3 +1353,6 @@ class Blob:
     ) -> None:
         if not isinstance(error, OutcomeUnknown):
             self.close()
+
+
+from .animation import Model

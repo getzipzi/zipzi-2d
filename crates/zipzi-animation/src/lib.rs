@@ -1,40 +1,45 @@
 //! CPU animation state. The authoring document is copied once; advancing a
 //! preview never edits it or the owning SDK session.
 
-mod range_events;
-pub use range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
+pub use zipzi_eval::range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
 mod mesh_deform_sample;
 pub use mesh_deform_sample::{
     sample_mesh_deform, MeshDeformPose, MeshDeformSample, MeshDeformSpace,
 };
 mod eye_blink;
 mod motion;
-mod motion_authoring;
 pub mod skeletal;
 pub use motion::{canonical_motion_seek_time, represented_timeline_frame};
-pub use motion_authoring::{
+pub use zipzi_core::curve::{
     compile_motion_auto_smooth, motion_easing_controls, motion_frame_step_boundary,
     motion_frame_step_time, MotionCurveError,
 };
+pub mod playback;
 mod replay;
 mod seek_cache;
-pub use motion::{
+pub use seek_cache::SeekCacheStats;
+pub use zipzi_core::curve::{
     motion_bezier_parameter, motion_bezier_time_is_monotonic, sample_motion_curve,
     sample_motion_curve_base, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
-pub use seek_cache::SeekCacheStats;
 pub mod diagnostics;
+mod function_trace;
+pub use function_trace::{ConstraintDecision, Contribution, FunctionTrace, Participation};
 mod motion_preview;
 mod motion_runtime;
 mod motion_tracks;
 mod parameter_values;
 mod physics;
-pub use physics::{PhysicsOutputSnapshot, PhysicsPreview, PhysicsRigSnapshot};
+pub use physics::{
+    CallState, PhysicsOutputSnapshot, PhysicsPreview, PhysicsRigSnapshot, StateAddress,
+};
 mod pose;
 pub use motion_preview::{
     MotionEventFired, MotionOperation, MotionOperationKind, MotionPlaybackPosition, MotionPreview,
-    MotionSnapshot, PreviewGeometryTimings,
+    MotionSnapshot, PlaybackInspector, PreviewGeometryTimings,
 };
+mod clip_selection;
+pub use clip_selection::ClipFilter;
 mod motion_editing_preview;
 pub use motion_editing_preview::MotionEditingPreview;
 

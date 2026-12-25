@@ -1,23 +1,11 @@
 # zipzi-moc3
 
-MOC3 binary format support for encoding, decoding, inspection, and model import.
+Encodes, decodes, inspects and imports Cubism MOC3 models. Low-level decoding preserves source texture slots and UVs. [Project import](../zipzi-project/README.md#import-artwork) extracts independent artwork.
 
-Raw decoders/importers return frozen DocumentState values and preserve runtime
-texture slots and UVs. ProjectImporter captures image resources and additionally unpack those pages into independent Mesh images; see
-[project import artwork](../zipzi-project/README.md#import-artwork).
+Model3 sidecars preserve Zipzi cursor mappings in `ZipziCursorPreview`. An empty value preserves an explicitly cleared mapping.
 
-The MOC3 binary has no cursor tracking settings. Model packages preserve custom
-Zipzi mappings in the `ZipziCursorPreview` field of the companion `model3.json`,
-keyed by parameter runtime ID. An empty object preserves an explicitly cleared
-mapping. Zipzi restores the field on model3 import. Standard Cubism runtimes
-need application-side cursor handling.
+Import applies pixels-per-unit conversion to model-space geometry and retains Rotation-local lengths and Warp-local UVs. `Transform.rotation_scale_unit` preserves scale conversion for BlendShape clamp limits. Export reverses the conversions.
 
-Import converts model-space lengths by pixels-per-unit (PPU), retains
-Rotation-local lengths, and leaves Warp-local UVs dimensionless. The runtime
-unit bake is undone in the first Rotation scale on each branch, including below Warps;
-deeper Rotation scales remain relative. Ordinary and BlendShape keyforms use
-the same conversion. `Transform.rotation_scale_unit` retains the scale-channel
-conversion so native BlendShape clamp limits remain equivalent after
-normalization. Native projects preserve this value. Export inverts both scale
-channels and the accumulated coordinate-unit conversions, including mixed
-imported/authored hierarchies and changed export PPU.
+```sh
+cargo test --locked -p zipzi-moc3
+```

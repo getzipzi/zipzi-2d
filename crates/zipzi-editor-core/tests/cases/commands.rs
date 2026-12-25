@@ -53,13 +53,16 @@ fn scene_creation_commands_share_native_owner_availability_and_reject_stale_targ
         assert!(!editor.command_available(editor.command(id)));
     }
     editor.execute(EditorCommand::Undo)?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Setup);
+    editor.resume_function(editor.active_id().unwrap())?;
     for id in commands {
         assert!(!editor.command_available(editor.command(id)));
     }
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     let saved = editor.command(CommandId::CreateMesh);
     editor.new_document()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert!(editor.dispatch(saved).is_err());
     assert!(matches!(
         editor.dispatch(editor.command(CommandId::CreateMesh))?,
@@ -74,15 +77,15 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
     support::attach_viewports(&mut editor);
     assert!(!editor.can_bind_selected_mesh());
     assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
-    for id in [CommandId::Motions, CommandId::Expressions] {
-        assert!(!editor.command_available(editor.command(id)));
-    }
-    editor.set_workspace(WorkspaceKind::Animation)?;
-    assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
-    for id in [CommandId::Motions, CommandId::Expressions] {
+    for id in [CommandId::Assets, CommandId::SearchAssets] {
         assert!(editor.command_available(editor.command(id)));
     }
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
+    for id in [CommandId::Assets, CommandId::SearchAssets] {
+        assert!(editor.command_available(editor.command(id)));
+    }
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.execute(EditorCommand::SetObjectVisible {
         object: editor
             .document()
@@ -374,7 +377,8 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
             Some(CommandDisabledReason::UnavailableInContext)
         );
     }
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert_eq!(
         editor.command_state_with_authoring_capability(command, &available),
         editor.command_state(command)
@@ -384,7 +388,8 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
             .command_state_with_authoring_capability(command, &available)
             .enabled
     );
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectsLocked {
         objects: vec![owner],
         locked: true,
@@ -411,18 +416,20 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
     Ok(())
 }
 #[test]
-fn spine_command_wire_names_accept_existing_shortcut_configuration() {
+fn shortcuts_use_the_canonical_command_names() {
     use zipzi_editor_core::CommandId;
-    for (command, current, legacy) in [
-        (CommandId::ImportSpine, "file.import-spine", "ImportSpine"),
-        (CommandId::ExportSpine, "file.export-spine", "ExportSpine"),
+    for (command, name) in [
+        (CommandId::ImportSpine, "file.import-spine"),
+        (CommandId::ExportSpine, "file.export-spine"),
+        (CommandId::FunctionEditor, "panel.function-editor"),
+        (CommandId::PartsTree, "panel.parts-tree"),
+        (CommandId::Assets, "panel.assets"),
+        (CommandId::SearchAssets, "assets.search"),
     ] {
-        assert_eq!(serde_json::to_value(command).unwrap(), current);
-        for name in [current, legacy] {
-            assert_eq!(
-                serde_json::from_value::<CommandId>(serde_json::json!(name)).unwrap(),
-                command
-            );
-        }
+        assert_eq!(serde_json::to_value(command).unwrap(), name);
+        assert_eq!(
+            serde_json::from_value::<CommandId>(serde_json::json!(name)).unwrap(),
+            command
+        );
     }
 }

@@ -44,4 +44,3 @@ tempfile.workspace = true
 png = { workspace = true }
 sha2.workspace = true
 zip = { version = "9.0.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-zipzi-cmo3 = { version = "=0.9.0-alpha.2", path = "../zipzi-cmo3" }

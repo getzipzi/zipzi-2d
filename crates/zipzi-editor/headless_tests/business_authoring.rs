@@ -4,7 +4,7 @@ use super::{
     setup_with_document,
 };
 use crate::authoring::AuthoringContext;
-use gpui_kit::{AppContext as _, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
 use zipzi_editor_core::{
     BusinessAction as A, CommandId, ObjectKind as K, ObjectRef as R, PanelKind,
 };
@@ -16,9 +16,9 @@ fn setup(cx: &mut TestAppContext, combined: bool) -> Harness {
     };
     let h = setup_with_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.dock
@@ -27,40 +27,33 @@ fn setup(cx: &mut TestAppContext, combined: bool) -> Harness {
                 .show(PanelKind::AnimationPose, None, window, cx)
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h
 }
 fn action(h: &Harness, action: A, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.run_business_action(context, action, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.run_business_action(context, action, window, cx);
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn click(h: &Harness, id: impl Into<gpui_kit::ElementId>, cx: &mut TestAppContext) {
     let id = id.into();
-    cx.update_window(h.window, |_, window, cx| window.click(id, cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.click(id, cx));
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn choose(h: &Harness, id: &str, text: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.within(id.to_owned()).click("input", cx);
         window.input(text, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
 }
 #[gpui_kit::test]
@@ -83,10 +76,9 @@ fn pose_toolbar_creates_singleton_empty_group_members_and_links_with_undo(cx: &m
         v.editor.active_inspection().unwrap().object().unwrap()
     });
     assert_eq!(entry.kind, K::PoseEntry);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.try_find("property-select-target").is_some())
-    })
-    .unwrap();
+    });
     create(&h, 2, cx);
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -101,11 +93,9 @@ fn pose_toolbar_creates_singleton_empty_group_members_and_links_with_undo(cx: &m
             K::PoseLink
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |v, cx| v.run_command(CommandId::Undo, window, cx))
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(CommandId::Undo, window, cx)
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(
@@ -127,8 +117,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
     let h = setup(cx, false);
     create(&h, 0, cx);
     fill(&h, "property-input-name", "Blink", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     create(&h, 1, cx);
     let (part, name) = h.view.read_with(cx, |v, _| {
@@ -171,8 +160,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
     show(&h, "property-custom-fade_in", cx);
     click(&h, "property-custom-fade_in", cx);
     fill(&h, "property-input-fade_in", "0.7", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -189,7 +177,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
     let history = h
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         use super::slide_number_input::{press, release, slide};
         let origin = w
             .within("property-input-fade_in")
@@ -200,13 +188,9 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
         press(w, origin, cx);
         slide(w, end, false, cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            history
-        );
+        assert_eq!(h.document(cx).history_lengths(), history);
         release(w, end, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         let doc = v.editor.document().unwrap();
@@ -221,12 +205,11 @@ fn pose_list_selection_collapsing_and_keyboard_preserve_motion_preview(cx: &mut 
         let p = v.editor.document().unwrap().pose_definition().unwrap();
         (p.groups[0].id.clone(), p.groups[0].entries[0].id.clone())
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.double_click(("animation-motion", 0usize), cx);
         h.view
             .update(cx, |v, _| v.editor.advance_animation_clock(0.4));
-    })
-    .unwrap();
+    });
     click(&h, format!("pose-row-{entry}"), cx);
     h.view.read_with(cx, |v, _| {
         assert_eq!(
@@ -238,17 +221,15 @@ fn pose_list_selection_collapsing_and_keyboard_preserve_motion_preview(cx: &mut 
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
     });
     click(&h, format!("pose-fold-{group}"), cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.try_find(format!("pose-row-{entry}")).is_none())
-    })
-    .unwrap();
+    });
     click(&h, format!("pose-row-{group}"), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("right", cx);
         window.render_frame(cx);
         window.press("down", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(
@@ -276,16 +257,13 @@ fn pose_migration_picker_shows_effects_and_moves_members_by_identity(cx: &mut Te
     let destination = h.view.read_with(cx, |v, _| {
         v.editor.active_inspection().unwrap().object().unwrap()
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.open_business_destination(context, group.clone(), true, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.open_business_destination(context, group.clone(), true, window, cx);
+    });
     cx.run_until_parked();
     choose(&h, "business-destination", &destination.id, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .find(("business-effect", 0usize))
@@ -293,13 +271,9 @@ fn pose_migration_picker_shows_effects_and_moves_members_by_identity(cx: &mut Te
                 .unwrap()
                 .contains("deleted")
         );
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
         window.click("business-dialog-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -329,23 +303,19 @@ fn business_delete_review_cancels_by_default_and_rejects_stale_history(cx: &mut 
         )
     });
     action(&h, A::Delete(group.clone()), cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0))
     });
     action(&h, A::Create(K::PoseGroup, None), cx);
     action(&h, A::Delete(group.clone()), cx);
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |v, cx| {
-            v.editor
-                .execute(zipzi_editor_core::EditorCommand::Undo)
-                .unwrap();
-            cx.notify();
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, _, cx| {
+        v.editor
+            .execute(zipzi_editor_core::EditorCommand::Undo)
+            .unwrap();
+        cx.notify();
+    });
     cx.run_until_parked();
     click(&h, "tree-deletion-submit", cx);
     h.view.read_with(cx, |v, _| {
@@ -363,19 +333,18 @@ fn business_delete_review_cancels_by_default_and_rejects_stale_history(cx: &mut 
 #[gpui_kit::test]
 fn physics_child_inspection_tracks_same_input_after_native_reorder(cx: &mut TestAppContext) {
     let h = setup(cx, true);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
         window.render_frame(cx);
         window.click("physics-channel-false-0", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let selected = h.view.read_with(cx, |v, _| {
         let d = v.editor.document().unwrap();
@@ -384,14 +353,16 @@ fn physics_child_inspection_tracks_same_input_after_native_reorder(cx: &mut Test
             &d.physics_definition().unwrap().data.settings[0].inputs[0].id,
         )
     });
+    h.in_window(cx, |w, cx| {
+        super::physics::reveal_field(w, "physics-input-row-0", cx)
+    });
     click(&h, "physics-input-row-0", cx);
     action(&h, A::Step(selected.clone(), true), cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(window.find("physics-input-row-1").selected(), Some(true));
         h.view
             .update(cx, |v, cx| v.run_command(CommandId::Undo, window, cx));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(
@@ -399,31 +370,26 @@ fn physics_child_inspection_tracks_same_input_after_native_reorder(cx: &mut Test
             Some(selected)
         )
     });
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(window.find("physics-input-row-0").selected(), Some(true))
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn business_creation_commands_share_capabilities_and_root_physics_settings(
     cx: &mut TestAppContext,
 ) {
     let h = setup(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            assert!(
-                !v.editor
-                    .command_available(v.editor.command(CommandId::CreatePoseEntry))
-            );
-            v.run_command(CommandId::CreatePhysicsGroup, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        assert!(
+            !v.editor
+                .command_available(v.editor.command(CommandId::CreatePoseEntry))
+        );
+        v.run_command(CommandId::CreatePhysicsGroup, window, cx);
+    });
     cx.run_until_parked();
     click(&h, "physics-inspect-root", cx);
     fill(&h, "property-input-fps", "48", cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -450,16 +416,15 @@ fn pose_group_right_click_copy_captures_source_and_shortcut_reorders(cx: &mut Te
             .groups[0]
             .clone()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("pose-row-{}", original.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         )
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         for i in 0..32usize {
             if let Some(item) = window.within("popup-menu").try_find(i) {
                 if let Some(label) = item.label() {
@@ -486,8 +451,7 @@ fn pose_group_right_click_copy_captures_source_and_shortcut_reorders(cx: &mut Te
             })
             .unwrap();
         window.within("popup-menu").click(copy, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let copy = h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -498,8 +462,7 @@ fn pose_group_right_click_copy_captures_source_and_shortcut_reorders(cx: &mut Te
         p.groups[1].id.clone()
     });
     click(&h, format!("pose-row-{copy}"), cx);
-    cx.update_window(h.window, |_, window, cx| window.press("alt-up", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("alt-up", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -539,20 +502,17 @@ fn output_destination_picker_requires_explicit_node_and_never_chooses_by_positio
     let destination = h.view.read_with(cx, |v, _| {
         v.editor.active_inspection().unwrap().object().unwrap()
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.open_business_destination(context, output.clone(), false, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.open_business_destination(context, output.clone(), false, window, cx);
+    });
     cx.run_until_parked();
     choose(&h, "business-destination", &destination.id, cx);
     click(&h, "business-dialog-submit", cx);
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0))
     });
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(
             window
                 .find("business-dialog-reason")
@@ -560,8 +520,7 @@ fn output_destination_picker_requires_explicit_node_and_never_chooses_by_positio
                 .unwrap()
                 .contains("sample node")
         )
-    })
-    .unwrap();
+    });
     choose(&h, "business-output-node", "1", cx);
     click(&h, "business-dialog-submit", cx);
     h.view.read_with(cx, |v, _| {
@@ -593,17 +552,16 @@ fn dedicated_node_copy_preserves_reference_and_root_inspection_stays_on_root(
                 .id,
         )
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let count = h.view.read_with(cx, |v, _| {
         v.editor
@@ -630,22 +588,18 @@ fn dedicated_node_copy_preserves_reference_and_root_inspection_stays_on_root(
             Some(R::new(K::PhysicsNode, &g.vertices[2].id))
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let result =
-                v.show_object_properties(v.editor.active_id().unwrap(), root.clone(), window, cx);
-            v.complete_edit(result, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let result =
+            v.show_object_properties(v.editor.active_id().unwrap(), root.clone(), window, cx);
+        v.complete_edit(result, cx);
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.active_inspection().unwrap().object(), Some(root))
     });
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.try_find("physics-delete-node").is_some())
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -666,18 +620,17 @@ fn physics_child_inspection_receives_presented_frame_notifications(cx: &mut Test
             R::new(K::PhysicsNode, &rig.vertices[1].id),
         ]
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(("animation-motion", 0usize), cx);
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+                .show_assets(zipzi_editor_core::AssetKind::Physics, window, cx);
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
-    })
-    .unwrap();
+    });
     let panel = h
         .view
         .read_with(cx, |v, _| v.dock.as_ref().unwrap().properties.clone());
@@ -692,8 +645,7 @@ fn physics_child_inspection_receives_presented_frame_notifications(cx: &mut Test
             v.redraw(cx);
         });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| window.render_frame(cx));
         cx.run_until_parked();
         notifications.set(0);
         let value = h.view.update(cx, |v, cx| {
@@ -716,15 +668,14 @@ fn physics_child_inspection_receives_presented_frame_notifications(cx: &mut Test
             notifications.get() > 0,
             "missing frame notification for {child:?}"
         );
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             // render_frame() forces every view to refresh and would hide missing notifications.
             window.draw(cx).clear(cx);
             assert_eq!(
                 window.find("animation-physics-input-0-0").label(),
                 Some(crate::ui::slide_number_input::format_one_decimal(value as f64).as_str())
             );
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -750,12 +701,13 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
                 },
             )
         });
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
-                v.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::AnimationPhysics, None, window, cx);
+                v.dock.as_ref().unwrap().show_assets(
+                    zipzi_editor_core::AssetKind::Physics,
+                    window,
+                    cx,
+                );
             });
             window.render_frame(cx);
             window.click(("physics-group-row", 0usize), cx);
@@ -771,8 +723,7 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
                     .unwrap();
                 v.redraw(cx);
             });
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         click(&h, format!("physics-channel-{output}-1"), cx);
         click(&h, "tree-deletion-submit", cx);
@@ -793,10 +744,9 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
             );
             assert_eq!(d.history_lengths(), (1, 0));
         });
-        cx.update_window(h.window, |_, window, _| {
+        h.in_window(cx, |window, _| {
             assert!(window.try_find("physics-properties").is_some());
-        })
-        .unwrap();
+        });
         click(&h, format!("physics-channel-{output}-0"), cx);
         h.view.read_with(cx, |v, _| {
             let d = v.editor.document().unwrap();
@@ -820,10 +770,9 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
 }
 
 fn create(h: &Harness, index: usize, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         super::create_panel_object(window, "pose-create", index, cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }

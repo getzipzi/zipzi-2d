@@ -22,11 +22,11 @@ fn setup() -> (Runtime, ClientId, SessionKey) {
 }
 
 #[test]
-fn system_memory_runtime_admits_work_above_the_fixed_default() {
+fn system_memory_runtime_tracks_pressure_above_two_gib() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let headroom = Arc::new(AtomicUsize::new(3 << 30));
-    let runtime = Runtime::with_system_headroom({
+    let runtime = Runtime::with_system_headroom(RuntimeLimits::default(), {
         let headroom = headroom.clone();
         move || headroom.load(Ordering::Relaxed)
     });
@@ -1402,11 +1402,11 @@ fn immediate_save_admits_concurrency_before_acquiring_the_save_permit() {
 #[test]
 fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
     use zipzi_core::document::{
-        MotionClip, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionKey, MotionPoint, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     use zipzi_sdk::{MotionCurveEdit, MotionKeyMove, MotionKeyRef};
     let (mut rt, client, session) = setup();
-    let clip = MotionClip {
+    let clip = MotionClipView {
         id: id(30),
         name: "gesture".into(),
         duration: 1.,
@@ -1415,11 +1415,13 @@ fn timeline_preview_resets_from_baseline_and_preserves_last_valid_curve() {
         restricted_beziers: false,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(31),
-            target: MotionTrackTarget::Model {
-                runtime_id: "Opacity".into(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::ModelOpacity,
             },
             initial: MotionKey {
                 id: id(32),
@@ -1859,7 +1861,7 @@ fn bulk_upload_ownership_and_failed_image_batch_do_not_publish() {
 #[test]
 fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_without_publication() {
     use zipzi_core::document::{
-        MotionClip, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
+        MotionClipView, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
     };
     let (mut rt, client, session) = setup();
     let d = draft(&mut rt, client, session);
@@ -1871,7 +1873,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 maximum: 30.,
                 ..Default::default()
             })?;
-            commands.create_motion(MotionClip {
+            commands.create_motion(MotionClipView {
                 id: id(30),
                 name: "Linear".into(),
                 duration: 1.,
@@ -1880,11 +1882,13 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
                 restricted_beziers: false,
                 fade_in: Some(0.),
                 fade_out: Some(0.),
+                execution_order: Vec::new(),
                 track_order: vec![],
                 tracks: vec![MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(31),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(2),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(2) },
                     },
                     initial: MotionKey {
                         id: id(32),
@@ -1919,6 +1923,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
     let source = QuerySource::Published(version_before);
     let times = vec![0., 0.001, 0.25, 0.5, 0.75, 1.];
     let request = zipzi_contract::kernel_tasks::SampleRequest {
+        function_target: None,
         input: zipzi_contract::kernel_tasks::SampleInput::Animation {
             times: times.clone(),
             motions: vec![(id(30), 0.)],
@@ -1971,6 +1976,7 @@ fn sampled_tasks_keep_frozen_provenance_across_publication_and_yield() {
     add(&mut rt, client, session, 2);
     let source = QuerySource::Published(version(&rt, client, session));
     let input = zipzi_contract::kernel_tasks::SampleRequest {
+        function_target: None,
         input: zipzi_contract::kernel_tasks::SampleInput::Parameters {
             values: vec![Default::default(), Default::default()],
         },
@@ -2037,7 +2043,17 @@ fn motion_baking_is_preflighted_before_export_jobs_and_path_reservations() {
             QuerySource::Published(expected),
             &path,
             zipzi_contract::kernel_tasks::ExportFormat::Runtime,
-            false
+            true,
+        )),
+        "INVALID_ARGUMENT"
+    );
+    assert_eq!(
+        code(rt.request_export(
+            client,
+            QuerySource::Published(expected),
+            &path,
+            zipzi_contract::kernel_tasks::ExportFormat::Runtime,
+            false,
         )),
         "MOTION_EXPORT_LIMIT"
     );
@@ -2234,10 +2250,10 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
     let draft = draft(&mut rt, client, session);
     let source = QuerySource::Draft(draft);
     let read = rt
-        .request_preflight_export(client, source, ExportFormat::Spine)
+        .request_preflight_export(client, source, ExportFormat::Spine, false)
         .unwrap();
     let cancelled = rt
-        .request_preflight_export(client, source, ExportFormat::Spine)
+        .request_preflight_export(client, source, ExportFormat::Spine, false)
         .unwrap();
     let work = rt.take_work(read).unwrap();
     let cancel_work = rt.take_work(cancelled).unwrap();
@@ -2258,7 +2274,7 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
         })
         .unwrap();
     assert_eq!(
-        code(rt.request_preflight_export(client, source, ExportFormat::Spine)),
+        code(rt.request_preflight_export(client, source, ExportFormat::Spine, false)),
         "STALE_SOURCE"
     );
     rt.complete(work.run()).unwrap();
@@ -2281,7 +2297,7 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
     let published = QuerySource::Published(version(&rt, client, session));
     rt.limits.result_bytes = 8;
     let limited = rt
-        .request_preflight_export(client, published, ExportFormat::Spine)
+        .request_preflight_export(client, published, ExportFormat::Spine, false)
         .unwrap();
     let work = rt.take_work(limited).unwrap();
     rt.complete(work.run()).unwrap();
@@ -2296,4 +2312,54 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
             .code,
         "RESULT_LIMIT"
     );
+}
+
+#[test]
+fn function_upgrade_survives_cancel_retry_and_second_save() {
+    use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
+    let (mut r, c, s) = setup();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("upgrade.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
+    std::fs::write(&path, bytes).unwrap();
+    let default = ProjectIo::new(dir.path().join("cache"), ResourceStore::default());
+    let open = r
+        .request_open(c, version(&r, c, s), &default, &path, TaskBudget::default())
+        .unwrap();
+    run(&mut r);
+    assert!(matches!(result(&r, c, open), Ok(JobValue::Opened(_))));
+    let source = version(&r, c, s);
+    assert!(r.session_read(c, s).unwrap().upgrade_pending());
+    assert!(!r.session_read(c, s).unwrap().is_dirty());
+    let save = r
+        .request_save(c, source, &default, TaskBudget::default())
+        .unwrap();
+    r.cancel_job(c, save).unwrap();
+    run(&mut r);
+    assert_eq!(error_code(&r, c, save), "CANCELLED");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(r.session_read(c, s).unwrap().upgrade_pending());
+    for _ in 0..2 {
+        let io = &default;
+        let save = r
+            .request_save(c, source, io, TaskBudget::default())
+            .unwrap();
+        run(&mut r);
+        assert!(
+            matches!(result(&r,c,save),Ok(JobValue::Saved(receipt)) if receipt.document_version == CURRENT_DOCUMENT_VERSION)
+        );
+        let current = r.session_read(c, s).unwrap();
+        assert_eq!(current.version(), source);
+        assert!(!current.is_dirty());
+        assert!(!current.upgrade_pending());
+        assert_eq!(current.history_state().undo_steps, 0);
+        assert_eq!(
+            current.project().unwrap().document_version(),
+            CURRENT_DOCUMENT_VERSION
+        );
+        assert_eq!(
+            default.load(&path, || true).unwrap().document_version,
+            CURRENT_DOCUMENT_VERSION
+        );
+    }
 }

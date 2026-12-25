@@ -1,6 +1,6 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::component::WindowExt;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{Document, EditorCommand, ObjectKind};
 
 #[gpui_kit::test]
@@ -13,15 +13,14 @@ fn new_parameter_selects_properties_immediately_with_unique_ids_and_history(
         tempfile::tempdir().unwrap(),
     );
     for count in 1..=2 {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             super::create_panel_object(window, "parameters-create", 0, cx);
             window.render_frame(cx);
             assert!(!window.has_active_dialog(cx));
             assert!(window.find("property-input-name").visible());
             assert!(window.try_find("new-parameter-form").is_none());
             assert!(window.try_find("property-delete-parameter").is_none());
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             let parameters = doc.parameters();
@@ -38,23 +37,17 @@ fn new_parameter_selects_properties_immediately_with_unique_ids_and_history(
             );
         });
     }
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::Undo);
-            view.complete_edit(result, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::Undo);
+        view.complete_edit(result, cx);
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters().len(), 1)
     });
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::Redo);
-            view.complete_edit(result, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::Redo);
+        view.complete_edit(result, cx);
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters().len(), 2)
     });
@@ -64,7 +57,7 @@ fn new_parameter_selects_properties_immediately_with_unique_ids_and_history(
 fn creation_reveals_last_parameter_and_reopens_hidden_properties(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(128).unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().toggle(
                 zipzi_editor_core::PanelKind::Properties,
@@ -74,11 +67,10 @@ fn creation_reveals_last_parameter_and_reopens_hidden_properties(cx: &mut TestAp
         });
         super::create_panel_object(window, "parameters-create", 0, cx);
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         let id = doc.parameters().last().unwrap().id.clone();
         assert!(window.find(format!("parameter-value-{id}")).visible());
         assert!(window.find("property-input-name").visible());
         assert!(!window.has_active_dialog(cx));
-    })
-    .unwrap();
+    });
 }

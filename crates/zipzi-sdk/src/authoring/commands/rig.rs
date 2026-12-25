@@ -9,6 +9,75 @@ use zipzi_core::skeleton::{Placeholder, Skin, SkinEntry, Slot};
 pub use zipzi_contract::authoring::{RigEdit, SkinMappingTarget};
 
 impl Commands<'_> {
+    fn move_drawing(&mut self, id: &str, anchor: &str, after: bool) -> Result<(), Status> {
+        use zipzi_core::document::{SceneField, SceneFieldValue};
+        if id == anchor {
+            return Err(error("INVALID_DRAW_ORDER", id));
+        }
+        let doc = self.read_document()?;
+        let mut orders = doc.setup_drawing_group(anchor)?;
+        if doc.part(anchor).is_some()
+            || doc.part(id).is_some()
+            || !orders.iter().any(|row| row.0 == id)
+        {
+            return Err(error("INVALID_DRAW_ORDER", id));
+        }
+        // Traverse away from the anchor. Displace only occupied priorities up
+        // to the first gap, keeping tied neighbors together on either side.
+        orders.retain(|row| row.0 != id);
+        if !after {
+            orders.reverse();
+        }
+        let step = if after { 1 } else { -1 };
+        let next = |v: i32| {
+            v.checked_add(step)
+                .ok_or_else(|| error("INVALID_DRAW_ORDER", id))
+        };
+        let mut rows = orders.into_iter().skip_while(|row| row.0 != anchor);
+        let mut last = next(rows.next().unwrap().1)?;
+        let mut changes = vec![(id, last)];
+        let mut previous = None;
+        for (key, value) in rows {
+            if (after && value > last) || (!after && value < last) {
+                break;
+            }
+            if previous != Some(value) {
+                last = next(last)?;
+            }
+            previous = Some(value);
+            changes.push((key, last));
+        }
+        for (key, priority) in changes {
+            if let Some(slot) = doc.slot(key) {
+                let mut slot = slot.clone();
+                slot.draw_order = priority;
+                self.builder.replace_slot(slot)?;
+            } else {
+                // Never shift an entire nested Part as a side effect.
+                if doc.mesh(key).is_none() || (priority as f32) as f64 != f64::from(priority) {
+                    return Err(error("INVALID_DRAW_ORDER", key));
+                }
+                let expected = doc.scene_field(key, SceneField::MeshDrawing)?;
+                let mut value = expected.clone();
+                let SceneFieldValue::MeshDrawing { draw_order, .. } = &mut value else {
+                    unreachable!()
+                };
+                *draw_order = Some(priority as f32);
+                self.builder.edit_scene(
+                    SceneEdit::Patch {
+                        id: key.to_owned(),
+                        expected,
+                        value,
+                        clear_glue_pairs: false,
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Change the inspector attachment as one edit, including Skin mappings of the old Slot.
     pub fn set_mesh_attachment(
         &mut self,
@@ -55,9 +124,6 @@ impl Commands<'_> {
                 let mut order = this.builder.hierarchy_order().clone();
                 order.mesh_bone_owners.remove(mesh);
                 if weighted_owner {
-                    if model.bone_record(target).unwrap().part_id.as_str() != geometry.part_id {
-                        return Err(error("ATTACHMENT_PART_MISMATCH", target));
-                    }
                     order.mesh_bone_owners.insert(mesh.into(), target.into());
                 }
                 this.builder.set_hierarchy_order(order)?;
@@ -102,9 +168,22 @@ impl Commands<'_> {
                 id,
                 bone,
                 name,
-                placeholder,
+                mut placeholders,
+                setup_placeholder_id,
             } => {
                 let name = rig_name(&name)?;
+                let mut ids = std::collections::HashSet::new();
+                for choice in &mut placeholders {
+                    choice.name = rig_name(&choice.name)?;
+                    if !ids.insert(&choice.id) || choice.id == id {
+                        return Err(error("DUPLICATE_ID", &choice.id));
+                    }
+                }
+                if let Some(selected) = &setup_placeholder_id {
+                    if !ids.contains(selected) {
+                        return Err(error("MISSING_SLOT_PLACEHOLDER", selected));
+                    }
+                }
                 this.builder.create_slot(Slot {
                     members: Default::default(),
                     legacy_attachment_ties: false,
@@ -117,13 +196,10 @@ impl Commands<'_> {
                             .saturating_add(1)
                     }),
                     id,
-                    name: name.clone(),
+                    name,
                     bone_id: bone,
-                    placeholders: vec![Placeholder {
-                        id: placeholder.clone(),
-                        name,
-                    }],
-                    setup_placeholder_id: Some(placeholder),
+                    placeholders,
+                    setup_placeholder_id,
                     color: [1.; 4],
                     dark_color: None,
                 })
@@ -164,6 +240,7 @@ impl Commands<'_> {
                 slot.draw_order = value;
                 this.builder.replace_slot(slot)
             }
+            RigEdit::MoveDrawing { id, anchor, after } => this.move_drawing(&id, &anchor, after),
             RigEdit::SetSlotOrder { slot, index } => this.builder.move_slot(&slot, index),
             RigEdit::RemoveSlot { slot } => this.builder.remove_slot(&slot),
             RigEdit::SetDefaultSkin { skin } => this.builder.set_default_skin(skin),

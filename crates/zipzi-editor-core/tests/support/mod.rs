@@ -80,10 +80,7 @@ pub fn attach_viewports(editor: &mut Editor) {
     if editor.primary_viewport_binding().is_some() {
         return;
     }
-    for kind in [
-        zipzi_editor_core::ViewportKind::Modeling,
-        zipzi_editor_core::ViewportKind::Animation,
-    ] {
+    for kind in zipzi_editor_core::LayoutTemplate::ALL {
         editor
             .register_primary_viewport(zipzi_editor_core::ViewportId::new(), kind)
             .unwrap();
@@ -204,17 +201,14 @@ pub fn sample_document_with_parameters(count: usize) -> anyhow::Result<(Document
     )?;
     publish_fixture(&mut session, "Create parameters", |edit| {
         for index in 0..count {
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: Uuid::from_u128(index as u128 + 1).to_string(),
-                    name: format!("Parameter {index}"),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: Uuid::from_u128(index as u128 + 1).to_string(),
+                name: format!("Parameter {index}"),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
         }
         Ok(())
     })?;
@@ -258,18 +252,15 @@ pub fn sample_document_with_parameter_groups() -> anyhow::Result<(Document, Temp
             (5, "Breath", None),
         ] {
             let id = Uuid::from_u128(index).to_string();
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id.clone(),
-                    runtime_id: format!("Param{index}"),
-                    name: name.into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id.clone(),
+                runtime_id: format!("Param{index}"),
+                name: name.into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             let group = group.map(|id| Uuid::from_u128(id).to_string());
             edit.edit_organization(OrganizationEdit::SetParameterGroup {
                 parameter_id: id,
@@ -331,19 +322,16 @@ fn sample_document_with_options(
             insert_fixture_mesh(edit, second)?;
         }
         if bound {
-            use zipzi_core::{BindingAxis, MeshBinding, MeshKeyform, Parameter};
+            use zipzi_core::{BindingAxis, MeshBinding, Parameter};
             let parameter_id = Uuid::new_v4().to_string();
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: parameter_id.clone(),
-                    name: "Pose".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: parameter_id.clone(),
+                name: "Pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             edit.create_binding(MeshBinding {
                 id: Uuid::new_v4().to_string(),
                 mesh_id: mesh.id.clone(),
@@ -353,13 +341,9 @@ fn sample_document_with_options(
                     parameter_id,
                     keys: vec![0., 1.],
                 }],
-                keyforms: vec![0., 1.]
+                columns: vec![0., 1.]
                     .into_iter()
-                    .map(|key| MeshKeyform {
-                        keys: vec![key],
-                        positions: mesh.base_positions.clone(),
-                        ..Default::default()
-                    })
+                    .map(|_| (mesh.base_positions.clone(), Default::default(), None))
                     .collect(),
                 ..Default::default()
             })?;
@@ -385,17 +369,14 @@ pub fn sample_document_with_nonuniform_parameter_keys() -> anyhow::Result<(Docum
     let keys = vec![0.13, 0.375, 0.91];
     publish_fixture(&mut session, "Nonuniform parameter keys", |edit| {
         for id in &ids {
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id.clone(),
-                    minimum: 0.13,
-                    maximum: 0.91,
-                    default_value: 0.13,
-                    decimal_places: 2,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id.clone(),
+                minimum: 0.13,
+                maximum: 0.91,
+                default_value: 0.13,
+                decimal_places: 2,
+                ..Default::default()
+            })?;
         }
         insert_fixture_part(
             edit,
@@ -447,7 +428,7 @@ pub fn animation_document_with_sound_bytes(
 ) -> anyhow::Result<(Document, TempDir)> {
     use zipzi_core::document::{
         AttachmentEdit, ExpressionAsset, ExpressionBlend, ExpressionEntry, ExpressionTarget,
-        MotionClip, MotionContainer, MotionEdit, MotionKey, MotionRegistration, MotionSegment,
+        MotionClipView, MotionContainer, MotionEdit, MotionKey, MotionRegistration, MotionSegment,
         MotionTrack, MotionTrackTarget, PackageAttachment,
     };
     let (mut doc, assets) = rectangle_document(true)?;
@@ -455,7 +436,8 @@ pub fn animation_document_with_sound_bytes(
     let mut session = open_fixture(&path)?;
     let parameter_id = session.snapshot().document().parameter_order()[0].clone();
     let clip = Uuid::new_v4().to_string();
-    let make_clip = |id: String, name: &str, looping: bool, duration: f32| MotionClip {
+    let make_clip = |id: String, name: &str, looping: bool, duration: f32| MotionClipView {
+        execution_order: Vec::new(),
         track_order: vec![],
         id,
         name: name.into(),
@@ -466,9 +448,12 @@ pub fn animation_document_with_sound_bytes(
         fade_in: Some(0.),
         fade_out: Some(0.),
         tracks: vec![MotionTrack {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: Uuid::new_v4().to_string(),
-            target: MotionTrackTarget::Parameter {
-                parameter_id: parameter_id.clone(),
+            target: MotionTrackTarget::Property {
+                key: zipzi_core::function::PropertyKey::Parameter {
+                    parameter: parameter_id.clone(),
+                },
             },
             initial: MotionKey {
                 id: Uuid::new_v4().to_string(),
@@ -633,17 +618,14 @@ pub fn combined_animation_document() -> anyhow::Result<(Document, TempDir)> {
     });
     publish_fixture(&mut session, "Combined runtime fixture", |edit| {
         edit.replace_parameter(input)?;
-        insert_fixture_parameter(
-            edit,
-            zipzi_core::Parameter {
-                id: Uuid::new_v4().to_string(),
-                runtime_id: "ParamY".into(),
-                name: "Physics output".into(),
-                minimum: -1.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(zipzi_core::Parameter {
+            id: Uuid::new_v4().to_string(),
+            runtime_id: "ParamY".into(),
+            name: "Physics output".into(),
+            minimum: -1.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         edit.replace_part(part)?;
         insert_fixture_part(
             edit,
@@ -699,10 +681,7 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
         runtime_id: "EyeBlink".into(),
     };
     clip.tracks[0].id = Uuid::new_v4().to_string();
-    clip.tracks[0].target = MotionTrackTarget::Unresolved {
-        category: "Parameter".into(),
-        runtime_id: "MissingParam".into(),
-    };
+    let missing = clip.tracks[0].id.clone();
     clip.tracks.push(unsupported);
     for track in &mut clip.tracks {
         track.initial.id = Uuid::new_v4().to_string();
@@ -712,6 +691,13 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
     }
     publish_fixture(&mut session, "Diagnostic resources", |edit| {
         edit.create_motion(clip)?;
+        edit.edit_motion(zipzi_core::document::MotionEdit::SetTrackTarget {
+            id: missing,
+            target: MotionTrackTarget::Unresolved {
+                category: "Parameter".into(),
+                runtime_id: "MissingParam".into(),
+            },
+        })?;
         edit.create_expression(ExpressionAsset {
             id: Uuid::new_v4().to_string(),
             name: "Unavailable".into(),
@@ -739,7 +725,16 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
 
 #[allow(dead_code)]
 pub fn editor_from_document(document: Document) -> Editor {
+    let mut editor = function_editor_from_document(document);
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
+    editor
+}
+#[allow(dead_code)]
+pub fn function_editor_from_document(document: Document) -> Editor {
     let mut editor = Editor::from_document(document);
+    editor
+        .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+        .unwrap();
     attach_viewports(&mut editor);
     editor
 }
@@ -788,17 +783,14 @@ pub fn sample_document_for_reparent(driven: bool) -> anyhow::Result<(Document, T
         }
         reparent_local(e, &meshes[0], &id(501))?;
         reparent_local(e, &meshes[1], &id(502))?;
-        insert_fixture_parameter(
-            e,
-            zipzi_core::Parameter {
-                id: id(701),
-                name: "Driver".into(),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.5,
-                ..Default::default()
-            },
-        )?;
+        e.create_parameter(zipzi_core::Parameter {
+            id: id(701),
+            name: "Driver".into(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.5,
+            ..Default::default()
+        })?;
         if driven {
             e.create_scene_binding(zipzi_core::SceneBinding {
                 id: id(702),
@@ -918,7 +910,7 @@ pub fn transfer_fixture(
 pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
     use std::sync::Arc;
     use zipzi_core::document::{
-        MotionClip, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
+        MotionClipView, MotionEvent, MotionKey, MotionPoint, MotionSegment, MotionTrack,
         MotionTrackTarget,
     };
     let (mut document, assets) = combined_animation_document()?;
@@ -932,17 +924,14 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
     publish_fixture(&mut session, "Timeline range fixture", |edit| {
         for name in ["Eyes", "Body"] {
             let parameter = id();
-            insert_fixture_parameter(
-                edit,
-                zipzi_core::Parameter {
-                    id: parameter.clone(),
-                    runtime_id: format!("Param{name}"),
-                    name: name.into(),
-                    minimum: -1.,
-                    maximum: 1.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(zipzi_core::Parameter {
+                id: parameter.clone(),
+                runtime_id: format!("Param{name}"),
+                name: name.into(),
+                minimum: -1.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
             parameters.push(parameter);
         }
         let tracks = parameters
@@ -977,8 +966,13 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
                         zipzi_core::document::MotionFrameStep::EveryFrames { frames: 3 };
                 }
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(),
-                    target: MotionTrackTarget::Parameter { parameter_id },
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                    },
                     initial: key(24., 0.),
                     segments: Arc::new(vec![
                         first,
@@ -991,7 +985,7 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
                 }
             })
             .collect();
-        edit.create_motion(MotionClip {
+        edit.create_motion(MotionClipView {
             id: id(),
             name: "Range".into(),
             duration: 2.,
@@ -1000,6 +994,7 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
             restricted_beziers: false,
             fade_in: Some(0.5),
             fade_out: Some(0.5),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks,
             events: vec![MotionEvent {

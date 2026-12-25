@@ -298,7 +298,7 @@ impl Document {
             AnimationRemoval::Motion => {
                 ensure!(source.kind == ObjectKind::Motion, "Expected motion content");
                 RemovalPlan::Motion(MotionEdit::DeleteClip {
-                    id: source.id.clone(),
+                    clip: source.id.clone(),
                 })
             }
             AnimationRemoval::Expression => {
@@ -357,7 +357,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &MotionCopyPlan,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_motion_copy(plan))
@@ -367,7 +367,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &AnimationDeletionPlan,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_animation_deletion(plan))

@@ -2,8 +2,7 @@
 use std::fs;
 use std::path::Path;
 use zipzi_core::{
-    BindingAxis, Canvas, Document, ImageAsset, ImageContent, Mesh, MeshBinding, MeshKeyform,
-    Parameter, Vec2,
+    BindingAxis, Canvas, Document, ImageAsset, ImageContent, Mesh, MeshBinding, Parameter, Vec2,
 };
 use zipzi_project::{content_sha256, encode_project};
 
@@ -81,8 +80,10 @@ fn geometry(document: &mut Document) -> super::Result<()> {
             for x in 0..SIDE {
                 mesh.vertex_ids.push(y * SIDE + x);
                 mesh.base_positions.push(Vec2::new(x as f32, y as f32));
-                mesh.uvs
-                    .push(Vec2::new(x as f32 / SIDE as f32, y as f32 / SIDE as f32));
+                mesh.uvs.push(Vec2::new(
+                    x as f32 / SIDE as f32,
+                    1. - y as f32 / SIDE as f32,
+                ));
             }
         }
         for y in 0..SIDE - 1 {
@@ -103,16 +104,17 @@ fn geometry(document: &mut Document) -> super::Result<()> {
                         keys: vec![-1., 0., 1.],
                         ..Default::default()
                     }],
-                    keyforms: [-1., 0., 1.]
+                    columns: [-1., 0., 1.]
                         .iter()
-                        .map(|&key| MeshKeyform {
-                            keys: vec![key],
-                            positions: mesh
-                                .base_positions
-                                .iter()
-                                .map(|p| Vec2::new(p.x + key, p.y))
-                                .collect(),
-                            ..Default::default()
+                        .map(|&key| {
+                            (
+                                mesh.base_positions
+                                    .iter()
+                                    .map(|p| Vec2::new(p.x + key, p.y))
+                                    .collect(),
+                                Default::default(),
+                                None,
+                            )
                         })
                         .collect(),
                     ..Default::default()

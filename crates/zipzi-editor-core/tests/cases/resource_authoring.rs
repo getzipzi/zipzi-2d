@@ -411,11 +411,10 @@ fn resource_execution_rejects_timeline_gesture_without_consuming_plan() -> anyho
     let (document, _assets) = super::support::combined_animation_document()?;
     let mut editor = super::support::editor_from_document(document);
     let document_id = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
-    editor.select_motion(document_id, motion)?;
     let asset = id();
     let plan = editor.plan_resource_authoring(
         document_id,
@@ -425,19 +424,18 @@ fn resource_execution_rejects_timeline_gesture_without_consuming_plan() -> anyho
             before: None,
         },
     )?;
+    editor.select_motion(document_id, motion)?;
     editor.begin_timeline_edit(document_id, "Pending gesture")?;
     let history = editor.document().unwrap().history_lengths();
     let generation = editor.document().unwrap().model_generation();
     let error = editor
         .execute_resource_authoring(document_id, &plan)
         .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Finish the active Timeline gesture first"
-    );
+    assert_eq!(error.to_string(), "Enter Setup to edit base data");
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert_eq!(editor.document().unwrap().model_generation(), generation);
     editor.cancel_timeline_edit();
+    editor.enter_setup(document_id)?;
     let result = editor.execute_resource_authoring(document_id, &plan)?;
     assert!(result.receipt.kind != zipzi_sdk::PublicationKind::Unchanged);
     assert_eq!(

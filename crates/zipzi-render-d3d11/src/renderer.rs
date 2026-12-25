@@ -32,6 +32,7 @@ pub struct D3d11Renderer {
     pub(crate) samplers: [Option<ID3D11SamplerState>; 2],
     pub(crate) frame: Option<Arc<DrawableFrame>>,
     pub(crate) plan: ScenePlan,
+    pub(crate) playback: zipzi_render::PlaybackMaterials,
     pub(crate) geometry: Option<Geometry>,
     constants: ConstantBuffers,
     pub(crate) masks: Vec<D3d11Target>,
@@ -50,12 +51,31 @@ pub(crate) struct Geometry {
     pub(crate) index: ID3D11Buffer,
     pub(crate) ranges: Vec<DrawRange>,
     pub(crate) vertices: Vec<[f32; 4]>,
-    topology: Vec<Option<(usize, Arc<[u32]>)>>,
+    topology: Vec<Option<(usize, Topology)>>,
+}
+
+enum Topology {
+    Full(Arc<[u32]>),
+    Static(u64, usize),
+    Dynamic,
+}
+
+struct Stream<'a> {
+    positions: &'a [zipzi_core::Vec2],
+    uvs: &'a [zipzi_core::Vec2],
+    indices: &'a [u32],
+    topology: Topology,
+}
+
+enum Input<'a> {
+    Full(Arc<DrawableFrame>),
+    Playback(zipzi_render::RenderFrameView<'a>),
 }
 
 impl D3d11Renderer {
     pub fn clear_model(&mut self) {
         self.frame = None;
+        self.playback = Default::default();
         self.geometry = None;
         self.constants.clear();
         self.plan = ScenePlan::default();
@@ -67,6 +87,26 @@ impl D3d11Renderer {
         &mut self,
         output: &D3d11Target,
         frame: Arc<DrawableFrame>,
+        view: ViewportConfig,
+        textures: &D3d11TextureCatalog<'_>,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<ID3D11CommandList> {
+        self.record_input(output, Input::Full(frame), view, textures, boundary)
+    }
+    pub fn record_playback(
+        &mut self,
+        output: &D3d11Target,
+        frame: zipzi_render::RenderFrameView<'_>,
+        view: ViewportConfig,
+        textures: &D3d11TextureCatalog<'_>,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<ID3D11CommandList> {
+        self.record_input(output, Input::Playback(frame), view, textures, boundary)
+    }
+    fn record_input(
+        &mut self,
+        output: &D3d11Target,
+        frame: Input<'_>,
         view: ViewportConfig,
         textures: &D3d11TextureCatalog<'_>,
         mut boundary: impl FnMut(&'static str),
@@ -81,27 +121,59 @@ impl D3d11Renderer {
         );
         unsafe { self.device.GetDeviceRemovedReason()? };
         textures.validate_device(&self.device)?;
-        let frame = zipzi_render::clip_render_geometry(frame).map_err(status)?;
         inverse_affine(view.transform).map_err(status)?;
-        if self
-            .frame
-            .as_ref()
-            .is_none_or(|previous| !Arc::ptr_eq(previous, &frame))
-        {
-            self.frame = None;
-            self.plan.update(&frame, textures).map_err(status)?;
-            boundary("native_d3d11_plan_ready");
-            match self.geometry.as_mut() {
-                Some(geometry) if geometry.matches(&frame) => geometry.update_vertices(&frame),
-                _ => self.geometry = Some(Geometry::new(&self.device, &frame)?),
+        match frame {
+            Input::Full(frame) => {
+                let frame = zipzi_render::clip_render_geometry(frame).map_err(status)?;
+                if self
+                    .frame
+                    .as_ref()
+                    .is_none_or(|old| !Arc::ptr_eq(old, &frame))
+                {
+                    self.plan.update(&frame, textures).map_err(status)?;
+                    self.frame = None;
+                    self.playback = Default::default();
+                    boundary("native_d3d11_plan_ready");
+                    let streams = frame
+                        .drawables
+                        .iter()
+                        .map(|m| {
+                            m.renderable.then(|| Stream {
+                                positions: &m.positions,
+                                uvs: &m.uvs,
+                                indices: &m.indices,
+                                topology: Topology::Full(m.indices.clone()),
+                            })
+                        })
+                        .collect();
+                    self.sync_geometry(streams)?;
+                    self.frame = Some(frame);
+                }
             }
-            self.frame = Some(frame.clone());
+            Input::Playback(frame) => {
+                self.plan.update_playback(frame, textures).map_err(status)?;
+                self.frame = None;
+                boundary("native_d3d11_plan_ready");
+                let mut streams = Vec::new();
+                streams.resize_with(frame.mesh_count(), || None);
+                for d in frame.draws().chain(frame.dependencies()) {
+                    streams[d.mesh] = Some(Stream {
+                        positions: d.positions,
+                        uvs: d.uvs,
+                        indices: d.indices,
+                        topology: d.static_image.map_or(Topology::Dynamic, |j| {
+                            Topology::Static(frame.generation(), j)
+                        }),
+                    });
+                }
+                self.sync_geometry(streams)?;
+                self.playback.update(frame);
+            }
         }
         boundary("model_synced");
         boundary("encode_begin");
         let color = ColorPlan::new(
             &self.plan,
-            &frame,
             view,
             (output.extent[0], output.extent[1]),
             false,
@@ -124,7 +196,6 @@ impl D3d11Renderer {
         }
         let masks = MaskJobs::fit(
             &self.plan,
-            &frame,
             view,
             MAX_TEXTURE_DIMENSION,
             color_bytes,
@@ -154,31 +225,40 @@ impl D3d11Renderer {
     }
 }
 
+impl D3d11Renderer {
+    fn sync_geometry(&mut self, streams: Vec<Option<Stream<'_>>>) -> Result<()> {
+        if let Some(g) = self.geometry.as_mut().filter(|g| g.matches(&streams)) {
+            g.vertices.truncate(4);
+            for m in streams.into_iter().flatten() {
+                g.vertices
+                    .extend(zipzi_render::gpu::vertices(m.positions, m.uvs));
+            }
+        } else {
+            self.geometry = Some(Geometry::new(&self.device, streams)?);
+        }
+        Ok(())
+    }
+}
 impl Geometry {
-    fn matches(&self, frame: &DrawableFrame) -> bool {
-        self.topology.len() == frame.drawables.len()
+    fn matches(&self, streams: &[Option<Stream<'_>>]) -> bool {
+        self.topology.len() == streams.len()
             && self
                 .topology
                 .iter()
-                .zip(&frame.drawables)
-                .all(|(previous, mesh)| match previous {
-                    None => !mesh.renderable,
-                    Some((vertices, indices)) => {
-                        mesh.renderable
-                            && *vertices == mesh.positions.len()
-                            && Arc::ptr_eq(indices, &mesh.indices)
+                .zip(streams)
+                .all(|(old, m)| match (old, m) {
+                    (None, None) => true,
+                    (Some((len, top)), Some(m)) if *len == m.positions.len() => {
+                        match (top, &m.topology) {
+                            (Topology::Full(a), Topology::Full(b)) => Arc::ptr_eq(a, b),
+                            (Topology::Static(a, i), Topology::Static(b, j)) => a == b && i == j,
+                            _ => false,
+                        }
                     }
+                    _ => false,
                 })
     }
-
-    fn update_vertices(&mut self, frame: &DrawableFrame) {
-        self.vertices.truncate(4);
-        for mesh in frame.drawables.iter().filter(|mesh| mesh.renderable) {
-            self.vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
-        }
-    }
-
-    fn new(device: &ID3D11Device, frame: &DrawableFrame) -> Result<Self> {
+    fn new(device: &ID3D11Device, streams: Vec<Option<Stream<'_>>>) -> Result<Self> {
         // The first quad composites cropped offscreen textures in pixel space.
         let mut vertices = vec![
             [0., 0., 0., 0.],
@@ -187,13 +267,13 @@ impl Geometry {
             [0., 1., 0., 1.],
         ];
         let mut indices = vec![0_u32, 1, 2, 0, 2, 3];
-        let mut ranges = Vec::with_capacity(frame.drawables.len());
-        for mesh in &frame.drawables {
+        let mut ranges = Vec::with_capacity(streams.len());
+        for stream in &streams {
             let base_vertex = i32::try_from(vertices.len())?;
             let first_index = u32::try_from(indices.len())?;
-            if mesh.renderable {
-                vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
-                indices.extend_from_slice(&mesh.indices);
+            if let Some(mesh) = stream {
+                vertices.extend(zipzi_render::gpu::vertices(mesh.positions, mesh.uvs));
+                indices.extend_from_slice(mesh.indices);
             }
             ranges.push(DrawRange {
                 count: u32::try_from(indices.len())? - first_index,
@@ -210,13 +290,9 @@ impl Geometry {
             index: buffer(device, &indices, D3D11_BIND_INDEX_BUFFER)?,
             ranges,
             vertices,
-            topology: frame
-                .drawables
-                .iter()
-                .map(|mesh| {
-                    mesh.renderable
-                        .then(|| (mesh.positions.len(), mesh.indices.clone()))
-                })
+            topology: streams
+                .into_iter()
+                .map(|s| s.map(|m| (m.positions.len(), m.topology)))
                 .collect(),
         })
     }
@@ -369,6 +445,7 @@ impl D3d11Renderer {
             ],
             device,
             frame: None,
+            playback: Default::default(),
             plan: ScenePlan::default(),
             geometry: None,
             constants: ConstantBuffers::default(),

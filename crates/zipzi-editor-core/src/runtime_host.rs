@@ -200,7 +200,7 @@ pub(crate) struct HostedSession {
     saved: Option<zipzi_sdk::ContentId>,
     needs_resync: bool,
     management_changed: bool,
-    preview: PreviewState,
+    pub(crate) preview: PreviewState,
 }
 pub(crate) struct SessionRead<'a> {
     guard: RwLockReadGuard<'a, Runtime>,

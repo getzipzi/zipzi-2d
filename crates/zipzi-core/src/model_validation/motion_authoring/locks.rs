@@ -1,6 +1,6 @@
 use super::*;
 use crate::skeleton::{
-    DeformKey, ScalarSegment, ScalarTrack, SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
+    BoundChannel, DeformKey, SkeletalChannels, SkeletalKeyTrack, SkeletalTimedKey,
 };
 
 /// A locked key protects its own position and the complete intervals on either side.
@@ -28,11 +28,11 @@ fn key_contexts(track: &MotionTrack) -> impl Iterator<Item = MotionKeyContext<'_
 #[derive(PartialEq)]
 struct ScalarKeyContext<'a> {
     point: MotionPoint,
-    incoming: Option<(MotionPoint, &'a ScalarSegment)>,
-    outgoing: Option<&'a ScalarSegment>,
+    incoming: Option<(MotionPoint, &'a MotionSegment)>,
+    outgoing: Option<&'a MotionSegment>,
 }
 
-fn scalar_key_contexts(track: &ScalarTrack) -> impl Iterator<Item = (&str, ScalarKeyContext<'_>)> {
+fn scalar_key_contexts(track: &BoundChannel) -> impl Iterator<Item = (&str, ScalarKeyContext<'_>)> {
     let segments = track.curve.segments.iter();
     let incoming = std::iter::once(None).chain(
         track
@@ -139,12 +139,12 @@ impl Model<'_> {
         if let Some((MotionContainer::Group(group), _)) = self.get_motion_registration(id) {
             owners.push(group);
         }
-        if let Some((a, _)) = self.get_motion_track(id) {
+        if let Some((a, _)) = self.track_view(id) {
             owners.push(a.id.clone());
         }
-        if let Some((a, t, _)) = self.get_motion_key(id) {
+        if let Some((a, t, _)) = self.key_view(id) {
             owners.push(a.id.clone());
-            owners.push(t.id.clone());
+            owners.push(t.id().to_owned());
         }
         if let Some((a, _)) = self.get_motion_event(id) {
             owners.push(a.id.clone());
@@ -154,7 +154,7 @@ impl Model<'_> {
         }
         Ok(())
     }
-    pub(crate) fn validate_motion_unlocked(&self, clip: &MotionClip) -> Result<(), Status> {
+    pub(crate) fn validate_motion_unlocked(&self, clip: &MotionClipView) -> Result<(), Status> {
         if !self
             .editor_state()
             .objects
@@ -163,21 +163,44 @@ impl Model<'_> {
         {
             return Ok(());
         }
-        if self.get_motion(&clip.id) == Some(clip) {
+        let old = self.get_motion(&clip.id);
+        if old == Some(clip) {
             return Ok(());
         }
         self.motion_unlocked(&clip.id)?;
-        if let Some(old) = self.get_motion(&clip.id) {
+        // Check both sides so deleting a track, rebinding it or adding the
+        // first key to a new clip cannot bypass the target's write lock.
+        let before = old.and_then(|old| old.skeletal.as_ref());
+        let skeletal_changed = before != clip.skeletal.as_ref();
+        if skeletal_changed {
+            let mut protected: BTreeMap<_, _> = before
+                .into_iter()
+                .flat_map(|rig| rig.channels.tracks())
+                .filter_map(|t| {
+                    motion_target_lock(self.editor_state(), t).map(|id| (t.id(), (t, id)))
+                })
+                .collect();
+            for track in clip.skeletal.iter().flat_map(|rig| rig.channels.tracks()) {
+                if let Some(id) = motion_target_lock(self.editor_state(), track) {
+                    if protected.remove(track.id()) != Some((track, id)) {
+                        return Err(Status::error("OBJECT_LOCKED", id));
+                    }
+                }
+            }
+            if let Some((_, id)) = protected.into_values().next() {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+        }
+        if let Some(old) = old {
             let order: std::collections::HashMap<_, _> = clip
-                .display_tracks()
+                .display_track_ids()
                 .into_iter()
                 .enumerate()
-                .map(|(index, t)| (&t.id, index))
+                .map(|(index, id)| (id, index))
                 .collect();
-            for (index, track) in old.display_tracks().into_iter().enumerate() {
-                if order.get(&track.id) != Some(&index) && self.editor_state().get(&track.id).locked
-                {
-                    return Err(Status::error("OBJECT_LOCKED", &track.id));
+            for (index, id) in old.display_track_ids().into_iter().enumerate() {
+                if order.get(&id) != Some(&index) && self.editor_state().get(&id).locked {
+                    return Err(Status::error("OBJECT_LOCKED", &id));
                 }
             }
             let tracks: std::collections::HashMap<_, _> =
@@ -215,7 +238,7 @@ impl Model<'_> {
                     return Err(Status::error("OBJECT_LOCKED", &e.id));
                 }
             }
-            if old.skeletal != clip.skeletal {
+            if skeletal_changed {
                 if let Some(previous) = &old.skeletal {
                     self.validate_skeletal_motion_unlocked(
                         &previous.channels,
@@ -304,6 +327,17 @@ impl Model<'_> {
                 track,
                 next.and_then(|channels| channels.sequences.get(id)),
                 |_, _, _, _| true,
+            )?;
+        }
+        for (id, track) in &previous.warps {
+            validate_timed_track_unlocked(
+                state,
+                track,
+                next.and_then(|channels| channels.warps.get(id)),
+                |a, i, b, j| {
+                    a.get(i.wrapping_sub(1)) == b.get(j.wrapping_sub(1))
+                        && a.get(i + 1) == b.get(j + 1)
+                },
             )?;
         }
         for (id, track) in &previous.deforms {

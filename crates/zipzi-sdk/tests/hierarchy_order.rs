@@ -1,3 +1,5 @@
+#[path = "../../zipzi-project/tests/support/legacy_wire.rs"]
+mod legacy_wire;
 use crate::support::archive;
 use zipzi_core::document::{OrganizationCollection, OrganizationDeletePolicy, OrganizationEdit};
 use zipzi_core::{document::HierarchyOrder, Canvas, Part, Vec2};
@@ -15,47 +17,30 @@ fn palette_metadata_keeps_evaluation_revision_and_survives_checkpoint_and_erasur
         )?,
         Default::default(),
     )?);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                for id in [&first, &second] {
-                    edit.create_part({
-                        let mut value = Part {
-                            id: id.clone(),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Parts")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Parts", |edit| {
+        for id in [&first, &second] {
+            crate::support::insert_fixture_part(
+                edit,
+                Part {
+                    id: id.clone(),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
+    })?;
     let evaluation = session.snapshot().content_id();
     let order = HierarchyOrder {
         organization: vec![second.clone(), first.clone()],
         ..Default::default()
     };
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: vec![second.clone()],
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: Some(first.clone()),
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Sort")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Sort", |edit| {
+        edit.edit_organization(OrganizationEdit::Move {
+            ids: vec![second.clone()],
+            destination: OrganizationCollection::PartMembers { part_id: None },
+            before: Some(first.clone()),
+        })
+    })?;
     assert_ne!(session.snapshot().content_id(), evaluation);
     session.undo(session.version())?;
     assert!(session.snapshot().document().hierarchy_order().is_empty());
@@ -66,37 +51,22 @@ fn palette_metadata_keeps_evaluation_revision_and_survives_checkpoint_and_erasur
         organization: vec![first.clone(), first.clone()],
         ..Default::default()
     };
-    assert!({
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: (invalid).organization,
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: None,
-                })
+    assert!(session
+        .edit("Invalid", |edit| {
+            edit.edit_organization(OrganizationEdit::Move {
+                ids: (invalid).organization,
+                destination: OrganizationCollection::PartMembers { part_id: None },
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+        })
+        .is_err());
     assert_eq!(session.snapshot().document().hierarchy_order(), &order);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Delete {
-                    ids: vec![first.clone()],
-                    policy: OrganizationDeletePolicy::Contents,
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Erase")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Erase", |edit| {
+        edit.edit_organization(OrganizationEdit::Delete {
+            ids: vec![first.clone()],
+            policy: OrganizationDeletePolicy::Contents,
+        })
+    })?;
     assert_eq!(
         session.snapshot().document().hierarchy_order().organization,
         vec![second]
@@ -117,33 +87,24 @@ fn project_codec_preserves_partial_order_and_rejects_invalid_references(
         )?,
         Default::default(),
     )?);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_part({
-                    let mut value = Part {
-                        id: id.into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: (HierarchyOrder {
-                        organization: vec![id.into()],
-                        ..Default::default()
-                    })
-                    .organization,
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: None,
-                })
+    session.edit("Fixture", |edit| {
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id.into(),
+                ..Default::default()
+            },
+        )?;
+        edit.edit_organization(OrganizationEdit::Move {
+            ids: (HierarchyOrder {
+                organization: vec![id.into()],
+                ..Default::default()
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Fixture")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+            .organization,
+            destination: OrganizationCollection::PartMembers { part_id: None },
+            before: None,
+        })
+    })?;
     let mut model = session.snapshot().document().builder();
     model.set_hierarchy_order(HierarchyOrder {
         organization: vec![id.into()],
@@ -172,7 +133,7 @@ fn project_codec_preserves_partial_order_and_rejects_invalid_references(
             archive::load_native(&archive::replace_project_json(&encoded, &candidate)).is_err()
         );
     }
-    let mut legacy = value;
+    let mut legacy = legacy_wire::v48(&encoded);
     legacy["document"]
         .as_object_mut()
         .unwrap()
@@ -220,17 +181,19 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
             name: "Root".into(),
             parent_id: None,
             length: 1.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: Default::default(),
         },
         display: None,
         skin_required: false,
     });
-    // v43 could rank some scene objects but could not include bones in those ranks.
+    // Only the first mesh has an explicit rank in this alpha project.
     owned.hierarchy_order.organization = vec![a.clone()];
     let bytes = archive::native_bytes(&DocumentState::from_owned(owned)?);
-    let mut legacy = archive::project_json(&bytes);
-    legacy["format_version"] = 43.into();
+    let mut legacy = legacy_wire::v48(&bytes);
+    legacy["format_version"] = 47.into();
     let state = archive::load_native(&archive::replace_project_json(&bytes, &legacy))?;
     let rows = |state: &DocumentState| {
         state
@@ -260,9 +223,13 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
     assert_eq!(rows(session.snapshot().document()), swapped);
     let bytes = archive::native_bytes(session.snapshot().document());
     assert_eq!(rows(&archive::load_native(&bytes)?), swapped);
-    let mut invalid = archive::project_json(&bytes);
-    invalid["format_version"] = 43.into();
-    assert!(archive::load_native(&archive::replace_project_json(&bytes, &invalid)).is_err());
+    let flat = legacy_wire::v48(&bytes);
+    assert_eq!(
+        rows(&archive::load_native(&archive::replace_project_json(
+            &bytes, &flat
+        ))?),
+        swapped
+    );
     session.undo(session.version())?;
     assert_eq!(rows(session.snapshot().document()), initial);
     let mut draft = session.begin_draft();
@@ -316,6 +283,8 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
                 name: bone.clone(),
                 parent_id: parent,
                 length: 3.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: zipzi_core::skeleton::BoneLocal {
                     x: 3.,
@@ -339,7 +308,6 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
             mesh_id: mesh.clone(),
             name: "Image".into(),
             region: false,
-            sequence: None,
             timeline_source: None,
         }]
         .into(),
@@ -414,7 +382,7 @@ fn dissolving_an_animated_bone_reports_the_remaining_motion(
         "animations":{"wave":{"bones":{"middle":{"rotate":[{"time":0,"value":0},{"time":1,"value":20}]}}}}
     });
     draft.batch(draft.source(), |c| {
-        c.import_spine_fk(
+        c.import_spine(
             super::id(2).into(),
             &source.to_string(),
             "",
@@ -442,8 +410,8 @@ fn dissolving_an_animated_bone_reports_the_remaining_motion(
 }
 
 #[test]
-fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dyn std::error::Error>>
-{
+fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
+) -> Result<(), Box<dyn std::error::Error>> {
     use zipzi_core::skeleton::{
         Bone, BoneInfluence, Inherit, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
     };
@@ -458,6 +426,7 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
     let mut weighted = session.snapshot().document().mesh(&mesh).unwrap().clone();
     weighted.skinning = Some(
         MeshSkinning {
+            reference: None,
             vertices: weighted
                 .vertex_ids
                 .iter()
@@ -495,6 +464,8 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
                 name: id.clone(),
                 parent_id,
                 length: 1.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Inherit::Normal,
                 setup: Default::default(),
             },
@@ -508,10 +479,18 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         builder.freeze()?.state,
         session.snapshot().resources().clone(),
     )?);
-    let binding = session.snapshot().document().mesh(&mesh).unwrap().skinning.clone();
+    let binding = session
+        .snapshot()
+        .document()
+        .mesh(&mesh)
+        .unwrap()
+        .skinning
+        .clone();
     for owner in [tip.as_str(), ""] {
         let mut draft = session.begin_draft();
-        draft.batch(draft.source(), |edit| edit.set_mesh_attachment(&mesh, owner, Default::default()))?;
+        draft.batch(draft.source(), |edit| {
+            edit.set_mesh_attachment(&mesh, owner, Default::default())
+        })?;
         session.publish(draft.prepare("Change weighted Mesh attachment")?)?;
         let doc = session.snapshot().document();
         assert_eq!(doc.mesh_attachment(&mesh), Some(owner));
@@ -522,16 +501,28 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         assert_eq!(geometry.skinning, binding);
         assert!(geometry.parent_id.is_none());
         session.undo(session.version())?;
-        assert_eq!(session.snapshot().document().mesh_attachment(&mesh), Some(root.as_str()));
+        assert_eq!(
+            session.snapshot().document().mesh_attachment(&mesh),
+            Some(root.as_str())
+        );
     }
-    let mut invalid = session.begin_draft();
-    let err = invalid
-        .batch(invalid.source(), |c| {
-            c.move_bone_subtree(&tip, target.clone().into(), None)
-        })
-        .unwrap_err();
-    assert_eq!(err.code, "BONE_SUBTREE_SHARED_MESH");
-    assert_eq!(err.message, mesh);
+    session.edit("Move one influence", |c| {
+        c.move_bone_subtree(&tip, target.clone().into(), Some(root.clone()))?;
+        c.set_mesh_attachment(&mesh, &tip, Default::default())
+    })?;
+    let moved = session.snapshot().document();
+    let reopened = archive::load_native(&archive::native_bytes(moved))?;
+    for doc in [moved, &reopened] {
+        assert_eq!(doc.mesh(&mesh).unwrap().part_id, source);
+        assert_eq!(doc.mesh(&mesh).unwrap().skinning, binding);
+        assert_eq!(doc.mesh_attachment(&mesh), Some(tip.as_str()));
+        assert_eq!(doc.bone_record(&tip).unwrap().part_id.as_str(), target);
+        assert_eq!(
+            doc.bone(&tip).unwrap().parent_id.as_deref(),
+            Some(root.as_str())
+        );
+    }
+    session.undo(session.version())?;
     let mut complete = session.begin_draft();
     complete.batch(complete.source(), |c| {
         c.move_bone_subtree(&root, target.clone().into(), None)

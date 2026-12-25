@@ -94,6 +94,8 @@ mod tests {
             parent_id: parent.map(str::to_owned),
             name: id.into(),
             length: 1.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal::default(),
         });

@@ -109,7 +109,7 @@ fn compact_select_keeps_plain_and_searchable_selection_at_every_scale(cx: &mut T
     cx.update(|cx| cx.set_reduce_motion(true));
     for mode in [ThemeMode::Dark, ThemeMode::Light] {
         for scale in UiScale::ALL {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 cx.update_global::<Settings, _>(|settings, _| {
                     settings.set_ui_scale(scale).unwrap()
                 });
@@ -119,10 +119,9 @@ fn compact_select_keeps_plain_and_searchable_selection_at_every_scale(cx: &mut T
                 harness.view.update(cx, |view, cx| {
                     view.run_command(zipzi_editor_core::CommandId::CreateParameter, window, cx);
                 });
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 let input_height = window.find("property-input-name").bounds().size.height;
                 for id in ["property-select-kind", "property-select-group_id"] {
@@ -135,27 +134,25 @@ fn compact_select_keeps_plain_and_searchable_selection_at_every_scale(cx: &mut T
                 window.click("property-select-kind", cx);
                 window.press("down", cx);
                 window.press("enter", cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 assert_eq!(
                     window.find("property-select-kind").value(),
                     Some("BlendShape")
                 );
+                super::properties::reveal(window, "property-select-group_id", cx);
                 window.within("property-select-group_id").click("input", cx);
                 window.input("Ungrouped", cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(150));
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| window.press("enter", cx))
-                .unwrap();
+            harness.in_window(cx, |window, cx| window.press("enter", cx));
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 assert_eq!(
                     window.find("property-select-group_id").value(),
@@ -168,8 +165,7 @@ fn compact_select_keeps_plain_and_searchable_selection_at_every_scale(cx: &mut T
                     Some("Ungrouped")
                 );
                 assert!(window.try_find("object-property-kind").is_some());
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
         }
     }

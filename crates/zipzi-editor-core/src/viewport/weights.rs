@@ -28,6 +28,10 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.ensure_animation_target(binding.document)?;
+        ensure!(
+            self.edit_target() == EditTarget::SetupWeights,
+            "Enter Setup to edit weights"
+        );
         let frame = self
             .animation_selection_frame(binding)
             .ok_or_else(|| anyhow!("Wait for the current animation frame"))?;

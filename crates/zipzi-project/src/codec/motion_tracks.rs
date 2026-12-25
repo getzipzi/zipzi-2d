@@ -1,16 +1,16 @@
-//! Native v43 stores every authored track in one tagged array. Playback and
+//! Native v47 and v48 store every authored track in one tagged array. Playback and
 //! authoring keep their typed payloads, including allocated tracks without keys.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
+#[cfg(test)]
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::{
-    document::{
-        ExpressionAsset, MotionClip, MotionEvent, MotionMetadata, MotionTrack, MotionTrackView,
-    },
+    document::{ExpressionAsset, MotionClipView, MotionEvent, MotionMetadata},
     skeleton::{
-        AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
-        SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+        AttachmentTrack, BoundChannel, Channel, DeformKey, DrawOrderKey, NumericCurve,
+        PhysicsResetKey, SequenceKey, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
     },
     SharedVec, Status,
 };
@@ -39,17 +39,158 @@ pub(super) struct MotionWire {
     binding_name: Option<String>,
 }
 
+use zipzi_contract::{
+    document::MotionPoint,
+    skeleton::{LegacyInterval, MeshInfluenceOffset, MeshVertexOffset},
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "NumericCurve", deny_unknown_fields)]
+struct HistoricalCurve {
+    initial: MotionPoint,
+    #[serde(serialize_with = "write_progress", deserialize_with = "read_progress")]
+    segments: Arc<Vec<zipzi_contract::document::MotionSegment>>,
+}
+
+// Historical channel and deform-progress records use a point plus a separate
+// endpoint ID. Only the file boundary sees this layout.
+fn read_progress<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Arc<Vec<zipzi_contract::document::MotionSegment>>, D::Error> {
+    Vec::<LegacyInterval>::deserialize(d)?
+        .into_iter()
+        .map(|s| s.try_into().map_err(serde::de::Error::custom))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Arc::new)
+}
+fn write_progress<S: serde::Serializer>(
+    segments: &[zipzi_contract::document::MotionSegment],
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeSeq;
+    let mut seq = s.serialize_seq(Some(segments.len()))?;
+    for seg in segments {
+        seq.serialize_element(&LegacyInterval::try_from(seg).map_err(serde::ser::Error::custom)?)?;
+    }
+    seq.end()
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Progress(#[serde(with = "HistoricalCurve")] NumericCurve);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "DeformKey")]
+struct HistoricalDeform {
+    #[serde(default)]
+    id: String,
+    time: f32,
+    offset: usize,
+    values: SharedVec<f32>,
+    #[serde(with = "optional_progress", default)]
+    interpolation: Option<NumericCurve>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vertex_offsets: Option<SharedVec<MeshVertexOffset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    influence_offsets: Option<SharedVec<MeshInfluenceOffset>>,
+}
+
+mod optional_progress {
+    use super::*;
+    pub fn serialize<S: serde::Serializer>(
+        value: &Option<NumericCurve>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.clone().map(Progress).serialize(s)
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<NumericCurve>, D::Error> {
+        Ok(Option::<Progress>::deserialize(d)?.map(|v| v.0))
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DeformWire(#[serde(with = "HistoricalDeform")] DeformKey);
+
+impl TargetTrack<DeformWire> {
+    fn into_track(self) -> TargetTrack<DeformKey> {
+        TargetTrack {
+            target: self.target,
+            id: self.id,
+            keys: self
+                .keys
+                .into_iter()
+                .map(|k| k.0)
+                .collect::<Vec<_>>()
+                .into(),
+        }
+    }
+    #[cfg(test)]
+    fn from_deform(target: &str, track: &SkeletalKeyTrack<DeformKey>) -> Self {
+        Self {
+            target: target.into(),
+            id: track.id.clone(),
+            keys: track
+                .keys
+                .iter()
+                .cloned()
+                .map(DeformWire)
+                .collect::<Vec<_>>()
+                .into(),
+        }
+    }
+}
+
+/// v47 and v48 stored the first key ID beside the channel and the
+/// remaining IDs on segment records. Keep this spelling at the file boundary.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScalarWire {
+    id: String,
+    initial_key_id: String,
+    target: String,
+    channel: Channel,
+    #[serde(with = "HistoricalCurve")]
+    curve: NumericCurve,
+}
+
+impl From<ScalarWire> for BoundChannel {
+    fn from(wire: ScalarWire) -> Self {
+        Self {
+            before_first: Default::default(),
+            id: wire.id,
+            initial_key_id: wire.initial_key_id,
+            target: wire.target,
+            channel: wire.channel,
+            curve: wire.curve,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&BoundChannel> for ScalarWire {
+    fn from(track: &BoundChannel) -> Self {
+        Self {
+            id: track.id.clone(),
+            initial_key_id: track.initial_key_id.clone(),
+            target: track.target.clone(),
+            channel: track.channel,
+            curve: track.curve.clone(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum TrackWire {
-    Curve(MotionTrack),
-    Scalar(ScalarTrack),
+    Curve(super::legacy_motion::Curve),
+    Scalar(ScalarWire),
     Attachment(AttachmentTrack),
     DrawOrder(SkeletalKeyTrack<DrawOrderKey>),
     PhysicsReset(TargetTrack<PhysicsResetKey>),
     Sequence(TargetTrack<SequenceKey>),
-    MeshDeform(TargetTrack<DeformKey>),
-    SourceDeform(TargetTrack<DeformKey>),
+    MeshDeform(TargetTrack<DeformWire>),
+    SourceDeform(TargetTrack<DeformWire>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -61,6 +202,7 @@ struct TargetTrack<K> {
 }
 
 impl<K> TargetTrack<K> {
+    #[cfg(test)]
     fn new(target: &str, track: &SkeletalKeyTrack<K>) -> Self {
         Self {
             id: track.id.clone(),
@@ -84,24 +226,29 @@ impl<K> TargetTrack<K> {
     }
 }
 
-impl From<&MotionClip> for MotionWire {
-    fn from(clip: &MotionClip) -> Self {
+#[cfg(test)]
+impl From<&MotionClipView> for MotionWire {
+    fn from(clip: &MotionClipView) -> Self {
+        use zipzi_core::document::MotionTrackView;
         let tracks = clip
             .all_tracks()
             .map(|track| match track {
-                MotionTrackView::Curve(t) => TrackWire::Curve(t.clone()),
-                MotionTrackView::Scalar(t) => TrackWire::Scalar(t.clone()),
+                MotionTrackView::Numeric(NumericBinding::Motion(t)) => {
+                    TrackWire::Curve(t.clone().into())
+                }
+                MotionTrackView::Numeric(NumericBinding::Rig(t)) => TrackWire::Scalar(t.into()),
                 MotionTrackView::Attachment(t) => TrackWire::Attachment(t.clone()),
                 MotionTrackView::DrawOrder(t) => TrackWire::DrawOrder(t.clone()),
                 MotionTrackView::PhysicsReset(id, t) => {
                     TrackWire::PhysicsReset(TargetTrack::new(id, t))
                 }
                 MotionTrackView::Sequence(id, t) => TrackWire::Sequence(TargetTrack::new(id, t)),
+                MotionTrackView::Warp(..) => unreachable!("v48 has no Warp key type"),
                 MotionTrackView::MeshDeform(id, t) => {
-                    TrackWire::MeshDeform(TargetTrack::new(id, t))
+                    TrackWire::MeshDeform(TargetTrack::from_deform(id, t))
                 }
                 MotionTrackView::SourceDeform(id, t) => {
-                    TrackWire::SourceDeform(TargetTrack::new(id, t))
+                    TrackWire::SourceDeform(TargetTrack::from_deform(id, t))
                 }
             })
             .collect();
@@ -114,7 +261,14 @@ impl From<&MotionClip> for MotionWire {
             restricted_beziers: clip.restricted_beziers,
             fade_in: clip.fade_in,
             fade_out: clip.fade_out,
-            track_order: clip.track_order.clone(),
+            track_order: if clip.track_order.is_empty() {
+                vec![]
+            } else {
+                clip.display_tracks()
+                    .into_iter()
+                    .map(|t| t.id.clone())
+                    .collect()
+            },
             tracks,
             events: clip.events.clone(),
             extensions: clip.extensions.clone(),
@@ -126,7 +280,7 @@ impl From<&MotionClip> for MotionWire {
     }
 }
 
-impl TryFrom<MotionWire> for MotionClip {
+impl TryFrom<MotionWire> for MotionClipView {
     type Error = String;
 
     fn try_from(wire: MotionWire) -> Result<Self, Self::Error> {
@@ -137,8 +291,8 @@ impl TryFrom<MotionWire> for MotionClip {
                 return Err("Skeletal motion tracks require a binding_name".into());
             }
             match track {
-                TrackWire::Curve(t) => curves.push(t),
-                TrackWire::Scalar(t) => channels.scalars.push(t),
+                TrackWire::Curve(t) => curves.push(zipzi_core::document::MotionTrack::from(t)),
+                TrackWire::Scalar(t) => channels.scalars.push(t.into()),
                 TrackWire::Attachment(t) => channels.attachments.push(t),
                 TrackWire::DrawOrder(t) => {
                     if t.id.is_empty() || !channels.draw_order.id.is_empty() {
@@ -148,11 +302,19 @@ impl TryFrom<MotionWire> for MotionClip {
                 }
                 TrackWire::PhysicsReset(t) => t.insert(&mut channels.physics_resets)?,
                 TrackWire::Sequence(t) => t.insert(&mut channels.sequences)?,
-                TrackWire::MeshDeform(t) => t.insert(&mut channels.deforms)?,
-                TrackWire::SourceDeform(t) => t.insert(&mut channels.source_deforms)?,
+                TrackWire::MeshDeform(t) => t.into_track().insert(&mut channels.deforms)?,
+                TrackWire::SourceDeform(t) => {
+                    t.into_track().insert(&mut channels.source_deforms)?
+                }
             }
         }
-        Ok(MotionClip {
+        let mut display = wire.track_order;
+        // Released files ordered ordinary curves only. The remaining rows
+        // followed the grouped playback channels regardless of wire position.
+        if !display.is_empty() {
+            display.extend(channels.tracks().map(|t| t.id().to_owned()));
+        }
+        Ok(MotionClipView {
             id: wire.id,
             name: wire.name,
             duration: wire.duration,
@@ -161,7 +323,8 @@ impl TryFrom<MotionWire> for MotionClip {
             restricted_beziers: wire.restricted_beziers,
             fade_in: wire.fade_in,
             fade_out: wire.fade_out,
-            track_order: wire.track_order,
+            execution_order: Vec::new(),
+            track_order: display,
             tracks: curves.into(),
             events: wire.events,
             extensions: wire.extensions,
@@ -176,6 +339,7 @@ impl TryFrom<MotionWire> for MotionClip {
     }
 }
 
+#[cfg(test)]
 pub(super) fn encode_expression(expression: &ExpressionAsset) -> Result<ExpressionPayload, Status> {
     expression.encode_payload(|clip| serde_json::to_value(MotionWire::from(clip)).map_err(invalid))
 }
@@ -184,12 +348,16 @@ pub(super) fn decode_expression(
     payload: ExpressionPayload,
     version: u64,
 ) -> Result<ExpressionAsset, Status> {
-    if version < 43 {
-        return ExpressionAsset::from_authoring_payload(payload);
+    if version <= 24 {
+        return ExpressionAsset::decode_payload(payload, |id, scene| {
+            serde_json::from_value::<super::legacy_motion::Clip>(scene)
+                .map(Into::into)
+                .map_err(|_| Status::error("INVALID_EXPRESSION_SOURCE_SCENE", id))
+        });
     }
     ExpressionAsset::decode_payload(payload, |_, scene| {
         let wire: MotionWire = serde_json::from_value(scene).map_err(invalid)?;
-        MotionClip::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))
+        MotionClipView::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))
     })
 }
 

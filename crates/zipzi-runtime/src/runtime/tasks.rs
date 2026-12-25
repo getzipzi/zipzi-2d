@@ -51,8 +51,14 @@ fn observation_pose(input: &SampleInput, index: usize) -> SampleInput {
         SampleInput::Parameters { values } => SampleInput::Parameters {
             values: vec![values[index].clone()],
         },
-        SampleInput::Clip { clip, times, unit } => SampleInput::Clip {
+        SampleInput::Clip {
+            clip,
+            times,
+            unit,
+            selection,
+        } => SampleInput::Clip {
             clip: clip.clone(),
+            selection: selection.clone(),
             times: vec![times[index]],
             unit: *unit,
         },
@@ -153,33 +159,53 @@ struct SampledSlot<'a> {
     mesh_id: Option<&'a str>,
 }
 
+#[derive(serde::Serialize)]
+struct SampledSequence<'a> {
+    source: &'a str,
+    frame: usize,
+    image_asset_id: &'a str,
+    setup: bool,
+}
+
+fn sampled_sequences<'a>(
+    document: &'a DocumentState,
+    pose: &zipzi_core::evaluation::EvaluatedRigPose,
+) -> std::collections::BTreeMap<&'a str, SampledSequence<'a>> {
+    document
+        .mesh_order()
+        .iter()
+        .filter_map(|mesh| {
+            let (source, table) = document.sequence_binding(mesh)?;
+            let index = pose.sequences.get(source).copied();
+            let frame = document.mesh(mesh)?.sequence_index(index)?;
+            Some((
+                mesh.as_str(),
+                SampledSequence {
+                    source,
+                    frame,
+                    image_asset_id: &table.frames[frame].asset,
+                    setup: index.is_none(),
+                },
+            ))
+        })
+        .collect()
+}
+
 fn sampled_slots<'a>(
     document: &'a DocumentState,
-    clip: &str,
-    time: f32,
-    members: &[Option<usize>],
+    pose: &'a zipzi_core::evaluation::EvaluatedRigPose,
 ) -> Vec<SampledSlot<'a>> {
-    let Some(rig) = document.rig() else {
-        return Vec::new();
-    };
-    let overrides: HashMap<_, _> = document
-        .motion(clip)
-        .and_then(|c| c.skeletal.as_ref())
+    document
+        .rig()
         .into_iter()
-        .flat_map(|s| &s.channels.attachments)
-        .filter_map(|t| Some((t.slot.as_str(), t.key_at(time)?.placeholder_id.as_deref())))
-        .collect();
-    rig.slots
-        .iter()
-        .zip(members)
-        .map(|(slot, index)| {
-            let member = index.map(|i| &slot.members[i]);
+        .flat_map(|r| &r.slots)
+        .zip(&pose.slot_members)
+        .zip(&pose.slot_placeholders)
+        .map(|((slot, index), placeholder)| {
+            let member = index.and_then(|i| slot.members.get(i));
             SampledSlot {
                 slot_id: &slot.id,
-                placeholder_id: overrides
-                    .get(slot.id.as_str())
-                    .copied()
-                    .unwrap_or(slot.setup_placeholder_id.as_deref()),
+                placeholder_id: placeholder.as_deref(),
                 member_id: member.map(|m| m.target_id()),
                 mesh_id: member.and_then(|m| m.mesh_id()),
             }
@@ -229,7 +255,7 @@ pub(super) fn check_animation_expansion(
     if preview.is_some_and(|p| p.canonical_motion_output_bytes() > max_bytes) {
         return Err(error(
             "RESOURCE_LIMIT",
-            "Scheduled motion event and coverage expansion exceeds the task budget",
+            "Scheduled motion event and diagnostic expansion exceeds the task budget",
         ));
     }
     Ok(())
@@ -256,6 +282,14 @@ impl Runtime {
         request: SampleRequest,
     ) -> Result<JobId> {
         let count = validate(&request.input)?;
+        if request.function_target.is_some()
+            && matches!(request.input, SampleInput::Parameters { .. })
+        {
+            return Err(error(
+                "INVALID_SAMPLE_INPUT",
+                "Function traces require Clip or Animation",
+            ));
+        }
         sampling_admission(&self.capture(client, source)?)?;
         if request.queries.len() > 64
             || request.queries.iter().any(|q| match q {
@@ -315,9 +349,17 @@ impl Runtime {
                                 | zipzi_sdk::SpatialQuery::BoneBounds { .. }
                         )
                     });
-                let mut rig_pose = needs_pose.then(|| zipzi_core::evaluation::EvaluatedRigPose {
-                    constraint_trace: trace.then(Vec::new),
-                    ..Default::default()
+                let model = snapshot.snapshot.document();
+                let capture_choices = model.rig().is_some()
+                    || model
+                        .mesh_order()
+                        .iter()
+                        .any(|id| model.mesh_sequence(id).is_some());
+                let mut rig_pose = (needs_pose || capture_choices).then(|| {
+                    zipzi_core::evaluation::EvaluatedRigPose {
+                        constraint_trace: trace.then(Vec::new),
+                        ..Default::default()
+                    }
                 });
                 let mut vertex_trace = request
                     .skin_weights
@@ -332,22 +374,57 @@ impl Runtime {
                         zipzi_core::evaluation::VertexTrace::new(mesh, &s.vertex_ids)
                     })
                     .transpose()?;
+                let mut function_trace = None;
                 let frame = if let Some(preview) = &mut animation {
-                    seek(preview, &request.input, index, cancel)?;
-                    preview
-                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
-                        .map_err(animation_error)?
-                } else if let SampleInput::Clip { clip, times, unit } = &request.input {
+                    if let (Some(object), SampleInput::Animation { times, .. }) =
+                        (&request.function_target, &request.input)
+                    {
+                        let (frame, writes) = preview
+                            .observe_with_trace(
+                                times[index],
+                                object,
+                                |_, _| !cancel.is_cancelled(),
+                                rig_pose.as_mut(),
+                                vertex_trace.as_mut(),
+                            )
+                            .map_err(animation_error)?;
+                        function_trace = Some(writes);
+                        frame
+                    } else {
+                        seek(preview, &request.input, index, cancel)?;
+                        preview
+                            .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
+                            .map_err(animation_error)?
+                    }
+                } else if let SampleInput::Clip {
+                    clip,
+                    times,
+                    unit,
+                    selection,
+                } = &request.input
+                {
                     let doc = snapshot.snapshot.document();
                     let seconds = clip_seconds(doc, clip, *unit, times[index])?;
-                    let preview = clip_preview
-                        .get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
-                    preview
-                        .sample_elapsed(clip, seconds)
+                    if clip_preview.is_none() {
+                        clip_preview = Some(zipzi_animation::MotionEditingPreview::for_clip(
+                            doc,
+                            clip,
+                            selection.as_ref(),
+                        )?);
+                    }
+                    let (frame, writes) = clip_preview
+                        .as_mut()
+                        .unwrap()
+                        .observe_elapsed(
+                            clip,
+                            seconds,
+                            request.function_target.as_deref(),
+                            rig_pose.as_mut(),
+                            vertex_trace.as_mut(),
+                        )
                         .map_err(animation_error)?;
-                    preview
-                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
-                        .map_err(animation_error)?
+                    function_trace = writes;
+                    frame
                 } else {
                     let SampleInput::Parameters { values } = &request.input else {
                         unreachable!()
@@ -407,6 +484,10 @@ impl Runtime {
                     output.raw(b",\"bones\":")?;
                     output.json(&bones)?;
                 }
+                if let Some(trace) = function_trace {
+                    output.raw(b",\"function_trace\":")?;
+                    output.json(&trace)?;
+                }
                 if let Some(trace) = vertex_trace {
                     output.raw(b",\"vertex_trace\":")?;
                     output.json(&trace)?;
@@ -424,14 +505,13 @@ impl Runtime {
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
                 output.json(&pose)?;
-                if let (Some(pose), SampleInput::Clip { clip, .. }) = (sampled, &request.input) {
+                if let Some(capture) = &rig_pose {
                     output.raw(b",\"slots\":")?;
-                    output.json(&sampled_slots(
-                        snapshot.snapshot.document(),
-                        clip,
-                        pose.time,
-                        &frame.slot_members,
-                    ))?;
+                    output.json(&sampled_slots(model, capture))?;
+                    output.raw(b",\"sequences\":")?;
+                    output.json(&sampled_sequences(model, capture))?;
+                } else if sampled.is_some() {
+                    output.raw(b",\"slots\":[],\"sequences\":{}")?;
                 }
                 output.raw(b"}")?;
                 index += 1;
@@ -522,13 +602,18 @@ impl Runtime {
                     textures,
                     ..
                 } => {
+                    let hint = if effective_max_rgba_bytes >= textures.len() as u64 * 4 {
+                        "Use FitBudget to downsample."
+                    } else {
+                        "Allow at least four RGBA bytes per texture."
+                    };
                     let largest = textures.iter().max_by_key(|t| {
                         u64::from(t.source_size.width) * u64::from(t.source_size.height)
                     });
                     return Err(error(
                         "RESOURCE_LIMIT",
                         &format!(
-                            "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. Query ObservationTextures for per-asset sizes.",
+                            "Observation requires {minimum_required_rgba_bytes} base RGBA bytes, budget {effective_max_rgba_bytes}; largest asset {}. {hint} Query ObservationTextures for per-asset sizes.",
                             largest.map_or("(none)", |t| t.asset_id.as_str())
                         ),
                     ));
@@ -574,10 +659,11 @@ impl Runtime {
                     let captured = if let Some(preview) = &mut animation {
                         seek(preview, &input, index, cancel)?;
                         ObservationInput::capture_motion(&snapshot, preview, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
-                    } else if let SampleInput::Clip { clip, times, unit } = &input {
+                    } else if let SampleInput::Clip { clip, times, unit, selection } = &input {
                         let doc = snapshot.snapshot.document();
                         let seconds = clip_seconds(doc, clip, *unit, times[index])?;
-                        let raw = clip_preview.get_or_insert_with(|| zipzi_animation::MotionEditingPreview::new(doc));
+                        if clip_preview.is_none(){clip_preview=Some(zipzi_animation::MotionEditingPreview::for_clip(doc,clip,selection.as_ref())?);}
+                        let raw=clip_preview.as_mut().unwrap();
                         ObservationInput::capture_clip(&snapshot, raw, clip, seconds, request.needs_quality(), request.bones.is_some()).map_err(observation_error)?
                     } else {
                         let SampleInput::Parameters { values } = &input else { unreachable!() };
@@ -596,6 +682,7 @@ impl Runtime {
                         "width": frame.width,
                         "height": frame.height,
                         "png_bytes": png.len(),
+                        "alpha_mode": "premultiplied",
                         "input_sha256": frame.input_sha256,
                         "scene_digest": resolved.scene_digest(),
                         "parameters": frame.parameters,
@@ -656,6 +743,7 @@ impl Runtime {
         client: ClientId,
         source: QuerySource,
         format: ExportFormat,
+        bake: bool,
     ) -> Result<JobId> {
         if !matches!(format, ExportFormat::Spine) {
             return Err(error(
@@ -674,12 +762,14 @@ impl Runtime {
         let workspace = leases.0.clone();
         let run: Read = Box::new(move |snapshot, cancel| {
             let doc = snapshot.snapshot.document();
-            let plan = export::plan_with_admission(
+            let plan = export::plan_with_baking(
                 doc,
+                bake,
                 || !cancel.is_cancelled(),
                 || {
-                    workspace
-                        .ensure_at_least(export::estimate_workspace(doc).saturating_add(1 << 20))
+                    workspace.ensure_at_least(
+                        export::encoding_workspace(doc, bake).saturating_add(1 << 20),
+                    )
                 },
             )?;
             cancel.check()?;
@@ -714,15 +804,21 @@ impl Runtime {
         source: QuerySource,
         path: &Path,
         format: ExportFormat,
-        allow_loss: bool,
+        bake: bool,
     ) -> Result<JobId> {
-        let capture = self.capture_export(client, source)?;
+        if bake && !matches!(format, ExportFormat::Spine) {
+            return Err(error(
+                "INVALID_ARGUMENT",
+                "Baking is only available for Spine export",
+            ));
+        }
+        let mut capture = self.capture_export(client, source)?;
+        capture.set_spine_baking(bake);
         let format = match format {
             ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
-            ExportFormat::Cubism => zipzi_project::TransferFormat::Cubism,
             ExportFormat::Spine => zipzi_project::TransferFormat::Spine,
         };
-        self.request_captured_export(client, capture, path, format, allow_loss)
+        self.request_captured_export(client, capture, path, format)
     }
 
     pub fn request_captured_export(
@@ -731,7 +827,6 @@ impl Runtime {
         capture: ExportCapture,
         path: &Path,
         format: zipzi_project::TransferFormat,
-        allow_loss: bool,
     ) -> Result<JobId> {
         if capture.instance != self.instance || capture.client != client {
             return Err(error(
@@ -751,7 +846,7 @@ impl Runtime {
         })?;
         let additional = match format {
             zipzi_project::TransferFormat::Spine => snapshot.spine_job_workspace()?,
-            format => snapshot.check_export(format, allow_loss)?,
+            format => snapshot.check_export(format)?,
         };
         leases.0.ensure_at_least(
             EXPORT_WORKSPACE
@@ -765,7 +860,6 @@ impl Runtime {
                 snapshot,
                 path: path.clone(),
                 format,
-                allow_loss,
             },
             leases,
             Some(path),

@@ -1,31 +1,36 @@
 use super::*;
+use zipzi_contract::document::NumericBinding;
 use zipzi_contract::{document::MotionTrackView, kernel_wire::MotionIntervalAction};
 use zipzi_core::{
     document::{motion_interval_lock, EditorState},
-    skeleton::{spine_bezier_samples, Channel, ScalarSegment, ScalarTrack},
+    skeleton::{BoundChannel, Channel},
     state::DocumentState,
 };
 
-/// Each variant adds interpolation choices to the preceding variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// Supported edits depend on the operation and the current interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionIntervalCapabilities {
     ReadOnly,
     Stepped,
     LinearStepped,
-    BoneBezier,
+    ManualBezier,
     Curve,
 }
 
 impl MotionIntervalCapabilities {
-    pub fn scalar(channel: Channel, start: MotionPoint, segment: &ScalarSegment) -> Self {
+    pub fn scalar(
+        channel: Channel,
+        start: MotionPoint,
+        segment: &zipzi_contract::document::MotionSegment,
+    ) -> Self {
         match channel {
             Channel::Bone(_) if start.time >= segment.end.time => Self::ReadOnly,
-            Channel::Bone(_) if segment.spine_bezier.is_some() => Self::BoneBezier,
+            Channel::Bone(_) if segment.handles().is_some() => Self::ManualBezier,
             Channel::Bone(_)
-                if (segment.stepped || segment.interior.is_empty())
-                    && straight_bone_bezier_preserves_values(start, segment.end) =>
+                if (segment.stepped() || segment.interior().is_empty())
+                    && straight_bezier_preserves_values(start, segment.end.point()) =>
             {
-                Self::BoneBezier
+                Self::ManualBezier
             }
             Channel::Constraint(c) if c.is_discrete() => Self::Stepped,
             Channel::Bone(_) | Channel::Constraint(_) => Self::LinearStepped,
@@ -33,21 +38,30 @@ impl MotionIntervalCapabilities {
         }
     }
 
-    pub(super) fn for_interpolation(kind: MotionInterpolation) -> Self {
-        match kind {
-            MotionInterpolation::Stepped => Self::Stepped,
-            MotionInterpolation::Linear => Self::LinearStepped,
-            MotionInterpolation::Bezier => Self::BoneBezier,
-            MotionInterpolation::AutoSmooth | MotionInterpolation::InverseStepped => Self::Curve,
+    pub fn supports_interpolation(self, kind: MotionInterpolation) -> bool {
+        use MotionInterpolation as I;
+        match self {
+            Self::ReadOnly => false,
+            Self::Stepped => kind == I::Stepped,
+            Self::LinearStepped => matches!(kind, I::Linear | I::Stepped),
+            Self::ManualBezier => matches!(kind, I::Linear | I::Stepped | I::Bezier),
+            Self::Curve => true,
         }
     }
 
-    pub fn supports_interpolation(self, kind: MotionInterpolation) -> bool {
-        self >= Self::for_interpolation(kind)
+    pub fn intersection(self, other: Self) -> Self {
+        use MotionIntervalCapabilities::*;
+        match (self, other) {
+            (ReadOnly, _) | (_, ReadOnly) => ReadOnly,
+            (Stepped, _) | (_, Stepped) => Stepped,
+            (LinearStepped, _) | (_, LinearStepped) => LinearStepped,
+            (ManualBezier, _) | (_, ManualBezier) => ManualBezier,
+            (Curve, Curve) => Curve,
+        }
     }
 
     pub fn supports_easing_preset(self) -> bool {
-        self == Self::Curve
+        matches!(self, Self::Curve | Self::ManualBezier)
     }
 
     pub fn supports_frame_step(self) -> bool {
@@ -59,68 +73,95 @@ impl MotionIntervalCapabilities {
     }
 }
 
-pub(super) fn straight_bone_controls(start: MotionPoint, end: MotionPoint) -> [MotionPoint; 2] {
-    [lerp(start, end, 1. / 3.), lerp(start, end, 2. / 3.)]
+pub(super) fn straight_controls(start: MotionPoint, end: MotionPoint) -> [MotionPoint; 2] {
+    let mut first = lerp(start, end, 1. / 3.);
+    let mut second = lerp(start, end, 2. / 3.);
+    // Use the same rounding as restricted playback and vertical handle edits.
+    (first.time, second.time) = thirds(start.time, end.time);
+    [first, second]
 }
 
-fn straight_bone_bezier_preserves_values(start: MotionPoint, end: MotionPoint) -> bool {
+fn straight_bezier_preserves_values(start: MotionPoint, end: MotionPoint) -> bool {
     if start.value == end.value {
         return true;
     }
     if !(end.value - start.value).is_finite() {
         return false;
     }
-    let controls = straight_bone_controls(start, end);
+    let controls = straight_controls(start, end);
     let values = [start.value, controls[0].value, controls[1].value, end.value].map(f64::from);
     let value_span = values[3] - values[0];
     let time_span = f64::from(end.time) - f64::from(start.time);
-    // The maximum difference between the two ideal polylines is at a sample.
-    // Budget for f32 time ratios, products and the final value additions on
-    // both sides. Rounding the reference to f32 here could hide a whole ULP.
+    // Subtract the target line from the cubic. Its residual is a
+    // Bernstein polynomial bounded by the residuals at its controls.
     let roundoff =
         f64::from(f32::EPSILON) * (8. * value_span.abs() + values[0].abs().max(values[3].abs()));
     let tolerance = bezier_value_tolerance(values) - roundoff;
-    spine_bezier_samples(start, controls, end).all(|point| {
+    controls.into_iter().all(|point| {
         let fraction = (f64::from(point.time) - f64::from(start.time)) / time_span;
         let linear = values[0] + value_span * fraction;
         (f64::from(point.value) - linear).abs() <= tolerance
     })
 }
 
-pub fn bone_bezier_time_editable(start: f32, segment: &ScalarSegment) -> bool {
-    segment.spine_bezier.is_some_and(|[first, second]| {
+pub fn bezier_time_editable(start: f32, segment: &zipzi_contract::document::MotionSegment) -> bool {
+    segment.handles().is_some_and(|[first, second]| {
         motion_bezier_time_is_monotonic(start, first.time, second.time, segment.end.time)
     })
+}
+
+pub(super) fn scalar_interpolation(action: MotionIntervalAction) -> Option<MotionInterpolation> {
+    match action {
+        MotionIntervalAction::Interpolation { kind } => Some(kind),
+        MotionIntervalAction::EasingPreset { .. } => Some(MotionInterpolation::Bezier),
+        MotionIntervalAction::FrameStep { .. } => None,
+    }
 }
 
 pub(super) fn scalar_interval_edit(
     editor: &EditorState,
     clip: &str,
-    track: &ScalarTrack,
+    track: &BoundChannel,
     index: usize,
-    required: MotionIntervalCapabilities,
+    interpolation: Option<MotionInterpolation>,
 ) -> Result<(), Status> {
     let (start_id, start) = track.keys().nth(index).unwrap();
     let segment = &track.curve.segments[index];
-    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
-        return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
+    if let Some(id) = zipzi_core::document::motion_target_lock(
+        editor,
+        MotionTrackView::Numeric(NumericBinding::Rig(track)),
+    ) {
+        return Err(error("OBJECT_LOCKED", id));
     }
-    if let Some(reason) = motion_interval_locked(editor, clip, &track.id, start_id, &segment.key_id)
+    if let Some(reason) = motion_interval_locked(editor, clip, &track.id, start_id, &segment.end.id)
     {
         return Err(reason);
+    }
+    check_scalar_interpolation(track, start_id, start, segment, interpolation)
+}
+
+pub(super) fn check_scalar_interpolation(
+    track: &BoundChannel,
+    start_id: &str,
+    start: MotionPoint,
+    segment: &zipzi_contract::document::MotionSegment,
+    interpolation: Option<MotionInterpolation>,
+) -> Result<(), Status> {
+    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
+        return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
     }
     let capabilities = MotionIntervalCapabilities::scalar(track.channel, start, segment);
     if capabilities == MotionIntervalCapabilities::ReadOnly {
         return Err(error("ZERO_DURATION_MOTION_INTERVAL", start_id));
     }
-    if capabilities < required {
-        if required == MotionIntervalCapabilities::BoneBezier
+    if !interpolation.is_some_and(|kind| capabilities.supports_interpolation(kind)) {
+        if interpolation == Some(MotionInterpolation::Bezier)
             && matches!(track.channel, Channel::Bone(_))
-            && (segment.stepped || segment.interior.is_empty())
+            && (segment.stepped() || segment.interior().is_empty())
         {
             return Err(error(
                 "MOTION_BEZIER_CONVERSION_PRECISION",
-                "Rounded Spine samples cannot preserve a straight transition over this interval",
+                "Rounded controls cannot preserve a straight transition over this interval",
             ));
         }
         return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id));
@@ -187,21 +228,15 @@ pub fn motion_intervals(
                 let lock =
                     || motion_interval_locked(doc.editor_state(), clip_id, pair.0, pair.1, end);
                 match track {
-                    MotionTrackView::Curve(t) => editable(t).err().or_else(lock),
-                    MotionTrackView::Scalar(t) => scalar_interval_edit(
+                    MotionTrackView::Numeric(NumericBinding::Motion(t)) => {
+                        editable(t).err().or_else(lock)
+                    }
+                    MotionTrackView::Numeric(NumericBinding::Rig(t)) => scalar_interval_edit(
                         doc.editor_state(),
                         clip_id,
                         t,
                         *index,
-                        match action {
-                            MotionIntervalAction::Interpolation { kind } => {
-                                MotionIntervalCapabilities::for_interpolation(kind)
-                            }
-                            MotionIntervalAction::EasingPreset { .. }
-                            | MotionIntervalAction::FrameStep { .. } => {
-                                MotionIntervalCapabilities::Curve
-                            }
-                        },
+                        scalar_interpolation(action),
                     )
                     .err(),
                     _ => Some(error("READ_ONLY_MOTION_TRACK", pair.0)),

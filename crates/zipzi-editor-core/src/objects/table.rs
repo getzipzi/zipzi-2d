@@ -12,47 +12,80 @@ const PAGE_SIZE: usize = 32;
 pub struct SnapshotTable<T> {
     pages: SharedVec<SharedVec<Arc<T>>>,
     len: usize,
+    // Read-only sections have local slots. Replacing one motion copies only
+    // this short directory, never the key pages of the other motions.
+    sections: Arc<Vec<(usize, Self)>>,
 }
 impl<T> Default for SnapshotTable<T> {
     fn default() -> Self {
         Self {
             pages: SharedVec::default(),
             len: 0,
+            sections: Arc::default(),
         }
     }
 }
 impl<T> SnapshotTable<T> {
     pub(super) fn shares_rows(&self, other: &Self) -> bool {
-        self.len == other.len && std::ptr::eq(&*self.pages, &*other.pages)
+        Arc::ptr_eq(&self.sections, &other.sections)
+            && self.len == other.len
+            && std::ptr::eq(&*self.pages, &*other.pages)
+    }
+
+    pub(super) fn set_sections(&mut self, tables: impl Iterator<Item = Self>) {
+        let mut start = self.len;
+        let mut sections = Vec::new();
+        for table in tables.filter(|t| !t.is_empty()) {
+            debug_assert!(table.sections.is_empty());
+            let len = table.len;
+            sections.push((start, table));
+            start += len;
+        }
+        self.sections = Arc::new(sections);
     }
 
     pub fn len(&self) -> usize {
-        self.len
+        self.sections
+            .last()
+            .map_or(self.len, |(start, table)| start + table.len)
     }
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.len() == 0
     }
     pub fn first(&self) -> Option<&T> {
         self.get(0)
     }
     pub fn get(&self, slot: usize) -> Option<&T> {
         if slot >= self.len {
-            return None;
+            let i = self.sections.partition_point(|(start, _)| *start <= slot);
+            let (start, section) = self.sections.get(i.checked_sub(1)?)?;
+            return section.get(slot - start);
         }
         Some(&self.pages[slot / PAGE_SIZE][slot % PAGE_SIZE])
     }
     pub fn iter(&self) -> SnapshotIter<'_, T> {
         SnapshotIter {
             table: self,
-            range: 0..self.len,
+            range: 0..self.len(),
         }
     }
-    pub(crate) fn push(&mut self, value: T) {
+    pub(crate) fn push(&mut self, value: T) -> usize
+    where
+        T: Clone,
+    {
+        // Public ObjectIndex::add can extend the scene after clips have
+        // been attached. Keep clip-local slots and old snapshots intact.
+        if !self.sections.is_empty() {
+            for (start, _) in Arc::make_mut(&mut self.sections) {
+                *start += 1;
+            }
+        }
         if self.len % PAGE_SIZE == 0 {
             self.pages.push(SharedVec::default());
         }
         self.pages.last_mut().unwrap().push(Arc::new(value));
         self.len += 1;
+        self.len - 1
     }
 
     pub(super) fn truncate(&mut self, len: usize) {
@@ -135,6 +168,20 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn attached_sections_follow_local_inserts_without_mutating_old_readers() {
+        let mut scene = SnapshotTable::default();
+        scene.push(1);
+        let mut clip = SnapshotTable::default();
+        clip.push(3);
+        scene.set_sections([clip].into_iter());
+        let before = scene.clone();
+        assert_eq!(scene.push(2), 1);
+        assert_eq!(scene.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(before.iter().copied().collect::<Vec<_>>(), [1, 3]);
+        assert!(std::ptr::eq(&before[1], &scene[2]));
+    }
+
     #[test]
     fn retained_readers_copy_only_modified_records_across_pages() {
         let clones = Rc::new(Cell::new(0));

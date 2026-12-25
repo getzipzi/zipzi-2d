@@ -105,6 +105,50 @@ pub fn sample<'a>(
             "At most 4096 skin weight vertices per sample",
         ));
     }
+    if let Some(t) = doc
+        .transform(&request.mesh_id)
+        .filter(|t| t.warp().is_some())
+    {
+        let grid = frame
+            .deformers
+            .iter()
+            .find(|d| d.id == t.id)
+            .ok_or_else(|| Status::error("MISSING_TRANSFORM", &t.id))?;
+        let mut vertices = Vec::with_capacity(request.vertex_ids.len());
+        for &vertex_id in &request.vertex_ids {
+            let i = vertex_id.wrapping_sub(1) as usize;
+            let position = *grid
+                .points
+                .get(i)
+                .ok_or_else(|| Status::error("MISSING_VERTEX", vertex_id.to_string()))?;
+            let influences = t
+                .warp_skinning
+                .as_ref()
+                .map_or(&[][..], |s| s.binding.vertices[i].influences.as_slice());
+            vertices.push(VertexWeights {
+                vertex_id,
+                position,
+                influences,
+            });
+        }
+        let parent_bone_id = match &t.parent_id {
+            Some(SpaceParentId::Bone(b)) => Some(b.as_str()),
+            _ => None,
+        };
+        let binding = if t.warp_skinning.is_some() {
+            BindingKind::Weighted
+        } else if parent_bone_id.is_some() {
+            BindingKind::RigidParent
+        } else {
+            BindingKind::Unweighted
+        };
+        return Ok(SampledWeights {
+            mesh_id: &t.id,
+            binding,
+            parent_bone_id,
+            vertices,
+        });
+    }
     let mesh = doc
         .mesh(&request.mesh_id)
         .ok_or_else(|| Status::error("MISSING_MESH", &request.mesh_id))?;
@@ -145,7 +189,7 @@ pub fn sample<'a>(
     })
 }
 
-/// Mesh weight palette, indexed by bone order within its Part.
+/// Mesh weight palette, indexed by model bone order.
 pub fn weight_bone_color(index: usize) -> u32 {
     const COLORS: [u32; 9] = [
         0x00d4ab, 0xff8324, 0x536bff, 0xff3490, 0xb7ed18, 0xb44bff, 0x05bfff, 0xffce16, 0xfd4942,

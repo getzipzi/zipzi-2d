@@ -95,6 +95,7 @@ impl Editor {
     pub fn can_draw_bone_chain(&self, binding: ViewportBinding) -> bool {
         self.viewport_binding_valid(binding)
             && binding.kind == ViewportKind::Modeling
+            && self.edit_target() == crate::EditTarget::Setup
             && self.editing_context() == Some(EditingContext::Modeling)
             && !self.manual_active()
             && !self.is_busy()

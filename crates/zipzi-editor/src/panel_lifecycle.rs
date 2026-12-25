@@ -131,9 +131,7 @@ impl EditorView {
             .presentation
             .viewport_scene
             .as_ref()
-            .map_or(visible, |scene| {
-                scene.instances.iter().map(|(id, _)| *id).collect()
-            });
+            .map_or(visible, |scene| scene.instances.iter().copied().collect());
         let editing = self.editor.gesture_active();
         let mut changed = false;
         for viewport in self.editor.viewport_ids() {
@@ -154,29 +152,24 @@ impl EditorView {
     pub(super) fn sync_viewports(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(scene) = &self.presentation.viewport_scene {
-            for &(id, kind) in &scene.instances {
-                self.editor
-                    .register_viewport(id, kind)
-                    .expect("fixed viewport kind");
+            for &id in &scene.instances {
+                self.editor.register_viewport(id);
             }
         }
-        for (kind, viewport) in [
-            zipzi_editor_core::ViewportKind::Modeling,
-            zipzi_editor_core::ViewportKind::Animation,
-        ]
-        .into_iter()
-        .zip(self.presentation.viewport_slots)
+        for (layout, viewport) in zipzi_editor_core::LayoutTemplate::ALL
+            .into_iter()
+            .zip(self.presentation.viewport_slots)
         {
             self.editor
-                .register_primary_viewport(viewport, kind)
-                .expect("fixed viewport kind");
+                .register_primary_viewport(viewport, layout)
+                .expect("distinct layout slots");
         }
     }
 
     pub(crate) fn sync_timeline_visibility(&mut self, window: &Window, cx: &App) {
         if let Some(dock) = &self.dock {
             let visible = window.is_visible()
-                && dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx);
+                && dock.displayed(zipzi_editor_core::PanelKind::FunctionEditor, cx);
             #[cfg(any(test, feature = "test-support"))]
             let visible = visible && self.presentation.viewport_scene.is_none();
             self.editor

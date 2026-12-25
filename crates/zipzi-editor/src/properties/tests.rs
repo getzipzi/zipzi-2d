@@ -207,3 +207,21 @@ fn ui_fields_bind_object_descriptors_without_a_global_path_lookup() {
     assert_eq!(flat.binding.path, "enabled");
     assert_eq!(nested.binding.path, "appearance.enabled");
 }
+
+#[test]
+fn parameter_and_motion_share_mix_choices() -> anyhow::Result<()> {
+    let doc = Document::new_blank()?;
+    let form = definition(ObjectKind::Parameter);
+    let field = form.field(schema::parameter::MIX_MODE.key).unwrap();
+    let parameter = field.choices.unwrap()(&doc);
+    let motion = (provider(ObjectKind::Motion).choices)(
+        &doc,
+        &ObjectRef::new(ObjectKind::Motion, "test"),
+        schema::motion::MIX_MODE.key,
+    )
+    .unwrap();
+    let values = |choices: Vec<Choice>| choices.into_iter().map(|c| c.value).collect::<Vec<_>>();
+    assert_eq!(values(parameter), ["override", "additive", "multiply"]);
+    assert_eq!(values(motion), ["override", "additive", "multiply"]);
+    Ok(())
+}

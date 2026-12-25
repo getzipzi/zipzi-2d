@@ -21,7 +21,7 @@ pub(crate) fn animation_replacement_keeps_canvas(harness: &mut Harness) -> anyho
         harness.view.update(cx, |view, cx| {
             view.replace_editor(Editor::from_document(document), cx);
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             let id = view.editor.active_id().unwrap();
             let motion = view.editor.document().unwrap().animation_catalog().motions[2]
@@ -131,7 +131,7 @@ pub(crate) fn animation_scrubbing_presents_frames_before_release() -> anyhow::Re
             view.redraw(cx);
         });
         window.render_frame(cx);
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
     })?;
     harness._assets = assets;
     for motion in [0usize, 2] {
@@ -244,7 +244,16 @@ pub(crate) fn animation_playback_screenshots(
             view.redraw(cx);
         });
         window.render_frame(cx);
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
+    })?;
+    harness.capture()?;
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, _| {
+            let id = view.editor.active_id().unwrap();
+            view.editor
+                .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Result)
+                .unwrap();
+        });
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
@@ -286,9 +295,8 @@ pub(crate) fn animation_playback_screenshots(
     });
     harness.cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
-            view.dock.as_ref().unwrap().show(
-                zipzi_editor_core::PanelKind::AnimationExpressions,
-                None,
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Expressions,
                 window,
                 cx,
             );
@@ -397,7 +405,7 @@ pub(crate) fn animation_playback_screenshots(
         harness.view.update(cx, |view, cx| {
             view.replace_editor(Editor::from_document(document), cx);
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             view.redraw(cx);
         });
@@ -434,7 +442,7 @@ pub(crate) fn animation_panel_review_screenshots(
             view.editor.finish_load(loaded)?;
             view.refresh_document(window, cx);
             view.run_command(zipzi_editor_core::CommandId::AnimationWorkspace, window, cx);
-            view.run_command(zipzi_editor_core::CommandId::ResetLayout, window, cx);
+            view.reset_layout(window, cx);
             let id = view.editor.active_id().unwrap();
             let catalog = view.editor.document().unwrap().animation_catalog();
             if let Some(motion) = catalog.motions.first() {
@@ -465,12 +473,17 @@ pub(crate) fn animation_panel_review_screenshots(
     save(&dark, directory, "animation-panels-mao.png")?;
     use zipzi_editor_core::PanelKind;
     for (panel, file) in [
-        (PanelKind::AnimationPhysics, "animation-physics-mao.png"),
+        (PanelKind::Assets, "animation-physics-mao.png"),
         (PanelKind::AnimationPose, "animation-pose-mao.png"),
     ] {
         harness.cx.update_window(harness.window, |_, window, cx| {
             harness.view.update(cx, |view, cx| {
-                view.dock.as_ref().unwrap().show(panel, None, window, cx)
+                let dock = view.dock.as_ref().unwrap();
+                if panel == PanelKind::Assets {
+                    dock.show_assets(zipzi_editor_core::AssetKind::Physics, window, cx)
+                } else {
+                    dock.show(panel, None, window, cx)
+                }
             });
         })?;
         save(&harness.capture()?, directory, file)?;
@@ -479,7 +492,7 @@ pub(crate) fn animation_panel_review_screenshots(
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             dock.toggle(PanelKind::AnimationPose, window, cx);
-            dock.show(PanelKind::AnimationMotions, None, window, cx);
+            dock.show_assets(zipzi_editor_core::AssetKind::Motions, window, cx);
         });
     })?;
     harness.cx.update_window(harness.window, |_, window, cx| {
@@ -510,7 +523,7 @@ pub(crate) fn animation_panel_review_screenshots(
 }
 
 pub(crate) fn export_framing(directory: &std::path::Path) -> anyhow::Result<()> {
-    use zipzi_editor_core::{CommandId, Document, WorkspaceKind};
+    use zipzi_editor_core::{CommandId, Document, LayoutTemplate};
     let mut h = Harness::new()?;
     let document = if let Some(path) = std::env::var_os("ZIPZI_BENCH_MODEL") {
         Document::open(std::path::Path::new(&path))?
@@ -523,7 +536,9 @@ pub(crate) fn export_framing(directory: &std::path::Path) -> anyhow::Result<()> 
     h.cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |view, cx| {
             view.replace_editor(Editor::from_document(document), cx);
-            view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
+            view.editor
+                .set_workspace(LayoutTemplate::Animation)
+                .unwrap();
             let clips = view.editor.document().unwrap().motion_resources();
             let selection = clips
                 .iter()

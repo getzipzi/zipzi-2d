@@ -156,6 +156,78 @@ impl Model<'_> {
         Ok((removed, report))
     }
 
+    /// Include the local alias of each selected key in every using track.
+    /// Do this before indexing so locks, budgets, effects and the final
+    /// deletion all see the same set. Removing a track alone stays local.
+    pub(super) fn expand_linked_keys(
+        &self,
+        removed: &mut BTreeMap<DeletionObject, DeletionReason>,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        let selected: BTreeSet<_> = removed
+            .keys()
+            .filter(|key| key.kind == DeletionKind::MotionKey)
+            .map(|key| key.id.as_str())
+            .collect();
+        if selected.is_empty() {
+            return Ok(());
+        }
+        // Work in definition key IDs while deciding which edits to propagate.
+        // Selecting the last key removes a track, just like the timeline.
+        let mut by_function = BTreeMap::<_, BTreeSet<_>>::new();
+        for id in self.motion_order() {
+            let Some(curves) = self.motion_curves(id) else {
+                continue;
+            };
+            if removed.contains_key(&object(DeletionKind::Motion, id)) {
+                continue;
+            }
+            for usage in curves.standard() {
+                control.checkpoint()?;
+                let keys: Vec<_> = usage
+                    .keys()
+                    .filter(|key| selected.contains(usage.local_key(key)))
+                    .collect();
+                if keys.is_empty()
+                    || keys.len() == usage.motion_channel_curve().segments.len() + 1
+                    || removed.contains_key(&object(DeletionKind::MotionTrack, &usage.call.id))
+                {
+                    continue;
+                }
+                by_function
+                    .entry(&usage.call.function_id)
+                    .or_default()
+                    .extend(keys);
+            }
+        }
+        if by_function.is_empty() {
+            return Ok(());
+        }
+        for id in self.motion_order() {
+            let Some(curves) = self.motion_curves(id) else {
+                continue;
+            };
+            for usage in curves.standard() {
+                let Some(keys) = by_function.get(&usage.call.function_id) else {
+                    continue;
+                };
+                if keys.len() == usage.motion_channel_curve().segments.len() + 1 {
+                    // Inconsistent partial selections on different calls must
+                    // never turn into an implicit removal of every track.
+                    return Err(Status::error("DELETION_EMPTY_TRACK", &usage.call.id));
+                }
+                for &key in keys {
+                    control.checkpoint()?;
+                    let local = usage.local_key(key);
+                    removed
+                        .entry(object(DeletionKind::MotionKey, local))
+                        .or_insert(DeletionReason::Dependency);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_curve_roots(
         index: &index::DeletionIndex,
         removed: &mut BTreeMap<DeletionObject, DeletionReason>,

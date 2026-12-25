@@ -198,10 +198,21 @@ impl ObjectClipboard {
             if out.constraint_paths.is_empty() {
                 return Err(missing());
             }
+        } else if matches!(copy.kind, ConstraintKind::Function { .. }) {
+            out.constraint_target = copy.target.clone();
+        } else if matches!(copy.kind, ConstraintKind::Slider { .. }) {
+            out.constraint_target = builder
+                .motion(&copy.target)
+                .ok_or_else(missing)?
+                .name
+                .clone();
         } else {
             out.constraint_target = builder.bone(&copy.target).ok_or_else(missing)?.name.clone();
         }
-        check_constraint_dependencies(builder, &copy)?;
+        // A pure ordered read can use the incoming value of its own target.
+        if !matches!(copy.kind, ConstraintKind::Function { .. }) {
+            check_constraint_dependencies(builder, &copy)?;
+        }
         let constraints = &builder.content.skeletal_constraints;
         let order = constraints.order();
         let position = order
@@ -255,7 +266,18 @@ fn check_constraint_dependencies(
 ) -> Result<(), Status> {
     let inputs = |constraint: &RigConstraint| -> Vec<String> {
         match constraint.kind {
-            ConstraintKind::Physics(_) => vec![],
+            ConstraintKind::Slider {
+                source: crate::skeleton::SliderSource::Bone { ref bone, .. },
+                ..
+            } => vec![bone.clone()],
+            ConstraintKind::Function { ref inputs, .. } => inputs
+                .values()
+                .filter_map(|source| match source {
+                    crate::skeleton::SolverSource::LocalRotation { bone } => Some(bone.clone()),
+                    _ => None,
+                })
+                .collect(),
+            ConstraintKind::Physics(_) | ConstraintKind::Slider { .. } => vec![],
             ConstraintKind::Path { .. } => {
                 let Some(slot) = builder.slot(&constraint.target) else {
                     return vec![];

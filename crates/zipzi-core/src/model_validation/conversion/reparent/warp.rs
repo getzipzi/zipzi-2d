@@ -88,7 +88,7 @@ impl Model<'_> {
         convert(&mut warp.points, false)?;
         keep_children::convert_controller(&mut warp.bezier, convert)?;
         transform.parent_id = self.resolve_space_parent(parent);
-        require_ok(self.validate_transform(&transform))?;
+        self.validate_transform(&transform).into_result()?;
         change.transforms.push(transform);
         if let Some(binding) = self.binding_for_scene(id) {
             let mut binding = binding.clone();
@@ -103,7 +103,8 @@ impl Model<'_> {
                     keep_children::convert_controller(&mut form.bezier, convert)?;
                 }
             }
-            require_ok(self.canonicalize_scene_binding(&mut binding))?;
+            self.canonicalize_scene_binding(&mut binding)
+                .into_result()?;
             change.bindings.push(binding);
         }
         for blend in self.blend_bindings_for_target(id) {
@@ -113,7 +114,7 @@ impl Model<'_> {
                     convert(&mut form.points, true)?;
                 }
             }
-            require_ok(self.validate_blend_binding(&blend))?;
+            self.validate_blend_binding(&blend).into_result()?;
             change.blends.push(blend);
         }
         Ok(change)

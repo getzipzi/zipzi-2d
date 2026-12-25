@@ -157,6 +157,16 @@ impl DocumentSession {
         }
         self.views.entry(viewport).or_default()
     }
+    pub(crate) fn set_animation_tool(&mut self, tool: crate::ToolId) {
+        let animation = &mut self.animation;
+        animation.tools.set_tool(tool, &mut self.document);
+        if tool == crate::ToolId::BoneWeights {
+            animation.playback.pause();
+            animation
+                .tools
+                .sync_weight_selection(&animation.playback.selection.selected_objects);
+        }
+    }
     pub fn active_tool(&self) -> crate::ToolId {
         self.modeling.tools.active
     }
@@ -341,8 +351,13 @@ impl DocumentSession {
             // An idle brush mode switch reuses the current pointer for immediate cursor feedback.
             self.cancel_gesture();
         }
+        let had_binding_preview = self.modeling.tools.bone_weights.preview().is_some();
         if effect == E::Tool {
-            return self.execute_modeling_tool(command);
+            let result = self.execute_modeling_tool(command);
+            if had_binding_preview && self.modeling.tools.bone_weights.binding.is_none() {
+                self.invalidate_scene();
+            }
+            return result;
         }
 
         let had_pending = self.document.has_pending_edit();
@@ -418,14 +433,21 @@ impl DocumentSession {
                 id,
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
-            EditorCommand::ToggleWeightBinding | EditorCommand::StartWeightIslandBinding => {
+            EditorCommand::SetSkinBindingPreview(_) => self.execute_weight_command(command, false),
+            EditorCommand::StartBoneFollow
+            | EditorCommand::CancelBoneBinding
+            | EditorCommand::ToggleWeightBinding
+            | EditorCommand::StartWeightIslandBinding => {
                 let result = self.execute_weight_command(command, false);
                 // Opening the bone picker changes only the overlay. Keep the displayed
                 // frame valid for the first click until a binding actually changes.
-                invalidate = had_pending || self.document.model_generation() != model_generation;
+                invalidate = had_binding_preview
+                    || had_pending
+                    || self.document.model_generation() != model_generation;
                 result
             }
-            EditorCommand::UpdateWeightBindings
+            EditorCommand::UnbindSkinning
+            | EditorCommand::UpdateWeightBindings
             | EditorCommand::AutoBoneWeights
             | EditorCommand::PruneBoneWeights { .. } => self.execute_weight_command(command, false),
             EditorCommand::GenerateMeshGrid {
@@ -576,6 +598,7 @@ impl DocumentSession {
                 }
                 Ok(())
             }
+            EditorCommand::OpenParameterTimeline(id) => self.document.open_parameter_timeline(&id),
             EditorCommand::FocusParameter(id) => self.document.focus_parameter(&id),
             EditorCommand::OpenBinding(r) => self.document.open_binding(r),
             EditorCommand::Navigate(r) => {
@@ -601,13 +624,6 @@ impl DocumentSession {
             EditorCommand::SetPreviewParameters { values } => self
                 .document
                 .set_preview_parameters_at(&values, parameter_revision),
-            EditorCommand::EditSelectedParameterKeyforms {
-                parameter_id,
-                action,
-            } => self
-                .document
-                .edit_selected_parameter_keyforms(&parameter_id, action)
-                .map(|_| ()),
             EditorCommand::ToggleParameterLink { parameter_id } => self
                 .document
                 .toggle_parameter_link(&parameter_id)
@@ -669,7 +685,13 @@ impl DocumentSession {
                 .retain_history_selection(&self.document, &before, &after);
         }
         self.modeling.tools.reconcile(&mut self.document);
-        if invalidate
+        // Discarding the binding preview changes the displayed geometry even when the
+        // command itself (e.g. a lock) leaves the evaluation revision intact.
+        let dropped_binding_preview =
+            had_binding_preview && self.modeling.tools.bone_weights.binding.is_none();
+        if dropped_binding_preview {
+            self.invalidate_scene();
+        } else if invalidate
             && !display_only
             && (!(is_lock || lock_history)
                 || had_pending

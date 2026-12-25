@@ -1,6 +1,6 @@
 use crate::{skeletal, MotionEditingPreview};
 use std::collections::HashMap;
-use zipzi_core::{document::MotionClip, state::DocumentState, Mesh, Status, Vec2, VertexId};
+use zipzi_core::{document::MotionClipView, state::DocumentState, Mesh, Status, Vec2, VertexId};
 
 pub use zipzi_contract::authoring::reports::{MeshDeformSample, MeshDeformSpace};
 
@@ -15,7 +15,7 @@ pub struct MeshDeformPose {
 impl MeshDeformPose {
     pub fn sample(
         doc: &DocumentState,
-        clip: &MotionClip,
+        clip: &MotionClipView,
         mesh: &str,
         time: f32,
     ) -> Result<Self, Status> {
@@ -69,7 +69,7 @@ impl MeshDeformPose {
 
 pub fn sample_mesh_deform(
     doc: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     mesh: &str,
     vertex: VertexId,
     influence: Option<u32>,
@@ -126,7 +126,7 @@ fn checked_mesh<'a>(doc: &'a DocumentState, mesh: &str, time: f32) -> Result<&'a
 
 fn visit_bases(
     doc: &DocumentState,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     mesh: &Mesh,
     time: f32,
     indices: std::ops::Range<usize>,
@@ -146,29 +146,29 @@ fn visit_bases(
     };
     let positions = positions.as_deref().unwrap_or(&mesh.base_positions);
     let count = mesh.vertex_ids.len();
-    let channels = match (doc.rig(), doc.slot_member(id)) {
-        (Some(rig), Some((_, member))) => {
-            skeletal::sample_rigid_mesh_channels(rig, clip, member, count, time)?
-        }
-        _ => None,
-    };
-    let frame = if let Some(channels) = &channels {
-        let slot = doc.mesh_order().iter().position(|mesh| mesh == id).unwrap();
-        let rig = doc.prepared_rig().map_err(Clone::clone)?.unwrap();
-        rig.rigid_mesh_geometry(slot, count, Some(channels))?
-    } else {
-        None
-    };
+    let channels = skeletal::sample_rigid_mesh_channels(doc, clip, id, count, time)?;
+    let source = doc
+        .slot_member(id)
+        .map_or(id.as_str(), |(_, m)| m.deform_source());
+    let index = mesh.sequence_index(
+        channels
+            .as_ref()
+            .and_then(|c| c.sequences.get(source))
+            .copied(),
+    );
+    let frame = zipzi_eval::skinning::RigidMeshGeometry::resolve(
+        mesh,
+        index,
+        zipzi_core::skeleton::RigPoseChannels::offsets(channels.as_ref(), source, id),
+    )?;
     for i in indices {
-        let base = frame.as_ref().map_or(positions[i], |f| {
-            f.position(i, mesh.base_positions[i], positions[i])
-        });
+        let base = frame.position(i, mesh.base_positions[i], positions[i]);
         visit(mesh.vertex_ids[i], base);
     }
     Ok(())
 }
 
-fn visit_offsets(clip: &MotionClip, mesh: &Mesh, time: f32, mut visit: impl FnMut(Target, Vec2)) {
+fn visit_offsets(clip: &MotionClipView, mesh: &Mesh, time: f32, mut visit: impl FnMut(Target, Vec2)) {
     let Some(track) = clip
         .skeletal
         .as_ref()

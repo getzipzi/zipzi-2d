@@ -106,6 +106,10 @@ fn select_all_selects_editable_components_without_history_or_evaluation() -> any
         let (document, _dir) = support::sample_document_with_binding(true)?;
         let parameter = document.parameters()[0].id.clone();
         let mut editor = crate::support::editor_from_document(document);
+        editor.open_character_axis(
+            editor.active_id().unwrap(),
+            &editor.document().unwrap().parameters()[0].id,
+        )?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,
@@ -134,7 +138,15 @@ fn select_all_selects_editable_components_without_history_or_evaluation() -> any
                 .overlay()
                 .vertices
                 .iter()
-                .all(|v| !v.selected && !v.editable)
+                .all(|v| v.selected && v.editable)
+        );
+        assert!(
+            !editor
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap()
+                .has_keyform(0)
         );
         assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
         assert!(!editor.gesture_active());
@@ -558,8 +570,8 @@ fn texture_alpha_picking_matches_renderer_v_orientation_for_surfaces_and_masks()
 -> anyhow::Result<()> {
     let (mut doc, _dir) = support::sample_document_with_two_layers()?;
     let mut source = pixel_scene(&mut doc)?;
-    // Decoded pixels are top-down; Drawable UVs are bottom-up. A horizontally
-    // asymmetric texture alone cannot expose a missing V conversion.
+    // Decoded pixels and Drawable UVs are top-down. A horizontally
+    // asymmetric texture alone cannot expose a V inversion.
     let mut textures = source.textures.to_vec();
     textures.push(SceneTexture {
         asset_id: "vertical-cutout".into(),
@@ -579,7 +591,7 @@ fn texture_alpha_picking_matches_renderer_v_orientation_for_surfaces_and_masks()
             .iter()
             .map(|p| {
                 let p = zipzi_editor_core::ModelPoint { x: p.x, y: p.y };
-                Vec2::new((p.x - 24.) / 208., 1. - (p.y - 24.) / 208.)
+                Vec2::new((p.x - 24.) / 208., (p.y - 24.) / 208.)
             })
             .collect();
     }
@@ -788,11 +800,15 @@ fn tool_state_is_per_document_and_vertex_click_opens_no_candidate() -> anyhow::R
     Ok(())
 }
 #[test]
-fn bound_mesh_is_selectable_and_edits_only_a_stored_keyform() -> anyhow::Result<()> {
+fn bound_mesh_edits_and_inserts_the_current_keyform_atomically() -> anyhow::Result<()> {
     let (doc, _dir) = support::sample_document_with_binding(true)?;
     let base = doc.selected_vertex_positions();
     let param = doc.parameters()[0].id.clone();
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -832,13 +848,284 @@ fn bound_mesh_is_selectable_and_edits_only_a_stored_keyform() -> anyhow::Result<
         value: 0.5,
     })?;
     shown(&mut editor)?;
-    let hint = editor.overlay().feedback.unavailable.unwrap();
-    assert!(editor.overlay().feedback.unavailable_on_edit_only);
-    assert!(editor.overlay().vertices.iter().all(|v| !v.editable));
-    assert!(hint.contains("stored keyform"));
-    assert!(hint.contains("\"Pose\" (0.5)"));
-    assert_read_only_points_cannot_be_selected(&mut editor)?;
+    let p = editor.overlay().vertices[0].position;
+    assert!(editor.overlay().vertices.iter().all(|v| v.editable));
+    let keyed = |e: &Editor| {
+        e.document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .has_keyform(0)
+    };
+    click(&mut editor, p, false)?;
+    assert!(!keyed(&editor));
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 1));
+    shown(&mut editor)?;
+    drag(
+        &mut editor,
+        p,
+        ViewportPoint {
+            x: p.x + 12.,
+            y: p.y,
+        },
+        false,
+    )?;
+    assert!(keyed(&editor));
+    assert_eq!(editor.document().unwrap().selected_vertex_positions(), base);
+    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    editor.execute(EditorCommand::Undo)?;
+    assert!(!keyed(&editor));
+    Ok(())
+}
+
+#[test]
+fn parameter_canvas_mesh_creates_or_extends_only_the_chosen_source() -> anyhow::Result<()> {
+    for deform in [false, true] {
+        let (doc, _dir) = support::sample_document_with_bound_and_unbound_layers()?;
+        let axis = doc.parameters()[0].id.clone();
+        let model = doc.skeletal_document();
+        let mesh = model
+            .mesh_order()
+            .iter()
+            .find(|id| model.binding_for_mesh(id).is_some() == deform)
+            .unwrap()
+            .clone();
+        let object = ObjectRef::new(ObjectKind::Mesh, &mesh);
+        let mut editor = support::editor_from_document(doc);
+        let id = editor.active_id().unwrap();
+        editor.open_character_axis(id, &axis)?;
+        editor.inspect_authoring_object(id, object.clone())?;
+        let timeline = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+        if deform {
+            editor.add_parameter_property(
+                id,
+                timeline(&editor).source(),
+                &TimelineChannelId::Property(zipzi_core::function::PropertyKey::MeshGeometry {
+                    mesh: mesh.clone(),
+                }),
+            )?;
+            let view = timeline(&editor);
+            let row = view
+                .rows
+                .iter()
+                .find(|r| r.kind == ParameterGridKind::Deform)
+                .unwrap();
+            editor.select_parameter_row(
+                id,
+                view.source(),
+                ParameterRowId::Grid(row.binding.clone()),
+                false,
+            )?;
+        }
+        editor.locate_function_input(id, 0.5)?;
+        let has_key = |e: &Editor| {
+            let view = timeline(e);
+            view.rows.iter().enumerate().any(|(i, r)| {
+                r.target == object
+                    && (r.kind == ParameterGridKind::Deform) == deform
+                    && view.has_keyform(i)
+            })
+        };
+        let before = editor.document().unwrap().history_lengths();
+        assert!(!has_key(&editor));
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 512.,
+            height: 512.,
+            scale_factor: 1.,
+        });
+        shown(&mut editor)?;
+        let start = editor.overlay().vertices[0].position;
+        let end = ViewportPoint {
+            x: start.x + 12.,
+            ..start
+        };
+        drag(&mut editor, start, end, false)?;
+        assert!(has_key(&editor));
+        let after = editor.document().unwrap().skeletal_document();
+        assert_eq!(after.mesh(&mesh), model.mesh(&mesh));
+        if deform {
+            assert_eq!(after.binding_for_mesh(&mesh), model.binding_for_mesh(&mesh));
+        }
+        shown(&mut editor)?;
+        assert!((editor.overlay().vertices[0].position.x - end.x).abs() < 0.01);
+        assert_eq!(editor.document().unwrap().history_lengths().0, before.0 + 1);
+        if !deform {
+            // An ordinary grid controls visibility as well as vertex positions.
+            // The first gesture must leave the mesh drawable away from the cursor.
+            for input in [0., 0.499, 0.501, 1.] {
+                editor.locate_function_input(id, input)?;
+                let frame = editor.preview()?.scene.viewport_frame;
+                let drawable = frame.drawables.iter().find(|d| d.id == mesh).unwrap();
+                assert!(
+                    drawable.enabled && drawable.visible && drawable.opacity > 0.,
+                    "hidden at {input}"
+                );
+                if input == 0. || input == 1. {
+                    assert_eq!(
+                        drawable.positions,
+                        model.mesh(&mesh).unwrap().base_positions
+                    );
+                }
+            }
+            editor.locate_function_input(id, 0.5)?;
+        }
+        editor.execute(EditorCommand::Undo)?;
+        assert!(!has_key(&editor));
+        assert_eq!(
+            editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .binding_for_mesh(&mesh),
+            model.binding_for_mesh(&mesh)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn parameter_canvas_first_drag_at_a_limit_keeps_the_other_limit_unchanged() -> anyhow::Result<()> {
+    let (mut doc, _dir) = support::sample_document_with_binding(false)?;
+    let mesh = doc.context().selection.clone().unwrap();
+    let axis = doc.create_parameter(ParameterDraft {
+        minimum: -1.,
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &axis)?;
+    editor.inspect_authoring_object(id, mesh.clone())?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    for endpoint in [-1., 1.] {
+        editor.locate_function_input(id, endpoint)?;
+        shown(&mut editor)?;
+        let start = editor.overlay().vertices[0].position;
+        let end = ViewportPoint {
+            x: start.x + 12.,
+            ..start
+        };
+        drag(&mut editor, start, end, false)?;
+        let view = editor.document().unwrap().parameter_timeline().unwrap();
+        assert_eq!(view.rows[0].axes[0].keys, [-1., 1.]);
+        shown(&mut editor)?;
+        assert!((editor.overlay().vertices[0].position.x - end.x).abs() < 0.01);
+        editor.locate_function_input(id, -endpoint)?;
+        shown(&mut editor)?;
+        assert_eq!(editor.overlay().vertices[0].position, start);
+        editor.execute(EditorCommand::Undo)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn parameter_canvas_drags_write_the_upper_endpoint_of_a_repeating_axis() -> anyhow::Result<()> {
+    let (mut doc, _dir) = support::sample_document_with_binding(false)?;
+    let mesh = doc.context().selection.clone().unwrap();
+    let axis = doc.create_parameter(ParameterDraft {
+        repeat: true,
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    doc.select_object(mesh.clone())?;
+    doc.edit_selected_parameter_keyforms(&axis, ParameterKeyformAction::AddEndpoints)?;
+    let model = doc.skeletal_document();
+    let before = model.binding_for_mesh(&mesh.id).unwrap();
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &axis)?;
+    editor.locate_function_input(id, 1.)?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    shown(&mut editor)?;
+    let start = editor.overlay().vertices[0].position;
+    drag(
+        &mut editor,
+        start,
+        ViewportPoint {
+            x: start.x + 12.,
+            ..start
+        },
+        false,
+    )?;
+    let after = editor.document().unwrap().skeletal_document();
+    let written = after.binding_for_mesh(&mesh.id).unwrap();
+    assert_eq!(before.columns.positions(0), written.columns.positions(0));
+    assert_ne!(before.columns.positions(1), written.columns.positions(1));
+    Ok(())
+}
+
+#[test]
+fn parameter_canvas_keys_mixed_mesh_selection_together_and_respects_locks() -> anyhow::Result<()> {
+    let (doc, _dir) = support::sample_document_with_bound_and_unbound_layers()?;
+    let axis = doc.parameters()[0].id.clone();
+    let model = doc.skeletal_document();
+    let meshes = model
+        .mesh_order()
+        .iter()
+        .map(|m| ObjectRef::new(ObjectKind::Mesh, m))
+        .collect::<Vec<_>>();
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &axis)?;
+    let input = 0.332;
+    editor.locate_function_input(id, input)?;
+    editor.execute(EditorCommand::SelectObjects(meshes.clone()))?;
+    let binding = editor.primary_viewport_binding().unwrap();
+    editor.key_viewport_selection(binding)?;
+    editor.key_viewport_selection(binding)?;
+    let doc = editor.document().unwrap();
+    assert_eq!(doc.history_lengths(), (1, 0));
+    let view = doc.parameter_timeline().unwrap();
+    assert_eq!(view.rows.len(), 2);
+    assert!(view.has_keyform(0) && view.has_keyform(1));
+    let keyed = doc.skeletal_document();
+    for row in view.rows.iter() {
+        assert_eq!(row.axes[0].keys, [0., input, 1.]);
+        let mesh = &row.target.id;
+        if model.binding_for_mesh(mesh).is_none() {
+            let grid = keyed.binding_for_mesh(mesh).unwrap();
+            for slot in 0..3 {
+                assert_eq!(
+                    grid.columns.positions(slot).unwrap(),
+                    model.mesh(mesh).unwrap().base_positions.as_slice()
+                );
+            }
+        }
+    }
+    editor.execute(EditorCommand::Undo)?;
+    editor.nudge_selection(binding, ModelVector { x: 4., y: 0. })?;
+    let doc = editor.document().unwrap();
+    assert_eq!(doc.history_lengths(), (1, 0));
+    let view = doc.parameter_timeline().unwrap();
+    assert_eq!(view.rows.len(), 2);
+    assert!(view.has_keyform(0) && view.has_keyform(1));
+    for mesh in &meshes {
+        assert_eq!(doc.skeletal_document().mesh(&mesh.id), model.mesh(&mesh.id));
+    }
+    editor.execute(EditorCommand::Undo)?;
+    editor.execute(EditorCommand::SetObjectsLocked {
+        objects: vec![meshes[1].clone()],
+        locked: true,
+    })?;
+    let before = editor.document().unwrap().history_lengths();
+    assert!(editor.key_viewport_selection(binding).is_err());
+    let doc = editor.document().unwrap();
+    assert_eq!(doc.history_lengths(), before);
+    for mesh in meshes {
+        assert_eq!(
+            doc.skeletal_document().binding_for_mesh(&mesh.id),
+            model.binding_for_mesh(&mesh.id)
+        );
+    }
     Ok(())
 }
 
@@ -917,6 +1204,7 @@ fn selection_tools_skip_read_only_warp_grid_and_bezier_points() -> anyhow::Resul
         parameter_id: parameter.clone(),
         value: 0.5,
     })?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     shown(&mut editor)?;
     let vertex = editor.overlay().vertices[0].position;
     click(&mut editor, vertex, false)?;

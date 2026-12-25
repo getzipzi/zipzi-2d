@@ -23,6 +23,12 @@ pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
             let name = spec.key.name();
             let label = match name {
                 "name" => "properties.name",
+                "slider_time" => "constraint_fields.slider_time",
+                "slider_loop" => "constraint_fields.slider_loop",
+                "slider_property" => "constraint_fields.from",
+                "slider_from" => "constraint_fields.origin",
+                "slider_to" => "constraint_fields.mapped_offset",
+                "slider_scale" => "constraint_fields.factor",
                 "mix" => "constraint_fields.mix",
                 "softness" => "constraint_fields.softness",
                 "bend_positive" => "constraint_fields.bend_positive",
@@ -121,7 +127,7 @@ pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
 
 pub(super) fn choices(key: PropertyKey) -> Option<Vec<Choice>> {
     let choices: &[(&str, &str)] = match key.name() {
-        "from" | "to" => &[
+        "slider_property" | "from" | "to" => &[
             ("rotate", "R"),
             ("x", "X"),
             ("y", "Y"),

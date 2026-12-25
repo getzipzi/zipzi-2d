@@ -60,28 +60,19 @@ fn blocked_review_preserves_the_candidate_and_retains_typed_lock_rows() {
 #[test]
 fn overlapping_part_roots_record_linear_scope_edges_without_losing_explicit_roots() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for n in 100..164 {
-                    e.create_part({
-                        let mut value = Part {
-                            id: id(n),
-                            parent_id: if n == 100 { String::new() } else { id(n - 1) },
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("hierarchy")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("hierarchy", |e| {
+        for n in 100..164 {
+            crate::support::insert_fixture_part(
+                e,
+                Part {
+                    id: id(n),
+                    parent_id: if n == 100 { String::new() } else { id(n - 1) },
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
+    })
     .unwrap();
     let roots: Vec<_> = (100..164).map(|n| DeletionTarget::Part(id(n))).collect();
     let first = s

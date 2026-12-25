@@ -25,6 +25,8 @@ pub(super) struct EditAccess {
 pub(super) struct AccessCache {
     scene: Weak<CanvasScene>,
     revision: u64,
+    mode: crate::timeline::TargetMode,
+    axis: Option<crate::ParameterTimelineSource>,
     selection: Vec<ObjectRef>,
     components: Vec<ComponentRef>,
     parameter: Option<ObjectRef>,
@@ -47,6 +49,8 @@ impl ToolController {
         if let Some(cached) = cache.as_ref() {
             if cached.scene.as_ptr() == Arc::as_ptr(scene)
                 && cached.revision == document.properties_revision()
+                && cached.mode == document.tabs.mode
+                && cached.axis == document.parameter_timeline_source()
                 && cached.selection == selection
                 && cached.components == self.components
                 && cached.parameter == context.parameter_focus
@@ -69,6 +73,8 @@ impl ToolController {
         *cache = Some(AccessCache {
             scene: Arc::downgrade(scene),
             revision: document.properties_revision(),
+            mode: document.tabs.mode,
+            axis: document.parameter_timeline_source(),
             selection: selection.to_vec(),
             components: self.components.clone(),
             parameter: context.parameter_focus.clone(),
@@ -258,9 +264,7 @@ impl EditAccess {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        CanvasFrame, Document, Editor, EditorCommand, ViewportId, ViewportKind, ViewportMetrics,
-    };
+    use crate::{CanvasFrame, Document, Editor, EditorCommand, ViewportId, ViewportMetrics};
     use std::sync::atomic::Ordering;
     use std::time::Instant;
     use zipzi_core::*;
@@ -307,16 +311,13 @@ mod tests {
                     ..Default::default()
                 },
             )?;
-            crate::test_sdk::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(4),
-                    name: "Pose".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(4),
+                name: "Pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
             edit.create_binding(MeshBinding {
                 id: id(5),
                 mesh_id: id(3),
@@ -325,18 +326,12 @@ mod tests {
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                keyforms: vec![
-                    MeshKeyform {
-                        keys: vec![0.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                    MeshKeyform {
-                        keys: vec![1.],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    },
-                ],
+                columns: vec![
+                    (positions.clone(), Default::default(), None),
+                    (positions.clone(), Default::default(), None),
+                ]
+                .into_iter()
+                .collect(),
             })?;
             Ok(())
         })?;
@@ -344,7 +339,8 @@ mod tests {
         let mut document = Document::open(&saved.path)?;
         document.select(&id(3))?;
         let mut editor = Editor::from_document(document);
-        editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+        editor.open_character_axis(editor.active_id().unwrap(), &id(4))?;
+        editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,
@@ -408,7 +404,7 @@ mod tests {
         show(&mut editor)?;
         assert!(
             editor.canvas_notice().is_none(),
-            "off-key restrictions are shown on edit only"
+            "interpolated shapes allow automatic keying"
         );
         let tools = &mut editor.active_session_mut().unwrap().modeling.tools;
         tools.hovered = Some(crate::HitTarget::Component(ComponentRef {
@@ -416,15 +412,17 @@ mod tests {
             id: 0,
         }));
         tools.hovered_binding = Some(frame.version.binding);
-        assert!(editor.canvas_hover_hint().unwrap().contains("Pose"));
+        assert!(editor.canvas_hover_hint().is_none());
         assert_eq!(overlays(&editor), before);
         let overlay = editor.overlay();
-        assert!(overlay.vertices.iter().all(|v| !v.editable));
+        assert!(overlay.vertices.iter().all(|v| v.editable));
         assert_eq!(
             editor.canvas_hover_hint(),
             overlay.feedback.point_unavailable
         );
 
+        editor.enter_setup(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         editor.execute(EditorCommand::SetObjectsLocked {
             objects: vec![ObjectRef::new(ObjectKind::Mesh, id(3))],
             locked: true,
@@ -489,8 +487,8 @@ mod tests {
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
         assert_eq!(
             builds(&editor),
-            before + 2,
-            "focus can choose a different write destination"
+            before + 1,
+            "refocusing the open character axis preserves the write destination"
         );
         editor.execute(EditorCommand::SetPreviewParameter {
             parameter_id: id(4),
@@ -498,24 +496,19 @@ mod tests {
         })?;
         show(&mut editor)?;
         let off_key = editor.overlay();
-        assert!(off_key.vertices.iter().all(|v| !v.editable));
-        assert!(
-            off_key
-                .feedback
-                .unavailable
-                .as_deref()
-                .unwrap()
-                .contains("Pose")
-        );
-        let blocked_builds = builds(&editor);
+        assert!(off_key.vertices.iter().all(|v| v.editable));
+        assert!(off_key.feedback.unavailable.is_none());
+        let off_key_builds = builds(&editor);
         editor.overlay();
-        assert_eq!(builds(&editor), blocked_builds);
+        assert_eq!(builds(&editor), off_key_builds);
         editor.execute(EditorCommand::SetPreviewParameter {
             parameter_id: id(4),
             value: 1.,
         })?;
         show(&mut editor)?;
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
+        editor.enter_setup(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         editor.execute(EditorCommand::SetObjectsLocked {
             objects: vec![ObjectRef::new(ObjectKind::Mesh, id(3))],
             locked: true,
@@ -524,6 +517,8 @@ mod tests {
         assert_eq!(locked.vertices.len(), 10_000);
         assert!(locked.vertices.iter().all(|v| !v.editable));
         editor.execute(EditorCommand::Undo)?;
+        editor.resume_function(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
         Ok(())
     }

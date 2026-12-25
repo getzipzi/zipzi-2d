@@ -473,10 +473,10 @@ fn mesh_binding_samples_are_remapped_and_locked_external_driver_is_shared() -> a
     assert_eq!(copy.mesh_id, map[&mesh.id]);
     assert_eq!(copy.axes[0].parameter_id, driver.id);
     assert_ne!(copy.axes[0].id, binding.axes[0].id);
-    for (old, new) in binding.keyforms.iter().zip(&copy.keyforms) {
-        assert_eq!(new.samples[0], map[&old.samples[0]]);
-        assert_eq!(new.positions, old.positions);
+    for (old, new) in binding.axes[0].samples.iter().zip(&copy.axes[0].samples) {
+        assert_eq!(new.id, map[&old.id]);
     }
+    assert_eq!(binding.columns, copy.columns);
     Ok(())
 }
 
@@ -851,7 +851,7 @@ fn paste_bones_as_children_preserves_frozen_worlds_and_attaches_only_roots() -> 
     let old = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
     let root = create(&mut doc, T::Bone, std::slice::from_ref(&old))?;
     let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
-    let target = create(&mut doc, T::Bone, &[part])?;
+    let target = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
     let other = create(&mut doc, T::Part, &[])?;
     let foreign = create(&mut doc, T::Bone, &[other])?;
     let mut editor = support::editor_from_document(doc);
@@ -874,12 +874,17 @@ fn paste_bones_as_children_preserves_frozen_worlds_and_attaches_only_roots() -> 
     set_pose(&mut editor, &old, 79., 64., 1.1)?;
     set_pose(&mut editor, &target, -8., -32., 1.5)?;
     let history = editor.document().unwrap().history_lengths();
-    assert!(
-        editor
-            .plan_object_paste(d, Target::Bone(foreign.id), "Copy")
-            .is_err()
+    let across = paste(&mut editor, Target::Bone(foreign.id.clone()))?;
+    let state = editor.document().unwrap().skeletal_document();
+    let copied_root = state.bone_record(&across[1].id).unwrap();
+    assert_eq!(copied_root.part_id.as_str(), part.id);
+    assert_eq!(copied_root.bone.parent_id.as_ref(), Some(&foreign.id));
+    assert_eq!(
+        state.bone(&across[0].id).unwrap().parent_id.as_ref(),
+        Some(&across[1].id)
     );
-    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.execute(C::Undo)?;
+    assert_eq!(editor.document().unwrap().history_lengths().0, history.0);
     let copied = paste(&mut editor, Target::Bone(target.id.clone()))?;
     let state = editor.document().unwrap().skeletal_document();
     assert_eq!(

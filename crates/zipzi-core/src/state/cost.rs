@@ -47,6 +47,16 @@ impl<T: Retained> Retained for crate::SharedVec<T> {
         cost.shared(&**self as *const Vec<T> as usize, &**self);
     }
 }
+impl Retained for CharacterInput {
+    fn retained(&self, cost: &mut Footprint) {
+        // Budget the borrowed Parameter projection even if it is first read
+        // after the history entry is recorded. Estimation must not populate it.
+        for value in self.strings() {
+            cost.add(value.capacity());
+            cost.add(value.len());
+        }
+    }
+}
 impl Retained for String {
     fn retained(&self, cost: &mut Footprint) {
         cost.add(self.capacity());
@@ -116,6 +126,8 @@ impl Retained for Value {
 }
 macro_rules! no_extra {($($ty:ty),*$(,)?)=>{$(impl Retained for $ty{const HEAP_FREE:bool=true;fn retained(&self,_:&mut Footprint){}})*};}
 no_extra!(
+    crate::function::MixMode,
+    usize,
     crate::skeleton::MeshVertexOffset,
     crate::skeleton::MeshInfluenceOffset,
     f32,
@@ -124,6 +136,7 @@ no_extra!(
     u32,
     u8,
     [u32; 3],
+    [f64; 6],
     Vec2,
     crate::skeleton::ConstraintChannel,
     crate::skeleton::TransformMapping,
@@ -203,22 +216,24 @@ fields! {
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];
-    crate::skeleton::SkeletalChannels => [source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
+    crate::skeleton::SkeletalChannels => [warps,source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
-    crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
-    crate::skeleton::ScalarSegment => [key_id,interior];
-    crate::skeleton::ScalarCurve => [segments];
+    crate::skeleton::BoundChannel => [id,initial_key_id,target,curve];
+
+    crate::skeleton::NumericCurve => [segments];
     crate::skeleton::AttachmentTrack => [id,slot,keys];
     crate::skeleton::AttachmentKey => [id,placeholder_id];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [id, values, mesh_values];
+    crate::skeleton::WarpKey => [id, offsets, bezier];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
-    crate::skeleton::MeshSkinning => [vertices];
+    crate::skeleton::MeshSkinning => [reference, vertices];
     crate::skeleton::MeshSkinVertex => [influences];
     crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
-    crate::skeleton::Bone => [id, name, parent_id];
+    crate::skeleton::Bone => [id, name, parent_id, surface_anchor];
+    crate::skeleton::SurfaceAnchor => [transform_id];
     crate::skeleton::Slot => [members, id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];
     crate::skeleton::Skin => [id, name, entries];
@@ -240,6 +255,20 @@ fields! {
         opaque_source_ids,
     ];
     ExpressionEntry => [id, target, extensions];
+    pose_source::PoseSource => [binding,file_type,extensions,opaque_source_ids,opaque_source_content_hash,groups];
+    pose_source::PoseCall => [call,name,definition,applications];
+    crate::function::PoseGroupDef => [entries];
+    crate::function::RigSolverDef => [solver];
+    crate::function::RigBinding => [target,bones,setup,globals];
+    constraint_source::ConstraintUse => [binding,name,definition,application];
+    crate::function::PosePort => [id,extensions];
+    crate::function::PhysicsRig => [inputs,nodes,normalization.extensions];
+    crate::function::PhysicsPort => [id,extensions];
+    crate::function::StageBinding => [owner,instance_id];
+    expression_source::ExpressionSource => [binding,registration,calls,scene];
+    expression_source::Registration => [name,file_type,extensions,opaque_source_ids,opaque_source_content_hash];
+    expression_source::Contribution => [call,value,application,extensions];
+    zipzi_contract::document::ExpressionAsset => [id,name,file_type,entries,extensions,opaque_source_ids,opaque_source_content_hash];
     ExpressionAsset => [
         id,
         name,
@@ -252,10 +281,20 @@ fields! {
     ];
     MotionTrack => [id, target, initial, segments, extensions];
     MotionEvent => [id, value, extensions, skeletal];
-    MotionClip => [
+    crate::function::Input => [id, name];
+    crate::function::Curve => [input_id,output_id,initial,segments];
+    TrackUse => [call,application,definition,key_aliases,extensions];
+    MotionTracks => [uses];
+
+    MotionSource => [
+        id, function_id, time, name, track_order, tracks, event_stream, extensions, meta_extensions,
+        opaque_source_ids, opaque_source_content_hash, skeletal_binding,
+    ];
+    MotionClipView => [
         id,
         name,
         track_order,
+        execution_order,
         tracks,
         events,
         extensions,
@@ -270,6 +309,8 @@ fields! {
     PoseLink => [id, target];
     PoseEntry => [id, part, links, extensions];
     PoseAsset => [id, file_type, groups, extensions, opaque_source_ids, opaque_source_content_hash];
+    physics_source::PhysicsSource => [binding,meta.extensions,meta.forces.extensions,meta.dictionary,extensions,opaque_source_ids,opaque_source_content_hash,groups];
+    physics_source::PhysicsCall => [call,rig,owner,node_ids,drivers,applications,external_id,extensions];
     PhysicsAsset => [id, data, opaque_source_ids, opaque_source_content_hash];
     crate::document::PhysicsDefinition => [
         settings,
@@ -293,6 +334,8 @@ fields! {
     crate::document::PhysicsNode => [id, extensions];
     ModelParameterGroup => [id, name, parameters, extensions];
     ModelHitArea => [id, name, mesh, extensions];
+    effect_source::ModelSettingsSource => [registration,effects];
+    effect_source::Effect => [binding,applications];
     Model3Settings => [
         groups,
         layout,
@@ -304,8 +347,7 @@ fields! {
         motion_sync,
     ];
     BindingAxis => [id, samples, parameter_id, keys];
-    MeshKeyform => [samples, keys, positions];
-    MeshBinding => [id, mesh_id, axes, keyforms];
+    MeshBinding => [id, mesh_id, axes, columns];
     RotationKeyform => [samples, keys];
     PartKeyform => [samples, keys];
     BoneKeyform => [samples, keys];
@@ -329,11 +371,14 @@ fields! {
     DeltaOffscreenKeyform => [sample_id];
 
  AssetRecord=>[id,name,content];
+ interactive_source::CursorUse=>[application];
+ interactive_source::InteractiveSource=>[preferences,breath,cursor];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
- Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
+ Mesh=>[id,name,texture_asset_id,sequence,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
- Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape];
+ Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape,warp_skinning];
+ crate::WarpSkinning=>[setup,binding];
  crate::WarpTransform=>[points,bezier];
  crate::WarpBezier=>[nodes];
  crate::DeformerOriginal=>[capture_error,snapshot];
@@ -349,6 +394,14 @@ fields! {
  ];
 }
 
+impl Retained for constraint_source::ConstraintSource {
+    fn retained(&self, c: &mut Footprint) {
+        match self {
+            Self::Solver(v) => v.retained(c),
+            Self::Host(v) => v.retained(c),
+        }
+    }
+}
 impl Retained for crate::skeleton::ConstraintKind {
     fn retained(&self, c: &mut Footprint) {
         if let Self::Transform { mappings, .. } = self {
@@ -356,11 +409,37 @@ impl Retained for crate::skeleton::ConstraintKind {
         }
     }
 }
+fields! {
+    crate::function::FunctionGraph => [functions, instances];
+    crate::function::Instance => [mix_modes, function_id, drivers, applications];
+    function_data::FunctionData => [
+        function_graph, catalog, character_instance, motion_instances, motion_properties,
+        expressions, glues, offscreens
+    ];
+    function_data::Expression => [fields, source_instance];
+    function_data::MotionProperties => [
+        name, track_order, track_properties, skeletal_binding, extensions, meta_extensions,
+        opaque_source_ids, opaque_source_content_hash
+    ];
+    function_data::TrackProperties => [key_aliases, extensions];
+    function_data::StaticGlue => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs];
+    function_data::StaticOffscreen => [id, runtime_id, name, masks];
+}
+
 impl OwnedDocument {
     /// Approximate storage of the decoded records, including shared payloads once.
-    pub fn estimated_bytes(&self) -> usize {
+    /// Native function data and stages live outside the scene until freeze.
+    pub fn estimated_bytes(
+        &self,
+        functions: Option<&(FunctionData, crate::function::FunctionGraph)>,
+    ) -> usize {
         let mut cost = Footprint::default();
         self.retained(&mut cost);
+        if let Some((data, stages)) = functions {
+            cost.add(size_of::<FunctionData>() + size_of::<crate::function::FunctionGraph>());
+            data.retained(&mut cost);
+            stages.retained(&mut cost);
+        }
         cost.shared.values().fold(
             cost.owned.saturating_add(size_of::<Self>()),
             |total, bytes| total.saturating_add(*bytes),
@@ -419,6 +498,9 @@ impl Retained for crate::DeformerOriginalShape {
 impl Retained for MotionSegment {
     fn retained(&self, cost: &mut Footprint) {
         self.end().retained(cost);
+        if let crate::document::MotionCurve::Sampled { interior, .. } = &self.curve {
+            interior.retained(cost);
+        }
     }
 }
 impl Retained for SceneTrack {
@@ -541,6 +623,15 @@ impl Retained for ExpressionTarget {
         }
     }
 }
+impl Retained for MeshSamples {
+    fn retained(&self, cost: &mut Footprint) {
+        self.positions.retained(cost);
+        self.order.retained(cost);
+        for v in &self.components {
+            v.retained(cost)
+        }
+    }
+}
 impl Retained for MotionTrackTarget {
     fn retained(&self, cost: &mut Footprint) {
         match self {
@@ -555,11 +646,10 @@ impl Retained for MotionTrackTarget {
                 category.retained(cost);
                 runtime_id.retained(cost);
             }
-            Self::Parameter { parameter_id } => {
-                parameter_id.retained(cost);
-            }
-            Self::PartOpacity { part_id } => {
-                part_id.retained(cost);
+            Self::Property { key } => {
+                if let Some(id) = key.object() {
+                    cost.add(id.len())
+                }
             }
         }
     }
@@ -683,6 +773,7 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
             }};
         }
         match root {
+            RootDomain::Functions => charge_root!(function_wiring),
             RootDomain::SkinSettings => charge_root!(skin_settings),
             RootDomain::DisplayInfo => charge_root!(display_info),
             RootDomain::HierarchyOrder => charge_root!(hierarchy_order),
@@ -696,6 +787,42 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
             RootDomain::PackageAttachments => charge_root!(package_attachments),
             // The drawing-enabled flag is inline in Content.
             RootDomain::DrawOrderGroups => {}
+        }
+    }
+    if !matches!((&base.program,&after.program),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
+        for (side, cost) in [(base, &mut before), (after, &mut next)] {
+            if let Some(program) = &side.program {
+                for curve in program.compiled_curves() {
+                    cost.shared
+                        .entry(Arc::as_ptr(curve) as usize)
+                        .or_insert_with(|| {
+                            size_of_val(curve.as_ref())
+                                + 2 * size_of::<usize>()
+                                + curve.retained_bytes()
+                        });
+                }
+            }
+        }
+    }
+    if !Arc::ptr_eq(&base.function_library, &after.function_library) {
+        // The map is copied on a library change. Count its storage at both
+        // endpoints, visiting payloads only for definitions that changed.
+        for (side, other, cost) in [(base, after, &mut before), (after, base, &mut next)] {
+            let library = &side.function_library;
+            cost.add(size_of_val(library.as_ref()) + 2 * size_of::<usize>());
+            cost.add(library.len().saturating_mul(
+                size_of::<(String, Arc<crate::function::FunctionDef>)>() + 2 * size_of::<usize>(),
+            ));
+            for (id, def) in library.iter() {
+                id.retained(cost);
+                if !other
+                    .function_library
+                    .get(id)
+                    .is_some_and(|old| Arc::ptr_eq(old, def))
+                {
+                    def.retained(cost);
+                }
+            }
         }
     }
     if !Arc::ptr_eq(&base.parameter_runtime_ids, &after.parameter_runtime_ids) {
@@ -740,9 +867,10 @@ pub(crate) fn scene_payload(
     use std::mem::size_of_val;
     add!(model
         .content
-        .parameters
+        .character_inputs
         .values()
-        .filter(|v| ids.contains(&v.id)));
+        .filter(|v| ids.contains(v.id()))
+        .map(CharacterInput::parameter));
     add!(model.content.parts.values().filter(|v| ids.contains(&v.id)));
     add!(model
         .content
@@ -777,14 +905,6 @@ pub(crate) fn scene_payload(
         .offscreens
         .values()
         .filter(|v| ids.contains(&v.id) || ids.contains(&v.part_id)));
-    cost.shared
-        .values()
-        .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
-}
-
-pub(super) fn slot_payload(slot: &crate::skeleton::Slot) -> usize {
-    let mut cost = Footprint::default();
-    slot.retained(&mut cost);
     cost.shared
         .values()
         .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
@@ -852,10 +972,11 @@ pub(super) fn deletion_payload(
         }
         // Removing a track clones the clip's track list. Segment buffers
         // remain shared except when keys of a retained track are rewritten.
-        cost.add(size_of::<MotionClip>());
+        cost.add(size_of::<MotionClipView>());
         clip.id.retained(&mut cost);
         clip.name.retained(&mut cost);
         clip.track_order.retained(&mut cost);
+        clip.execution_order.retained(&mut cost);
         clip.events.retained(&mut cost);
         clip.extensions.retained(&mut cost);
         clip.meta_extensions.retained(&mut cost);
@@ -987,13 +1108,11 @@ impl Retained for crate::skeleton::SlotMember {
             Self::Mesh {
                 mesh_id,
                 name,
-                sequence,
                 timeline_source,
                 ..
             } => {
                 mesh_id.retained(cost);
                 name.retained(cost);
-                sequence.retained(cost);
                 timeline_source.retained(cost);
             }
             Self::Control { id, name, shape } => {
@@ -1008,6 +1127,254 @@ impl Retained for crate::skeleton::ControlKind {
     fn retained(&self, c: &mut Footprint) {
         if let Self::Path { lengths, .. } = self {
             lengths.retained(c);
+        }
+    }
+}
+
+// Frozen functions own the source payload and may later materialize one
+// read-only domain view. Account for that view without forcing its creation.
+impl<T> Retained for FunctionRecord<T>
+where
+    T: FunctionPayload + Retained,
+    T::Source: Retained,
+{
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Domain(record) => record.retained(cost),
+            Self::Published { source, .. } => {
+                source.retained(cost);
+                let mut projection = Footprint::default();
+                source.as_ref().retained(&mut projection);
+                cost.add(size_of::<T>());
+                cost.add(projection.owned);
+            }
+        }
+    }
+}
+
+fields! {
+    function_data::FunctionWiring => [roots,catalog,mix_modes];
+    function_data::RootWiring => [projected,calls,outputs,applications];
+    function_data::FunctionTemplate => [name,output_names,applications];
+    crate::function::Composite => [inputs, calls, outputs];
+    crate::function::Export => [id, call_id, output_id];
+    crate::function::Call => [id, function_id, arguments, weights];
+    crate::function::WeightLinks => [table, constraints];
+    crate::function::SampleWeights => [input_id, output_id, samples, base_sample_id];
+    crate::function::WeightConstraint => [input_id, output_id, samples];
+    crate::function::DeltaGrid => [output_id, rows];
+    crate::function::Application => [id, output_id, target, weight];
+
+    glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
+    MeshFunction => [call,application,definition,ports];
+    crate::function::SampleTable => [axes,outputs];
+    crate::function::ScalarCell => [samples];
+    crate::function::GridAxis => [id, samples];
+    crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
+    shape_functions::OffscreenSource => [function, runtime_id, name, masks];
+}
+
+impl Retained for crate::function::Driver {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Cursor { .. } | Self::KeyedValue => {}
+            Self::LocalRotation { bone } | Self::SolverParameter { parameter: bone } => {
+                bone.retained(cost)
+            }
+            Self::MotionEffect { group } => group.retained(cost),
+            Self::PoseControl { part, parameter } => {
+                part.retained(cost);
+                parameter.retained(cost);
+            }
+            Self::PhysicsInput {
+                source,
+                reference_extensions,
+            } => {
+                source.retained(cost);
+                reference_extensions.retained(cost);
+            }
+            Self::Control { runtime_id, .. } => runtime_id.retained(cost),
+            Self::Clock { .. } => {}
+        }
+    }
+}
+impl Retained for crate::function::Argument {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Input(id) => id.retained(cost),
+            Self::Output { call_id, output_id } => {
+                call_id.retained(cost);
+                output_id.retained(cost);
+            }
+            Self::Constant { .. } => {}
+        }
+    }
+}
+
+impl Retained for expression_source::ContributionValue {
+    fn retained(&self, cost: &mut Footprint) {
+        if let Self::Animated(c) = self {
+            c.retained(cost);
+        }
+    }
+}
+
+impl Retained for crate::function::FunctionDef {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::RigSolver(config) => config.retained(cost),
+            Self::PoseGroup(group) => group.retained(cost),
+            Self::PhysicsRig(rig) => rig.retained(cost),
+            Self::ScalarOp(_) | Self::AutoEyeBlink(_) | Self::Mapping(_) | Self::Constant(_) => {}
+            Self::Composite(v) => v.retained(cost),
+            Self::Curve(v) => v.retained(cost),
+            Self::Timeline(v) => v.retained(cost),
+            Self::Table(v) => v.retained(cost),
+            Self::Steps(track) => {
+                cost.add(track.keys.capacity() * std::mem::size_of::<crate::function::StepKey>());
+                for k in &track.keys {
+                    k.id.retained(cost);
+                    if let crate::function::StepValue::Attachment {
+                        placeholder_id: Some(id),
+                    } = &k.value
+                    {
+                        id.retained(cost)
+                    }
+                }
+            }
+
+            Self::PartGrid(v) => v.retained(cost),
+            Self::GlueGrid(v) => v.retained(cost),
+            Self::WarpGrid(v) => v.retained(cost),
+            Self::RotationGrid(v) => v.retained(cost),
+            Self::BoneGrid(v) => v.retained(cost),
+            Self::MappedAppearance(v) => v.retained(cost),
+            Self::SampleWeights(v) => v.retained(cost),
+            Self::WeightConstraint(v) => v.retained(cost),
+            Self::Delta(v) => v.retained(cost),
+        }
+    }
+}
+
+impl Retained for crate::function::Timeline {
+    fn retained(&self, cost: &mut Footprint) {
+        use crate::function::Timeline::*;
+        match self {
+            Attachment(keys) => keys.retained(cost),
+            DrawOrder(keys) => keys.retained(cost),
+            PhysicsReset(keys) => keys.retained(cost),
+            Sequence(keys) => keys.retained(cost),
+            Warp(keys) => keys.retained(cost),
+            MeshDeform(keys) | SourceDeform(keys) => keys.retained(cost),
+            Events(keys) => keys.retained(cost),
+        }
+    }
+}
+impl Retained for crate::function::Target {
+    fn retained(&self, cost: &mut Footprint) {
+        use crate::function::Target;
+        match self {
+            Target::Timeline { channel } => {
+                use crate::function::TimelineTarget::*;
+                match channel {
+                    DrawOrder | Events => (),
+                    PhysicsReset { constraint } => constraint.retained(cost),
+                    SourceDeform { attachment } => attachment.retained(cost),
+                }
+            }
+            Target::Cursor { parameter } | Target::Breath { parameter } => parameter.retained(cost),
+            Target::EffectMember { member } => member.retained(cost),
+            Target::Rig { binding } => binding.retained(cost),
+            Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
+            Target::Physics { mapping } => mapping.retained(cost),
+            Target::Expression { parameter, .. } => parameter.retained(cost),
+            Target::Unspecified => {}
+            Target::Unresolved {
+                category,
+                runtime_id,
+            } => {
+                category.retained(cost);
+                runtime_id.retained(cost);
+            }
+            Target::ModelEffect { runtime_id } => runtime_id.retained(cost),
+            Target::Delta { target_id, .. } => target_id.retained(cost),
+            Target::Property { key, .. } => {
+                if let Some(id) = key.object() {
+                    cost.add(id.len());
+                }
+            }
+            Target::MeshDomain { mesh_id } => mesh_id.retained(cost),
+            Target::Glue { glue_id } => glue_id.retained(cost),
+            Target::Warp { transform_id } | Target::Rotation { transform_id } => {
+                transform_id.retained(cost)
+            }
+            Target::Bone { bone_id } => bone_id.retained(cost),
+            Target::Part { part_id } => part_id.retained(cost),
+            Target::Offscreen {
+                offscreen_id,
+                part_id,
+            } => {
+                offscreen_id.retained(cost);
+                part_id.retained(cost);
+            }
+        }
+    }
+}
+
+impl<K: Retained> Retained for crate::function::OrdinaryGrid<K> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.output_id.retained(cost);
+        self.table.retained(cost);
+    }
+}
+
+impl<R: Retained> Retained for crate::function::Grid<R> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.axes.retained(cost);
+        self.rows.retained(cost);
+    }
+}
+
+impl Retained for SceneFunction {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Part(f) => f.retained(cost),
+            Self::Rotation(f) => f.retained(cost),
+            Self::Warp(f) => f.retained(cost),
+            Self::Bone(f) => f.retained(cost),
+        }
+    }
+}
+
+impl<F: Retained> Retained for WeightFunction<F> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.definition.retained(cost);
+        self.call.retained(cost);
+    }
+}
+impl Retained for crate::function::MeshPorts {
+    fn retained(&self, cost: &mut Footprint) {
+        self.0.retained(cost);
+    }
+}
+impl<F: Retained> Retained for ShapeFunction<F> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.call.retained(cost);
+        self.application.retained(cost);
+        self.definition.retained(cost);
+    }
+}
+
+impl Retained for crate::function::Column {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Scalar { values, .. } => values.retained(cost),
+            Self::OptionalOrder { values } => values.retained(cost),
+            Self::Positions { vertex_ids, values } => {
+                vertex_ids.retained(cost);
+                values.retained(cost);
+            }
+            Self::VertexOffsets { values } => values.retained(cost),
         }
     }
 }

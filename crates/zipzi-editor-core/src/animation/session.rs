@@ -40,14 +40,14 @@ impl AnimationSession {
         }
     }
 
-    pub(crate) fn is_scrubbing(&self) -> bool {
+    pub fn is_scrubbing(&self) -> bool {
         self.scrubbing
     }
     /// Last SDK result coordinates, retained while inspecting raw clip values.
     pub fn result_playback_position(&self) -> Option<&zipzi_animation::MotionPlaybackPosition> {
         self.result_position.as_ref()
     }
-    pub(super) fn result_loop_index(&self, clip: &zipzi_core::document::MotionClip) -> u64 {
+    pub(super) fn result_loop_index(&self, clip: &zipzi_core::document::MotionClipView) -> u64 {
         self.result_position
             .as_ref()
             .filter(|position| clip.looping && position.motion_id == clip.id)
@@ -59,6 +59,7 @@ impl AnimationSession {
             mode: PlaybackMode::Timeline,
             selection: AnimationSelection::default(),
             motion: None,
+            clip_preview: None,
             expression: None,
             expressions: Vec::new(),
             time: 0.,
@@ -157,6 +158,7 @@ impl AnimationSession {
         }
     }
     pub(super) fn new_run(&mut self) {
+        self.clip_preview = None;
         self.edit_time = 0.;
         self.head_located = true;
         self.result_position = None;
@@ -260,6 +262,21 @@ impl AnimationSession {
             return;
         }
         self.model_generation = generation;
+        // A committed edit may delete a selected track or change call wiring.
+        if let Some(preview) = &mut self.clip_preview {
+            if let Some(filter) = self.motion.as_ref().and_then(|motion| {
+                zipzi_animation::ClipFilter::new(
+                    &document.skeletal_document(),
+                    &motion.clip_id,
+                    preview.filter.selection(),
+                )
+                .ok()
+            }) {
+                preview.filter = Arc::new(filter);
+            } else {
+                self.clip_preview = None;
+            }
+        }
         self.frames.source = None;
         self.rebuild();
         if self.physics_preview.manual {
@@ -317,6 +334,7 @@ impl AnimationSession {
                 }
             } else {
                 self.motion = None;
+                self.clip_preview = None;
                 self.time = 0.;
                 self.edit_time = 0.;
                 self.error = Some(AnimationFailure::MotionRemoved);

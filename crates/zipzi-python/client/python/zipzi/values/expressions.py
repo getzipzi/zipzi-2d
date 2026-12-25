@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
+from . import common as common
+from . import motion as motion
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ExpressionAsset(Value):
@@ -40,6 +42,20 @@ class ExpressionBlend(StrEnum):
     ADD = 'add'
     MULTIPLY = 'multiply'
     OVERWRITE = 'overwrite'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExpressionCall(Value):
+    """ExpressionCall contract value.
+
+    Fields:
+    arguments: Function port to activation-local driver.
+    outputs: Existing expression entry ID to library output ID.
+    """
+    _type = 'ExpressionCall'
+    id: str
+    function: str
+    arguments: Mapping[str, ExpressionInput]
+    outputs: Mapping[str, str]
 
 class ExpressionEdit(Value):
     """All positions use stable entry IDs; None appends to the destination.
@@ -194,6 +210,42 @@ class ExpressionEntryFields(Value):
     value: float
     blend: ExpressionBlend | None = None
 
+class ExpressionInput(Value):
+    """Arguments are read once per activation from the pre-expression snapshot.
+    """
+    _type = 'ExpressionInput'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExpressionInputParameter(ExpressionInput):
+    """Parameter variant of ExpressionInput.
+    """
+    _variant = 'parameter'
+    parameter: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExpressionInputElapsed(ExpressionInput):
+    """Elapsed variant of ExpressionInput.
+    """
+    _variant = 'elapsed'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExpressionInputConstant(ExpressionInput):
+    """Constant variant of ExpressionInput.
+    """
+    _variant = 'constant'
+    unit: common.Unit
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExpressionInputCurve(ExpressionInput):
+    """Curve variant of ExpressionInput.
+    """
+    _variant = 'curve'
+    unit: common.Unit
+    fps: float
+    initial: float
+    segments: tuple[motion.MotionSegment, ...]
+
 class ExpressionTarget(Value):
     """Optional resolved or unresolved expression parameter target.
     """
@@ -226,9 +278,10 @@ class ExpressionTargetUnresolved(ExpressionTarget):
     runtime_id: str
 
 __all__ = [
-    'ExpressionAsset', 'ExpressionBlend', 'ExpressionEdit', 'ExpressionEditCreate',
-    'ExpressionEditCreateEntry', 'ExpressionEditPatchEntry', 'ExpressionEditMoveEntries', 'ExpressionEditDuplicateEntries',
-    'ExpressionEditDeleteEntries', 'ExpressionEditDuplicate', 'ExpressionEditDelete', 'ExpressionEditReorder',
-    'ExpressionEntry', 'ExpressionEntryFields', 'ExpressionTarget', 'ExpressionTargetUnspecified',
-    'ExpressionTargetResolved', 'ExpressionTargetUnresolved',
+    'ExpressionAsset', 'ExpressionBlend', 'ExpressionCall', 'ExpressionEdit',
+    'ExpressionEditCreate', 'ExpressionEditCreateEntry', 'ExpressionEditPatchEntry', 'ExpressionEditMoveEntries',
+    'ExpressionEditDuplicateEntries', 'ExpressionEditDeleteEntries', 'ExpressionEditDuplicate', 'ExpressionEditDelete',
+    'ExpressionEditReorder', 'ExpressionEntry', 'ExpressionEntryFields', 'ExpressionInput',
+    'ExpressionInputParameter', 'ExpressionInputElapsed', 'ExpressionInputConstant', 'ExpressionInputCurve',
+    'ExpressionTarget', 'ExpressionTargetUnspecified', 'ExpressionTargetResolved', 'ExpressionTargetUnresolved',
 ]

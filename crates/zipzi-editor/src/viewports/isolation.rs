@@ -1,4 +1,4 @@
-//! Modeling-only title bar isolation toggle and context display options.
+//! Viewport title bar isolation toggle and context display options.
 use super::*;
 use crate::ui::compact;
 use gpui_kit::assets::IconName;
@@ -12,36 +12,31 @@ use zipzi_editor_core::{IsolationDisplay, ViewportBinding};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct IsolationHeaderState {
-    binding: Option<ViewportBinding>,
     active: bool,
     enabled: bool,
     display: IsolationDisplay,
 }
 pub(super) fn state(
     owner: &EditorView,
-    canvas: &ViewportSurface,
+    binding: Option<ViewportBinding>,
     modal: bool,
-) -> Option<IsolationHeaderState> {
-    (canvas.kind() == zipzi_editor_core::ViewportKind::Modeling).then(|| {
-        let binding = canvas.binding(&owner.editor);
-        IsolationHeaderState {
-            binding,
-            active: binding.is_some_and(|b| owner.editor.viewport_isolated(b)),
-            enabled: !modal
-                && binding.is_some_and(|b| {
-                    owner
-                        .editor
-                        .command_available(owner.editor.command_for_viewport(
-                            zipzi_editor_core::CommandId::ToggleViewportIsolation,
-                            b,
-                            zipzi_editor_core::CommandSource::Direct,
-                        ))
-                }),
-            display: binding.map_or(IsolationDisplay::Dim, |b| {
-                owner.editor.viewport_isolation_display(b)
+) -> IsolationHeaderState {
+    IsolationHeaderState {
+        active: binding.is_some_and(|b| owner.editor.viewport_isolated(b)),
+        enabled: !modal
+            && binding.is_some_and(|b| {
+                owner
+                    .editor
+                    .command_available(owner.editor.command_for_viewport(
+                        zipzi_editor_core::CommandId::ToggleViewportIsolation,
+                        b,
+                        zipzi_editor_core::CommandSource::Direct,
+                    ))
             }),
-        }
-    })
+        display: binding.map_or(IsolationDisplay::Dim, |b| {
+            owner.editor.viewport_isolation_display(b)
+        }),
+    }
 }
 
 fn apply(
@@ -76,9 +71,9 @@ fn apply(
 pub(super) fn controls(
     owner: Entity<EditorView>,
     canvas: Entity<ViewportSurface>,
+    binding: Option<ViewportBinding>,
     header: IsolationHeaderState,
 ) -> AnyElement {
-    let binding = header.binding;
     let toggle_owner = owner.clone();
     let toggle_canvas = canvas.clone();
     let label = if header.active {

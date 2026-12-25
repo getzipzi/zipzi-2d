@@ -29,21 +29,20 @@ fn shape<'a>(
             let binding = ordinary
                 .filter(|b| b.id == *binding_id)
                 .ok_or_else(|| error("MISSING_BINDING", binding_id))?;
-            let f = binding
-                .keyforms
-                .iter()
-                .find(|f| &f.samples == samples)
-                .ok_or_else(|| error("INVALID_KEY_COMBINATION", binding_id))?;
-            if !binding
-                .axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .zip(&f.keys)
-                .all(|(a, k)| (values[&a.parameter_id] - k).abs() < 1e-6)
+            let layout = zipzi_core::function::GridLayout::new(&binding.axes);
+            let slot = layout.ordered_slot(samples)?;
+            let row = binding
+                .columns
+                .positions(slot)
+                .ok_or_else(|| error("MISSING_FUNCTION_OUTPUT", binding_id))?;
+            if !layout
+                .coordinates(slot)
+                .unwrap()
+                .all(|(a, s)| (values[&a.parameter_id] - s.value).abs() < 1e-6)
             {
                 return Err(error("POSE_TARGET_MISMATCH", binding_id));
             }
-            Ok((&f.positions, 1.))
+            Ok((row, 1.))
         }
         ShapeTarget::Blend {
             binding_id,
@@ -131,7 +130,7 @@ impl Commands<'_> {
                     .enumerate()
                     .map(|(i, id)| (*id, i))
                     .collect();
-                let local = evaluation::authoring_mesh_positions(&doc, id, &values)?;
+                let mut local = evaluation::authoring_mesh_positions(&doc, id, &values)?;
                 let parent = MeshParentSpace::new(&doc, mesh.parent(), &values)?;
                 let skin_vertices = mesh.skinning.as_ref().map(|skin| skin.vertices_by_id());
                 let mut bones = HashMap::new();
@@ -141,8 +140,12 @@ impl Commands<'_> {
                         .prepared_rig()
                         .map_err(Clone::clone)?
                         .ok_or_else(|| error("MISSING_RIG", id))?;
+                    if mesh.parent_id.is_some() {
+                        let index = doc.mesh_order().iter().position(|key| key == id).unwrap();
+                        rig.evaluate_mesh_geometry(index, mesh, &posed, &mut local, None)?;
+                    }
                     for ((bone, bind), world) in
-                        doc.bone_order().iter().zip(rig.bind_worlds()).zip(posed)
+                        doc.bone_order().iter().zip(rig.skin_bind()).zip(posed)
                     {
                         bones.insert(bone.as_str(), (*bind, world));
                     }
@@ -162,7 +165,16 @@ impl Commands<'_> {
                         let v = vertices
                             .get(vertex)
                             .ok_or_else(|| error("MISSING_SKIN_VERTEX", &vertex.to_string()))?;
-                        let basis = skin_edit_basis(v, |id| bones.get(id).copied());
+                        let delta = if mesh.parent_id.is_some() {
+                            let p = parent.displaced_point(local[i], *delta)?;
+                            Vec2::new(p.x - local[i].x, p.y - local[i].y)
+                        } else {
+                            *delta
+                        };
+                        let basis =
+                            skin_edit_basis(v, mesh.skinning.as_ref().unwrap().reference, |id| {
+                                bones.get(id).copied()
+                            });
                         let [x, y] = basis
                             .and_then(|b| b.authoring_point([delta.x.into(), delta.y.into()]))
                             .ok_or_else(|| error("SINGULAR_SKIN_BASIS", &vertex.to_string()))?;
@@ -193,18 +205,17 @@ impl Commands<'_> {
                         binding_id,
                         samples,
                     } => {
-                        let mut form = doc
-                            .binding(binding_id)
-                            .unwrap()
-                            .keyforms
-                            .iter()
-                            .find(|f| f.samples == *samples)
-                            .unwrap()
-                            .clone();
+                        let mut positions = local.to_vec();
                         for (_, i, p) in updates {
-                            form.positions[i] = p;
+                            positions[i] = p
                         }
-                        this.set_mesh_keyform(binding_id, form)?;
+                        this.set_mesh_cell(
+                            binding_id,
+                            zipzi_contract::authoring::MeshCellEdit {
+                                samples: samples.clone(),
+                                value: zipzi_core::MeshCellValue::Positions { positions },
+                            },
+                        )?;
                     }
                     ShapeTarget::Blend {
                         binding_id,

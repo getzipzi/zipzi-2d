@@ -1,8 +1,8 @@
 use super::super::{document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    TestAppContext, point, px,
+    InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext,
+    point, px,
 };
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 
@@ -21,7 +21,7 @@ fn modeling_bone_keyform_moves_refresh_properties(cx: &mut TestAppContext) {
 fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     use std::{cell::Cell, rc::Rc};
     use zipzi_editor_core::{
-        EditorCommand, ObjectKind, ObjectRef, ParameterKeyformAction, PropertyScope, property::bone,
+        EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction, property::bone,
     };
 
     let (document, assets) = document_fixture::animation_document().unwrap();
@@ -56,10 +56,21 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
         if bind_parameter {
             let parameter_id = view.editor.document().unwrap().parameters()[0].id.clone();
             view.editor
-                .execute(EditorCommand::EditSelectedParameterKeyforms {
-                    parameter_id,
-                    action: ParameterKeyformAction::AddEndpointsAndMidpoint,
-                })
+                .open_character_axis(document, &parameter_id)
+                .unwrap();
+            view.editor
+                .inspect_authoring_object(document, ObjectRef::new(ObjectKind::Bone, &bone_id))
+                .unwrap();
+            let doc = view.editor.document().unwrap();
+            let plan = doc
+                .plan_parameter_sampling(
+                    doc.parameter_timeline().unwrap().source(),
+                    &doc.context().selections,
+                    SamplingAction::Three,
+                )
+                .unwrap();
+            view.editor
+                .execute_parameter_sampling(document, &plan)
                 .unwrap();
         }
         view.presentation.requests = Some(crate::preview::RequestSender::deferred());
@@ -76,12 +87,10 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             cx,
         );
     }
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            let origin = h.view.read(cx).editor.overlay().bone_ring.unwrap().origin;
-            window.find("canvas-body").bounds().origin + point(px(origin.x), px(origin.y))
-        })
-        .unwrap();
+    let origin = h.in_window(cx, |window, cx| {
+        let origin = h.editor(cx).overlay().bone_ring.unwrap().origin;
+        window.find("canvas-body").bounds().origin + point(px(origin.x), px(origin.y))
+    });
     let move_to = |offset| {
         MouseMoveEvent {
             position: origin + point(px(offset), px(0.)),
@@ -90,7 +99,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
         }
         .to_platform_input()
     };
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseDownEvent {
                 button: MouseButton::Left,
@@ -103,12 +112,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             cx,
         );
         window.render_frame(cx);
-        let capture = h
-            .view
-            .read(cx)
-            .editor
-            .current_viewport_interaction()
-            .unwrap();
+        let capture = h.editor(cx).current_viewport_interaction().unwrap();
         window.dispatch_event(move_to(1.), cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
@@ -118,8 +122,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
         assert_eq!(document.history_lengths(), history);
         window.dispatch_event(move_to(8.), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let object = ObjectRef::new(ObjectKind::Bone, &bone_id);
     let scope = h.view.read_with(cx, |view, _| {
@@ -154,7 +157,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     let count = notifications.clone();
     let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| count.set(count.get() + 1)));
     for offset in [12., 16., 20.] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.dispatch_event(move_to(offset), cx);
             h.view.update(cx, |view, cx| {
                 let request = view
@@ -178,10 +181,8 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
                 );
                 assert_eq!(view.editor.document().unwrap().history_lengths(), history);
             });
-        })
-        .unwrap();
-        cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
+        });
+        h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
         let x = h.view.read_with(cx, |view, cx| {
             let doc = view.editor.document().unwrap();
             assert!(doc.has_pending_edit());
@@ -203,7 +204,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
         last_x = x;
         assert_eq!(notifications.get(), 0);
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -214,8 +215,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     h.view.update(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(!document.has_pending_edit());
@@ -251,15 +251,14 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             CommandSource::Toolbar,
         ))
     };
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let tool = window.within("canvas-toolbar").find("draw-bone-chain");
         assert!(tool.visible());
         assert_eq!(tool.label(), Some("Create Bones"));
         assert!(window.try_find("create-bones-title").is_none());
         assert!(tool_state(&h.view.read(cx).editor, CommandId::DrawBoneChain).enabled);
-    })
-    .unwrap();
+    });
     h.view.update(cx, |view, cx| {
         let document = view.editor.active_id().unwrap();
         let plan = view
@@ -283,100 +282,97 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         view.redraw(cx);
     });
     super::common::present_canvas(&h, cx);
-    let (center, elbow, wrist, history) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.click("tool_lasso", cx);
-            window.render_frame(cx);
-            window.within("canvas-toolbar").click("draw-bone-chain", cx);
-            window.render_frame(cx);
-            assert!(window.try_find("create-bones-title").is_none());
-            let editor = &h.view.read(cx).editor;
-            assert!(tool_state(editor, CommandId::DrawBoneChain).checked);
-            assert!(!tool_state(editor, CommandId::SelectTool).checked);
-            assert!(!tool_state(editor, CommandId::LassoTool).checked);
+    let (center, elbow, wrist, history) = h.in_window(cx, |window, cx| {
+        window.click("tool_lasso", cx);
+        window.render_frame(cx);
+        window.within("canvas-toolbar").click("draw-bone-chain", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("create-bones-title").is_none());
+        let editor = &h.view.read(cx).editor;
+        assert!(tool_state(editor, CommandId::DrawBoneChain).checked);
+        assert!(!tool_state(editor, CommandId::SelectTool).checked);
+        assert!(!tool_state(editor, CommandId::LassoTool).checked);
 
-            window.click("tool_select", cx);
-            window.render_frame(cx);
-            assert!(window.try_find("create-bones-title").is_none());
-            let editor = &h.view.read(cx).editor;
-            assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
-            assert!(tool_state(editor, CommandId::SelectTool).checked);
-            window.within("canvas-toolbar").click("draw-bone-chain", cx);
-            window.render_frame(cx);
-            let model = &h.view.read(cx).editor;
-            assert!(model.bone_chain_active_for(model.primary_viewport_binding().unwrap()));
-            let history = model.document().unwrap().history_lengths().0;
-            let frame = model
-                .displayed_modeling_frame(model.primary_viewport_binding().unwrap())
-                .unwrap();
-            let hit = frame
-                .transform
-                .to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 128. });
-            let canvas = window.find("canvas-body").bounds();
-            let hit = canvas.origin + point(px(hit.x), px(hit.y));
-            let modifiers = gpui_kit::Modifiers {
-                platform: cfg!(target_os = "macos"),
-                control: !cfg!(target_os = "macos"),
+        window.click("tool_select", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("create-bones-title").is_none());
+        let editor = &h.view.read(cx).editor;
+        assert!(!editor.bone_chain_active_for(editor.primary_viewport_binding().unwrap()));
+        assert!(tool_state(editor, CommandId::SelectTool).checked);
+        window.within("canvas-toolbar").click("draw-bone-chain", cx);
+        window.render_frame(cx);
+        let model = &h.view.read(cx).editor;
+        assert!(model.bone_chain_active_for(model.primary_viewport_binding().unwrap()));
+        let history = model.document().unwrap().history_lengths().0;
+        let frame = model
+            .displayed_modeling_frame(model.primary_viewport_binding().unwrap())
+            .unwrap();
+        let hit = frame
+            .transform
+            .to_viewport(zipzi_editor_core::ModelPoint { x: 128., y: 128. });
+        let canvas = window.find("canvas-body").bounds();
+        let hit = canvas.origin + point(px(hit.x), px(hit.y));
+        let modifiers = gpui_kit::Modifiers {
+            platform: cfg!(target_os = "macos"),
+            control: !cfg!(target_os = "macos"),
+            ..Default::default()
+        };
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: hit,
                 ..Default::default()
-            };
+            }
+            .to_platform_input(),
+            cx,
+        );
+        for keys in [modifiers, Default::default(), modifiers] {
             window.dispatch_event(
-                MouseMoveEvent {
-                    position: hit,
-                    ..Default::default()
+                gpui_kit::ModifiersChangedEvent {
+                    modifiers: keys,
+                    capslock: Default::default(),
                 }
                 .to_platform_input(),
                 cx,
             );
-            for keys in [modifiers, Default::default(), modifiers] {
-                window.dispatch_event(
-                    gpui_kit::ModifiersChangedEvent {
-                        modifiers: keys,
-                        capslock: Default::default(),
-                    }
-                    .to_platform_input(),
-                    cx,
+            let overlay = h.editor(cx).overlay();
+            if keys == modifiers {
+                assert_eq!(
+                    overlay.feedback.hovered_object_label.as_deref(),
+                    Some("Rectangle")
                 );
-                let overlay = h.view.read(cx).editor.overlay();
-                if keys == modifiers {
-                    assert_eq!(
-                        overlay.feedback.hovered_object_label.as_deref(),
-                        Some("Rectangle")
-                    );
-                    assert!(!overlay.hover_lines.is_empty());
-                } else {
-                    assert!(overlay.feedback.hovered_object_label.is_none());
-                    assert!(overlay.hover_lines.is_empty());
-                }
+                assert!(!overlay.hover_lines.is_empty());
+            } else {
+                assert!(overlay.feedback.hovered_object_label.is_none());
+                assert!(overlay.hover_lines.is_empty());
             }
-            use crate::headless_tests::slide_number_input::{press_with_modifiers, release, slide};
-            press_with_modifiers(window, hit, modifiers, cx);
-            let corner = hit + point(px(12.), px(5.));
-            slide(window, corner, false, cx);
-            let overlay = h.view.read(cx).editor.overlay();
-            assert!(overlay.marquee.is_some());
-            assert!(overlay.hover_lines.is_empty());
-            release(window, corner, cx);
-            assert!(h.view.read(cx).editor.overlay().accent_lines.is_empty());
-            press_with_modifiers(window, hit, modifiers, cx);
-            release(window, hit, cx);
-            assert!(!h.view.read(cx).editor.overlay().accent_lines.is_empty());
-            let center = window.find("canvas-body").bounds().center();
-            let elbow = center + point(px(36.), px(-19.));
-            let wrist = elbow + point(px(31.), px(11.));
-            (center, elbow, wrist, history)
-        })
-        .unwrap();
+        }
+        use crate::headless_tests::slide_number_input::{press_with_modifiers, release, slide};
+        press_with_modifiers(window, hit, modifiers, cx);
+        let corner = hit + point(px(12.), px(5.));
+        slide(window, corner, false, cx);
+        let overlay = h.editor(cx).overlay();
+        assert!(overlay.marquee.is_some());
+        assert!(overlay.hover_lines.is_empty());
+        release(window, corner, cx);
+        assert!(h.editor(cx).overlay().accent_lines.is_empty());
+        press_with_modifiers(window, hit, modifiers, cx);
+        release(window, hit, cx);
+        assert!(!h.editor(cx).overlay().accent_lines.is_empty());
+        let center = window.find("canvas-body").bounds().center();
+        let elbow = center + point(px(36.), px(-19.));
+        let wrist = elbow + point(px(31.), px(11.));
+        (center, elbow, wrist, history)
+    });
     for (start, end) in [(center, elbow), (elbow, wrist)] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             use crate::headless_tests::slide_number_input::{press, release, slide};
             press(window, start, cx);
             slide(window, end, false, cx);
             release(window, end, cx);
-        })
-        .unwrap();
+        });
         super::common::present_canvas(&h, cx);
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let editor = &h.view.read(cx).editor;
         let overlay = editor.overlay();
         assert_eq!(overlay.bones.len(), 2);
@@ -402,8 +398,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         assert!(!tool_state(editor, CommandId::DrawBoneChain).checked);
         assert!(tool_state(editor, CommandId::SelectTool).checked);
         assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
-    })
-    .unwrap();
+    });
     let (forearm, parent, before) = h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         let model = doc.skeletal_document();
@@ -426,11 +421,10 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             .clone()
     });
     let assert_selected = |id: &str, cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find(field).value().unwrap().contains(id));
-        })
-        .unwrap();
+        });
     };
     assert_selected(&parent_name, cx);
     super::super::properties::choose_reference(&h, field, &root, cx);

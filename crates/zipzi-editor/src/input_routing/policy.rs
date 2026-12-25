@@ -103,9 +103,7 @@ pub(super) fn decide(
                 zipzi_editor_core::PanelKind::PartsTree
                     | zipzi_editor_core::PanelKind::Deformers
                     | zipzi_editor_core::PanelKind::Parameters
-                    | zipzi_editor_core::PanelKind::AnimationMotions
-                    | zipzi_editor_core::PanelKind::AnimationExpressions
-                    | zipzi_editor_core::PanelKind::AnimationPhysics
+                    | zipzi_editor_core::PanelKind::Assets
                     | zipzi_editor_core::PanelKind::AnimationPose
             ))
         )

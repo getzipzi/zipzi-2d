@@ -15,16 +15,9 @@ fn id(n: u32) -> String {
 }
 
 fn session() -> AuthoringSession {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
+    let mut sdk = crate::support::empty_session(
+        id(1),
+        Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0),
     );
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/asymmetric-2x2.png");
@@ -37,18 +30,10 @@ fn session() -> AuthoringSession {
         Vec2::new(1.0, 1.0),
     )
     .unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                edit.create_mesh(mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("fixture", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        edit.create_mesh(mesh)
+    })
     .unwrap();
     sdk
 }
@@ -81,31 +66,23 @@ fn new_warp_defaults_to_five_grid_cells_and_two_bezier_cells_and_undoes_atomical
         let history = sdk.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_scene(
-                    zipzi_core::document::SceneEdit::Create {
-                        id: id(6),
-                        name: "Warp".into(),
-                        object: zipzi_core::document::SceneCreate::Warp {
-                            bounds: Some([10., 20., 110., 220.]),
-                        },
-                        part_id: None,
-                        parent_id: None,
-                        before: None,
-                        deformation_before: None,
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Create Warp")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("Create Warp", |edit| {
+        edit.edit_scene(
+            zipzi_core::document::SceneEdit::Create {
+                id: id(6),
+                name: "Warp".into(),
+                object: zipzi_core::document::SceneCreate::Warp {
+                    bounds: Some([10., 20., 110., 220.]),
+                },
+                part_id: None,
+                parent_id: None,
+                before: None,
+                deformation_before: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     let transform = sdk
         .snapshot()
@@ -272,98 +249,85 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
         parameter_id: id(7),
         keys: vec![0.0, 1.0],
     };
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_parameter({
-                    let mut value = Parameter {
-                        id: id(7),
-                        minimum: 0.0,
-                        maximum: 1.0,
+    sdk.edit("scene", |edit| {
+        edit.create_parameter(Parameter {
+            id: id(7),
+            minimum: 0.0,
+            maximum: 1.0,
+            ..Default::default()
+        })?;
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id(4),
+                name: "part".into(),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            edit,
+            Transform {
+                id: id(5),
+                data: TransformData::Rotation(RotationTransform::default()),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(edit, warp())?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(8),
+            axes: vec![axis.clone()],
+            track: SceneTrack::Part {
+                target_id: id(4).into(),
+                keyforms: vec![
+                    PartKeyform {
+                        samples: Default::default(),
+                        keys: vec![1.0],
+                        draw_order: 10.0,
+                    },
+                    PartKeyform {
+                        samples: Default::default(),
+                        keys: vec![0.0],
+                        draw_order: 0.0,
+                    },
+                ],
+            },
+        })?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(9),
+            axes: vec![axis.clone()],
+            track: SceneTrack::Rotation {
+                target_id: id(5).into(),
+                keyforms: vec![0.0, 1.0]
+                    .into_iter()
+                    .map(|key| RotationKeyform {
+                        keys: vec![key],
+                        rotation: RotationPose {
+                            angle: key * 30.0,
+                            ..Default::default()
+                        },
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.create_part({
-                    let mut value = Part {
-                        id: id(4),
-                        name: "part".into(),
+                    })
+                    .collect(),
+            },
+        })?;
+        let base = warp().warp().unwrap().points.clone();
+        edit.create_scene_binding(SceneBinding {
+            id: id(10),
+            axes: vec![axis],
+            track: SceneTrack::Warp {
+                target_id: id(6).into(),
+                keyforms: vec![0.0, 1.0]
+                    .into_iter()
+                    .map(|key| WarpKeyform {
+                        bezier: None,
+                        keys: vec![key],
+                        positions: base.iter().map(|p| Vec2::new(p.x + key, p.y)).collect(),
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_transform(
-                    edit,
-                    Transform {
-                        id: id(5),
-                        data: TransformData::Rotation(RotationTransform::default()),
-                        ..Default::default()
-                    },
-                )?;
-                crate::support::insert_transform(edit, warp())?;
-                edit.create_scene_binding(SceneBinding {
-                    id: id(8),
-                    axes: vec![axis.clone()],
-                    track: SceneTrack::Part {
-                        target_id: id(4).into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![1.0],
-                                draw_order: 10.0,
-                            },
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![0.0],
-                                draw_order: 0.0,
-                            },
-                        ],
-                    },
-                })?;
-                edit.create_scene_binding(SceneBinding {
-                    id: id(9),
-                    axes: vec![axis.clone()],
-                    track: SceneTrack::Rotation {
-                        target_id: id(5).into(),
-                        keyforms: vec![0.0, 1.0]
-                            .into_iter()
-                            .map(|key| RotationKeyform {
-                                keys: vec![key],
-                                rotation: RotationPose {
-                                    angle: key * 30.0,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })?;
-                let base = warp().warp().unwrap().points.clone();
-                edit.create_scene_binding(SceneBinding {
-                    id: id(10),
-                    axes: vec![axis],
-                    track: SceneTrack::Warp {
-                        target_id: id(6).into(),
-                        keyforms: vec![0.0, 1.0]
-                            .into_iter()
-                            .map(|key| WarpKeyform {
-                                bezier: None,
-                                keys: vec![key],
-                                positions: base.iter().map(|p| Vec2::new(p.x + key, p.y)).collect(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("scene")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    })
+                    .collect(),
+            },
+        })
+    })
     .unwrap();
     assert_eq!(
         sdk.snapshot().document().scene_binding_order(),
@@ -403,24 +367,16 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
     );
     assert!(bad.prepare("wrong type").is_err());
 
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.set_scene_keyform(
-                    &id(8),
-                    SceneKeyform::Part(PartKeyform {
-                        samples: Default::default(),
-                        keys: vec![1.0],
-                        draw_order: 20.0,
-                    }),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("replace form")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("replace form", |edit| {
+        edit.set_scene_keyform(
+            &id(8),
+            SceneKeyform::Part(PartKeyform {
+                samples: Default::default(),
+                keys: vec![1.0],
+                draw_order: 20.0,
+            }),
+        )
+    })
     .unwrap();
     assert_eq!(
         sdk.snapshot()
@@ -453,27 +409,22 @@ fn incomplete_scene_binding_rolls_back_its_batch() {
     let before = sdk.version();
     let mut edit = sdk.begin_draft();
     edit.batch(edit.source(), |c| {
-        c.create_parameter({
-            let mut value = Parameter {
-                id: id(7),
-                minimum: 0.0,
-                maximum: 1.0,
-                ..Default::default()
-            };
-            value.runtime_id = value.id.clone();
-            value
+        c.create_parameter(Parameter {
+            id: id(7),
+            minimum: 0.0,
+            maximum: 1.0,
+            ..Default::default()
         })
     })
     .unwrap();
     edit.batch(edit.source(), |c| {
-        c.create_part({
-            let mut value = Part {
+        crate::support::insert_fixture_part(
+            c,
+            Part {
                 id: id(4),
                 ..Default::default()
-            };
-            value.runtime_id = value.id.clone();
-            value
-        })
+            },
+        )
     })
     .unwrap();
     assert_eq!(
@@ -594,47 +545,35 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
     let mut transform = warp();
     transform.parent_id = None;
     transform.part_id = None;
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(e, transform)?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(7),
-                        minimum: 0.,
-                        maximum: 1.,
+    sdk.edit("warp", |e| {
+        crate::support::insert_transform(e, transform)?;
+        e.create_parameter(Parameter {
+            id: id(7),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(10),
+            axes: vec![BindingAxis {
+                id: Default::default(),
+                samples: Default::default(),
+                parameter_id: id(7),
+                keys: vec![0., 1.],
+            }],
+            track: SceneTrack::Warp {
+                target_id: id(6).into(),
+                keyforms: vec![0., 1.]
+                    .into_iter()
+                    .map(|key| WarpKeyform {
+                        keys: vec![key],
+                        positions: warp().warp().unwrap().points.clone(),
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(10),
-                    axes: vec![BindingAxis {
-                        id: Default::default(),
-                        samples: Default::default(),
-                        parameter_id: id(7),
-                        keys: vec![0., 1.],
-                    }],
-                    track: SceneTrack::Warp {
-                        target_id: id(6).into(),
-                        keyforms: vec![0., 1.]
-                            .into_iter()
-                            .map(|key| WarpKeyform {
-                                keys: vec![key],
-                                positions: warp().warp().unwrap().points.clone(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    })
+                    .collect(),
+            },
+        })
+    })
     .unwrap();
     let original = sdk
         .snapshot()
@@ -660,19 +599,12 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
             b.nodes[0].handles[0].x = f32::NAN;
             w.bezier = Some(b);
         }
-        assert!({
-            let mut draft = sdk.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.replace_transform(changed)?;
-                    e.replace_scene_binding(binding.clone())
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("invalid")?;
-                    sdk.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(sdk
+            .edit("invalid", |e| {
+                e.replace_transform(changed)?;
+                e.replace_scene_binding(binding.clone())
+            })
+            .is_err());
         assert_eq!(sdk.version(), version);
         assert_eq!(
             sdk.snapshot().document().transform(&id(6)).cloned(),
@@ -688,7 +620,7 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
 #[test]
 fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     use zipzi_core::{
-        document::MotionClip,
+        document::MotionClipView,
         skeleton::{Bone, DrawOrderKey, SkeletalChannels, SkeletalMotion, Skeleton, Slot},
         state::{skeletal_records_from_import, DocumentState, OwnedDocument},
     };
@@ -699,6 +631,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             name: "head".into(),
             parent_id: None,
             length: 4.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
         }],
@@ -718,7 +652,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             setup_placeholder_id: None,
         })
         .to_vec();
-    let motion = MotionClip {
+    let motion = MotionClipView {
         id: id(9),
         name: "swap".into(),
         duration: 1.,
@@ -727,6 +661,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
         restricted_beziers: false,
         fade_in: Some(0.),
         fade_out: Some(0.),
+        execution_order: Vec::new(),
         track_order: vec![],
         tracks: Default::default(),
         events: Default::default(),
@@ -773,12 +708,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     let mut draft = session.begin_draft();
     draft
         .batch(draft.source(), |cmd| {
-            cmd.edit_rig(RigEdit::CreateSlot {
-                id: id(7),
-                name: "eyes".into(),
-                bone: id(4),
-                placeholder: id(8),
-            })?;
+            cmd.edit_rig(RigEdit::single_slot(id(7), id(4), "eyes".into(), id(8)))?;
             cmd.edit_rig(RigEdit::SetSlotOrder {
                 slot: id(7),
                 index: 0,
@@ -847,6 +777,8 @@ fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
                     parent_id: parent.map(id),
                     length: 5.,
                     setup: Default::default(),
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                 },
             )?;
@@ -944,15 +876,17 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
                 parent_id: None,
                 length: 1.,
                 setup: Default::default(),
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
             },
         )?;
-        commands.edit_rig(RigEdit::CreateSlot {
-            id: id(31),
-            bone: id(30),
-            placeholder: id(32),
-            name: "Control".into(),
-        })?;
+        commands.edit_rig(RigEdit::single_slot(
+            id(31),
+            id(30),
+            "Control".into(),
+            id(32),
+        ))?;
         commands.edit_rig(RigEdit::CreateSkin {
             id: id(33),
             name: "Default".into(),

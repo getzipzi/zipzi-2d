@@ -13,12 +13,15 @@ use zipzi_core::skeleton::{
 use zipzi_sdk::skin_weights::{mixed_weight_rgba, weight_bone_color};
 
 impl crate::EditorCommand {
-    pub(crate) fn is_weight_command(&self) -> bool {
+    /// Commands shared with a paused motion. Structural changes such as
+    /// removing skinning go through the regular Setup-only authoring gate.
+    pub(crate) fn supports_setup_weights(&self) -> bool {
         matches!(
             self,
             Self::SetBoneBrushSettings(_)
                 | Self::SetWeightBone(_)
                 | Self::SetBoneWeightMode(_)
+                | Self::CancelBoneBinding
                 | Self::ToggleWeightBinding
                 | Self::StartWeightIslandBinding
                 | Self::UpdateWeightBindings
@@ -62,14 +65,71 @@ impl crate::DocumentSession {
             tools.active == ToolId::BoneWeights,
             "Select the weight tool"
         );
+        if let SetSkinBindingPreview(enabled) = command {
+            let pick = tools
+                .bone_weights
+                .binding
+                .as_ref()
+                .ok_or_else(|| anyhow!("Choose bones first"))?;
+            ensure!(
+                !animation
+                    && !pick.follow
+                    && pick.bound.is_empty()
+                    && pick.island_seeds.is_none()
+                    && !pick.chosen.is_empty()
+                    && pick.current(&self.document, tools.weight_mesh(&self.document)),
+                "Choose bones for an initial skin binding"
+            );
+            let preview = if enabled {
+                let id = pick.mesh.clone();
+                let bones = pick.chosen.clone();
+                let base = self.scene()?.1;
+                let (model, scene) = self.document.binding_preview(&base, &id, bones)?;
+                Some(BindingPreview {
+                    preview_revision: self.document.preview_revision(),
+                    model,
+                    scene,
+                })
+            } else {
+                None
+            };
+            self.modeling
+                .tools
+                .bone_weights
+                .binding
+                .as_mut()
+                .unwrap()
+                .preview = preview;
+            return Ok(());
+        }
         let edit = match command {
+            CancelBoneBinding => {
+                if let Some(pick) = tools.bone_weights.binding.take()
+                    && pick.follow
+                {
+                    tools.set_tool(ToolId::Select, &mut self.document);
+                }
+                return Ok(());
+            }
+            StartBoneFollow => {
+                ensure!(
+                    !animation && tools.bone_weights.binding.is_none(),
+                    "Finish choosing bones first"
+                );
+                return tools.start_binding(&self.document, BindingMode::Follow);
+            }
             ToggleWeightBinding | StartWeightIslandBinding => {
                 let Some(pick) = &tools.bone_weights.binding else {
                     return tools.start_binding(
                         &self.document,
-                        matches!(command, StartWeightIslandBinding),
+                        if matches!(command, StartWeightIslandBinding) {
+                            BindingMode::Islands
+                        } else {
+                            BindingMode::Skin
+                        },
                     );
                 };
+                ensure!(!pick.follow, "Review the bone parent before moving");
                 if pick.chosen.is_empty() {
                     tools.bone_weights.binding = None;
                     return Ok(());
@@ -90,6 +150,7 @@ impl crate::DocumentSession {
                     "Finish choosing bones first"
                 );
                 match command {
+                    UnbindSkinning => WeightBindingEdit::UnbindSkinning,
                     UpdateWeightBindings => WeightBindingEdit::Update,
                     PruneBoneWeights {
                         max_influences,
@@ -111,8 +172,17 @@ impl crate::DocumentSession {
         } else {
             &mut self.modeling.tools
         };
+        let last = tools
+            .bone_weights
+            .binding
+            .as_ref()
+            .and_then(|pick| pick.chosen.last().cloned());
         self.document
             .edit_weight_bindings(&scene, &object, edit, &tools.components)?;
+        if last.is_some() {
+            tools.bone_weights.active_bone = last;
+            tools.bone_weights.pending_mesh = None;
+        }
         tools.bone_weights.binding = None;
         Ok(())
     }
@@ -147,8 +217,33 @@ pub struct BoneWeightControls {
     selected_ids: HashSet<zipzi_core::VertexId>,
 }
 
-#[derive(Debug)]
+impl BoneWeightControls {
+    pub fn selected_ids(&self) -> &HashSet<zipzi_core::VertexId> {
+        &self.selected_ids
+    }
+}
+
+enum BindingMode {
+    Follow,
+    Skin,
+    Islands,
+}
+
+pub(crate) struct BindingPreview {
+    preview_revision: u64,
+    pub scene: Arc<CanvasScene>,
+    pub model: zipzi_core::state::DocumentState,
+}
+
+impl BoneWeightTool {
+    pub(crate) fn preview(&self) -> Option<&BindingPreview> {
+        self.binding.as_ref()?.preview.as_ref()
+    }
+}
+
 pub(crate) struct BindSelection {
+    pub preview: Option<BindingPreview>,
+    pub follow: bool,
     pub mesh: String,
     pub chosen: Vec<String>,
     pub available: HashSet<String>,
@@ -206,31 +301,298 @@ impl BindSelection {
     }
 
     pub(super) fn current(&self, document: &Document, target: Option<&ObjectRef>) -> bool {
-        self.version == document.session.version() && target.is_some_and(|m| m.id == self.mesh)
+        self.version == document.session.version()
+            && self
+                .preview
+                .as_ref()
+                .is_none_or(|t| t.preview_revision == document.preview_revision())
+            && target.is_some_and(|m| m.id == self.mesh)
+    }
+}
+
+// Canvas lattice slots are zero-based. Only skin records use one-based IDs.
+impl ComponentRef {
+    pub(crate) fn weight_vertex(&self) -> Option<u32> {
+        if self.object.kind == ObjectKind::Deformer {
+            return crate::warp_bezier::component(self.id)
+                .is_none()
+                .then(|| self.id + 1);
+        }
+        Some(self.id)
+    }
+
+    fn from_weight_vertex(object: &ObjectRef, vertex: u32) -> Self {
+        Self {
+            object: object.clone(),
+            id: if object.kind == ObjectKind::Deformer {
+                vertex - 1
+            } else {
+                vertex
+            },
+        }
+    }
+}
+
+fn weight_points(frame: &CanvasFrame, id: &str) -> Option<HashMap<u32, ViewportPoint>> {
+    if let Some(mesh) = frame.geometry.mesh(id) {
+        return Some(
+            mesh.vertices
+                .iter()
+                .map(|&(i, p)| (i, frame.transform.to_viewport(p)))
+                .collect(),
+        );
+    }
+    let grid = frame
+        .geometry
+        .control(id)
+        .filter(|c| c.visible && c.enabled)?;
+    Some(
+        grid.points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (i as u32 + 1, frame.transform.to_viewport(p)))
+            .collect(),
+    )
+}
+
+fn weight_triangles(
+    frame: &CanvasFrame,
+    model: &zipzi_core::state::DocumentState,
+    id: &str,
+    values: &HashMap<u32, (ViewportPoint, u32)>,
+) -> Vec<[(ViewportPoint, u32); 3]> {
+    let triangles;
+    let faces = if let Some(mesh) = frame.geometry.mesh(id) {
+        mesh.triangles.as_ref()
+    } else if let Some(warp) = model.transform(id).and_then(|t| t.warp()) {
+        triangles = warp.lattice_triangles();
+        &triangles[..]
+    } else {
+        return Vec::new();
+    };
+    faces
+        .iter()
+        .filter_map(|ids| {
+            let [a, b, c] = ids.map(|i| values.get(&i));
+            Some([*a?, *b?, *c?])
+        })
+        .collect()
+}
+
+impl CanvasFrame {
+    /// Use the same displayed vertices and faces as the weight tool without changing selection.
+    pub fn preview_bone_influence(
+        &self,
+        document: &Document,
+        bone: &str,
+        target: &str,
+        overlay: &mut OverlaySnapshot,
+    ) {
+        let model = document.model();
+        if model.mesh(target).is_some() && !self.geometry.mesh_visible(target) {
+            return;
+        }
+        let Some(skin) = model.geometry_skinning(target) else {
+            return;
+        };
+        let Some(points) = weight_points(self, target) else {
+            return;
+        };
+        let mut values = HashMap::with_capacity(points.len());
+        for vertex in &skin.vertices {
+            let Some(&p) = points.get(&vertex.vertex_id) else {
+                continue;
+            };
+            let w = bone_weight(vertex, bone).clamp(0., 1.);
+            // Keep the underlying artwork visible where the selected bone has little weight.
+            let color = mixed_weight_rgba(&[(0x3573e5, 1. - w), (0xff922b, w)]);
+            let rgba = (color & 0xffffff00) | (88. + 136. * w) as u32;
+            values.insert(vertex.vertex_id, (p, rgba));
+        }
+        overlay.weight_triangles = weight_triangles(self, &model, target, &values);
+        overlay.weight_pies.clear();
     }
 }
 
 fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
     match selection {
-        [mesh] if mesh.kind == ObjectKind::Mesh => Some(mesh),
+        [mesh] if matches!(mesh.kind, ObjectKind::Mesh | ObjectKind::Deformer) => Some(mesh),
         _ => None,
     }
 }
 
 fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
     let model = document.model();
-    model.mesh(&object.id).is_some_and(|mesh| {
-        !mesh.vertex_ids.is_empty()
-            && (mesh.skinning.is_some()
-                || model.bone_order().iter().any(|id| {
+    !model.bone_order().is_empty()
+        && (model
+            .mesh(&object.id)
+            .is_some_and(|mesh| !mesh.vertex_ids.is_empty())
+            || model.transform(&object.id).is_some_and(|t| {
+                t.part_id.is_some()
+                    && t.warp().is_some()
+                    && !matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
+            }))
+}
+
+impl Document {
+    fn follow_bones<'a>(
+        &self,
+        model: &'a zipzi_core::state::DocumentState,
+        source: &ObjectRef,
+    ) -> impl Iterator<Item = &'a String> {
+        let states = self.object_state_index();
+        let warp = model.transform(&source.id);
+        model.bone_order().iter().filter(move |id| {
+            !states
+                .state(&ObjectRef::new(ObjectKind::Bone, *id))
+                .locked()
+                && warp.is_none_or(|warp| {
                     model
-                        .bone_record(id)
-                        .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-                }))
-    })
+                        .rig()
+                        .and_then(|r| r.bone_parts.get(id.as_str()))
+                        .is_some_and(|part| part.as_str() == warp.part())
+                })
+        })
+    }
+
+    pub fn can_start_bone_follow(&self, source: &ObjectRef) -> bool {
+        if self.object_state(source).locked() || !self.supports_bone_parent(source) {
+            return false;
+        }
+        let model = self.model();
+        let parent = model
+            .mesh(&source.id)
+            .map(|m| m.parent())
+            .or_else(|| model.transform(&source.id).map(|t| t.parent()));
+        // The current parent can still be picked to back out of a proposed change.
+        self.follow_bones(&model, source)
+            .any(|id| Some(id.as_str()) != parent)
+    }
 }
 
 impl crate::Editor {
+    pub fn can_preview_skin_binding(&self) -> bool {
+        self.edit_target() == crate::EditTarget::Setup
+            && self.editing_context() == Some(crate::EditingContext::Modeling)
+            && self
+                .weight_tools()
+                .and_then(|t| t.bone_weights.binding.as_ref())
+                .is_some_and(|pick| {
+                    !pick.follow
+                        && pick.bound.is_empty()
+                        && pick.island_seeds.is_none()
+                        && !pick.chosen.is_empty()
+                })
+    }
+    pub fn previewing_skin_binding(&self) -> bool {
+        self.weight_tools()
+            .is_some_and(|t| t.bone_weights.preview().is_some())
+    }
+    pub fn adding_binding_bones(&self) -> bool {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .is_some_and(|p| !p.bound.is_empty())
+    }
+
+    /// Report one shared influence on the same deformation path. Siblings may
+    /// share bones freely, even when they belong to the same Part.
+    pub fn overlapping_binding_bone(&self) -> Option<(String, String)> {
+        let doc = self.document()?;
+        let tools = self.weight_tools()?;
+        let weights = &tools.bone_weights;
+        let mesh = &tools.weight_mesh(doc)?.id;
+        let model = doc.skeletal_document();
+        let chosen = match &weights.binding {
+            Some(pick) if !pick.follow && !pick.chosen.is_empty() => pick.chosen.as_slice(),
+            None if weights.pending_mesh.as_ref() == Some(mesh) => {
+                let active = weights.active_bone.as_ref()?;
+                if model.geometry_skinning(mesh)?.references_bone(active) {
+                    return None;
+                }
+                std::slice::from_ref(active)
+            }
+            _ => return None,
+        };
+        let index = doc.object_index();
+        let below = |child: &str, parent: &str| {
+            let mut current = model.scene_deformer_parent(child);
+            while let Some(id) = current.filter(|id| !id.is_empty()) {
+                if id == parent {
+                    return true;
+                }
+                current = model.scene_deformer_parent(id);
+            }
+            false
+        };
+        for id in chosen {
+            let bone = ObjectRef::new(ObjectKind::Bone, id);
+            for other in index.skinning_targets(&bone) {
+                if &other.id != mesh && (below(&other.id, mesh) || below(mesh, &other.id)) {
+                    return Some((index.name(&bone).to_owned(), index.name(other).to_owned()));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn picking_bone_follow(&self) -> bool {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .is_some_and(|p| p.follow)
+    }
+    pub fn picked_binding_bones(&self) -> &[String] {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .map_or(&[], |p| p.chosen.as_slice())
+    }
+    pub fn bone_follow_move(&self) -> Option<crate::PaletteMove> {
+        let tools = self.weight_tools()?;
+        let doc = self.document()?;
+        let pick = tools.bone_weights.binding.as_ref()?;
+        let source = tools.weight_mesh(doc)?;
+        let [bone] = pick.chosen.as_slice() else {
+            return None;
+        };
+        if !pick.follow || !pick.current(doc, Some(source)) || !pick.can_pick(bone) {
+            return None;
+        }
+        let model = doc.model();
+        let parent = match source.kind {
+            ObjectKind::Mesh => model.mesh(&source.id)?.parent_id.as_ref(),
+            ObjectKind::Deformer => model.transform(&source.id)?.parent_id.as_ref(),
+            _ => return None,
+        };
+        if matches!(parent,Some(zipzi_core::SpaceParentId::Bone(id)) if id==bone) {
+            return None;
+        }
+        Some(crate::PaletteMove {
+            projection: crate::PaletteProjection::Deformation,
+            sources: vec![source.clone()],
+            target: Some(ObjectRef::new(ObjectKind::Bone, bone)),
+            position: crate::PalettePosition::Inside,
+        })
+    }
+    pub fn weight_grid(&self) -> Option<(u32, u32, Vec<String>)> {
+        let target = selected_mesh(self.workspace_selection())?;
+        let doc = self.document()?.skeletal_document();
+        let grid = doc.transform(&target.id)?.warp()?;
+        let meshes = doc
+            .mesh_order()
+            .iter()
+            .filter(|id| {
+                let mut parent = doc.mesh(id).unwrap().parent();
+                while let Some(t) = doc.transform(parent) {
+                    if t.id == target.id {
+                        return true;
+                    }
+                    parent = t.parent();
+                }
+                false
+            })
+            .map(|id| doc.mesh(id).unwrap().name.clone())
+            .collect();
+        Some((grid.columns, grid.rows, meshes))
+    }
     pub fn can_bind_selected_mesh(&self) -> bool {
         self.document().is_some_and(|document| {
             selected_mesh(self.workspace_selection())
@@ -272,26 +634,31 @@ impl ToolController {
         )
     }
 
-    pub(crate) fn start_binding(&mut self, document: &Document, islands: bool) -> Result<()> {
+    fn start_binding(&mut self, document: &Document, mode: BindingMode) -> Result<()> {
+        let follow = matches!(mode, BindingMode::Follow);
+        let islands = matches!(mode, BindingMode::Islands);
         let object = self
             .weight_mesh(document)
             .ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
-        let mesh = model
-            .mesh(&object.id)
-            .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
-        let available: HashSet<_> = model
-            .bone_order()
-            .iter()
-            .filter(|id| {
-                model
-                    .bone_record(id)
-                    .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-            })
-            .cloned()
-            .collect();
-        ensure!(!available.is_empty(), "The mesh’s Part has no bones");
+        ensure!(
+            !islands || object.kind == ObjectKind::Mesh,
+            "A Warp has one continuous grid. Use Auto."
+        );
+        let available: HashSet<_> = if follow {
+            ensure!(
+                document.can_start_bone_follow(object),
+                "No eligible bones for this object"
+            );
+            document.follow_bones(&model, object).cloned().collect()
+        } else {
+            ensure!(
+                can_bind_mesh(document, object),
+                "Select a Mesh or a Warp in a Part"
+            );
+            model.bone_order().iter().cloned().collect()
+        };
         let island_seeds = if islands {
             let ids: Vec<_> = self
                 .components
@@ -304,21 +671,24 @@ impl ToolController {
         } else {
             None
         };
-        let bound = mesh
-            .skinning
-            .iter()
+        let bound = model
+            .geometry_skinning(&object.id)
+            .into_iter()
             .filter(|_| !islands)
             .flat_map(|s| s.referenced_bones().into_keys().map(str::to_owned))
             .collect();
-        let chosen = mesh
-            .parent_id
-            .iter()
-            .filter(|_| !islands)
+        let chosen = model
+            .mesh(&object.id)
+            .and_then(|m| m.parent_id.as_ref())
+            .into_iter()
+            .filter(|_| !islands && !follow)
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
         self.bone_weights.binding = Some(BindSelection {
-            mesh: mesh.id.clone(),
+            preview: None,
+            follow,
+            mesh: object.id.clone(),
             available,
             bound,
             chosen,
@@ -338,26 +708,24 @@ impl ToolController {
         model: &zipzi_core::state::DocumentState,
         object: &ObjectRef,
     ) -> Option<BoneWeightControls> {
-        let mesh = model.mesh(&object.id)?;
-        let skin = mesh.skinning.as_ref()?;
+        let skin = model.geometry_skinning(&object.id)?;
         let bound = skin.referenced_bones();
         let pending = self
             .bone_weights
             .active_bone
             .as_deref()
-            .filter(|_| self.bone_weights.pending_mesh.as_deref() == Some(mesh.id.as_str()));
+            .filter(|_| self.bone_weights.pending_mesh.as_deref() == Some(object.id.as_str()));
         let mut bones = Vec::new();
         let mut colors = HashMap::new();
         for (index, record) in model
             .bone_order()
             .iter()
             .filter_map(|id| model.bone_record(id))
-            .filter(|record| record.part_id.as_str() == mesh.part_id)
             .enumerate()
         {
             let bone = &record.bone;
             if bound.contains_key(bone.id.as_str()) || pending == Some(bone.id.as_str()) {
-                // Use the Part index so a shared bone keeps its color across meshes.
+                // Use model order so a shared bone keeps its color across Parts.
                 colors.insert(bone.id.clone(), weight_bone_color(index));
                 bones.push((bone.id.clone(), bone.name.clone()));
             }
@@ -391,7 +759,7 @@ impl ToolController {
                 self.components
                     .iter()
                     .filter(|c| &c.object == object)
-                    .map(|c| c.id),
+                    .filter_map(ComponentRef::weight_vertex),
             );
         }
         if let Some((gesture, edit)) = preview {
@@ -423,26 +791,26 @@ impl ToolController {
         allow_unbound: bool,
     ) -> bool {
         let model = document.model();
-        let Some(mesh) = self.weight_mesh(document).and_then(|r| model.mesh(&r.id)) else {
+        let Some(mesh) = self.weight_mesh(document).cloned() else {
             return false;
         };
         if let Some(pick) = &mut self.bone_weights.binding {
-            if pick.can_pick(id) {
+            if pick.preview.is_none() && pick.can_pick(id) {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
                 } else {
+                    if pick.follow {
+                        pick.chosen.clear();
+                    }
                     pick.chosen.push(id.to_owned());
                 }
             }
             return true;
         }
-        let Some(skin) = &mesh.skinning else {
+        let Some(skin) = model.geometry_skinning(&mesh.id) else {
             return false;
         };
-        if !model
-            .bone_record(id)
-            .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-        {
+        if model.bone(id).is_none() {
             return false;
         }
         let bound = skin.references_bone(id);
@@ -469,7 +837,22 @@ impl ToolController {
     ) -> Option<HitTarget> {
         let object = self.weight_mesh(document)?;
         let locks = document.object_state_index();
-        if !frame.geometry.mesh_points_available(object, &locks) {
+        if object.kind == ObjectKind::Deformer {
+            if locks.is_locked(object) || !frame.geometry.in_isolation_scope(object) {
+                return None;
+            }
+            if controls.mode == BoneWeightMode::Direct
+                && let Some((id, _)) = weight_points(frame, &object.id)?
+                    .into_iter()
+                    .map(|(i, p)| (i, crate::picking::distance2(point, p)))
+                    .filter(|(_, d)| *d <= crate::canvas_style::POINT_HIT_RADIUS.powi(2))
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            {
+                return Some(HitTarget::Component(ComponentRef::from_weight_vertex(
+                    object, id,
+                )));
+            }
+        } else if !frame.geometry.mesh_points_available(object, &locks) {
             return None;
         }
         if controls.mode == BoneWeightMode::Direct
@@ -511,7 +894,12 @@ impl ToolController {
         frame: &CanvasFrame,
         point: ViewportPoint,
     ) -> Option<HitTarget> {
-        if self.alt || self.shift {
+        if self.alt
+            || self.shift
+            || self
+                .weight_mesh(document)
+                .is_some_and(|o| o.kind == ObjectKind::Deformer)
+        {
             return None;
         }
         // Pass no preferred selection so the top visible, unlocked mesh wins overlaps.
@@ -584,20 +972,19 @@ impl ToolController {
         append: bool,
     ) -> Option<WeightEdit> {
         let object = self.weight_mesh(document)?.clone();
-        if !frame
-            .geometry
-            .mesh_points_available(&object, &document.object_state_index())
+        if !frame.geometry.in_isolation_scope(&object)
+            || document.object_state_index().is_locked(&object)
+            || (object.kind == ObjectKind::Mesh && !frame.geometry.mesh_visible(&object.id))
         {
             return None;
         }
         let model = document.model();
-        let skin = model.mesh(&object.id)?.skinning.clone()?;
-        let scene_mesh = frame.geometry.mesh(&object.id)?;
-        let positions: HashMap<_, _> = scene_mesh
-            .vertices
-            .iter()
-            .map(|&(id, p)| (id, frame.transform.to_viewport(p)))
-            .collect();
+        let skin = if let Some(m) = model.mesh(&object.id) {
+            m.skinning.clone()?
+        } else {
+            Arc::new(model.geometry_skinning(&object.id)?.clone())
+        };
+        let positions = weight_points(frame, &object.id)?;
         let points: Vec<_> = skin
             .vertices
             .iter()
@@ -607,7 +994,7 @@ impl ToolController {
             .components
             .iter()
             .filter(|c| c.object == object)
-            .map(|c| c.id)
+            .filter_map(ComponentRef::weight_vertex)
             .collect();
         let eligible = skin
             .vertices
@@ -621,7 +1008,7 @@ impl ToolController {
                     .bone_order()
                     .iter()
                     .cloned()
-                    .zip(rig.bind_worlds().iter().copied())
+                    .zip(rig.skin_bind().iter().copied())
                     .collect(),
             )
         } else {
@@ -730,10 +1117,9 @@ impl WeightGesture {
             } else {
                 region::SelectionOperation::Replace
             };
-            let hits = edit.marquee_hits(&self.press).map(|id| ComponentRef {
-                object: edit.mesh.clone(),
-                id,
-            });
+            let hits = edit
+                .marquee_hits(&self.press)
+                .map(|id| ComponentRef::from_weight_vertex(&edit.mesh, id));
             operation.apply(components, hits.collect());
         } else if d.has_bone_weight_edit() {
             d.finish_edit()?;
@@ -847,24 +1233,63 @@ impl ToolController {
         let Some(object) = self.weight_mesh(d) else {
             return;
         };
-        if !f.geometry.in_isolation_scope(object) || !f.geometry.mesh_visible(&object.id) {
+        if !f.geometry.in_isolation_scope(object)
+            || (object.kind == ObjectKind::Mesh && !f.geometry.mesh_visible(&object.id))
+        {
             return;
         }
         out.feedback.point_unavailable = d
             .ensure_editable(std::slice::from_ref(object))
             .err()
             .map(|e| e.to_string());
-        let Some(skin) = model.mesh(&object.id).and_then(|m| m.skinning.as_deref()) else {
+        let Some(skin) = model.geometry_skinning(&object.id) else {
             return;
         };
-        let Some(mesh) = f.geometry.mesh(&object.id) else {
+        let Some(vertices) = weight_points(f, &object.id) else {
             return;
         };
-        let vertices: HashMap<_, _> = mesh
-            .vertices
-            .iter()
-            .map(|&(id, p)| (id, f.transform.to_viewport(p)))
-            .collect();
+        // Overlay the skinning pose in this target's display space. Preserve the
+        // physical skeleton for constraint handles and bone manipulation.
+        let parent = model
+            .mesh(&object.id)
+            .map(|m| m.parent())
+            .or_else(|| model.transform(&object.id).map(|t| t.parent()))
+            .unwrap_or("");
+        if (skin.reference.is_some() || !f.geometry.skeleton.skin_worlds.is_empty())
+            && let Ok(space) = crate::control_edit::ControlSpace::new(d, &f.geometry, parent)
+        {
+            let reference = skin.reference.map(BoneWorld::skin_reference);
+            for key in skin.referenced_bones().into_keys() {
+                let Some(bone) = model.bone_record(key) else {
+                    continue;
+                };
+                let skeleton = &f.geometry.skeleton;
+                let Some(world) = skeleton
+                    .skin_worlds
+                    .get(key)
+                    .or_else(|| skeleton.worlds.get(key))
+                else {
+                    continue;
+                };
+                let mut prev = None;
+                for step in 0..=16 {
+                    let p = world.point([f64::from(bone.bone.length) * f64::from(step) / 16., 0.]);
+                    let Some([x, y]) = reference.map_or(Some(p), |r| r.inverse_point(p)) else {
+                        break;
+                    };
+                    let current = f
+                        .transform
+                        .to_viewport(space.to_model(zipzi_core::Vec2::new(x as f32, y as f32)));
+                    if !current.x.is_finite() || !current.y.is_finite() {
+                        break;
+                    }
+                    if let Some(start) = prev {
+                        out.warp_frame_lines.push((start, current));
+                    }
+                    prev = Some(current);
+                }
+            }
+        }
         let bone_slots: HashMap<_, _> = controls
             .bones
             .iter()
@@ -899,16 +1324,7 @@ impl ToolController {
                 slices,
             });
         }
-        out.weight_triangles = mesh
-            .triangles
-            .iter()
-            .filter_map(|ids| {
-                let [Some(a), Some(b), Some(c)] = ids.map(|i| values.get(&i)) else {
-                    return None;
-                };
-                Some([*a, *b, *c])
-            })
-            .collect();
+        out.weight_triangles = weight_triangles(f, model, &object.id, &values);
         if out.feedback.active_gesture != Some(CanvasGestureKind::BoxSelect)
             && out.feedback.point_unavailable.is_none()
         {
@@ -1012,6 +1428,7 @@ mod tests {
             influences: vec![influence(u32::MAX, "a", 3., 1.)],
         };
         let mut skin = MeshSkinning {
+            reference: None,
             vertices: vec![original.clone()].into(),
         };
         bind_unbound_bone(&mut skin, "b", &worlds).unwrap();
@@ -1024,6 +1441,7 @@ mod tests {
         assert_eq!(vertex.influences[1].id, 0);
         worlds.get_mut("b").unwrap().x_axis = [0., 0.];
         let mut unchanged = MeshSkinning {
+            reference: None,
             vertices: vec![original.clone()].into(),
         };
         assert!(bind_unbound_bone(&mut unchanged, "b", &worlds).is_err());

@@ -103,7 +103,10 @@ pub(crate) fn encode(
     constants: &mut ConstantBuffers,
 ) -> Result<()> {
     let geometry = renderer.geometry.as_ref().unwrap();
-    let frame = renderer.frame.as_ref().unwrap();
+    let frame: &dyn zipzi_render::Materials = match &renderer.frame {
+        Some(f) => f.as_ref(),
+        None => &renderer.playback,
+    };
     let c = &renderer.deferred;
     // Upload on every list, including view-only redraws of the same frame: the
     // preceding recording may never have been submitted by the host.
@@ -138,15 +141,14 @@ pub(crate) fn encode(
         if job.layout.is_some() {
             let view = job.transform(0, 0);
             for id in &renderer.plan.masks()[job.mask.0].sources {
-                let mesh = &frame.drawables[id.0];
                 let range = geometry.ranges[id.0];
                 if range.count > 0 {
                     let [w, h] = target.extent;
-                    let params = DrawParams::mask_source((w, h), view, mesh, |_| true);
+                    let params = DrawParams::mask_source((w, h), view, frame, id.0, |_| true);
                     encoder.draw(
                         Program::Mask,
                         range,
-                        textures.view(&mesh.texture_asset_id)?,
+                        textures.view(frame.texture(id.0))?,
                         None,
                         &params,
                     )?;

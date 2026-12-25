@@ -10,7 +10,8 @@ impl CanvasBone {
         if let Some(handle) = self.transform_hit(frame.transform, point) {
             return Some(handle);
         }
-        if document.property_scope(&self.object) == PropertyScope::Object
+        if !document.character_axis_active()
+            && document.property_scope(&self.object) == PropertyScope::Object
             && self
                 .length_handle(
                     frame.transform,

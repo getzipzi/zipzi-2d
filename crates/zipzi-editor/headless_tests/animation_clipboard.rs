@@ -1,27 +1,26 @@
-use super::{Harness, document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use super::{Harness, document_fixture, setup_function_document};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{ObjectKind as K, PanelKind};
 
 fn setup(cx: &mut TestAppContext) -> Harness {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = setup_function_document(cx, document, assets);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h
 }
 
 fn menu(h: &Harness, row: (&'static str, usize), label: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.right_click(row, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let index = (0..40usize)
             .find(|i| {
@@ -32,8 +31,7 @@ fn menu(h: &Harness, row: (&'static str, usize), label: &str, cx: &mut TestAppCo
             .expect(label);
         assert_ne!(w.within("popup-menu").find(index).disabled(), Some(true));
         w.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -42,17 +40,16 @@ fn motion_clipboard_shortcut_uses_the_selected_registration_and_keeps_playback(
     cx: &mut TestAppContext,
 ) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(("animation-motion", 1usize), cx);
         w.press("secondary-c", cx);
         assert_eq!(
-            h.view.read(cx).editor.object_clipboard_kind(),
+            h.editor(cx).object_clipboard_kind(),
             Some(K::MotionRegistration)
         );
         w.click(("animation-motion", 0usize), cx);
         w.press("secondary-v", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -111,19 +108,28 @@ fn motion_clipboard_content_menu_creates_a_separate_clip_in_the_named_group(
 #[gpui_kit::test]
 fn expression_clipboard_range_copies_one_batch_without_switching_preview(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationExpressions, None, w, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Expressions, w, cx)
         });
         w.render_frame(cx);
-        w.click(("animation-expression", 2usize), cx);
+        let expr = h.document(cx).expression_resources()[2].id.clone();
+        w.click(format!("asset-preview-{expr}"), cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).expression_target().is_none());
+        w.click_with_modifiers(
+            ("animation-expression", 2usize),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
         let active = h
-            .view
-            .read(cx)
-            .editor
+            .editor(cx)
             .animation()
             .unwrap()
             .preview_expression()
@@ -138,7 +144,7 @@ fn expression_clipboard_range_copies_one_batch_without_switching_preview(cx: &mu
             cx,
         );
         w.press("secondary-c", cx);
-        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 3);
+        assert_eq!(h.editor(cx).object_clipboard_count(), 3);
         w.press("secondary-v", cx);
         let v = h.view.read(cx);
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -154,18 +160,10 @@ fn expression_clipboard_range_copies_one_batch_without_switching_preview(cx: &mu
         );
         w.press("secondary-z", cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .skeletal_document()
-                .expression_order()
-                .len(),
+            h.document(cx).skeletal_document().expression_order().len(),
             3
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -174,26 +172,22 @@ fn physics_clipboard_warns_before_shared_writes_and_cancel_keeps_the_clipboard(
 ) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    let h = super::setup_with_document(cx, document, assets);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
                 .unwrap()
-                .show(PanelKind::AnimationPhysics, None, w, cx)
+                .show_assets(zipzi_editor_core::AssetKind::Physics, w, cx)
         });
         w.render_frame(cx);
         w.click(("physics-group-row", 0usize), cx);
         w.press("secondary-c", cx);
-        assert_eq!(
-            h.view.read(cx).editor.object_clipboard_kind(),
-            Some(K::PhysicsGroup)
-        );
+        assert_eq!(h.editor(cx).object_clipboard_kind(), Some(K::PhysicsGroup));
         w.press("secondary-v", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert!(cx.has_pending_prompt());
     cx.simulate_prompt_answer("Cancel");
@@ -236,9 +230,9 @@ fn pose_clipboard_range_includes_owner_and_children_once_and_restores_selection(
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let original = document.pose_definition().unwrap();
     let group = &original.groups[0];
-    let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    let h = super::setup_with_document(cx, document, assets);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.dock
@@ -257,8 +251,8 @@ fn pose_clipboard_range_includes_owner_and_children_once_and_restores_selection(
             cx,
         );
         w.press("secondary-c", cx);
-        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 3);
-        let selection = h.view.read(cx).editor.workspace_selection().to_vec();
+        assert_eq!(h.editor(cx).object_clipboard_count(), 3);
+        let selection = h.editor(cx).workspace_selection().to_vec();
         w.press("secondary-v", cx);
         let v = h.view.read(cx);
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -270,15 +264,14 @@ fn pose_clipboard_range_includes_owner_and_children_once_and_restores_selection(
             pose.groups[1].id
         );
         w.press("secondary-z", cx);
-        assert_eq!(h.view.read(cx).editor.workspace_selection(), selection);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).workspace_selection(), selection);
+    });
 }
 
 #[gpui_kit::test]
 fn motion_clipboard_timeline_context_copies_the_entire_track(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(("animation-motion", 0usize), cx);
         w.render_frame(cx);
         let row = {
@@ -292,13 +285,14 @@ fn motion_clipboard_timeline_context_copies_the_entire_track(cx: &mut TestAppCon
             format!(
                 "timeline-row-{:?}",
                 zipzi_editor_core::TimelineRowId::Channel(
-                    zipzi_editor_core::TimelineChannelId::Parameter(parameter)
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::Parameter {
+                        parameter
+                    })
                 )
             )
         };
         w.right_click(row, cx);
-    })
-    .unwrap();
+    });
     super::scene_creation::choose(&h, "Copy Entire Track", cx);
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.object_clipboard_kind(), Some(K::MotionTrack));
@@ -315,5 +309,40 @@ fn motion_clipboard_timeline_context_copies_the_entire_track(cx: &mut TestAppCon
         assert!(v.feedback.error.is_some());
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
         assert_eq!(v.editor.object_clipboard_kind(), Some(K::MotionTrack));
+    });
+}
+
+#[gpui_kit::test]
+fn asset_tree_keeps_group_folds_and_clipboard_across_type_filters(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    h.in_window(cx, |w, cx| {
+        let group = ("animation-motion-group", 0usize);
+        let row = ("animation-motion", 0usize);
+        w.click(group, cx);
+        w.render_frame(cx);
+        assert!(w.try_find(row).is_none());
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        w.click("assets-none", cx);
+        w.render_frame(cx);
+        w.click("assets-kind-Motions", cx);
+        w.render_frame(cx);
+        w.click("assets-filter", cx);
+        w.render_frame(cx);
+        assert!(w.find("assets-list").visible());
+        assert!(w.try_find(row).is_none());
+        w.click(group, cx);
+        w.render_frame(cx);
+        w.click(row, cx);
+        w.press("secondary-c", cx);
+        assert_eq!(
+            h.editor(cx).object_clipboard_kind(),
+            Some(K::MotionRegistration)
+        );
+        w.click("assets-clear", cx);
+        w.render_frame(cx);
+        assert!(w.find(row).visible());
+        assert!(w.find("assets-create").visible());
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
 }

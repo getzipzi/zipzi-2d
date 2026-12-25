@@ -515,12 +515,9 @@ impl crate::Document {
                 .any(|o| scene.ancestors(o).iter().any(|p| objects.contains(p))),
             "Select controls from one deformation level at a time"
         );
-        let edits = objects
-            .iter()
-            .map(|o| ControlEdit::prepare(self, &scene, o))
-            .collect::<anyhow::Result<Vec<_>>>()?;
+        let (edits, sampled) = ControlEdit::prepare_targets(self, &scene, &objects, false)?;
         let b = bounds.ok_or_else(|| anyhow::anyhow!("Warp has no points"))?;
-        self.begin_control_edit(&edits)?;
+        self.begin_sampled_control_edit(&edits, sampled)?;
         let result = self
             .preview_control_edit(
                 &edits,
@@ -570,7 +567,8 @@ impl crate::Document {
         self.finish_edit()?;
         let snapshot = self.snapshot()?;
         let scene = self.geometry(&snapshot);
-        let target = ControlEdit::prepare(self, &scene, object)?;
+        let (targets, sampled) =
+            ControlEdit::prepare_targets(self, &scene, std::slice::from_ref(object), false)?;
         let control = scene
             .controls
             .iter()
@@ -578,7 +576,7 @@ impl crate::Document {
             .ok_or_else(|| anyhow::anyhow!("Deformer is unavailable"))?;
         let b = crate::picking::bounds(control.points.iter().copied())
             .ok_or_else(|| anyhow::anyhow!("Deformer has no points"))?;
-        let change = if target.is_rotation() {
+        let change = if targets[0].is_rotation() {
             ControlChange::Rotation {
                 angle: adjustment.angle,
                 scale: adjustment.scale,
@@ -597,8 +595,7 @@ impl crate::Document {
                 translation: adjustment.translation,
             }
         };
-        let targets = [target];
-        self.begin_control_edit(&targets)?;
+        self.begin_sampled_control_edit(&targets, sampled)?;
         if let Err(error) = self
             .preview_control_edit(&targets, &[], change)
             .and_then(|_| self.finish_edit())

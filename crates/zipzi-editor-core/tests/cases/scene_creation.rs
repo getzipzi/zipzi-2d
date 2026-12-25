@@ -69,7 +69,7 @@ fn empty_rotation_retains_the_last_modeling_viewport_after_leave_and_selection_c
     let primary = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(primary, 1., None)?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, metrics);
     let binding = editor.viewport_binding(other).unwrap();
     editor.pan_viewport(binding, ViewportPoint { x: -500., y: 300. })?;
@@ -1365,6 +1365,8 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
                 name: "First root".into(),
                 parent_id: None,
                 length: 20.,
+                surface_anchor: None,
+                motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
             },
@@ -1712,6 +1714,8 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     let expected_revision = editor.document().unwrap().model_generation();
     editor.execute(EditorCommand::SetBoneSetup {
         bone: zipzi_core::skeleton::Bone {
+            surface_anchor: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal {
                 x: 8.,
@@ -2044,5 +2048,144 @@ fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_un
     assert!(model.bone_order().is_empty());
     assert_eq!(model.scene_deformer_parent(&mesh), Some(""));
     assert_eq!(model.scene_deformer_parent(&grouped_mesh), Some(""));
+    Ok(())
+}
+
+#[test]
+fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -> anyhow::Result<()>
+{
+    use zipzi_core::{
+        document::MeshAppearanceChannel,
+        function::{PropertyKey as P, RotationChannel, StepTarget},
+        skeleton::SlotColorChannel,
+    };
+    use zipzi_editor_core::{EditorCommand, ParameterDraft, TimelineChannelId};
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let bone = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone))?;
+    let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&slot))?;
+    let rotation = create(&mut doc, T::Rotation, &[])?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    let p = doc.create_parameter(ParameterDraft {
+        runtime_id: "Driver".into(),
+        ..Default::default()
+    })?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &p)?;
+    for (object, property) in [
+        (
+            &slot,
+            P::SlotColor {
+                slot: slot.id.clone(),
+                channel: SlotColorChannel::Alpha,
+            },
+        ),
+        (
+            &slot,
+            P::Selection {
+                member: StepTarget::SlotOrder {
+                    slot: slot.id.clone(),
+                },
+            },
+        ),
+        (
+            &slot,
+            P::Selection {
+                member: StepTarget::Attachment {
+                    slot: slot.id.clone(),
+                },
+            },
+        ),
+        (
+            &part,
+            P::PartOrder {
+                part: part.id.clone(),
+            },
+        ),
+        (
+            &warp,
+            P::DeformerAppearance {
+                deformer: warp.id.clone(),
+                channel: MeshAppearanceChannel::Opacity,
+            },
+        ),
+        (
+            &rotation,
+            P::Rotation {
+                deformer: rotation.id.clone(),
+                channel: RotationChannel::ReflectX,
+            },
+        ),
+        (
+            &rotation,
+            P::Rotation {
+                deformer: rotation.id.clone(),
+                channel: RotationChannel::Angle,
+            },
+        ),
+    ] {
+        let axis = editor.document().unwrap().parameter_timeline().unwrap();
+        let channel = TimelineChannelId::Property(property);
+        editor.add_parameter_property(id, axis.source(), &channel)?;
+        let doc = editor.document().unwrap();
+        let marks = doc.parameter_visuals_for_targets(std::slice::from_ref(object));
+        assert!(
+            marks[&p].directly_related && marks[&p].matches_filter(),
+            "{channel:?}"
+        );
+        assert_eq!(marks[&p].keys.iter().filter(|k| k.selected).count(), 1);
+        if object == &slot {
+            let child = doc.parameter_visuals_for_targets(std::slice::from_ref(&mesh));
+            assert_eq!(child[&p].indirect_source.as_ref(), Some(&slot));
+            assert!(!child[&p].directly_related && child[&p].matches_filter());
+            assert!(!child[&p].keys[0].selected);
+        }
+        editor.execute(EditorCommand::Undo)?;
+        let after = editor
+            .document()
+            .unwrap()
+            .parameter_visuals_for_targets(std::slice::from_ref(object));
+        assert!(!after[&p].matches_filter());
+        assert!(after[&p].keys.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn surface_and_motion_space_properties_round_trip_and_undo() -> anyhow::Result<()> {
+    use serde_json::json;
+    use zipzi_editor_core::property::bone::{ANCHOR_X, MOTION_SPACE, ORIENT, SURFACE};
+    let (mut doc, _assets) = support::rectangle_document(true)?;
+    let root = create(&mut doc, T::Bone, &[])?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    doc.set_object_property(&root, SURFACE.path, json!(warp.id))?;
+    doc.set_object_property(&root, ANCHOR_X.path, json!(0.25))?;
+    doc.set_object_property(&root, ORIENT.path, json!(true))?;
+    doc.set_object_property(&child, MOTION_SPACE.path, json!(true))?;
+    doc.undo()?;
+    assert!(
+        doc.skeletal_document()
+            .bone(&child.id)
+            .unwrap()
+            .motion_space
+            .is_none()
+    );
+    doc.redo()?;
+    let directory = tempfile::tempdir()?;
+    let saved = doc.save(&directory.path().join("anchored.zipzi"))?;
+    let reopened = Document::open(&saved.path)?.skeletal_document();
+    let anchor = reopened
+        .bone(&root.id)
+        .unwrap()
+        .surface_anchor
+        .as_ref()
+        .unwrap();
+    assert_eq!(anchor.transform_id, warp.id);
+    assert_eq!(anchor.point, [0.25, 0.5]);
+    assert!(anchor.orient);
+    assert!(reopened.bone(&child.id).unwrap().motion_space.is_some());
     Ok(())
 }

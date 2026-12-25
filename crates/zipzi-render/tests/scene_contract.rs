@@ -277,15 +277,15 @@ fn color_layout_counts_live_nested_targets_and_reuses_equal_crops() {
         target_extent: Vec2::new(64., 64.),
         mask_scale: 1.,
     };
-    let direct = |frame: &_, scene: &_, main, global| {
+    let direct = |scene: &_, main, global| {
         color_layout(scene, view, (64, 64), main, global, |item| {
-            item_reads_destination(scene, frame, item)
+            item_reads_destination(scene, item)
         })
         .unwrap()
     };
     let mut scene = ScenePlan::default();
     scene.update(&frame, &textures()).unwrap();
-    let local = direct(&frame, &scene, false, false);
+    let local = direct(&scene, false, false);
     let crop_bytes = 8 * 8 * 4;
     assert_eq!(local.bytes, 3 * crop_bytes);
     for layout in &local.surfaces[1..] {
@@ -293,16 +293,37 @@ fn color_layout_counts_live_nested_targets_and_reuses_equal_crops() {
         assert_eq!(layout.screen_origin, view.transform.origin);
         assert_eq!(layout.transform.origin, Vec2::default());
     }
-    assert_eq!(
-        direct(&frame, &scene, true, false).bytes,
-        64 * 64 * 4 + local.bytes
-    );
-    assert_eq!(direct(&frame, &scene, false, true).bytes, 3 * 24 * 8 * 4);
+    assert_eq!(direct(&scene, true, false).bytes, 64 * 64 * 4 + local.bytes);
+    assert_eq!(direct(&scene, false, true).bytes, 3 * 24 * 8 * 4);
 
     frame.offscreens[1].opacity = 0.;
     scene.update(&frame, &textures()).unwrap();
     assert_eq!(scene.active_target_count(), 1);
-    assert_eq!(direct(&frame, &scene, false, false).bytes, crop_bytes);
+    assert_eq!(direct(&scene, false, false).bytes, crop_bytes);
+}
+
+#[test]
+fn mask_planning_rejects_excess_color_storage_before_allocation() {
+    use zipzi_render::{
+        mask_jobs::{MaskJobs, MaskSharing},
+        Affine2, ViewportConfig, OFFSCREEN_BUDGET_BYTES,
+    };
+    let frame = frame();
+    let mut scene = ScenePlan::default();
+    scene.update(&frame, &textures()).unwrap();
+    let view = ViewportConfig {
+        transform: Affine2::IDENTITY,
+        target_extent: Vec2::new(4096., 4096.),
+        mask_scale: 1.,
+    };
+    let result = MaskJobs::fit(
+        &scene,
+        view,
+        8192,
+        OFFSCREEN_BUDGET_BYTES as u64 + 1,
+        MaskSharing::ResolvedLayout,
+    );
+    assert_eq!(result.err().unwrap().code, "OFFSCREEN_BUDGET_EXCEEDED");
 }
 
 #[test]
@@ -367,7 +388,6 @@ mod physical_masks {
         scene.update(frame, &textures()).unwrap();
         MaskJobs::fit(
             &scene,
-            frame,
             ViewportConfig {
                 transform: Affine2::IDENTITY,
                 target_extent: Vec2::new(64., 64.),
@@ -550,7 +570,7 @@ mod color_passes {
             target_extent: Vec2::new(side as f32, side as f32),
             mask_scale: 1.,
         };
-        ColorPlan::new(&scene, f, view, (side, side), private, false).unwrap()
+        ColorPlan::new(&scene, view, (side, side), private, false).unwrap()
     }
 
     #[test]
@@ -666,10 +686,9 @@ mod draw_parameters {
             target_extent: Vec2::new(64., 32.),
             mask_scale: 1.,
         };
-        let color = ColorPlan::new(&scene, f, view, (64, 32), false, false).unwrap();
+        let color = ColorPlan::new(&scene, view, (64, 32), false, false).unwrap();
         let masks = MaskJobs::fit(
             &scene,
-            f,
             view,
             4096,
             color.layout.bytes_with_output(),
@@ -764,8 +783,13 @@ mod draw_parameters {
         d.texture_repeat = Some(true);
         d.dark_color = [1.; 3];
         d.raw_blend_mode = Some(0x0411);
-        let mut p =
-            DrawParams::mask_source((8, 4), Affine2::IDENTITY, &d, |_| panic!("explicit repeat"));
+        let f = zipzi_core::DrawableFrame {
+            drawables: vec![d],
+            ..Default::default()
+        };
+        let mut p = DrawParams::mask_source((8, 4), Affine2::IDENTITY, &f, 0, |_| {
+            panic!("explicit repeat")
+        });
         assert!(p.repeat && !p.double_sided && p.mask.is_none());
         assert_eq!(p.blend, DrawBlend::Legacy(BlendMode::Normal));
         assert_eq!(p.opacity, 1.);

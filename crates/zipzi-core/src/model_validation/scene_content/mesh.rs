@@ -67,14 +67,13 @@ impl Model<'_> {
                         .filter(|b| b.mesh_id == *id)
                         .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?
                         .clone();
-                    let f = b
-                        .keyforms
-                        .iter_mut()
-                        .find(|f| same_samples(&f.samples, samples))
+                    let f = crate::function::GridLayout::new(&b.axes)
+                        .column_slot(samples)
+                        .and_then(|slot| b.columns.positions_mut(slot))
                         .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                     for (u, &i) in updates.iter().zip(&slots) {
                         if let Some(p) = u.position {
-                            f.positions[i] = p;
+                            f[i] = p;
                         }
                     }
                     plan.domain.affected.push(b.id.clone());
@@ -256,8 +255,8 @@ impl Model<'_> {
             if let Some(b) = self.binding_for_mesh(id) {
                 self.content_unlocked(&b.id)?;
                 let mut b = b.clone();
-                for f in &mut b.keyforms {
-                    f.positions = remap(&f.positions, &indices, &added, false, true, old, control)?;
+                for points in b.columns.position_rows_mut() {
+                    *points = remap(points, &indices, &added, false, true, old, control)?;
                 }
                 plan.domain.affected.push(b.id.clone());
                 plan.domain.delta.bindings.push(b);
@@ -310,20 +309,12 @@ impl Model<'_> {
             plan.domain
                 .affected
                 .extend(topology.motions.iter().map(|clip| clip.id.clone()));
-            if let Some((attachment, _)) = &topology.sequence {
-                plan.domain.affected.push(attachment.clone());
-            }
             plan.topology = Some(topology);
         } else {
             plan.domain.delta.meshes.push(mesh);
         }
         Ok(())
     }
-}
-pub(super) fn same_samples(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len()
-        && a.iter().collect::<HashSet<_>>() == b.iter().collect()
-        && a.iter().collect::<HashSet<_>>().len() == a.len()
 }
 fn check_seed(old: &Mesh, v: &NewMeshVertex) -> Result<(), Status> {
     if [v.position, v.uv]

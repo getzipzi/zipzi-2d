@@ -1,6 +1,7 @@
 use super::{document_fixture, setup_with_document};
 use crate::authoring::{ActionAvailability, AuthoringContext, AuthoringPresentation};
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{AuthoringAction as A, CommandId, Document, ObjectKind as K, ObjectRef};
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -18,20 +19,15 @@ fn locating_a_later_registration_expands_the_whole_group_before_rendering(cx: &m
             .unwrap(),
     );
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.click(("animation-motion-group", 0usize), cx);
         assert!(window.try_find(("animation-motion", 0usize)).is_none());
-        let panel = h
-            .view
-            .read(cx)
-            .dock
-            .as_ref()
-            .unwrap()
-            .animation_motions
-            .clone();
-        let document = h.view.read(cx).editor.active_id().unwrap();
-        panel.update(cx, |panel, cx| panel.locate_object(document, &entry, cx));
+        let panel = h.view.read(cx).dock.as_ref().unwrap().assets.clone();
+        let document = h.editor(cx).active_id().unwrap();
+        panel.update(cx, |panel, cx| {
+            panel.locate_object(document, &entry, window, cx)
+        });
         window.render_frame(cx);
         assert!(window.find(("animation-motion", 0usize)).visible());
         assert!(window.find(("animation-motion", 1usize)).visible());
@@ -41,8 +37,7 @@ fn locating_a_later_registration_expands_the_whole_group_before_rendering(cx: &m
                 .expanded(),
             Some(true)
         );
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn locked_folder_toolbar_command_and_row_share_domain_reason_but_inspection_stays_available(
@@ -77,18 +72,14 @@ fn locked_folder_toolbar_command_and_row_share_domain_reason_but_inspection_stay
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
     for index in [0, 1] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             super::create_panel_object(window, "parameters-create", index, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            history
-        );
+        assert_eq!(h.document(cx).history_lengths(), history);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.document().unwrap();
             let row = ActionAvailability::for_object(doc, &group, A::CreateChild).unwrap();
@@ -114,8 +105,7 @@ fn locked_folder_toolbar_command_and_row_share_domain_reason_but_inspection_stay
             assert_eq!(v.editor.document().unwrap().history_lengths(), history);
             assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         });
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn created_business_object_uses_workspace_inspector_without_activating_animation(
@@ -124,69 +114,62 @@ fn created_business_object_uses_workspace_inspector_without_activating_animation
     let (d, assets) = document_fixture::combined_animation_document().unwrap();
     let h = setup_with_document(cx, d, assets);
     let mut created = None;
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            v.run_command(CommandId::AnimationWorkspace, window, cx);
-            let document = v.editor.active_id().unwrap();
-            let before = {
-                let a = v.editor.animation().unwrap();
-                (a.motion.clone(), a.expression.clone(), a.playing, a.time)
-            };
-            let selection = v.editor.document().unwrap().context().selections.clone();
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            let entity = id();
-            let result = v
-                .execute_authoring(context, window, cx, |e, d| {
-                    let plan = e.document().unwrap().plan_reference_authoring(
-                        zipzi_sdk::ReferenceEdit::CreateModelParameterGroup {
-                            id: entity,
-                            name: "Behavior".into(),
-                            before: None,
-                        },
-                    )?;
-                    e.execute_reference_authoring(d, &plan)
-                })
-                .unwrap();
-            created = v
-                .present_authoring_result(
-                    document,
-                    &result,
-                    AuthoringPresentation::Created {
-                        kind: K::ModelParameterGroup,
-                        projection: None,
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(CommandId::AnimationWorkspace, window, cx);
+        let document = v.editor.active_id().unwrap();
+        let before = {
+            let a = v.editor.animation().unwrap();
+            (a.motion.clone(), a.expression.clone(), a.playing, a.time)
+        };
+        let selection = v.editor.document().unwrap().context().selections.clone();
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        let entity = id();
+        let result = v
+            .execute_authoring(context, window, cx, |e, d| {
+                let plan = e.document().unwrap().plan_reference_authoring(
+                    zipzi_sdk::ReferenceEdit::CreateModelParameterGroup {
+                        id: entity,
+                        name: "Behavior".into(),
+                        before: None,
                     },
-                    window,
-                    cx,
-                )
-                .unwrap();
-            let after = v.editor.animation().unwrap();
-            assert_eq!(
-                (
-                    after.motion.clone(),
-                    after.expression.clone(),
-                    after.playing,
-                    after.time
-                ),
-                before
-            );
-            assert_eq!(v.editor.document().unwrap().context().selections, selection);
-            assert_eq!(v.editor.active_inspection().unwrap().object(), created);
-            v.redraw(cx);
-        });
-    })
-    .unwrap();
+                )?;
+                e.execute_reference_authoring(d, &plan)
+            })
+            .unwrap();
+        created = v
+            .present_authoring_result(
+                document,
+                &result,
+                AuthoringPresentation::Created {
+                    kind: K::ModelParameterGroup,
+                    projection: None,
+                },
+                window,
+                cx,
+            )
+            .unwrap();
+        let after = v.editor.animation().unwrap();
+        assert_eq!(
+            (
+                after.motion.clone(),
+                after.expression.clone(),
+                after.playing,
+                after.time
+            ),
+            before
+        );
+        assert_eq!(v.editor.document().unwrap().context().selections, selection);
+        assert_eq!(v.editor.active_inspection().unwrap().object(), created);
+        v.redraw(cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("property-title-name").label(), Some("Behavior"));
 
-        assert_eq!(
-            h.view.read(cx).editor.active_inspection().unwrap().object(),
-            created
-        );
+        assert_eq!(h.editor(cx).active_inspection().unwrap().object(), created);
         assert!(h.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn deferred_created_focus_and_location_do_not_overwrite_later_inspection(cx: &mut TestAppContext) {
@@ -196,51 +179,44 @@ fn deferred_created_focus_and_location_do_not_overwrite_later_inspection(cx: &mu
         tempfile::tempdir().unwrap(),
     );
     let mut later = None;
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let doc = v.editor.active_id().unwrap();
-            for name in ["First", "Later"] {
-                let plan = v
-                    .editor
-                    .document()
-                    .unwrap()
-                    .plan_parameter_object_creation(K::Parameter, name.into(), &[])
+    h.update_view(cx, |v, window, cx| {
+        let doc = v.editor.active_id().unwrap();
+        for name in ["First", "Later"] {
+            let plan = v
+                .editor
+                .document()
+                .unwrap()
+                .plan_parameter_object_creation(K::Parameter, name.into(), &[])
+                .unwrap();
+            let result = v.editor.execute_organization_authoring(doc, &plan).unwrap();
+            let object = result.suggested_selection[0].clone();
+            if name == "First" {
+                v.present_authoring_result(
+                    doc,
+                    &result,
+                    AuthoringPresentation::Created {
+                        kind: K::Parameter,
+                        projection: None,
+                    },
+                    window,
+                    cx,
+                )
+                .unwrap();
+            } else {
+                v.edit_object_properties(doc, object.clone(), window, cx)
                     .unwrap();
-                let result = v.editor.execute_organization_authoring(doc, &plan).unwrap();
-                let object = result.suggested_selection[0].clone();
-                if name == "First" {
-                    v.present_authoring_result(
-                        doc,
-                        &result,
-                        AuthoringPresentation::Created {
-                            kind: K::Parameter,
-                            projection: None,
-                        },
-                        window,
-                        cx,
-                    )
-                    .unwrap();
-                } else {
-                    v.edit_object_properties(doc, object.clone(), window, cx)
-                        .unwrap();
-                    later = Some(object);
-                }
+                later = Some(object);
             }
-            v.redraw(cx);
-        });
-    })
-    .unwrap();
+        }
+        v.redraw(cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.active_inspection().unwrap().object(),
-            later
-        );
+        assert_eq!(h.editor(cx).active_inspection().unwrap().object(), later);
         window.input("Still later", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         let d = v.editor.document().unwrap();
@@ -264,8 +240,8 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
     let row = format!("deformer-item-Mesh:{}", mesh.id);
     let label = format!("timeline-label-{:?}", TimelineRowId::Object(mesh.clone()));
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.create_timeline_motion(doc).unwrap();
@@ -278,11 +254,10 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
         w.render_frame(cx);
         w.click("deformer-tree-search", cx);
         w.input("no match", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     for active in [PanelKind::Deformers, PanelKind::DrawOrder] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             h.view.update(cx, |v, cx| v.show_panel(active, w, cx));
             w.render_frame(cx);
             let dock = h.view.read(cx).dock.as_ref().unwrap();
@@ -291,10 +266,9 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
             assert!(!dock.displayed(PanelKind::BoneTree, cx));
             assert!(w.try_find(row.clone()).is_none());
             w.click(label.clone(), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             let view = h.view.read(cx);
             let dock = view.dock.as_ref().unwrap();
@@ -310,8 +284,7 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
                 assert_eq!(w.find("deformer-tree-search").value(), Some("no match"));
                 assert!(w.find(row.clone()).visible());
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -319,11 +292,13 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
 fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut TestAppContext) {
     use zipzi_editor_core::{PanelKind, TimelineChannelId, TimelineRowId};
     let (d, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
-    let channel = TimelineChannelId::Parameter(d.parameters()[0].id.clone());
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: d.parameters()[0].id.clone(),
+    });
     let parameter = channel.object().unwrap();
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+    h.in_window(cx, |w, cx| {
+        crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.create_timeline_motion(doc).unwrap();
@@ -337,28 +312,24 @@ fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut
         w.render_frame(cx);
         let row = TimelineRowId::Channel(channel.clone());
         w.click(format!("timeline-label-{row:?}"), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
-        h.view.update(cx, |v, cx| {
-            assert_eq!(
-                v.editor
-                    .animation()
-                    .unwrap()
-                    .selection
-                    .inspected_field
-                    .as_ref(),
-                Some(&channel)
-            );
-            assert!(!v.dock.as_ref().unwrap().contains(PanelKind::Parameters, cx));
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.locate_property_reference(context, parameter.clone(), w, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, w, cx| {
+        assert_eq!(
+            v.editor
+                .animation()
+                .unwrap()
+                .selection
+                .inspected_field
+                .as_ref(),
+            Some(&channel)
+        );
+        assert!(!v.dock.as_ref().unwrap().contains(PanelKind::Parameters, cx));
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.locate_property_reference(context, parameter.clone(), w, cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let v = h.view.read(cx);
         assert!(
@@ -377,8 +348,7 @@ fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut
                 .as_ref(),
             Some(&channel)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -387,7 +357,7 @@ fn draw_order_inspection_keeps_properties_closed_until_an_explicit_edit(cx: &mut
     let (d, assets) = document_fixture::sample_document_with_two_layers().unwrap();
     let mesh = ObjectRef::new(K::Mesh, &d.skeletal_document().mesh_order()[0]);
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::DrawOrder, w, cx);
             let dock = v.dock.as_ref().unwrap();
@@ -397,10 +367,9 @@ fn draw_order_inspection_keeps_properties_closed_until_an_explicit_edit(cx: &mut
         });
         w.render_frame(cx);
         w.click(format!("draw-order-{}-name", mesh.id), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             let dock = v.dock.as_ref().unwrap();
@@ -419,8 +388,7 @@ fn draw_order_inspection_keeps_properties_closed_until_an_explicit_edit(cx: &mut
                     .displayed(PanelKind::Properties, cx)
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -438,38 +406,35 @@ fn created_resource_locates_when_shared_collection_tab_reopens(cx: &mut TestAppC
     }
     let h = setup_with_document(cx, d, tempfile::tempdir().unwrap());
     let mut created = None;
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let doc = v.editor.active_id().unwrap();
-            let p = v
-                .editor
-                .document()
-                .unwrap()
-                .plan_resource_authoring(zipzi_contract::document::ResourceEdit::Create {
-                    id: id(),
-                    name: "New texture".into(),
-                    before: None,
-                })
-                .unwrap();
-            let result = v.editor.execute_resource_authoring(doc, &p).unwrap();
-            created = v
-                .present_authoring_result(
-                    doc,
-                    &result,
-                    AuthoringPresentation::Created {
-                        kind: K::Texture,
-                        projection: None,
-                    },
-                    window,
-                    cx,
-                )
-                .unwrap();
-            v.redraw(cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let doc = v.editor.active_id().unwrap();
+        let p = v
+            .editor
+            .document()
+            .unwrap()
+            .plan_resource_authoring(zipzi_contract::document::ResourceEdit::Create {
+                id: id(),
+                name: "New texture".into(),
+                before: None,
+            })
+            .unwrap();
+        let result = v.editor.execute_resource_authoring(doc, &p).unwrap();
+        created = v
+            .present_authoring_result(
+                doc,
+                &result,
+                AuthoringPresentation::Created {
+                    kind: K::Texture,
+                    projection: None,
+                },
+                window,
+                cx,
+            )
+            .unwrap();
+        v.redraw(cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.render_frame(cx);
         assert!(window.find("property-input-name").visible());
@@ -477,10 +442,9 @@ fn created_resource_locates_when_shared_collection_tab_reopens(cx: &mut TestAppC
         super::properties::select_all(window, cx);
         window.input("Loaded later", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -500,8 +464,7 @@ fn created_resource_locates_when_shared_collection_tab_reopens(cx: &mut TestAppC
             window.find(row).bounds(),
             window.find("Resources-body").bounds()
         );
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert_eq!(
             v.editor
@@ -516,17 +479,16 @@ fn created_resource_locates_when_shared_collection_tab_reopens(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn legacy_new_motion_keeps_its_existing_activation(cx: &mut TestAppContext) {
+fn new_motion_opens_its_function_tab(cx: &mut TestAppContext) {
     let (d, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = super::setup_function_document(cx, d, assets);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-        super::create_panel_object(window, "animation-motion-create", 0, cx);
-    })
-    .unwrap();
+        super::create_panel_object(window, "assets-create", 0, cx);
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let v = h.view.read(cx);
         let inspected = v.editor.active_inspection().unwrap().object().unwrap();
@@ -547,8 +509,7 @@ fn legacy_new_motion_keeps_its_existing_activation(cx: &mut TestAppContext) {
         super::properties::select_all(window, cx);
         window.input("New clip", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         let r = v.editor.active_inspection().unwrap().object().unwrap();

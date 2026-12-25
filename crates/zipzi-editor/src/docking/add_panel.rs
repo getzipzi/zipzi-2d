@@ -1,4 +1,4 @@
-//! Targeted panel creation. Capture workspace and node identity when the menu opens.
+//! Targeted panel creation. Capture layout and node identity when the menu opens.
 use crate::{EditorView, t};
 use gpui_kit::base::Placement;
 use gpui_kit::component::{
@@ -7,7 +7,7 @@ use gpui_kit::component::{
     menu::{PopupMenu, PopupMenuItem},
 };
 use gpui_kit::*;
-use zipzi_editor_core::{PANELS, WorkspaceKind};
+use zipzi_editor_core::{LayoutId, PANELS};
 
 pub(crate) fn menu(
     mut menu: PopupMenu,
@@ -20,14 +20,14 @@ pub(crate) fn menu(
     let Some(view) = owner.upgrade() else {
         return menu;
     };
-    let workspace = view.read(cx).editor.workspace();
+    let layout = view.read(cx).editor.layout_id();
     if allow_tabs {
         let owner = owner.clone();
         menu = menu.submenu(t!("dock.add_panel"), window, cx, move |menu, _, cx| {
             items(
                 menu,
                 owner.clone(),
-                workspace,
+                layout,
                 InsertTarget::Tabs {
                     node,
                     ix: None,
@@ -46,7 +46,7 @@ pub(crate) fn menu(
             items(
                 menu,
                 owner.clone(),
-                workspace,
+                layout,
                 InsertTarget::Split {
                     node,
                     placement,
@@ -62,7 +62,7 @@ pub(crate) fn menu(
 fn items(
     mut menu: PopupMenu,
     owner: WeakEntity<EditorView>,
-    workspace: WorkspaceKind,
+    layout: LayoutId,
     target: InsertTarget,
     cx: &App,
 ) -> PopupMenu {
@@ -71,7 +71,10 @@ fn items(
     };
     let mut entries: Vec<_> = PANELS
         .iter()
-        .filter(|spec| spec.available(workspace) && spec.command.is_some())
+        .filter(|spec| {
+            spec.command
+                .is_some_and(|cmd| view.read(cx).editor.panel_for_command(cmd) == Some(spec.kind))
+        })
         .map(|spec| {
             (
                 spec,
@@ -100,7 +103,7 @@ fn items(
             .disabled(present)
             .on_click(move |_, window, cx| {
                 _ = owner.update(cx, |view, cx| {
-                    if view.editor.workspace() != workspace
+                    if view.editor.layout_id() != layout
                         || view.modal
                         || window.has_active_dialog(cx)
                     {

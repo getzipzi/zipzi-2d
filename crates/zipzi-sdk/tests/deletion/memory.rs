@@ -1,49 +1,42 @@
 use super::*;
 fn large_fixture() -> AuthoringSession {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut mesh = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
-                mesh.id = id(70);
-                mesh.runtime_id = id(70);
-                mesh.name = "x".repeat(12 * 1024 * 1024);
-                // Rebuilding an unrelated vertex index must not consume the deletion
-                // budget either. These unused vertices are valid authored geometry.
-                for vertex in 100..120_100 {
-                    mesh.vertex_ids.push(vertex);
-                    mesh.base_positions.push(Vec2::default());
-                    mesh.uvs.push(Vec2::default());
-                }
-                crate::support::insert_mesh(e, mesh)?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(60),
-                        target_id: id(70),
-                        target_kind: BlendShapeTargetKind::Mesh,
-                        key_table_id: String::new(),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Mesh(vec![]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("large unrelated record")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("large unrelated record", |e| {
+        let mut mesh = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
+        mesh.id = id(70);
+        mesh.runtime_id = id(70);
+        mesh.name = "x".repeat(12 * 1024 * 1024);
+        // Rebuilding an unrelated vertex index must not consume the deletion
+        // budget either. These unused vertices are valid authored geometry.
+        for vertex in 100..120_100 {
+            mesh.vertex_ids.push(vertex);
+            mesh.base_positions.push(Vec2::default());
+            mesh.uvs.push(Vec2::default());
+        }
+        crate::support::insert_mesh(e, mesh)?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(60),
+                target_id: id(70),
+                target_kind: BlendShapeTargetKind::Mesh,
+                key_table_id: String::new(),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Mesh(vec![]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     s
 }
@@ -95,7 +88,7 @@ fn small_deletion_shares_unrelated_records_through_preparation_publication_and_h
 fn deletion_budget_only_includes_curves_reached_by_the_request() {
     let mut s = fixture();
     let (_, prepared) = crate::support::prepared(&s, |c| {
-        c.create_motion(MotionClip {
+        c.create_motion(MotionClipView {
             id: id(80),
             name: "Dense".into(),
             duration: 6000.,
@@ -104,12 +97,14 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
             restricted_beziers: false,
             fade_in: None,
             fade_out: None,
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: vec![
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(81),
-                    target: MotionTrackTarget::Parameter {
-                        parameter_id: id(3),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },
                     },
                     initial: MotionKey {
                         id: id(82),
@@ -135,8 +130,11 @@ fn deletion_budget_only_includes_curves_reached_by_the_request() {
                     extensions: Default::default(),
                 },
                 MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                     id: id(83),
-                    target: MotionTrackTarget::PartOpacity { part_id: id(4) },
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },
+                    },
                     initial: MotionKey {
                         id: id(84),
                         time: 0.,

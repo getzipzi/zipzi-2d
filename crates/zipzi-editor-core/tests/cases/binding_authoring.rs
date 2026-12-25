@@ -121,7 +121,7 @@ fn pending_axes_keep_stable_rows_and_properties_target_active_samples() -> anyho
     );
     d.set_preview_parameter(&old_axis.parameter_id, 0.)?;
     assert!(
-        matches!(d.property_scope(&target), PropertyScope::MeshKeyform { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
+        matches!(d.property_scope(&target), PropertyScope::MeshCell { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
     );
     let plan = d.plan_binding_authoring(E::Grid(BindingGridEdit::Edit {
         owner: binding_id.clone(),
@@ -131,7 +131,7 @@ fn pending_axes_keep_stable_rows_and_properties_target_active_samples() -> anyho
     }))?;
     d.execute_binding_authoring(&plan)?;
     assert!(
-        matches!(d.property_scope(&target), PropertyScope::MeshKeyform { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
+        matches!(d.property_scope(&target), PropertyScope::MeshCell { samples, .. } if samples == vec![old_axis.samples[0].id.clone()])
     );
     d.undo()?;
     d.undo()?;
@@ -153,11 +153,13 @@ fn editor_binding_authoring_uses_modeling_context_and_rechecks_execution() -> an
     });
     let plan = editor.plan_binding_authoring(document, intent.clone())?;
     let history = editor.document().unwrap().history_lengths();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.plan_binding_authoring(document, intent).is_err());
     assert!(editor.execute_binding_authoring(document, &plan).is_err());
     assert_eq!(editor.document().unwrap().history_lengths(), history);
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)?;
     assert!(
         editor
             .execute_binding_authoring(document, &plan)?
@@ -170,7 +172,7 @@ fn editor_binding_authoring_uses_modeling_context_and_rechecks_execution() -> an
 
 #[test]
 fn cancelled_binding_plan_keeps_editor_projection_history_and_redo() -> anyhow::Result<()> {
-    let (mut d, _) = support::sample_document_with_binding(true)?;
+    let (d, _) = support::sample_document_with_binding(true)?;
     let binding = d.object_index().bindings[0].reference.id.clone();
     let axis = d.object_index().bindings[0].axes[0].clone();
     let history = d.history_lengths();

@@ -1,6 +1,7 @@
 //! The inspector lifecycle is shared by object and transient selection editors.
 //! The adapter preserves each domain's existing preview/undo implementation.
 use super::*;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::property::PropertyPreview;
 use zipzi_editor_core::{PropertyEditToken, PropertyPatch, TimelineCandidateIdentity};
 
@@ -64,7 +65,9 @@ impl InspectorTarget {
             return None;
         }
         match channel {
-            zipzi_editor_core::TimelineChannelId::MeshDeform(_) => Some(timeline::MESH_X.key),
+            zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+                ..
+            }) => Some(timeline::MESH_X.key),
             _ => channel.property_key(),
         }
     }
@@ -79,7 +82,11 @@ impl InspectorTarget {
         {
             return [timeline::MESH_X.key, timeline::MESH_Y.key]
                 .contains(&key)
-                .then(|| zipzi_editor_core::TimelineChannelId::MeshDeform(mesh.clone()));
+                .then(|| {
+                    zipzi_editor_core::TimelineChannelId::Property(StateProperty::MeshGeometry {
+                        mesh: mesh.clone(),
+                    })
+                });
         }
         self.motion_object()
             .then(|| editor.motion_field_channel(&self.object, key))
@@ -232,7 +239,8 @@ impl InspectorTarget {
                         .document()
                         .is_none_or(|d| d.object_state(&self.object).locked());
                     field.binding.readonly = !editor.motion_head_editable() || locked;
-                } else if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key)
+                } else if let Some(id) =
+                    editor.motion_field_channel(&self.object, field.binding.key)
                 {
                     field.binding = field.binding.timeline_preview();
                     field.binding.readonly = !editor.motion_head_editable()
@@ -357,6 +365,13 @@ impl InspectorTarget {
         }
     }
     pub(crate) fn editable(&self, editor: &Editor) -> bool {
+        if self.motion_object() || self.timeline().is_some() {
+            if !editor.motion_head_editable() {
+                return false;
+            }
+        } else if !editor.property_write_allowed(&self.object, &self.scope) {
+            return false;
+        }
         if self.motion_object() {
             return editor.motion_head_editable();
         }
@@ -369,8 +384,8 @@ impl InspectorTarget {
                 && editor.animation().is_some_and(|a| !a.playing)
                 && editor.timeline_projection().is_some_and(|projection| {
                     projection
-                        .channel(&zipzi_editor_core::TimelineChannelId::MeshDeform(
-                            mesh.clone(),
+                        .channel(&zipzi_editor_core::TimelineChannelId::Property(
+                            StateProperty::MeshGeometry { mesh: mesh.clone() },
                         ))
                         .is_some_and(|channel| channel.editable)
                 });
@@ -382,7 +397,17 @@ impl InspectorTarget {
         {
             return false;
         }
-        (provider(self.object.kind).editable_in)(self.context)
+        let setup_resource = editor.edit_target() == zipzi_editor_core::EditTarget::Setup
+            && matches!(
+                self.object.kind,
+                ObjectKind::PhysicsGroup
+                    | ObjectKind::Physics
+                    | ObjectKind::Pose
+                    | ObjectKind::PoseGroup
+                    | ObjectKind::PoseEntry
+                    | ObjectKind::PoseLink
+            );
+        (setup_resource || (provider(self.object.kind).editable_in)(self.context))
             && editor.document().is_some_and(|doc| {
                 doc.authoring_capabilities(&self.object).is_ok_and(|c| {
                     c.state(zipzi_editor_core::AuthoringAction::Patch)

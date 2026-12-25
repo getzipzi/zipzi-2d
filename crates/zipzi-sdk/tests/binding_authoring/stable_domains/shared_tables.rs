@@ -1,8 +1,102 @@
 use super::*;
 
 #[test]
+fn shared_blend_move_across_base_keeps_each_form_with_its_sample() {
+    let mut s = shared();
+    let before = s.snapshot().document().clone();
+    let old = before.blend_key_table(&id(1701)).unwrap();
+    let moved = old.samples[0].id.clone();
+    apply(
+        &mut s,
+        E::Blend(B::Table {
+            id: old.id.clone(),
+            operation: BO::Move {
+                sample_id: moved.clone(),
+                value: 0.5,
+            },
+        }),
+    );
+    let after = s.snapshot().document();
+    let table = after.blend_key_table(&old.id).unwrap();
+    assert_eq!(table.base_sample_id, old.base_sample_id);
+    assert_eq!(table.base_key_idx, 0);
+    assert_eq!(table.samples[1].id, moved);
+    for binding in [1702, 1703] {
+        let DeltaKeyforms::Mesh(previous) = &before.blend_binding(&id(binding)).unwrap().keyforms
+        else {
+            panic!()
+        };
+        let DeltaKeyforms::Mesh(current) = &after.blend_binding(&id(binding)).unwrap().keyforms
+        else {
+            panic!()
+        };
+        for (form, previous_slot) in current.iter().zip([1, 0, 2]) {
+            assert_eq!(form, &previous[previous_slot]);
+        }
+    }
+}
+
+#[test]
+fn inserting_then_removing_a_sample_restores_sparse_channels_and_the_inactive_base() {
+    let mut s = shared();
+    let mut binding = s
+        .snapshot()
+        .document()
+        .blend_binding(&id(1702))
+        .unwrap()
+        .clone();
+    let DeltaKeyforms::Mesh(forms) = &mut binding.keyforms else {
+        panic!()
+    };
+    forms[0].opacity = Some(0.);
+    forms[1].positions.fill(Vec2::new(7., -3.));
+    forms[1].screen = Some([0.75; 3]);
+    forms[2].multiply = Some([0.5; 3]);
+    s.edit("sparse channels", |e| e.replace_blend_binding(binding))
+        .unwrap();
+    let before = s.snapshot().document().clone();
+    let apply_table = |s: &mut AuthoringSession, operation| {
+        apply(
+            s,
+            E::Blend(B::Table {
+                id: id(1701),
+                operation,
+            }),
+        )
+    };
+    apply_table(
+        &mut s,
+        BO::Insert {
+            sample: BindingSample {
+                id: id(1704),
+                value: 0.5,
+            },
+        },
+    );
+    let inserted = s.snapshot().document();
+    let DeltaKeyforms::Mesh(forms) = &inserted.blend_binding(&id(1702)).unwrap().keyforms else {
+        panic!()
+    };
+    assert_eq!(forms[2].multiply, Some([0.25; 3]));
+    assert_eq!(forms[2].screen, None);
+    assert_eq!(forms[2].positions[0], Vec2::new(4., 0.));
+    apply_table(
+        &mut s,
+        BO::Delete {
+            sample_id: id(1704),
+            replacement_base: None,
+        },
+    );
+    let restored = roundtrip(&s);
+    for n in [1702, 1703] {
+        assert_eq!(restored.blend_binding(&id(n)), before.blend_binding(&id(n)));
+    }
+}
+
+#[test]
 fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     let mut s = shared();
+    let initial = s.snapshot().document().clone();
     // The base entry is authoring content even though evaluation ignores it.
     let mut authored = s
         .snapshot()
@@ -13,16 +107,8 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     if let DeltaKeyforms::Mesh(f) = &mut authored.keyforms {
         f[1].positions.fill(Vec2::new(91., 37.));
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(authored))
-            .and_then(|value| {
-                let prepared = draft.prepare("authored base entry")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("authored base entry", |e| e.replace_blend_binding(authored))
+        .unwrap();
     let original = s
         .snapshot()
         .document()
@@ -31,6 +117,19 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
         .keyforms
         .clone();
     let table = id(1701);
+    let single = s.snapshot().document().clone();
+    assert!(std::ptr::eq(
+        initial.weight_function(&table).unwrap(),
+        single.weight_function(&table).unwrap()
+    ));
+    assert!(std::ptr::eq(
+        initial.delta_function(&id(1703)).unwrap(),
+        single.delta_function(&id(1703)).unwrap()
+    ));
+    assert_ne!(
+        initial.delta_function(&id(1702)),
+        single.delta_function(&id(1702))
+    );
     let before: Vec<_> = (0..=16)
         .map(|i| {
             frame(&s, 0.37, i as f32 / 8. - 1.).drawables[0]
@@ -57,7 +156,19 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             },
         }),
     );
+    let inserted = s.snapshot().document().clone();
+    let weights = inserted.weight_function(&table).unwrap();
+    assert_eq!(weights.definition.samples[2].id, sample);
+    assert_eq!(weights.definition.samples[2].value, 0.5);
+    let reopened = roundtrip(&s);
+    assert_eq!(reopened.weight_function(&table), Some(weights));
     for n in [1702, 1703] {
+        let delta = inserted.delta_function(&id(n)).unwrap();
+        assert_eq!(
+            delta.call.weights.as_ref().unwrap().table.as_deref(),
+            Some(weights.call.id.as_str())
+        );
+        assert_eq!(reopened.delta_function(&id(n)), Some(delta));
         let DeltaKeyforms::Mesh(f) = &s
             .snapshot()
             .document()
@@ -122,8 +233,9 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms[0]
-            .positions[0]
+            .columns
+            .positions(0)
+            .unwrap()[0]
             .x,
         56.
     );
@@ -136,9 +248,37 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             assert!((a.x - b.x).abs() < 2e-5);
         }
     }
-    roundtrip(&s);
+    let rebased = roundtrip(&s);
+    assert_eq!(
+        rebased
+            .weight_function(&table)
+            .unwrap()
+            .definition
+            .base_sample_id,
+        base
+    );
+    assert_eq!(
+        rebased
+            .mesh_shape(BINDING_ID)
+            .unwrap()
+            .columns()
+            .positions
+            .unwrap()[0][0]
+            .x,
+        56.
+    );
     s.undo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().weight_function(&table),
+        Some(weights)
+    );
     s.redo(s.version()).unwrap();
+    for n in [1702, 1703] {
+        assert_eq!(
+            s.snapshot().document().delta_function(&id(n)),
+            rebased.delta_function(&id(n))
+        );
+    }
     let p = crate::support::binding(
         &s,
         E::Blend(B::Table {
@@ -232,16 +372,8 @@ fn pending_shared_table_builds_from_empty_and_samples_its_retained_domain() {
     if let DeltaKeyforms::Mesh(f) = &mut binding.keyforms {
         f[1].positions.fill(Vec2::new(6., 0.));
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("pending deltas")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("pending deltas", |e| e.replace_blend_binding(binding))
+        .unwrap();
     apply(
         &mut s,
         E::Blend(B::Table {
@@ -458,33 +590,25 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
     use zipzi_sdk::{ReparentContext, ReparentEdit, ReparentStrategy};
     let mut s = shared();
     let root = id(2700);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: root.clone(),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 17.,
-                            pose: RotationPose {
-                                angle: 23.,
-                                scale: 1.2,
-                                origin: PreciseVec2::new(5., -3.),
-                                reflect_x: true,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("static reflected rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: root.clone(),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 17.,
+                    pose: RotationPose {
+                        angle: 23.,
+                        scale: 1.2,
+                        origin: PreciseVec2::new(5., -3.),
+                        reflect_x: true,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("static reflected rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let handles: Vec<_> = [1702, 1703]
         .iter()
@@ -563,4 +687,102 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
         s.snapshot().document().mesh(MESH_ID).unwrap().parent(),
         root
     );
+}
+
+#[test]
+fn delta_mix_is_per_connection_across_shared_sample_moves_and_undo() {
+    use zipzi_core::BlendConstraintMix::{Minimum, Multiply};
+    let mut s = shared();
+    for (n, parameter_id, weight) in [(1710, PARAMETER_ID.into(), 0.8), (1711, id(1600), 0.6)] {
+        apply(
+            &mut s,
+            E::Blend(B::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    id: id(n),
+                    parameter_id,
+                    samples: vec![],
+                    keys: vec![0., 1.],
+                    weights: vec![weight, weight],
+                },
+            }),
+        );
+    }
+    for n in [1702, 1703] {
+        let mut binding = s
+            .snapshot()
+            .document()
+            .blend_binding(&id(n))
+            .unwrap()
+            .clone();
+        binding.constraint_ids = vec![id(1710), id(1711)];
+        s.edit("link constraints", |e| e.replace_blend_binding(binding))
+            .unwrap();
+    }
+    let check = |s: &AuthoringSession, x: f32, mix: BlendConstraintMix| {
+        let doc = s.snapshot().document();
+        let mut total = 0.;
+        for (n, expected, weight) in [
+            (1702, Minimum, 0.6),
+            (1703, mix, if mix == Minimum { 0.6 } else { 0.48 }),
+        ] {
+            let b = doc.blend_binding(&id(n)).unwrap();
+            assert_eq!(b.constraint_mix, expected);
+            let sample = |x| evaluation::evaluate_blend_binding(doc, &[(id(1700), x)].into(), b);
+            assert!(sample(0.).is_empty());
+            let selected = sample(x);
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].0, 2);
+            assert!((selected[0].1 - weight).abs() < 1e-6);
+            total += weight * 8.;
+        }
+        let pos = |x| frame(s, 0., x).drawables[0].positions[0].x;
+        assert!((pos(x) - pos(0.) - total).abs() < 1e-5);
+    };
+    check(&s, 1., Minimum);
+    let mut binding = s
+        .snapshot()
+        .document()
+        .blend_binding(&id(1703))
+        .unwrap()
+        .clone();
+    binding.constraint_mix = Multiply;
+    s.edit("multiply only this connection", |e| {
+        e.replace_blend_binding(binding)
+    })
+    .unwrap();
+    check(&s, 1., Multiply);
+    let table = id(1701);
+    let sample_id = s
+        .snapshot()
+        .document()
+        .blend_key_table(&table)
+        .unwrap()
+        .samples[2]
+        .id
+        .clone();
+    apply(
+        &mut s,
+        E::Blend(B::Table {
+            id: table,
+            operation: BO::Move {
+                sample_id,
+                value: 0.75,
+            },
+        }),
+    );
+    check(&s, 0.75, Multiply);
+    let reopened = roundtrip(&s);
+    for n in [1702, 1703] {
+        assert_eq!(
+            reopened.delta_function(&id(n)),
+            s.snapshot().document().delta_function(&id(n))
+        );
+    }
+    let err = reopened.check_flat_export(None).unwrap_err();
+    assert!(err.message.contains(&id(1703)));
+    assert!(!err.message.contains(&id(1702)));
+    s.undo(s.version()).unwrap();
+    check(&s, 1., Multiply);
+    s.undo(s.version()).unwrap();
+    check(&s, 1., Minimum);
 }

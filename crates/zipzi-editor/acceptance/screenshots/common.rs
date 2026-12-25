@@ -34,11 +34,11 @@ pub(crate) fn click_expression(
 ) {
     window.render_frame(cx);
     let bounds = window.find(("animation-expression", index)).bounds();
-    let viewport = window.find("animation-expression-list").bounds();
+    let viewport = window.find("assets-list").bounds();
     window.scroll(
-        "animation-expression-list",
+        "assets-list",
         gpui_kit::ScrollDelta::Pixels(point(px(0.), viewport.center().y - bounds.center().y)),
         cx,
     );
-    window.click(("animation-expression", index), cx);
+    window.click(("animation-expression-preview", index), cx);
 }

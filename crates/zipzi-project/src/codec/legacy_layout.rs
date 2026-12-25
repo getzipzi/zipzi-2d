@@ -1,11 +1,11 @@
-//! Read the grouped document layout used through v38. Borrow unchanged JSON
+//! Read the grouped document layout used in v22–24. Borrow unchanged JSON
 //! fields so geometry and motions still decode directly into their typed records.
 use std::collections::BTreeMap;
 
 use serde::de::{value::MapDeserializer, DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
-use zipzi_core::{document::MotionClip, BlendShapeTargetKind, Status};
+use zipzi_core::{document::MotionClipView, BlendShapeTargetKind, Status};
 
 use super::state_decode::{decode_wire, DecodedState};
 use super::types::{BlendShapeBindingWire, DocumentWire, MeshWire, ProjectWire};
@@ -137,7 +137,7 @@ impl<'de> Deserialize<'de> for LegacyBlend {
 
 type LegacyDocument<M> = DocumentWire<M, LegacyMesh, LegacyBlend>;
 
-pub(super) fn decode<M: DeserializeOwned + Into<MotionClip>>(
+pub(super) fn decode<M: DeserializeOwned + Into<MotionClipView>>(
     text: &str,
 ) -> Result<DecodedState, Status> {
     let parse = || -> serde_json::Result<_> {

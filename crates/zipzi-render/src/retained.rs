@@ -1,10 +1,14 @@
 //! Model and viewport lifetime for renderers with ordered submissions.
 use crate::{ScenePlan, TextureCatalog, ViewportConfig};
 use std::sync::Arc;
-use zipzi_core::{DrawableFrame, Status, Vec2};
+use zipzi_contract::{
+    evaluation::DrawableFrame,
+    model::{Status, Vec2},
+};
 
 pub struct RetainedScene<T> {
     target: T,
+    playback: Option<crate::material::PlaybackMaterials>,
     scene: ScenePlan,
     frame: Arc<DrawableFrame>,
     view: Option<ViewportConfig>,
@@ -14,6 +18,7 @@ impl<T: Copy + PartialEq> RetainedScene<T> {
     pub fn new(target: T) -> Self {
         Self {
             target,
+            playback: None,
             scene: ScenePlan::default(),
             frame: Arc::default(),
             view: None,
@@ -49,7 +54,30 @@ impl<T: Copy + PartialEq> RetainedScene<T> {
         textures: &impl TextureCatalog,
     ) -> Result<Arc<DrawableFrame>, Status> {
         self.scene.update(&frame, textures)?;
+        self.playback = None;
         Ok(std::mem::replace(&mut self.frame, frame))
+    }
+
+    pub fn materials(&self) -> &dyn crate::Materials {
+        match &self.playback {
+            Some(v) => v,
+            None => self.frame.as_ref(),
+        }
+    }
+    /// The renderer uploads vertex slices now and keeps only draw state for encoding.
+    pub fn sync_playback(
+        &mut self,
+        frame: crate::RenderFrameView<'_>,
+        textures: &impl TextureCatalog,
+    ) -> Result<(), Status> {
+        self.scene.update_playback(frame, textures)?;
+        if self.playback.is_none() {
+            self.frame = Arc::default();
+        }
+        self.playback
+            .get_or_insert_with(Default::default)
+            .update(frame);
+        Ok(())
     }
 
     fn require_model(&self) -> Result<(), Status> {

@@ -1,15 +1,21 @@
+use zipzi_contract::document::NumericBinding;
+use zipzi_core::function::PropertyKey as StateProperty;
+mod call_fields;
+pub use call_fields::FunctionContribution;
 mod curves;
 mod skeletal;
+pub(super) use skeletal::skeletal_channel_label;
 
 use super::*;
 use anyhow::{Result, ensure};
-use zipzi_animation::sample_motion_curve;
 use zipzi_animation::{CompiledCurve, MotionEditingPreview};
+use zipzi_contract::kernel_tasks::ClipSelectionItem;
 use zipzi_core::document::MotionTrackView;
 use zipzi_core::document::{
-    MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, supported_model_motion_channel,
+    MOTION_EFFECT_GROUPS, MotionClipView, MotionEvent, supported_model_motion_channel,
 };
-use zipzi_core::skeleton::{Channel, ScalarCurve};
+use zipzi_core::evaluation::EvaluationModel;
+use zipzi_core::skeleton::{Channel, NumericCurve};
 use zipzi_sdk::{MotionInterpolation, MotionIntervalCapabilities};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +45,7 @@ impl TimelineChannel {
     /// Physical input limits also apply to channels with no authored display range.
     pub fn input_range(&self) -> Option<(f32, f32)> {
         match self.id {
-            TimelineChannelId::Constraint { channel, .. } => {
+            TimelineChannelId::Property(StateProperty::Constraint { channel, .. }) => {
                 channel.minimum_key_value().map(|min| (min, f32::MAX))
             }
             _ => self.range,
@@ -47,7 +53,7 @@ impl TimelineChannel {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineKey {
     pub reference: TimelineKeyRef,
     pub time: f64,
@@ -95,7 +101,8 @@ enum TimelineTrackData {
     Timed,
     Curve(CompiledCurve),
     Skeletal {
-        curve: ScalarCurve,
+        curve: NumericCurve,
+        compiled: CompiledCurve,
         handle_range: Option<(f32, f32)>,
     },
 }
@@ -126,6 +133,10 @@ impl TimelineTrack {
             .map(|key| (key.reference.key_id.as_str(), key.time)))
     }
 
+    pub(crate) fn copyable(&self) -> bool {
+        matches!(self.data, TimelineTrackData::Curve(_))
+    }
+
     pub fn curve(&self) -> Option<&CompiledCurve> {
         match &self.data {
             TimelineTrackData::Curve(curve) => Some(curve),
@@ -133,10 +144,19 @@ impl TimelineTrack {
         }
     }
 
-    pub fn bone_curve(&self) -> Option<&ScalarCurve> {
+    pub fn bone_curve(&self) -> Option<&NumericCurve> {
         match &self.data {
             TimelineTrackData::Skeletal { curve, .. } => Some(curve),
             _ => None,
+        }
+    }
+
+    pub fn compiled(&self) -> Option<&CompiledCurve> {
+        match &self.data {
+            TimelineTrackData::Skeletal { compiled, .. } | TimelineTrackData::Curve(compiled) => {
+                Some(compiled)
+            }
+            TimelineTrackData::Timed => None,
         }
     }
 
@@ -154,12 +174,12 @@ impl TimelineTrack {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineSummary {
     pub time: f64,
     pub keys: Vec<TimelineKeyRef>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TimelineRow {
     pub id: TimelineRowId,
     pub name: String,
@@ -308,6 +328,7 @@ impl std::ops::Index<usize> for TimelineChannels {
 
 #[derive(Debug, Clone)]
 pub struct TimelineProjection {
+    pub context: FunctionView,
     pub clip_id: String,
     pub duration: f64,
     pub display_end: f64,
@@ -319,6 +340,8 @@ pub struct TimelineProjection {
     pub tracks: TimelineTrackMap,
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
+    preview_items: Arc<HashMap<TimelineRowId, Arc<[ClipSelectionItem]>>>,
+    call_fields: Option<Arc<call_fields::CallFields>>,
     bone_preview: Option<Arc<TimelineBonePreview>>,
     object_summaries: Arc<HashMap<usize, [Arc<[TimelineSummary]>; 2]>>,
 }
@@ -326,7 +349,7 @@ pub struct TimelineProjection {
 struct TimelineBonePreview {
     model: zipzi_core::state::DocumentState,
     bone_slots: HashMap<String, usize>,
-    clip: MotionClip,
+    clip: MotionClipView,
     sample: std::sync::Mutex<BonePreviewSample>,
 }
 
@@ -345,13 +368,16 @@ struct BonePreviewSample {
 }
 
 impl TimelineBonePreview {
-    fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClip) -> Option<Self> {
+    fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClipView) -> Option<Self> {
         let rig = model.rig()?;
-        if !model.scene_binding_order().iter().any(|id| {
-            let binding = model.scene_binding(id).expect("ordered scene binding");
-            matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
-                && !binding.track.is_empty()
-        }) {
+        if !rig.bones.iter().any(|b| b.surface_anchor.is_some())
+            && !model.has_character_bone_calls()
+            && !model.scene_binding_order().iter().any(|id| {
+                let binding = model.scene_binding(id).expect("ordered scene binding");
+                matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
+                    && !binding.track.is_empty()
+            })
+        {
             return None;
         }
         Some(Self {
@@ -377,10 +403,12 @@ impl TimelineBonePreview {
             .lock()
             .map_err(|_| anyhow::anyhow!("Bone preview lock poisoned"))?;
         if sample.time != Some(time) {
-            let snapshot = sample.preview.sample_clip(Some(&self.clip), time)?;
-            sample.locals = zipzi_core::evaluation::sample_bone_base(&self.model, |id| {
-                snapshot.parameters.get(id).copied()
-            })?;
+            sample.preview.sample_clip(Some(&self.clip), time)?;
+            sample.locals = zipzi_core::evaluation::sample_bone_base_with_controls(
+                &self.model,
+                |id| sample.preview.snapshot().parameters.get(id).copied(),
+                sample.preview.control_frame(),
+            )?;
             sample.time = Some(time);
         }
         Ok(sample.locals[self.bone_slots[bone]])
@@ -396,11 +424,34 @@ impl TimelineProjection {
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
         Ok(Self::from_clip(&view, clip))
     }
-    pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClip) -> Self {
+    pub(super) fn from_clip(view: &crate::DocumentView, clip: &MotionClipView) -> Self {
+        Self::from_motion(view.model(), clip, &view.object_index())
+    }
+
+    pub(super) fn from_motion(
+        model: &zipzi_core::state::DocumentState,
+        clip: &MotionClipView,
+        names: &crate::ObjectIndex,
+    ) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_full_projection");
-        let model = view.model();
+        let source = model
+            .motion_source(&clip.id)
+            .expect("projected motion has a source");
+        let mut axis = source.time.clone();
+        axis.domain = zipzi_core::function::Domain::Seconds {
+            duration: clip.duration,
+            fps: clip.fps,
+            restricted_beziers: clip.restricted_beziers,
+        };
         let mut result = Self {
+            context: FunctionView {
+                instance: Some(source.id.clone()),
+                path: vec![],
+                definition: source.function_id.clone(),
+                axis,
+                fixed: Default::default(),
+            },
             clip_id: clip.id.clone(),
             duration: f64::from(clip.duration),
             display_end: f64::from(clip.duration),
@@ -412,6 +463,8 @@ impl TimelineProjection {
             tracks: TimelineTrackMap::default(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
+            preview_items: Arc::default(),
+            call_fields: None,
             bone_preview: TimelineBonePreview::new(model, clip).map(Arc::new),
             object_summaries: Arc::default(),
         };
@@ -420,16 +473,20 @@ impl TimelineProjection {
         let mut bone_tracks = HashMap::new();
         let mut mesh_deforms = HashMap::new();
         let mut skeletal_rows = Vec::new();
+        let mut selectable = HashSet::new();
         for track in clip.all_tracks() {
+            if zipzi_animation::ClipFilter::supports_track(track) {
+                selectable.insert(track.id());
+            }
             match track {
-                MotionTrackView::Curve(curve) => tracks_by_channel
+                MotionTrackView::Numeric(NumericBinding::Motion(curve)) => tracks_by_channel
                     .entry(TimelineChannelId::from_target(&curve.target))
                     .or_default()
                     .push(curve.id.clone()),
                 MotionTrackView::MeshDeform(id, deform) => {
                     mesh_deforms.insert(id, deform);
                 }
-                MotionTrackView::Scalar(scalar) => {
+                MotionTrackView::Numeric(NumericBinding::Rig(scalar)) => {
                     if let Channel::Bone(channel) = scalar.channel {
                         bone_tracks.insert((scalar.target.as_str(), channel), scalar);
                     } else {
@@ -439,25 +496,44 @@ impl TimelineProjection {
                 _ => skeletal_rows.push(track),
             }
         }
-        for id in model.ordered_parameter_ids() {
-            let parameter = model.parameter(&id).expect("ordered parameter");
+        use zipzi_core::{function::PropertyKey, state::PropertyHost};
+        let properties = model
+            .properties(PropertyHost::Motion(&clip.id))
+            .expect("projected motion");
+        for descriptor in &properties {
+            let PropertyKey::Parameter { parameter: id } = &descriptor.key else {
+                continue;
+            };
+
+            let parameter = model.parameter(id).expect("ordered parameter");
+            let mode = descriptor
+                .contribution
+                .mix_mode()
+                .expect("continuous control");
+            let (range, _, neutral) = mode.parameter_domain(
+                parameter.minimum,
+                parameter.maximum,
+                parameter.default_value,
+            );
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::Parameter(id),
+                TimelineChannelId::Property(StateProperty::Parameter {
+                    parameter: id.clone(),
+                }),
                 if parameter.name.is_empty() {
                     parameter.runtime_id.clone()
                 } else {
                     parameter.name.clone()
                 },
                 parameter.runtime_id.clone(),
-                Some((parameter.minimum, parameter.maximum)),
-                parameter.default_value,
+                (mode != zipzi_core::function::MixMode::Multiply).then_some(range),
+                neutral,
                 vec![],
             );
         }
         result.add_channel(
             &mut tracks_by_channel,
-            TimelineChannelId::Model("Opacity".into()),
+            TimelineChannelId::Property(StateProperty::ModelOpacity),
             "Opacity".into(),
             "Opacity".into(),
             Some((0., 1.)),
@@ -482,20 +558,52 @@ impl TimelineProjection {
                 );
             }
         }
-        for id in model.part_order() {
+        for d in &properties {
+            let PropertyKey::PartOpacity { part: id } = &d.key else {
+                continue;
+            };
             let part = model.part(id).unwrap();
             result.add_channel(
                 &mut tracks_by_channel,
-                TimelineChannelId::PartOpacity(id.clone()),
+                TimelineChannelId::Property(StateProperty::PartOpacity { part: id.clone() }),
                 part.name.clone(),
                 part.runtime_id.clone(),
                 Some((0., 1.)),
-                1.,
-                if model.pose().is_none() {
+                d.neutral.unwrap_or(1.),
+                if d.diagnostic.is_some() {
                     vec![TimelineDiagnostic::PartOpacityWithoutPose]
                 } else {
                     vec![]
                 },
+            );
+        }
+        for descriptor in &properties {
+            if let Some((name, runtime, range)) =
+                super::parameter_properties::scene_property(model, &descriptor.key)
+            {
+                result.add_channel(
+                    &mut tracks_by_channel,
+                    descriptor.key.clone().into(),
+                    name,
+                    runtime,
+                    range,
+                    descriptor.neutral.unwrap(),
+                    vec![],
+                );
+                continue;
+            }
+            let PropertyKey::MeshAppearance { mesh: id, channel } = &descriptor.key else {
+                continue;
+            };
+            let mesh = model.mesh(id).unwrap();
+            result.add_channel(
+                &mut tracks_by_channel,
+                descriptor.key.clone().into(),
+                format!("{} · Δ {}", mesh.name, channel.label()),
+                mesh.runtime_id.clone(),
+                None,
+                descriptor.neutral.expect("appearance neutral"),
+                vec![],
             );
         }
         for track in clip.display_tracks() {
@@ -521,11 +629,22 @@ impl TimelineProjection {
                 );
             }
         }
+        for property in &properties {
+            if let Some(index) = result.channel_index(&property.key.clone().into()) {
+                if property.unavailable == Some("OBJECT_LOCKED")
+                    || (property.unavailable == Some("BINDING_CONFLICT")
+                        && result.channels[index].tracks.is_empty())
+                {
+                    Arc::make_mut(&mut result.channels)
+                        .update(index, |channel| channel.editable = false);
+                }
+            }
+        }
         for track in clip.display_tracks() {
             result.append_curve_track(model, track);
         }
         if model.rig().is_some() {
-            result.append_skeletal_tracks(model, &bone_tracks, skeletal_rows);
+            result.append_skeletal_tracks(model, &properties, &bone_tracks, skeletal_rows);
         } else if let Some(track @ MotionTrackView::DrawOrder(_)) = skeletal_rows
             .into_iter()
             .find(|t| matches!(t, MotionTrackView::DrawOrder(_)) && t.keys().len() != 0)
@@ -539,8 +658,9 @@ impl TimelineProjection {
                 track.keys().map(|k| (k.id, k.time, 0.)),
             );
         }
-        result.append_mesh_deforms(model, clip, &mesh_deforms);
-        result.build_authored_rows(&view.object_index());
+        result.append_mesh_deforms(model, clip, &properties, &mesh_deforms);
+        result.bind_call_fields(model);
+        result.build_authored_rows(names, &selectable);
         if !result.events.is_empty() {
             Arc::make_mut(&mut result.rows).push(TimelineRow::group(
                 TimelineRowId::Events,
@@ -555,25 +675,20 @@ impl TimelineProjection {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, row)| {
-                    matches!(row.id, TimelineRowId::Object(_)).then(|| {
-                        (
-                            i,
-                            [TimelineDisplayMode::Overview, TimelineDisplayMode::Curves].map(
-                                |mode| {
-                                    result.summarize_row(i, |_, child| {
-                                        child.channel.as_ref().is_some_and(|id| id.visible_in(mode))
-                                    })
-                                },
-                            ),
-                        )
-                    })
+                    matches!(row.id, TimelineRowId::Object(_))
+                        .then(|| (i, result.object_summary(i)))
                 })
                 .collect(),
         );
         result
     }
 
-    fn build_authored_rows(&mut self, index: &crate::ObjectIndex) {
+    /// Group membership stays independent of search, folding and curve view.
+    pub fn preview_items(&self, row: &TimelineRowId) -> Option<&Arc<[ClipSelectionItem]>> {
+        self.preview_items.get(row)
+    }
+
+    fn build_authored_rows(&mut self, index: &crate::ObjectIndex, selectable: &HashSet<&str>) {
         let mut groups: Vec<(TimelineRowId, String, Vec<TimelineChannelId>)> = Vec::new();
         let mut positions = HashMap::new();
         for channel in self
@@ -582,19 +697,21 @@ impl TimelineProjection {
             .filter(|c| c.tracks.iter().any(|t| !self.tracks[t].keys.is_empty()))
         {
             let (id, label) = match &channel.id {
-                TimelineChannelId::Parameter(_) => (TimelineRowId::Parameters, "Parameters".into()),
-                id if id.object().is_some() => {
-                    let object = id.object().unwrap();
-                    (
-                        TimelineRowId::Object(object.clone()),
-                        index.name(&object).to_owned(),
-                    )
+                id if let Some(object) = id.object() => {
+                    let group = TimelineRowId::property_group(&object);
+                    let label = if group == TimelineRowId::Parameters {
+                        "Parameters".into()
+                    } else {
+                        index.name(&object).to_owned()
+                    };
+                    (group, label)
                 }
                 TimelineChannelId::Unresolved { .. } => (
                     TimelineRowId::Category(TimelineCategory::Unresolved),
                     "Unresolved channels".into(),
                 ),
-                TimelineChannelId::Model(_) => (
+                TimelineChannelId::Property(StateProperty::ModelOpacity)
+                | TimelineChannelId::Model(_) => (
                     TimelineRowId::Category(TimelineCategory::Model),
                     "Model channels".into(),
                 ),
@@ -609,12 +726,41 @@ impl TimelineProjection {
             });
             groups[position].2.push(channel.id.clone());
         }
+        let mut preview = HashMap::new();
         for (id, label, channels) in groups {
-            Arc::make_mut(&mut self.rows).push(TimelineRow::group(id, label, 0));
+            let mut group = Vec::new();
+            let mut complete = true;
+            Arc::make_mut(&mut self.rows).push(TimelineRow::group(id.clone(), label, 0));
             for channel in channels {
+                let tracks = &self.channel(&channel).unwrap().tracks;
+                let mut items = vec![];
+                for track in tracks {
+                    if selectable.contains(track.as_str()) {
+                        let item = ClipSelectionItem::Track {
+                            track: track.clone(),
+                        };
+                        if tracks.len() > 1 {
+                            preview.insert(
+                                TimelineRowId::Track(track.clone()),
+                                Arc::from([item.clone()]),
+                            );
+                        }
+                        items.push(item);
+                    }
+                }
+                if items.len() == tracks.len() {
+                    group.extend_from_slice(&items);
+                    preview.insert(TimelineRowId::Channel(channel.clone()), Arc::from(items));
+                } else {
+                    complete = false;
+                }
                 self.append_channel(&channel, 1);
             }
+            if complete && !group.is_empty() {
+                preview.insert(id, Arc::from(group));
+            }
         }
+        self.preview_items = Arc::new(preview);
     }
 
     fn push_channel(&mut self, channel: TimelineChannel) {
@@ -655,10 +801,14 @@ impl TimelineProjection {
     fn append_channel(&mut self, id: &TimelineChannelId, depth: usize) {
         let channel = self.channel(id).unwrap();
         let name = match id {
-            TimelineChannelId::MeshDeform(_) => "Mesh deform".into(),
-            TimelineChannelId::PartOpacity(_) => "Opacity".into(),
-            TimelineChannelId::Bone { .. }
-            | TimelineChannelId::Constraint { .. }
+            TimelineChannelId::Property(StateProperty::MeshGeometry { .. }) => "Mesh deform".into(),
+            TimelineChannelId::Property(StateProperty::PartOpacity { .. }) => "Opacity".into(),
+            TimelineChannelId::Property(StateProperty::MeshAppearance { channel, .. }) => {
+                format!("Δ {}", channel.label())
+            }
+            TimelineChannelId::Property(StateProperty::Bone { .. })
+            | TimelineChannelId::Property(StateProperty::SlotColor { .. })
+            | TimelineChannelId::Property(StateProperty::Constraint { .. })
             | TimelineChannelId::ObjectTrack { .. }
             | TimelineChannelId::PhysicsReset(_) => channel
                 .name
@@ -715,17 +865,23 @@ impl TimelineProjection {
         self.key(end)?;
         let index = track.key_indices[&end.key_id].checked_sub(1)?;
         let start = &track.keys[index];
-        if let TimelineChannelId::Bone { .. } = track.channel {
+        if let TimelineChannelId::Property(StateProperty::Bone { .. }) = track.channel {
             let segment = &track.bone_curve()?.segments[index];
-            let [control1, control2] = segment.spine_bezier?;
+            let [mut control1, mut control2] = segment.handles()?;
+            let restricted = self.restricted_beziers && segment.continuous();
+            if restricted {
+                (control1.time, control2.time) =
+                    zipzi_core::curve::editing::thirds(start.time as f32, segment.end.time);
+            }
             let value_editable = track.editable
                 && !start.outgoing_locked
-                && start.interval_capabilities == MotionIntervalCapabilities::BoneBezier;
+                && start.interval_capabilities == MotionIntervalCapabilities::ManualBezier;
             return Some(TimelineBezierHandles {
                 control1,
                 control2,
                 horizontal_editable: value_editable
-                    && zipzi_sdk::bone_bezier_time_editable(start.time as f32, segment),
+                    && !restricted
+                    && zipzi_sdk::bezier_time_editable(start.time as f32, segment),
                 value_editable,
                 supports_alignment: false,
             });
@@ -765,7 +921,7 @@ impl TimelineProjection {
     /// Convert an authored contribution into the local value shown by the Timeline.
     pub fn key_input_value(&self, key: &TimelineKey) -> Result<f32> {
         let track = &self.tracks[&key.reference.track_id];
-        if let TimelineChannelId::Bone { channel, .. } = track.channel {
+        if let TimelineChannelId::Property(StateProperty::Bone { channel, .. }) = track.channel {
             let base = self.bone_base(self.channel(&track.channel).unwrap(), key.time as f32)?;
             Ok(channel.compose(base, key.value))
         } else {
@@ -775,9 +931,13 @@ impl TimelineProjection {
 
     fn bone_base(&self, channel: &TimelineChannel, time: f32) -> Result<f32> {
         match (&channel.id, &self.bone_preview) {
-            (TimelineChannelId::Bone { bone_id, channel }, Some(preview)) => {
-                Ok(channel.value(preview.local(bone_id, time)?))
-            }
+            (
+                TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone_id,
+                    channel,
+                }),
+                Some(preview),
+            ) => Ok(channel.value(preview.local(bone_id, time)?)),
             _ => Ok(channel.default_value),
         }
     }
@@ -788,9 +948,9 @@ impl TimelineProjection {
         time: f32,
         value: f32,
     ) -> Result<f32> {
-        let TimelineChannelId::Bone {
+        let TimelineChannelId::Property(StateProperty::Bone {
             channel: component, ..
-        } = channel.id
+        }) = channel.id
         else {
             return Ok(value);
         };
@@ -830,39 +990,57 @@ impl TimelineProjection {
         match track_id {
             None => self.bone_base(channel, time as f32),
             Some(id) => {
-                if let TimelineChannelId::Bone {
+                let sampled = self.tracks[id]
+                    .compiled()
+                    .ok_or_else(|| anyhow::anyhow!("This track has no scalar graph"))?
+                    .sample(time as f32, self.restricted_beziers);
+                if let TimelineChannelId::Property(StateProperty::Bone {
                     channel: component, ..
-                } = channel.id
+                }) = channel.id
                 {
-                    let curve = self.tracks[id].bone_curve().expect("bone channel curve");
-                    let sampled = zipzi_animation::skeletal::sample_scalar_curve(
-                        curve,
-                        time as f32,
-                        component.neutral(),
-                    );
-                    return Ok(component.compose(self.bone_base(channel, time as f32)?, sampled));
-                }
-                if matches!(channel.id, TimelineChannelId::Constraint { .. }) {
-                    let curve = self.tracks[id]
-                        .bone_curve()
-                        .ok_or_else(|| anyhow::anyhow!("Missing constraint curve"))?;
-                    return Ok(zipzi_animation::skeletal::sample_scalar_curve(
-                        curve,
-                        time as f32,
-                        channel.default_value,
+                    return Ok(component.compose(
+                        self.bone_base(channel, time as f32)?,
+                        sampled.unwrap_or_else(|| component.neutral()),
                     ));
                 }
-                let curve = self.tracks[id]
-                    .curve()
-                    .ok_or_else(|| anyhow::anyhow!("This track has no scalar graph"))?;
-                Ok(sample_motion_curve(
-                    curve,
-                    time as f32,
-                    self.restricted_beziers,
-                ))
+                Ok(sampled.unwrap_or(channel.default_value))
             }
         }
     }
+    fn object_summary(&self, i: usize) -> [Arc<[TimelineSummary]>; 2] {
+        [TimelineDisplayMode::Overview, TimelineDisplayMode::Curves].map(|mode| {
+            self.summarize_row(i, |_, child| {
+                child.channel.as_ref().is_some_and(|id| id.visible_in(mode))
+            })
+        })
+    }
+
+    fn refresh_key_rows(&mut self, before: &Self) {
+        // An object group may have several changed child tracks. Refresh its
+        // summary once, after all row key references are up to date.
+        let mut groups = Vec::new();
+        let mut group = None;
+        for (i, row) in before.rows.iter().enumerate() {
+            if row.depth == 0 {
+                group = self.object_summaries.contains_key(&i).then_some(i);
+            }
+            let Some(track) = &row.track_id else { continue };
+            let current = &self.tracks[track];
+            if Arc::ptr_eq(current, &before.tracks[track]) {
+                continue;
+            }
+            Arc::make_mut(&mut self.rows)[i].keys =
+                current.keys.iter().map(|k| k.reference.clone()).collect();
+            if let Some(i) = group.take() {
+                groups.push(i);
+            }
+        }
+        for i in groups {
+            let summary = self.object_summary(i);
+            Arc::make_mut(&mut self.object_summaries).insert(i, summary);
+        }
+    }
+
     fn summarize_row(
         &self,
         index: usize,
@@ -894,23 +1072,19 @@ impl TimelineProjection {
 
     pub fn visible_rows(&self, view: &TimelineViewState) -> Vec<TimelineRow> {
         let search = view.search.trim().to_lowercase();
-        let matches: HashSet<_> = self
-            .channels
-            .iter()
-            .filter(|channel| channel.id.visible_in(view.mode))
-            .filter(|channel| {
-                search.is_empty()
-                    || channel.name.to_lowercase().contains(&search)
-                    || channel.runtime_id.to_lowercase().contains(&search)
-            })
-            .map(|channel| &channel.id)
-            .collect();
         let mut included: Vec<_> = self
             .rows
             .iter()
             .map(|row| {
                 row.id == TimelineRowId::Events
-                    || row.channel.as_ref().is_some_and(|id| matches.contains(id))
+                    || row.channel.as_ref().is_some_and(|id| {
+                        id.visible_in(view.mode)
+                            && (search.is_empty()
+                                || self.channel(id).is_some_and(|channel| {
+                                    channel.name.to_lowercase().contains(&search)
+                                        || channel.runtime_id.to_lowercase().contains(&search)
+                                }))
+                    })
             })
             .collect();
         let mut parents: Vec<usize> = Vec::new();

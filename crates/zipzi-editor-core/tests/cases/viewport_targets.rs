@@ -1,7 +1,7 @@
 use super::support;
 use zipzi_editor_core::*;
 
-fn register(editor: &mut Editor, kind: ViewportKind) -> ViewportId {
+fn register(editor: &mut Editor, kind: LayoutTemplate) -> ViewportId {
     let viewport = ViewportId::new();
     editor.register_primary_viewport(viewport, kind).unwrap();
     viewport
@@ -11,7 +11,9 @@ fn register(editor: &mut Editor, kind: ViewportKind) -> ViewportId {
 fn pointer_release_finishes_the_candidate_and_capture_in_one_core_call() -> anyhow::Result<()> {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -87,7 +89,9 @@ fn cancelled_lost_or_abandoned_captures_release_the_candidate_without_history() 
     for ending in 0..4 {
         let (document, _assets) = support::sample_document()?;
         let mut editor = Editor::from_document(document);
-        let viewport = register(&mut editor, ViewportKind::Modeling);
+        editor.set_workspace(LayoutTemplate::Modeling)?;
+        editor.enter_setup(editor.active_id().unwrap())?;
+        let viewport = register(&mut editor, LayoutTemplate::Modeling);
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,
@@ -168,7 +172,9 @@ fn command_cancellation_releases_capture_and_restores_hover_without_ui() -> anyh
         for ending in 0..3 {
             let (document, _assets) = support::sample_document()?;
             let mut editor = Editor::from_document(document);
-            let viewport = register(&mut editor, ViewportKind::Modeling);
+            editor.set_workspace(LayoutTemplate::Modeling)?;
+            editor.enter_setup(editor.active_id().unwrap())?;
+            let viewport = register(&mut editor, LayoutTemplate::Modeling);
             editor.set_canvas_metrics(ViewportMetrics {
                 width: 512.,
                 height: 512.,
@@ -259,7 +265,9 @@ fn command_cancellation_releases_capture_and_restores_hover_without_ui() -> anyh
 #[test]
 fn modeling_commands_preserve_navigation_capture() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     let token = editor.begin_viewport_navigation(editor.viewport_binding(viewport).unwrap())?;
     editor.execute(EditorCommand::SetTool(ToolId::Lasso))?;
     assert!(editor.viewport_interaction_valid(token));
@@ -272,7 +280,9 @@ fn selection_release_changes_selection_without_evaluating_or_opening_an_edit() -
 {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -315,18 +325,20 @@ fn selection_release_changes_selection_without_evaluating_or_opening_an_edit() -
 }
 
 #[test]
-fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyhow::Result<()> {
+fn commands_require_registered_layout_slots_and_follow_the_edit_target() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert!(!editor.command_available(editor.command(CommandId::SelectTool)));
-    let modeling = register(&mut editor, ViewportKind::Modeling);
-    let animation = register(&mut editor, ViewportKind::Animation);
+    let modeling = register(&mut editor, LayoutTemplate::Modeling);
+    let animation = register(&mut editor, LayoutTemplate::Animation);
     let binding = editor.viewport_binding(modeling).unwrap();
     assert!(
         editor
-            .register_primary_viewport(modeling, ViewportKind::Animation)
+            .register_primary_viewport(modeling, zipzi_editor_core::LayoutTemplate::Animation)
             .is_err()
     );
-    assert!(editor.viewport_binding(animation).is_some());
+    assert!(editor.viewport_binding(animation).is_none());
     editor.dispatch(editor.command_for_viewport(
         CommandId::GlueTool,
         binding,
@@ -336,10 +348,13 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
     let mut forged = editor.command_for_viewport(CommandId::ZoomIn, binding, CommandSource::Direct);
     forged.id = CommandId::Open;
     assert!(editor.dispatch(forged).is_err());
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    editor.resume_function(editor.active_id().unwrap())?;
     let binding = editor.viewport_binding(animation).unwrap();
     for (id, tool) in [
         (CommandId::LassoTool, ToolId::Lasso),
+        (CommandId::HandTool, ToolId::Hand),
         (CommandId::SelectTool, ToolId::Select),
     ] {
         let command = editor.command_for_viewport(id, binding, CommandSource::Direct);
@@ -348,7 +363,6 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
         assert!(editor.command_state(command).checked);
     }
     for id in [
-        CommandId::HandTool,
         CommandId::GlueTool,
         CommandId::GenerateMesh,
         CommandId::ToggleDeformers,
@@ -372,8 +386,31 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
         )
         .is_err()
     );
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert_eq!(editor.active_tool(), ToolId::Glue);
+    Ok(())
+}
+
+#[test]
+fn named_layouts_sharing_a_viewport_reject_stale_commands_and_keep_the_edit_target()
+-> anyhow::Result<()> {
+    let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Animation);
+    let first = LayoutId::named(LayoutTemplate::Animation);
+    let second = LayoutId::named(LayoutTemplate::Animation);
+    editor.set_layout(first)?;
+    let binding = editor.viewport_binding(viewport).unwrap();
+    let command = editor.command(CommandId::ZoomIn);
+    editor.set_layout(second)?;
+    assert_eq!(editor.layout_id(), second);
+    assert_eq!(editor.primary_viewport_id(), Some(viewport));
+    assert!(editor.viewport_binding(viewport).unwrap().generation > binding.generation);
+    assert!(editor.dispatch(command).is_err());
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
 
@@ -381,8 +418,10 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
 fn saved_invocations_cannot_survive_document_workspace_visibility_or_recreation()
 -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
-    let viewport = register(&mut editor, ViewportKind::Modeling);
-    register(&mut editor, ViewportKind::Animation);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
+    register(&mut editor, LayoutTemplate::Animation);
     let original = editor.active_id().unwrap();
     let saved = editor
         .command(CommandId::ZoomIn)
@@ -394,8 +433,8 @@ fn saved_invocations_cannot_survive_document_workspace_visibility_or_recreation(
     assert!(editor.viewport_binding(viewport).unwrap().generation > binding.generation);
     assert!(editor.dispatch(saved).is_err());
     let saved = editor.command(CommandId::ZoomIn);
-    editor.set_workspace(WorkspaceKind::Animation)?;
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(editor.dispatch(saved).is_err());
     let saved = editor.command(CommandId::ZoomIn);
     editor.set_viewport_visible(viewport, false);
@@ -404,7 +443,7 @@ fn saved_invocations_cannot_survive_document_workspace_visibility_or_recreation(
     assert!(editor.dispatch(saved).is_err());
     let saved = editor.command(CommandId::ZoomIn);
     editor.unregister_viewport(viewport);
-    editor.register_primary_viewport(viewport, ViewportKind::Modeling)?;
+    editor.register_primary_viewport(viewport, zipzi_editor_core::LayoutTemplate::Modeling)?;
     assert!(editor.dispatch(saved).is_err());
     editor.dispatch(editor.command(CommandId::ZoomIn))?;
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
@@ -415,7 +454,9 @@ fn saved_invocations_cannot_survive_document_workspace_visibility_or_recreation(
 fn saving_releases_bindings_and_completion_rejects_previous_invocations() -> anyhow::Result<()> {
     let (doc, dir) = support::sample_document()?;
     let mut editor = Editor::from_document(doc);
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     let document = editor.active_id().unwrap();
     editor.zoom_by(0.5);
     let before = editor.view();
@@ -435,7 +476,9 @@ fn saving_releases_bindings_and_completion_rejects_previous_invocations() -> any
 fn delayed_cancellation_cannot_cancel_a_new_modeling_candidate() -> anyhow::Result<()> {
     let (doc, _dir) = support::sample_document()?;
     let mut editor = Editor::from_document(doc);
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -517,7 +560,9 @@ fn delayed_cancellation_cannot_cancel_a_new_modeling_candidate() -> anyhow::Resu
 #[test]
 fn hidden_or_deactivated_viewports_release_only_the_current_capture() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     let binding = editor.viewport_binding(viewport).unwrap();
     let token = editor.begin_viewport_navigation(binding)?;
     editor.set_viewport_visible(viewport, false);
@@ -545,7 +590,9 @@ fn hidden_or_deactivated_viewports_release_only_the_current_capture() -> anyhow:
 #[test]
 fn resizing_and_exit_do_not_leave_a_revivable_capture() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
-    let viewport = register(&mut editor, ViewportKind::Modeling);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let viewport = register(&mut editor, LayoutTemplate::Modeling);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -575,5 +622,70 @@ fn resizing_and_exit_do_not_leave_a_revivable_capture() -> anyhow::Result<()> {
     editor.cancel_exit();
     assert!(!editor.viewport_interaction_valid(token));
     assert!(!editor.viewport_binding_valid(token.binding));
+    Ok(())
+}
+
+#[test]
+fn function_editor_target_switch_cancels_drag_in_both_viewports_and_preserves_cameras()
+-> anyhow::Result<()> {
+    let (document, _assets) = support::sample_document()?;
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    let doc = editor.active_id().unwrap();
+    let primary = register(&mut editor, LayoutTemplate::Modeling);
+    let peer = ViewportId::new();
+    editor.register_viewport(peer);
+    editor.set_viewport_visible(peer, true);
+    editor.enter_setup(doc)?;
+    let binding = editor.viewport_binding(primary).unwrap();
+    let other = editor.viewport_binding(peer).unwrap();
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 2.,
+    });
+    editor.set_viewport_zoom(other, 2., None)?;
+    editor.pan_viewport(other, ViewportPoint { x: 13., y: 17. })?;
+    let peer_camera = editor.viewport_view(other).unwrap();
+    support::present_canvas(&mut editor)?;
+    let primary_camera = editor.viewport_view(binding).unwrap();
+    let original = editor.document().unwrap().selected_vertex_positions();
+    let history = editor.document().unwrap().history_lengths();
+    let start = editor.overlay().vertices[0].position;
+    let token = editor
+        .begin_canvas_gesture(binding, start, false, false, false)?
+        .capture
+        .unwrap();
+    let end = ViewportPoint {
+        x: start.x + 20.,
+        y: start.y + 10.,
+    };
+    let moved = editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: end,
+            left_down: true,
+        },
+    )?;
+    assert!(moved.model_changed);
+    editor.resume_function(doc)?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert!(!editor.viewport_interaction_active());
+    assert!(!editor.viewport_binding_valid(binding) && !editor.viewport_binding_valid(other));
+    assert!(!editor.cancel_viewport_interaction(token));
+    assert_eq!(
+        editor.document().unwrap().selected_vertex_positions(),
+        original
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    for (id, camera) in [(primary, primary_camera), (peer, peer_camera)] {
+        let current = editor.viewport_binding(id).unwrap();
+        assert_eq!(current.kind, ViewportKind::Animation);
+        let view = editor.viewport_view(current).unwrap();
+        assert_eq!(
+            (view.zoom, view.pan.x, view.pan.y),
+            (camera.zoom, camera.pan.x, camera.pan.y)
+        );
+    }
     Ok(())
 }

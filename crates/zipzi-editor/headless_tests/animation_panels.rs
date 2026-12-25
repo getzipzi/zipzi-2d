@@ -1,24 +1,22 @@
-use super::{document_fixture, setup_with_document};
-use gpui_kit::{
-    AppContext as _, TestAppContext, component::WindowExt, prelude::*, test::TestWindowExt,
-};
+use super::{document_fixture, setup_function_document};
+use gpui_kit::{TestAppContext, component::WindowExt, prelude::*, test::TestWindowExt};
 use zipzi_editor_core::{AnimationEvaluator, CommandId};
 
 #[gpui_kit::test]
 fn animation_export_opens_through_document_command_without_editing(cx: &mut TestAppContext) {
-    use zipzi_editor_core::WorkspaceKind;
+    use zipzi_editor_core::LayoutTemplate;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(!window.has_active_dialog(cx));
         h.view.update(cx, |view, cx| {
-            assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(view.editor.workspace(), LayoutTemplate::Modeling);
             let before = view.editor.document().unwrap().view().source();
             view.run_command(CommandId::ExportAnimation, window, cx);
             view.run_command(CommandId::ExportAnimation, window, cx);
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(view.editor.workspace(), LayoutTemplate::Modeling);
             assert_eq!(view.editor.document().unwrap().view().source(), before);
         });
         assert!(window.has_active_dialog(cx));
@@ -30,35 +28,32 @@ fn animation_export_opens_through_document_command_without_editing(cx: &mut Test
         window.render_frame(cx);
         assert!(window.try_find("render-padding").is_none());
         assert_eq!(window.find("render-content-zoom").value(), Some("100.0"));
-    })
-    .unwrap();
+    });
     for (id, index, visible) in [
         ("render-quality", 2, "render-bitrate"),
         ("render-format", 2, "render-transparent"),
         ("render-size", 2, "render-width"),
         ("render-range", 1, "render-end"),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.click(id, cx);
             window.render_frame(cx);
             window.within("popup-menu").click(index, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         cx.background_executor
             .advance_clock(std::time::Duration::from_millis(160));
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find(visible).is_some());
             if id == "render-format" {
                 assert!(window.try_find("render-quality").is_none());
                 assert!(window.try_find("render-bitrate").is_none());
             }
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("render-advanced", cx);
         window.render_frame(cx);
         assert!(window.try_find("render-padding").is_none());
@@ -69,8 +64,7 @@ fn animation_export_opens_through_document_command_without_editing(cx: &mut Test
         assert!(!window.has_active_dialog(cx));
         window.render_frame(cx);
         assert!(window.try_find("animation-render-export").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -84,9 +78,9 @@ fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {
     let slot = &model.rig().unwrap().slots[0];
     let mesh = ObjectRef::new(ObjectKind::Mesh, slot.members[0].mesh_id().unwrap());
     let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
-    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = super::setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |view, cx| {
             view.dock
                 .as_ref()
@@ -95,15 +89,14 @@ fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {
         });
         window.render_frame(cx);
         window.click(format!("bone-lock-{}", slot.id), cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(doc.object_state(&mesh).locked_by, [slot.clone()]);
         window.click(format!("bone-lock-{}", mesh.id), cx);
         window.click(format!("change-state-source-{}", slot.id), cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert!(!doc.object_state(&slot).locked());
         assert!(!doc.object_state(&mesh).locked());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -121,9 +114,9 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
         .id
         .clone();
     let slot = ObjectRef::new(ObjectKind::Slot, &slot_id);
-    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let h = setup_function_document(cx, document, tempfile::tempdir().unwrap());
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |view, cx| {
             let doc_id = view.editor.active_id().unwrap();
             let clip_id = view
@@ -160,12 +153,7 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
             "Animation Properties panel should expose Slot dark color"
         );
 
-        let dark_t0 = h
-            .view
-            .read(cx)
-            .editor
-            .motion_slot_dark_color(&slot_id)
-            .unwrap();
+        let dark_t0 = h.editor(cx).motion_slot_dark_color(&slot_id).unwrap();
         assert!((dark_t0[0] - 0x6a as f32 / 255.).abs() < 1e-4);
 
         // Seek to t = 1.0 where dark tint becomes black, then write new light/dark/attachment keys.
@@ -280,8 +268,7 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
                 Some([0., 0., 0.])
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -296,7 +283,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
     let part = document_fixture::object(ObjectKind::Part, 101);
     let deformer = document_fixture::object(ObjectKind::Deformer, 501);
     let mesh = ObjectRef::new(ObjectKind::Mesh, &document.layers()[0].id);
-    let h = setup_with_document(cx, document, assets);
+    let h = super::setup_with_document(cx, document, assets);
     let (bone, child) = h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         let mut create = |projection, name: &str, parents: &[ObjectRef]| {
@@ -324,8 +311,8 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
         (bone, child)
     });
     let mut evaluator = AnimationEvaluator::default();
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |view, cx| {
             view.editor
                 .create_timeline_motion(view.editor.active_id().unwrap())
@@ -344,6 +331,20 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 )
             })
         };
+        // Visibility and locks are document properties. Explicitly enter Setup
+        // for each change, then check the same motion's newly presented frame.
+        let set_state = |button: String, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+            window.click("edit-setup", cx);
+            window.render_frame(cx);
+            window.click(button, cx);
+            window.render_frame(cx);
+            window.click("edit-function", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                h.editor(cx).edit_target(),
+                zipzi_editor_core::EditTarget::Motion
+            );
+        };
         for (panel, prefix, object) in [
             (PanelKind::PartsTree, "parts", &part),
             (PanelKind::Deformers, "deformer", &deformer),
@@ -355,18 +356,13 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             window.render_frame(cx);
             window.click(format!("{prefix}-label-{}", object.id), cx);
             window.render_frame(cx);
-            let selection = h.view.read(cx).editor.workspace_selection().to_vec();
+            let selection = h.editor(cx).workspace_selection().to_vec();
             assert_eq!(selection, [object.clone()]);
             let (initial, _, _) = present(cx);
             let eye = format!("{prefix}-vis-{}", object.id);
             let lock = format!("{prefix}-lock-{}", object.id);
-            window.click(eye.clone(), cx);
-            assert!(
-                !h.view
-                    .read(cx)
-                    .editor
-                    .animation_content_valid(initial.content)
-            );
+            set_state(eye.clone(), window, cx);
+            assert!(!h.editor(cx).animation_content_valid(initial.content));
             let (_, frame, overlay) = present(cx);
             if panel == PanelKind::BoneTree {
                 assert!(overlay.bones.is_empty());
@@ -387,8 +383,8 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 );
             }
             window.render_frame(cx);
-            window.click(eye, cx);
-            let (visible, frame, overlay) = present(cx);
+            set_state(eye, window, cx);
+            let (_, frame, overlay) = present(cx);
             assert!(
                 frame
                     .drawables
@@ -409,18 +405,17 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             }
             window.render_frame(cx);
 
-            window.click(lock.clone(), cx);
+            set_state(lock.clone(), window, cx);
             let editor = &h.view.read(cx).editor;
             let doc = editor.document().unwrap();
             assert!(doc.object_state(object).explicit.locked);
             if panel == PanelKind::BoneTree {
                 assert_eq!(doc.object_state(&child).locked_by, [bone.clone()]);
+                let (visible, _, _) = present(cx);
                 window.render_frame(cx);
                 window.click(format!("bone-label-{}", child.id), cx);
                 assert_eq!(
-                    h.view
-                        .read(cx)
-                        .editor
+                    h.editor(cx)
                         .animation_object_overlay(visible)
                         .feedback
                         .bone_handle_restrictions
@@ -434,7 +429,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 assert!(doc.object_state(&mesh).locked());
             }
             window.render_frame(cx);
-            window.click(lock, cx);
+            set_state(lock, window, cx);
             h.view.read_with(cx, |view, _| {
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();
@@ -465,8 +460,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             );
             view.redraw(cx);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -474,9 +468,9 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
     use crate::settings::{Settings, UiScale};
     use gpui_kit::component::ThemeMode;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     for scale in UiScale::ALL {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
             crate::theme::change(ThemeMode::Dark, cx);
             harness.view.update(cx, |view, cx| {
@@ -485,19 +479,15 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
             });
             window.refresh();
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             for (kind, panel) in [
-                (
-                    "animation-motion",
-                    zipzi_editor_core::PanelKind::AnimationMotions,
-                ),
+                ("animation-motion", zipzi_editor_core::AssetKind::Motions),
                 (
                     "animation-expression",
-                    zipzi_editor_core::PanelKind::AnimationExpressions,
+                    zipzi_editor_core::AssetKind::Expressions,
                 ),
             ] {
                 super::animation::show_resource_panel(&harness, panel, window, cx);
@@ -507,8 +497,7 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
                     "{kind}: {height}"
                 );
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -542,90 +531,89 @@ fn double_click_play_restart_and_keyboard_browsing_preserve_transport_contract(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find(("animation-motion-play", 0usize)).is_none());
         window.click(("animation-motion", 0usize), cx);
-        assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
+        assert!(!harness.editor(cx).animation().unwrap().playing);
         window.double_click(("animation-motion", 0usize), cx);
-        assert!(harness.view.read(cx).editor.animation().unwrap().playing);
+        assert!(harness.editor(cx).animation().unwrap().playing);
         harness
             .view
             .update(cx, |view, _| view.editor.advance_animation_clock(0.75));
         let anchor = harness.view.read(cx).presentation.animation_anchor;
         window.click(("animation-motion", 0usize), cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(animation.playing);
         assert_eq!(animation.time, 0.75);
         assert_eq!(harness.view.read(cx).presentation.animation_anchor, anchor);
         window.double_click(("animation-motion", 0usize), cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(animation.playing, "double click restarts a playing motion");
         assert_eq!(animation.time, 0.);
         harness
             .view
             .update(cx, |view, _| view.editor.advance_animation_clock(0.5));
         window.press("space", cx);
-        assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
+        assert!(!harness.editor(cx).animation().unwrap().playing);
         window.click(("animation-motion", 0usize), cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(!animation.playing);
         assert_eq!(animation.time, 0.5);
         window.double_click(("animation-motion", 0usize), cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(animation.playing);
         assert_eq!(animation.time, 0.);
         window.press("down", cx);
         assert!(
-            harness.view.read(cx).editor.animation().unwrap().playing,
+            harness.editor(cx).animation().unwrap().playing,
             "browsing must not select"
         );
         window.press("enter", cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(!animation.playing);
         assert_eq!(
             animation.motion.as_ref().unwrap().entry.clone(),
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .motion_resources()[1]
+            harness.document(cx).motion_resources()[1]
                 .selection
                 .entry
                 .clone()
         );
         window.press("space", cx);
-        assert!(harness.view.read(cx).editor.animation().unwrap().playing);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert!(harness.editor(cx).animation().unwrap().playing);
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
 fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find("animation-motion-search").is_none());
-        assert!(window.find("animation-motion-toolbar").visible());
-        assert!(window.find("animation-motion-create").visible());
+        assert!(window.find("workbench-assets-tools").visible());
+        let create = window.find("assets-create").bounds();
+        let tools = window.find("workbench-assets-tools").bounds();
+        assert!(window.find("assets-create").visible());
+        assert!(create.right() < tools.left());
+        assert!(create.bottom() <= window.find("workspace-assets").bounds().top());
         assert!(window.try_find("animation-expression-search").is_none());
-        window.click(("animation-motion", 0usize), cx);
+        let row = ("animation-motion", 0usize);
+        let parts = [row, ("asset-icon", 0usize), ("workbench-asset", 0usize)];
+        let before = parts.map(|id| window.find(id).bounds());
+        window.click(row, cx);
+        window.render_frame(cx);
+        assert_eq!(parts.map(|id| window.find(id).bounds()), before);
+        window.click(("animation-motion", 1usize), cx);
+        window.render_frame(cx);
+        assert_eq!(parts.map(|id| window.find(id).bounds()), before);
+        window.click(row, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("assets-create").bounds(), create);
         window.click(("animation-motion-group", 0usize), cx);
         window.render_frame(cx);
         assert_eq!(
@@ -642,30 +630,17 @@ fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
         assert!(window.try_find(("animation-motion", 0usize)).is_none());
         assert!(window.try_find(("animation-motion", 1usize)).is_none());
         assert!(window.find(("animation-motion", 2usize)).visible());
-        let group_count = harness
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .motion_groups()
-            .len();
+        let group_count = harness.document(cx).motion_groups().len();
         assert!(
             window
                 .try_find(("animation-motion-group-header", group_count))
                 .is_none()
         );
         assert!(window.find("animation-motion-root-drop").visible());
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert_eq!(
             animation.motion.as_ref().unwrap().entry.clone(),
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .motion_resources()[0]
+            harness.document(cx).motion_resources()[0]
                 .selection
                 .entry
                 .clone()
@@ -675,16 +650,15 @@ fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.find(("animation-motion", 0usize)).visible());
         assert!(window.find(("animation-motion", 1usize)).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         super::animation::click_expression(&harness, window, 0, cx);
         window.render_frame(cx);
@@ -735,25 +709,24 @@ fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mu
         assert!(active.right() <= row.right());
         assert!(window.find("animation-clear-expression").visible());
         window.click("animation-clear-expression", cx);
-        let animation = harness.view.read(cx).editor.animation().unwrap();
+        let animation = harness.editor(cx).animation().unwrap();
         assert!(animation.playing);
         assert_eq!(animation.time, 0.5);
         assert!(animation.expressions.is_empty());
         assert!(animation.expression.is_none());
-        assert!(!harness.view.read(cx).editor.document().unwrap().modified());
-    })
-    .unwrap();
+        assert!(!harness.document(cx).modified());
+    });
 }
 
 #[gpui_kit::test]
 fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let original = harness
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion-group", 0usize), cx);
         harness.view.update(cx, |view, cx| {
@@ -766,9 +739,8 @@ fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
                 .try_find(("animation-motion-group", 0usize))
                 .is_none()
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.activate(original).unwrap();
             cx.notify();
@@ -784,22 +756,21 @@ fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
         assert!(window.find(("animation-motion", 2usize)).visible());
         super::animation::show_resource_panel(
             &harness,
-            zipzi_editor_core::PanelKind::AnimationExpressions,
+            zipzi_editor_core::AssetKind::Expressions,
             window,
             cx,
         );
         assert!(window.find(("animation-expression", 0usize)).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn properties_follow_registration_and_expression_without_authoring_edits(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         harness.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::Properties,
@@ -845,21 +816,11 @@ fn properties_follow_registration_and_expression_without_authoring_edits(cx: &mu
         );
         window.click("animation-clear-expression", cx);
         window.render_frame(cx);
-        assert!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .animation()
-                .unwrap()
-                .expression
-                .is_none()
-        );
-        let document = harness.view.read(cx).editor.document().unwrap();
+        assert!(harness.editor(cx).animation().unwrap().expression.is_none());
+        let document = harness.document(cx);
         assert_eq!(document.history_lengths(), (0, 0));
         assert!(!document.modified());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -884,12 +845,12 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         .id
         .clone();
     let pose_row = format!("animation-pose-part-{pose_entry_id}");
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let original = harness
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         harness.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::Properties,
@@ -901,18 +862,20 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
         });
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
         let (input_value, output_value, opacity) = harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             view.editor.seek_animation(original, 0.25).unwrap();
             view.editor
                 .set_animation_preview_mode(
@@ -965,10 +928,9 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
             Some(format!("{opacity:.4}").as_str()),
             "must retain presented frame while next frame is pending"
         );
-        assert!(!harness.view.read(cx).editor.document().unwrap().modified());
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+        assert!(!harness.document(cx).modified());
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.new_document().unwrap();
             cx.notify();
@@ -977,34 +939,32 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         assert!(window.try_find("animation-pose-empty").is_some());
         assert!(window.try_find(pose_row.clone()).is_none());
         harness.view.update(cx, |view, cx| {
-            view.dock
-                .as_ref()
-                .unwrap()
-                .show(PanelKind::AnimationPhysics, None, window, cx);
+            view.dock.as_ref().unwrap().show_assets(
+                zipzi_editor_core::AssetKind::Physics,
+                window,
+                cx,
+            );
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(window.try_find("animation-physics-empty").is_some());
+        assert!(window.try_find("assets-empty").is_some());
         assert!(window.try_find("animation-physics-input-0-0").is_none());
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .active_inspection()
                 .unwrap()
                 .object()
                 .is_none()
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.activate(original).unwrap();
             cx.notify();
         });
         window.render_frame(cx);
-        assert!(window.try_find("animation-physics-empty").is_none());
+        assert!(window.try_find("assets-empty").is_none());
         assert!(window.try_find("animation-physics-input-0-0").is_some());
         let view = harness.view.read(cx);
         let asset = view
@@ -1021,24 +981,23 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
             )
         );
         assert!(view.editor.animation().unwrap().motion.is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext) {
     use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::Pose, window, cx);
             let dock = view.dock.as_ref().unwrap();
             for kind in [
                 PanelKind::Properties,
-                PanelKind::AnimationPhysics,
+                PanelKind::Assets,
                 PanelKind::AnimationPose,
             ] {
                 assert!(dock.contains(kind, cx));
@@ -1056,36 +1015,35 @@ fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext
             );
         });
         window.render_frame(cx);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         let view = harness.view.read(cx);
         let dock = view.dock.as_ref().unwrap();
         assert!(dock.contains(PanelKind::Properties, cx));
-        assert!(!dock.contains(PanelKind::AnimationPhysics, cx));
-        window.click("workspace-animation", cx);
+        assert!(dock.contains(PanelKind::Assets, cx));
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
-            assert!(dock.contains(PanelKind::AnimationPhysics, cx));
+            assert!(dock.contains(PanelKind::Assets, cx));
             assert!(dock.contains(PanelKind::AnimationPose, cx));
             assert!(!dock.contains(PanelKind::Properties, cx));
-            view.run_command(CommandId::ResetLayout, window, cx);
+            view.reset_layout(window, cx);
             let dock = view.dock.as_ref().unwrap();
             assert!(dock.contains(PanelKind::Properties, cx));
-            assert!(dock.contains(PanelKind::AnimationPhysics, cx));
+            assert!(dock.contains(PanelKind::Assets, cx));
             assert!(!dock.contains(PanelKind::AnimationPose, cx));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn paused_expression_clicks_show_only_the_latest_expression_as_active(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let mut evaluator = AnimationEvaluator::default();
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         for selected in [0usize, 2, 1, 2] {
             super::animation::click_expression(&harness, window, selected, cx);
@@ -1136,26 +1094,23 @@ fn paused_expression_clicks_show_only_the_latest_expression_as_active(cx: &mut T
         window.click("animation-clear-expression", cx);
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .animation()
                 .unwrap()
                 .expressions
                 .is_empty()
         );
-        assert!(!harness.view.read(cx).editor.document().unwrap().modified());
-    })
-    .unwrap();
+        assert!(!harness.document(cx).modified());
+    });
 }
 
 #[gpui_kit::test]
 fn inspection_lock_keeps_motion_registration_and_sound(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         harness.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::Properties,
@@ -1208,8 +1163,7 @@ fn inspection_lock_keeps_motion_registration_and_sound(cx: &mut TestAppContext) 
             window.find("animation-property-registration").label(),
             Some("Ungrouped")
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1241,22 +1195,22 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
         document.execute_motion_authoring(&plan).unwrap();
     }
     let group_count = document.motion_groups().len();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     for scale in UiScale::ALL {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|s, _| s.set_ui_scale(scale).unwrap());
             crate::theme::change(gpui_kit::component::ThemeMode::Dark, cx);
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.scroll(
-                "animation-motion-list",
+                "assets-list",
                 ScrollDelta::Pixels(point(px(0.), px(10000.))),
                 cx,
             );
             let root_drop = window.find("animation-motion-root-drop");
             assert!(root_drop.visible());
             let root_bounds = root_drop.bounds();
-            assert!(window.find("animation-motion-list").bounds().bottom() <= root_bounds.top());
+            assert!(window.find("assets-list").bounds().bottom() <= root_bounds.top());
             assert_eq!(
                 window.find(("animation-motion-group-name", 0usize)).label(),
                 Some("Unnamed group")
@@ -1276,7 +1230,7 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
                 assert!(button.top() >= header.top() && button.bottom() <= header.bottom());
             }
             window.scroll(
-                "animation-motion-list",
+                "assets-list",
                 ScrollDelta::Pixels(point(px(0.), px(-10000.))),
                 cx,
             );
@@ -1288,8 +1242,7 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
                 window.find("animation-motion-root-drop").bounds(),
                 root_bounds
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 }

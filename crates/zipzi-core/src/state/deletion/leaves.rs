@@ -40,7 +40,7 @@ impl Model<'_> {
             {
                 continue;
             }
-            let result: Result<(Vec<String>, ConversionWork), Status> = (|| {
+            let result: Result<ConversionOutcome, Status> = (|| {
                 if child.axis.is_some() {
                     let plan = candidate.content.model().plan_deletion_grid(
                         BindingGridEdit::Edit {
@@ -52,9 +52,7 @@ impl Model<'_> {
                         limits,
                         control,
                     )?;
-                    let result = (plan.report().affected.as_slice().to_vec(), plan.cost());
-                    candidate.install_grid_changes(plan)?;
-                    Ok(result)
+                    candidate.install_grid_changes(plan)
                 } else {
                     let edit = if owner == DeletionKind::BlendKeyTable {
                         BlendAuthoringEdit::Table {
@@ -84,14 +82,15 @@ impl Model<'_> {
                         .content
                         .model()
                         .plan_deletion_blend(edit, limits, control)?;
-                    let result = (plan.report().affected.as_slice().to_vec(), plan.cost());
-                    candidate.install_blend_changes(plan)?;
-                    Ok(result)
+                    candidate.install_blend_changes(plan)
                 }
             })();
             match result {
-                Ok((ids, converted)) => {
-                    affected.extend(ids);
+                Ok(ConversionOutcome {
+                    report,
+                    work: converted,
+                }) => {
+                    affected.extend(report.affected);
                     *cost = limits.check_conversion(
                         cost.sample_combinations.max(converted.sample_combinations),
                         cost.payload_bytes
@@ -142,6 +141,7 @@ impl Model<'_> {
         }
         // Stable owner lookup is indexed once, rather than searching all tracks
         // for every selected key. Scoped source scenes use the same algorithm.
+        let mut linked_edits = BTreeMap::new();
         for (owner, children) in &index.owned {
             if removed.contains(owner) {
                 continue;
@@ -169,7 +169,13 @@ impl Model<'_> {
                 }
             } else if owner.kind == DeletionKind::MotionTrack {
                 let clip_id = self.get_motion_track(&owner.id).unwrap().0.id.clone();
-                let clip = candidate.motions_mut(&clip_id).unwrap();
+                let clip = if candidate.content.has_linked_curves {
+                    linked_edits
+                        .entry(clip_id.clone())
+                        .or_insert_with(|| candidate.motion(&clip_id).unwrap().clone())
+                } else {
+                    candidate.motions_mut(&clip_id).unwrap()
+                };
                 let restricted = clip.restricted_beziers;
                 let track = clip.tracks.iter_mut().find(|t| t.id == owner.id).unwrap();
                 if !track.retain_keys(|id| !keys.contains(id), restricted) {
@@ -184,6 +190,9 @@ impl Model<'_> {
             report
                 .effects
                 .push(DeletionEffect::ContentChanged(owner.clone()));
+        }
+        if !linked_edits.is_empty() {
+            candidate.replace_linked_motions(linked_edits.into_values())?;
         }
         let glue_ids = candidate
             .content

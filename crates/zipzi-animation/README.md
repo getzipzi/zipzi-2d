@@ -2,35 +2,50 @@
 
 Deterministic CPU evaluation of motions, expressions, poses and physics.
 
-`MotionPreview` evaluates playback into independently owned frames. It reuses
-per-preview scratch storage; concurrent reads of the same preview serialize.
-`MotionEditingPreview` samples a raw clip from the default pose without motion
-fades, expressions, physics or events, and resolves Pose immediately.
-`motion_positions` and `canonical_motion_seek_time` expose playback coordinates
-for timeline seeking.
-
-Curve-authoring primitives compile a contiguous Auto Smooth group with zero
-endpoint slopes and time-weighted monotone interior slopes, map the Contract's
-fixed easing controls, and quantize segment-local sample times for Frame Step.
-Resolve the outgoing segment with `CompiledCurve::segment_at` before quantizing;
-`sample_motion_segment` evaluates its base curve. Monotone Bezier time inversion
-uses a safeguarded f64 solve; non-monotone curves retain the MotionBehavior V2
-root choice. `CompiledCurve::from_track(track, fps)` resolves persistent automatic
-groups and frame stepping. Its FPS is part of preview cache identity;
-`sample_motion_curve_base` exposes the continuous curve for structural edits and
-optional graph overlays. Motion fades, mixing, events and physics keep real time.
-
-Motion tracks and events use copy-on-write storage. Edits validate the affected
-fields and dependencies; SDK publication validates the complete document.
+- `MotionPreview` evaluates playback and returns owned frames. Concurrent reads of one preview serialize around its shared scratch storage.
+- `MotionEditingPreview` samples a raw clip at clip-local time without motion fades, model physics or events. It can apply an explicit expression. Skeletal springs use each 60 Hz step's authored pose. Forward draws, loops and seeks reuse completed steps from a per-preview cache with a 4 MiB estimated budget. Longer clips retain more widely spaced checkpoints. Fractional display frames never feed back into playback.
+- `motion_positions` and `canonical_motion_seek_time` expose playback coordinates for timeline seeking. `diagnostics::animation_issues` inspects unresolved references and identifies their owners.
 
 ```sh
 cargo test --locked -p zipzi-animation
 ```
 
-MotionPreview captures immutable DocumentState. Host consumers bind QuerySource
-with `bind_source`; that value includes the full publication identity or Draft
-identity and sequence. Copies and preview-control changes retain the source.
-Content matching uses ContentId; it does not authorize use against a later
-publication that happens to restore the same content. Observe checks both values.
-Integration tests cover official CPU playback traces, seek replay and cache
-limits, raw clip sampling, expression and pose composition, and curve sharing.
+## Function mixing
+
+Set the mix mode on the Function that produces a sample. The character
+instance stores one setting per parameter axis. Each motion instance stores
+its own setting on its time axis. Two motions can therefore drive the same
+parameter with different modes. The target parameter's setting governs its
+own outputs later in the frame.
+
+The inspectors offer three modes. For a parameter value x, a sample s and
+weight w, the continuous scalar rules are
+
+| Mode | Result | Neutral input |
+| --- | --- | --- |
+| Override | x + (s − x) × w | Target default for a new key |
+| Additive | x + s × w | 0 |
+| Multiply | x × (1 − w + s × w) | 1 |
+
+New ordinary parameter and motion outputs default to Override. Blend Shape
+axes default to Additive. Existing applications without an explicit setting
+retain their authored composition. Changing the mode leaves key values and
+sampling types intact. A multi-axis shape table still interpolates once over
+all its axes. A weight input only changes the strength of a contribution.
+
+Playback applies active motions in order. Relative samples do not accumulate
+between frames. A keyed return to setup counts as a write. An unwritten bone
+channel, color component, constraint, attachment or deform keeps its earlier
+contribution. Fades and stop times still control which motions are active.
+
+Geometry retains its native units. Additive layers sum translations, angles
+and vertex offsets, and compose scale factors by multiplication. Multiply
+uses ratios for scale and keeps the usual crossfade on signed offsets.
+Discrete selections retain their switching threshold.
+
+Native projects preserve Function settings. A flat motion export that would
+lose an Additive or Multiply setting returns `FUNCTION_EXPORT_UNSUPPORTED`.
+
+## Shared playback
+
+`playback::model_input` extracts logical tables from a frozen state. Both the SDK and the offline exporter use this entry point. Shared time, easing, skeletal offsets and mixing are in `zipzi-eval`. The full preview remains responsible for authoring observations.

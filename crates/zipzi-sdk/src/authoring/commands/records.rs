@@ -28,6 +28,12 @@ impl Commands<'_> {
             if previous.is_some_and(|mesh| mesh.parent_id != value.parent_id) {
                 this.unlocked(value.parent())?;
             }
+            if previous.and_then(|mesh| mesh.sequence.as_ref()) != value.sequence.as_ref() {
+                return Err(Status::error(
+                    "READ_ONLY_SEQUENCE",
+                    "Imported mesh frame tables are read-only",
+                ));
+            }
             if value.meshing.is_none() && previous.is_some_and(|mesh| mesh.meshing.is_some()) {
                 return Err(Status::error(
                     "MESH_STRUCTURE_REQUIRES_REMESH",

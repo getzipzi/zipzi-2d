@@ -25,9 +25,10 @@ impl ObjectIndex {
         if old.part_id != new.part_id
             || old.parent_id != new.parent_id
             || old.texture_asset_id != new.texture_asset_id
+            || old.sequence != new.sequence
             || old.vertex_ids.is_empty() != new.vertex_ids.is_empty()
             || old.triangles.is_empty() != new.triangles.is_empty()
-            || !same_skinning_bones(old, new)
+            || !same_skinning_bones(old.skinning.as_deref(), new.skinning.as_deref())
         {
             return false;
         }
@@ -43,6 +44,25 @@ impl ObjectIndex {
             self.refresh_scene_availability(model);
         }
         true
+    }
+
+    pub(crate) fn refresh_transform_fields(
+        &mut self,
+        old: &zipzi_core::Transform,
+        new: &zipzi_core::Transform,
+    ) -> bool {
+        old.part_id == new.part_id
+            && old.parent_id == new.parent_id
+            && old.kind() == new.kind()
+            && same_skinning_bones(
+                old.warp_skinning.as_ref().map(|s| &s.binding),
+                new.warp_skinning.as_ref().map(|s| &s.binding),
+            )
+            && self.set_presentation(
+                &ObjectRef::new(ObjectKind::Deformer, &new.id),
+                &new.name,
+                Some(new.enabled),
+            )
     }
 
     pub(super) fn refresh_scene_availability(&mut self, model: &Model) {
@@ -99,10 +119,13 @@ impl ObjectIndex {
     }
 }
 
-fn same_skinning_bones(old: &zipzi_core::Mesh, new: &zipzi_core::Mesh) -> bool {
-    match (&old.skinning, &new.skinning) {
+fn same_skinning_bones(
+    old: Option<&zipzi_core::skeleton::MeshSkinning>,
+    new: Option<&zipzi_core::skeleton::MeshSkinning>,
+) -> bool {
+    match (old, new) {
         (None, None) => true,
-        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.referenced_bones() == b.referenced_bones(),
+        (Some(a), Some(b)) => std::ptr::eq(a, b) || a.referenced_bones() == b.referenced_bones(),
         _ => false,
     }
 }

@@ -816,13 +816,19 @@ impl Render for BrushSelectionBar {
                 .max_w_full()
                 .text_size(compact::rem(11.))
                 .text_color(cx.theme().foreground)
-                .child(
-                    self.mode_button(BrushMode::Deform, disabled, cx)
-                        .flex_shrink_0(),
-                )
-                .child(
-                    self.mode_button(BrushMode::Inflate, disabled, cx)
-                        .flex_shrink_0(),
+                .when(
+                    self.binding
+                        .is_some_and(|b| b.kind == zipzi_editor_core::ViewportKind::Modeling),
+                    |row| {
+                        row.child(
+                            self.mode_button(BrushMode::Deform, disabled, cx)
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            self.mode_button(BrushMode::Inflate, disabled, cx)
+                                .flex_shrink_0(),
+                        )
+                    },
                 )
                 .child(self.labelled_field(
                     1,
@@ -867,6 +873,6 @@ impl Render for BrushSelectionBar {
                 .child(div().flex_shrink_0().child(popover))
                 .into_any_element()
         };
-        super::toolbar::secondary_bar("brush-selection-settings", content, true, cx)
+        super::toolbar::secondary_bar("brush-selection-settings", content, cx)
     }
 }

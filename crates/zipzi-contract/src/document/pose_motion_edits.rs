@@ -247,8 +247,8 @@ pub enum MotionEdit {
     },
     /// Delete a clip and its registrations.
     DeleteClip {
-        /// Stable identity in the owning authoring domain; exported metadata IDs retain their source text.
-        id: String,
+        /// Stable ID of the clip to remove.
+        clip: String,
     },
     /// Change display order of tracks in a clip.
     ReorderTracks {

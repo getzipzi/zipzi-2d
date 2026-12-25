@@ -159,25 +159,23 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
     // formats differently from the emitted 113. Each frame must retain the
     // fractional movement even when mouse events cover less than one step.
     for stride in [1, 8] {
-        let origin = cx
-            .update_window(harness.window, |_, window, cx| {
-                window.render_frame(cx);
-                let origin = window
-                    .within("property-input-scale")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center();
-                press(window, origin, cx);
-                origin
-            })
-            .unwrap();
+        let origin = harness.in_window(cx, |window, cx| {
+            window.render_frame(cx);
+            let origin = window
+                .within("property-input-scale")
+                .find("slide-number-input")
+                .bounds()
+                .center();
+            press(window, origin, cx);
+            origin
+        });
         for distances in [
             (stride..=160).step_by(stride).collect::<Vec<_>>(),
             (0..160).step_by(stride).rev().collect(),
         ] {
             let endpoint = *distances.last().unwrap();
             for distance in distances {
-                cx.update_window(harness.window, |_, window, cx| {
+                harness.in_window(cx, |window, cx| {
                     slide(
                         window,
                         origin + point(px(distance as f32), px(0.)),
@@ -185,8 +183,7 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
                         cx,
                     );
                     window.render_frame(cx);
-                })
-                .unwrap();
+                });
             }
             harness.view.read_with(cx, |view, _| {
                 let doc = view.editor.document().unwrap();
@@ -201,8 +198,7 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
                 );
             });
         }
-        cx.update_window(harness.window, |_, window, cx| release(window, origin, cx))
-            .unwrap();
+        harness.in_window(cx, |window, cx| release(window, origin, cx));
         harness.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             assert_eq!(doc.property_values(&object).unwrap()[&SCALE.key], original);
@@ -219,36 +215,31 @@ fn number_drag_keeps_escape_and_blocks_viewport_commands_outside_its_panel(
     let id = document.parameters()[0].id.clone();
     let original = document.parameters()[0].value;
     let harness = setup_with_document(cx, document, assets);
-    let (origin, destination, view_before) = cx
-        .update_window(harness.window, |_, window, cx| {
-            let origin = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            let destination = window.find("canvas-body").bounds().center() + point(px(80.), px(0.));
-            let view_before = harness.view.read(cx).editor.view();
-            press(window, origin, cx);
-            (origin, destination, view_before)
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let (origin, destination, view_before) = harness.in_window(cx, |window, cx| {
+        let origin = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        let destination = window.find("canvas-body").bounds().center() + point(px(80.), px(0.));
+        let view_before = harness.editor(cx).view();
+        press(window, origin, cx);
+        (origin, destination, view_before)
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(20.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     assert_ne!(value(&harness, cx), original);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, destination, false, cx);
         window.press("secondary-=", cx);
-        assert_eq!(harness.view.read(cx).editor.view(), view_before);
+        assert_eq!(harness.editor(cx).view(), view_before);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), original);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, destination + point(px(40.), px(0.)), false, cx);
         release(window, destination, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), original);
 }
 
@@ -257,66 +248,55 @@ fn number_slide_is_relative_precise_clamped_and_stops_on_release(cx: &mut TestAp
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            let origin = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            let row = window.find(format!("parameter-row-{id}")).bounds();
-            let field = window
-                .within(format!("parameter-value-{id}"))
-                .find("slide-number-input")
-                .bounds();
-            assert_eq!(field.size.height, px(18.));
-            assert_eq!(field.top() - row.top(), px(2.));
-            assert_eq!(row.bottom() - field.bottom(), px(2.));
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
+    let origin = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        let origin = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        let row = window.find(format!("parameter-row-{id}")).bounds();
+        let field = window
+            .within(format!("parameter-value-{id}"))
+            .find("slide-number-input")
+            .bounds();
+        assert_eq!(field.size.height, px(18.));
+        assert_eq!(field.top() - row.top(), px(2.));
+        assert_eq!(row.bottom() - field.bottom(), px(2.));
+        press(window, origin, cx);
+        origin
+    });
     assert_eq!(value(&harness, cx), 0.);
     // Ignore small hand movement, so a click does not become an edit.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(2.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(20.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.05);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(40.), px(0.)), true, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.055);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(60.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.105);
     // Capture continues outside the field and clamps at the endpoint.
     let outside = origin + point(px(1000.), px(100.));
-    cx.update_window(harness.window, |_, window, cx| {
-        slide(window, outside, false, cx)
-    })
-    .unwrap();
+    harness.in_window(cx, |window, cx| slide(window, outside, false, cx));
     assert_eq!(value(&harness, cx), 1.);
     // Reversing responds immediately, without traversing accumulated overshoot.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, outside - point(px(20.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.95);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, outside, cx);
         slide(window, origin, false, cx);
         assert!(!cx.has_active_drag());
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.95);
     harness.view.read_with(cx, |view, _| {
         assert!(!view.editor.document().unwrap().modified())
@@ -328,18 +308,16 @@ fn number_slide_accumulates_relative_motion_with_a_stationary_pointer(cx: &mut T
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    let pointer = cx
-        .update_window(harness.window, |_, window, cx| {
-            let origin = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            let pointer = origin + point(px(20.), px(0.));
-            slide(window, pointer, false, cx);
-            pointer
-        })
-        .unwrap();
+    let pointer = harness.in_window(cx, |window, cx| {
+        let origin = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        let pointer = origin + point(px(20.), px(0.));
+        slide(window, pointer, false, cx);
+        pointer
+    });
     let relative_move = |dx, window: &mut Window, cx: &mut App| {
         window.dispatch_event(
             RelativeMouseMoveEvent {
@@ -357,22 +335,17 @@ fn number_slide_accumulates_relative_motion_with_a_stationary_pointer(cx: &mut T
     };
 
     for expected in [0.15, 0.25, 0.35] {
-        cx.update_window(harness.window, |_, window, cx| {
-            relative_move(400., window, cx)
-        })
-        .unwrap();
+        harness.in_window(cx, |window, cx| relative_move(400., window, cx));
         assert_eq!(value(&harness, cx), expected);
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         relative_move(-200., window, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.30);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, pointer, cx);
         relative_move(400., window, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.30);
 }
 
@@ -382,53 +355,43 @@ fn escape_restores_the_precise_value_before_sliding(cx: &mut TestAppContext) {
         document_fixture::sample_document_with_nonuniform_parameter_keys().unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    let start = cx
-        .update_window(harness.window, |_, window, cx| {
-            let position = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            press(window, position, cx);
-            position
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let start = harness.in_window(cx, |window, cx| {
+        let position = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        press(window, position, cx);
+        position
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, start + point(px(20.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.169);
-    cx.update_window(harness.window, |_, window, cx| window.press("escape", cx))
-        .unwrap();
+    harness.in_window(cx, |window, cx| window.press("escape", cx));
     assert_eq!(value(&harness, cx), 0.13);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-key-{id}-0.375"), cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.375);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            let origin = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let origin = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(20.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.414);
-    cx.update_window(harness.window, |_, window, cx| window.press("escape", cx))
-        .unwrap();
+    harness.in_window(cx, |window, cx| window.press("escape", cx));
     assert_eq!(value(&harness, cx), 0.375);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(40.), px(0.)), false, cx);
         release(window, origin, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.375);
 }
 
@@ -437,17 +400,15 @@ fn modal_disables_an_active_number_slide(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            let origin = window
-                .find(format!("parameter-value-{id}"))
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        let origin = window
+            .find(format!("parameter-value-{id}"))
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.modal = true;
             cx.notify();
@@ -455,18 +416,16 @@ fn modal_disables_an_active_number_slide(cx: &mut TestAppContext) {
         window.render_frame(cx);
         slide(window, origin + point(px(80.), px(0.)), false, cx);
         release(window, origin, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.modal = false;
             cx.notify();
         });
         window.render_frame(cx);
         slide(window, origin + point(px(80.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     assert_eq!(value(&harness, cx), 0.);
 }
 
@@ -505,7 +464,7 @@ fn different_parameter_ranges_cover_min_to_max_over_the_same_distance(cx: &mut T
         .enumerate()
         .map(|(index, &(min, max))| {
             document
-                .create_parameter(zipzi_editor_core::NewParameter {
+                .create_parameter(zipzi_editor_core::ParameterDraft {
                     name: format!("Range {index}"),
                     runtime_id: format!("Range{index}"),
                     minimum: min,
@@ -518,16 +477,14 @@ fn different_parameter_ranges_cover_min_to_max_over_the_same_distance(cx: &mut T
         .collect();
     let harness = setup_with_document(cx, document, tempfile::tempdir().unwrap());
     for (id, (min, max)) in ids.iter().zip(ranges) {
-        let origin = cx
-            .update_window(harness.window, |_, window, cx| {
-                let origin = window
-                    .find(format!("parameter-value-{id}"))
-                    .bounds()
-                    .center();
-                press(window, origin, cx);
-                origin
-            })
-            .unwrap();
+        let origin = harness.in_window(cx, |window, cx| {
+            let origin = window
+                .find(format!("parameter-value-{id}"))
+                .bounds()
+                .center();
+            press(window, origin, cx);
+            origin
+        });
         for (distance, expected) in [
             (100., min + (max - min) / 4.),
             (200., min + (max - min) / 2.),
@@ -535,10 +492,9 @@ fn different_parameter_ranges_cover_min_to_max_over_the_same_distance(cx: &mut T
             (200., min + (max - min) / 2.),
             (0., min),
         ] {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 slide(window, origin + point(px(distance), px(0.)), false, cx);
-            })
-            .unwrap();
+            });
             harness.view.read_with(cx, |view, _| {
                 let parameter = view
                     .editor
@@ -555,7 +511,6 @@ fn different_parameter_ranges_cover_min_to_max_over_the_same_distance(cx: &mut T
                 );
             });
         }
-        cx.update_window(harness.window, |_, window, cx| release(window, origin, cx))
-            .unwrap();
+        harness.in_window(cx, |window, cx| release(window, origin, cx));
     }
 }

@@ -2,6 +2,7 @@
 use crate::{property, *};
 use anyhow::{Result, anyhow, ensure};
 use property::PropertyMotionChannel as Channel;
+use zipzi_core::function::PropertyKey as StateProperty;
 
 enum MotionFieldEdit {
     Write(f32),
@@ -9,27 +10,22 @@ enum MotionFieldEdit {
     ToggleKey,
 }
 
-fn keys_at_playhead(track: &TimelineTrack, playhead: f64, snapped: f64) -> &[TimelineKey] {
-    let exact = track.visible_keys(playhead, playhead);
-    if exact.is_empty() {
-        track.visible_keys(snapped, snapped)
-    } else {
-        exact
-    }
-}
-
 impl TimelineChannelId {
     pub fn property_key(&self) -> Option<PropertyKey> {
         Some(match self {
-            Self::Bone { channel, .. } => {
+            Self::Property(StateProperty::Bone { channel, .. }) => {
                 property::bone::FIELDS
                     .iter()
                     .find(|spec| spec.motion == Some(Channel::Bone(*channel)))?
                     .key
             }
-            Self::Constraint { channel, .. } => property::constraint::channel_spec(*channel).key,
-            Self::PartOpacity(_) => property::part::MOTION_OPACITY.key,
-            Self::Parameter(_) => property::parameter::MOTION_VALUE.key,
+            Self::Property(StateProperty::Constraint { channel, .. }) => {
+                property::constraint::channel_spec(*channel).key
+            }
+            Self::Property(StateProperty::PartOpacity { .. }) => property::part::MOTION_OPACITY.key,
+            Self::Property(StateProperty::Parameter { .. }) => {
+                property::parameter::MOTION_VALUE.key
+            }
             _ => return None,
         })
     }
@@ -52,12 +48,16 @@ impl Editor {
             property::property_spec(key)?
         };
         let channel = match spec.motion? {
-            Channel::Bone(channel) => TimelineChannelId::Bone {
-                bone_id: object.id.clone(),
+            Channel::Bone(channel) => TimelineChannelId::Property(StateProperty::Bone {
+                bone: object.id.clone(),
                 channel,
-            },
-            Channel::Parameter => TimelineChannelId::Parameter(object.id.clone()),
-            Channel::PartOpacity => TimelineChannelId::PartOpacity(object.id.clone()),
+            }),
+            Channel::Parameter => TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: object.id.clone(),
+            }),
+            Channel::PartOpacity => TimelineChannelId::Property(StateProperty::PartOpacity {
+                part: object.id.clone(),
+            }),
             Channel::Constraint(channel) => {
                 let model = self.document()?.model();
                 if !model
@@ -68,10 +68,10 @@ impl Editor {
                 {
                     return None;
                 }
-                TimelineChannelId::Constraint {
-                    id: object.id.clone(),
+                TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: object.id.clone(),
                     channel,
-                }
+                })
             }
         };
         self.timeline_projection()?.channel(&channel)?;
@@ -79,7 +79,12 @@ impl Editor {
     }
 
     pub fn motion_head_editable(&self) -> bool {
-        self.editing_context() == Some(EditingContext::Animation)
+        self.motion_target_writable() && self.paused_motion()
+    }
+
+    pub fn paused_motion(&self) -> bool {
+        self.edit_target() == crate::EditTarget::Motion
+            && self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.motion.is_some() && !a.playing && !a.is_scrubbing() && !a.physics_preview.manual
             })
@@ -129,14 +134,16 @@ impl Editor {
         };
         let source = source.or(selected.as_deref());
         let playhead = f64::from(self.animation()?.edit_time);
-        let snapped =
-            f64::from(timeline_time(playhead, projection.fps, self.timeline_view()?.snap).ok()?);
         Some(
             channel
                 .tracks
                 .iter()
                 .filter(|id| source.is_none_or(|s| s == *id))
-                .any(|id| !keys_at_playhead(&projection.tracks[id], playhead, snapped).is_empty()),
+                .any(|id| {
+                    !projection.tracks[id]
+                        .visible_keys(playhead, playhead)
+                        .is_empty()
+                }),
         )
     }
 
@@ -145,9 +152,25 @@ impl Editor {
         if !self.motion_head_editable() {
             let (_, frame) = self.presented_motion_sample()?;
             match id {
-                TimelineChannelId::Parameter(id) => return frame.parameters.get(id).copied(),
-                TimelineChannelId::PartOpacity(id) => return frame.part_opacities.get(id).copied(),
-                TimelineChannelId::Constraint { id, channel } => {
+                TimelineChannelId::Property(StateProperty::Parameter { parameter: id }) => {
+                    return frame.parameters.get(id).copied();
+                }
+                TimelineChannelId::Property(StateProperty::MeshAppearance {
+                    mesh: mesh_id,
+                    channel,
+                }) => {
+                    return frame
+                        .mesh_offsets
+                        .get(mesh_id)
+                        .map(|v| v[*channel as usize]);
+                }
+                TimelineChannelId::Property(StateProperty::PartOpacity { part: id }) => {
+                    return frame.part_opacities.get(id).copied();
+                }
+                TimelineChannelId::Property(StateProperty::Constraint {
+                    constraint: id,
+                    channel,
+                }) => {
                     let geometry = &self
                         .viewport_presentation(self.primary_viewport_id()?)?
                         .animation_geometry
@@ -168,7 +191,10 @@ impl Editor {
                                 .map(|(_, value)| value)
                         });
                 }
-                TimelineChannelId::Bone { bone_id, channel } => {
+                TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone_id,
+                    channel,
+                }) => {
                     let geometry = &self
                         .viewport_presentation(self.primary_viewport_id()?)?
                         .animation_geometry
@@ -187,6 +213,12 @@ impl Editor {
             }
         }
         let projection = self.timeline_projection()?;
+        if projection.call_field_source(id).is_some()
+            && let Some(value) =
+                projection.call_field_value(&self.document()?.model(), id, a.edit_time)
+        {
+            return Some(value);
+        }
         let track = self.field_track(projection.channel(id)?).ok()?;
         projection
             .raw_value(id, track.as_deref(), f64::from(a.edit_time))
@@ -202,7 +234,7 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.scalars {
-                if track.target != slot_id || time < track.curve.initial.time {
+                if track.target != slot_id {
                     continue;
                 }
                 let index = match track.channel {
@@ -212,12 +244,11 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotAlpha => 3,
                     _ => continue,
                 };
-                color[index] = zipzi_animation::skeletal::sample_scalar_curve(
-                    &track.curve,
-                    time,
-                    track.curve.initial.value,
-                )
-                .clamp(0., 1.);
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                    .sample(time, clip.restricted_beziers)
+                {
+                    color[index] = value.clamp(0., 1.);
+                }
             }
         }
         Some(color)
@@ -232,7 +263,7 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.scalars {
-                if track.target != slot_id || time < track.curve.initial.time {
+                if track.target != slot_id {
                     continue;
                 }
                 let index = match track.channel {
@@ -241,18 +272,31 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotDarkBlue => 2,
                     _ => continue,
                 };
-                dark[index] = zipzi_animation::skeletal::sample_scalar_curve(
-                    &track.curve,
-                    time,
-                    track.curve.initial.value,
-                )
-                .clamp(0., 1.);
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                    .sample(time, clip.restricted_beziers)
+                {
+                    dark[index] = value.clamp(0., 1.);
+                }
             }
         }
         Some(dark)
     }
 
     pub fn motion_slot_placeholder(&self, slot_id: &str) -> Option<Option<String>> {
+        if let Some((geometry, _)) = self
+            .primary_viewport_id()
+            .and_then(|id| self.viewport_presentation(id))
+            .and_then(|frame| frame.animation_geometry.as_ref())
+            && let Some(i) = geometry
+                .model
+                .rig()?
+                .slots
+                .iter()
+                .position(|slot| slot.id == slot_id)
+            && let Some(value) = geometry.slot_placeholders.get(i)
+        {
+            return Some(value.clone());
+        }
         let model = self.document()?.skeletal_document();
         let slot = model.slot(slot_id)?;
         let Some((clip, time)) = self.active_slot_motion_sample(&model) else {
@@ -260,7 +304,12 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.attachments {
-                if track.slot == slot_id {
+                if track.slot == slot_id
+                    && self
+                        .animation()?
+                        .clip_filter()
+                        .is_none_or(|filter| filter.includes_track(&track.id))
+                {
                     if let Some(key) = track.key_at(time) {
                         return Some(key.placeholder_id.clone());
                     }
@@ -273,7 +322,7 @@ impl Editor {
     fn active_slot_motion_sample<'a>(
         &'a self,
         model: &'a zipzi_core::state::DocumentState,
-    ) -> Option<(&'a zipzi_core::document::MotionClip, f32)> {
+    ) -> Option<(&'a zipzi_core::document::MotionClipView, f32)> {
         let a = self.animation()?;
         let clip_id = a.motion.as_ref()?.clip_id.as_str();
         let clip = self
@@ -417,6 +466,9 @@ impl Editor {
         let channel = projection
             .channel(id)
             .ok_or_else(|| anyhow!("Missing channel"))?;
+        if let Some(path) = projection.call_field_source(id) {
+            anyhow::bail!("Driven by {path}. Edit the source or change the call in the Timeline.");
+        }
         ensure!(
             channel.editable
                 && !self
@@ -441,16 +493,11 @@ impl Editor {
             self.field_track(channel)?
         };
         let playhead = f64::from(self.animation().unwrap().edit_time);
-        let snap = self.timeline_view().unwrap().snap;
-        let time = f64::from(timeline_time(playhead, projection.fps, snap)?);
+        let time = f64::from(timeline_time(playhead, projection.fps, false)?);
         let mut selected_key = None;
         if let Some(track) = &track_id {
             let track = &projection.tracks[track];
-            let keys = if matches!(edit, MotionFieldEdit::ToggleKey) {
-                keys_at_playhead(track, playhead, time)
-            } else {
-                track.visible_keys(time, time)
-            };
+            let keys = track.visible_keys(time, time);
             if keys.len() > 1 {
                 let mut selected = keys
                     .iter()
@@ -484,7 +531,7 @@ impl Editor {
             (0. ..=projection.duration).contains(&time),
             "Move the playhead within the motion to edit"
         );
-        if let TimelineChannelId::MeshDeform(mesh) = id {
+        if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = id {
             ensure!(
                 !matches!(edit, MotionFieldEdit::Write(_)),
                 "Choose a mesh coordinate to edit"

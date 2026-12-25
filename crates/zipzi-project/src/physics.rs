@@ -202,6 +202,9 @@ pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, Physi
 pub(crate) fn export_physics_with_omissions(
     document: &DocumentState,
 ) -> Result<(Option<String>, Vec<String>), PhysicsProjectError> {
+    document
+        .check_physics_export()
+        .map_err(|s| error(s.code, "$.PhysicsSettings", s.message))?;
     let mut unassigned = Vec::new();
     let Some(asset) = document.physics() else {
         return Ok((None, unassigned));
@@ -265,6 +268,9 @@ pub(crate) fn export_physics_with_omissions(
 pub fn export_available_physics3(
     document: &DocumentState,
 ) -> Result<Option<String>, PhysicsProjectError> {
+    document
+        .check_physics_export()
+        .map_err(|s| error(s.code, "$.PhysicsSettings", s.message))?;
     let Some(asset) = document.physics() else {
         return Ok(None);
     };

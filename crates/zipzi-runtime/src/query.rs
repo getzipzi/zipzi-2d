@@ -1,4 +1,5 @@
 //! Bounded source-preserving reads of stable object identities.
+mod functions;
 mod motion;
 use crate::types::error;
 use motion::QueryRecord;
@@ -60,7 +61,6 @@ record!(
     BlendShapeBinding,
     Glue,
     Offscreen,
-    MotionClip,
     BindingAxis,
     BindingSample,
     ConstraintSample,
@@ -72,7 +72,6 @@ record!(
     ExpressionEntry,
     MotionGroup,
     MotionRegistration,
-    MotionTrack,
     MotionKey,
     MotionEvent,
     PackageAttachment,
@@ -88,6 +87,22 @@ record!(
     Slot,
     RigConstraint
 );
+impl Record for zipzi_core::state::TrackUse {
+    fn id(&self) -> &str {
+        &self.application.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(&self.data().expect("direct motion track"), remaining)
+    }
+}
+impl Record for zipzi_core::state::MotionSource {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(&self.authoring_clip(), remaining)
+    }
+}
 impl Record for ExpressionAsset {
     fn id(&self) -> &str {
         &self.id
@@ -141,6 +156,8 @@ impl Record for SlotMember {
 #[derive(Serialize)]
 struct MeshSummary<'a> {
     id: &'a str,
+    sequence_frame_count: usize,
+    timeline_source: Option<&'a str>,
     name: &'a str,
     part_id: &'a str,
     texture_asset_id: &'a zipzi_contract::scene_reference::SceneReference,
@@ -149,8 +166,8 @@ struct MeshSummary<'a> {
     base_bounds: Option<[f32; 4]>,
 }
 
-impl<'a> From<&'a Mesh> for MeshSummary<'a> {
-    fn from(mesh: &'a Mesh) -> Self {
+impl<'a> MeshSummary<'a> {
+    fn new(mesh: &'a Mesh, timeline_source: Option<&'a str>) -> Self {
         let base_bounds = mesh.base_positions.split_first().map(|(first, rest)| {
             rest.iter()
                 .fold([first.x, first.y, first.x, first.y], |bounds, p| {
@@ -164,6 +181,8 @@ impl<'a> From<&'a Mesh> for MeshSummary<'a> {
         });
         Self {
             id: &mesh.id,
+            sequence_frame_count: mesh.sequence.as_ref().map_or(0, |s| s.frames.len()),
+            timeline_source,
             name: &mesh.name,
             part_id: &mesh.part_id,
             texture_asset_id: &mesh.texture_asset_id,
@@ -230,7 +249,7 @@ fn records(
         ObjectKind::Glue => ordered!(glue_order, glue),
         ObjectKind::Offscreen => ordered!(offscreen_order, offscreen),
         ObjectKind::Expression => ordered!(expression_order, expression),
-        ObjectKind::Motion => ordered!(motion_order, motion),
+        ObjectKind::Motion => ordered!(motion_order, motion_source),
         ObjectKind::BindingAxis => iter!(s
             .binding_order()
             .iter()
@@ -334,16 +353,11 @@ fn records(
             .iter()
             .flat_map(|v| v.entries.iter())
             .chain(s.motion_roots().iter())),
-        ObjectKind::MotionTrack => Box::new(
-            motion::clips(s)
-                .flat_map(|clip| {
-                    clip.all_tracks().map(|track| match track {
-                        MotionTrackView::Curve(curve) => QueryRecord::Stored(curve),
-                        _ => QueryRecord::Track(&clip.id, track),
-                    })
-                })
-                .skip(offset),
-        ),
+        ObjectKind::MotionTrack => iter!(s
+            .motion_order()
+            .iter()
+            .filter_map(|id| s.motion_source(id))
+            .flat_map(|source| source.tracks.iter())),
         ObjectKind::MotionKey => Box::new(
             motion::clips(s)
                 .flat_map(|clip| clip.all_tracks())
@@ -413,7 +427,15 @@ fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<Qu
         ObjectKind::Glue => s.glue(id).map(|r| r as &dyn Record),
         ObjectKind::Offscreen => s.offscreen(id).map(|r| r as &dyn Record),
         ObjectKind::Expression => s.expression(id).map(|r| r as &dyn Record),
-        ObjectKind::Motion => s.motion(id).map(|r| r as &dyn Record),
+        ObjectKind::MotionKey => {
+            let (track, index) = s.motion_key_position(id)?;
+            return Some(QueryRecord::Key(track, index, track.keys().nth(index)?));
+        }
+        ObjectKind::MotionTrack => s
+            .motion_track(id)
+            .and_then(|(clip, _)| s.motion_source(&clip.id)?.tracks.get(id))
+            .map(|t| t as &dyn Record),
+        ObjectKind::Motion => s.motion_source(id).map(|r| r as &dyn Record),
         ObjectKind::ControlShape => s
             .slot_member(id)
             .map(|(_, member)| member)
@@ -457,18 +479,26 @@ pub(crate) fn read(
     let s = snapshot.snapshot.document();
     let mut remaining = max_bytes;
     let value = match query {
-        Query::MeshSummaries { offset, limit } => record_page(
-            s.mesh_order()
-                .get(offset..)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|id| s.mesh(id))
-                .map(MeshSummary::from),
-            ObjectKind::Mesh,
-            offset,
-            limit,
-            &mut remaining,
-        )?,
+        Query::MeshSummaries { offset, limit } => {
+            let links = s
+                .rig()
+                .into_iter()
+                .flat_map(|rig| rig.members())
+                .filter_map(|m| Some((m.target_id(), m.timeline_source()?)))
+                .collect::<std::collections::HashMap<_, _>>();
+            record_page(
+                s.mesh_order()
+                    .get(offset..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|id| s.mesh(id))
+                    .map(|mesh| MeshSummary::new(mesh, links.get(mesh.id.as_str()).copied())),
+                ObjectKind::Mesh,
+                offset,
+                limit,
+                &mut remaining,
+            )?
+        }
         Query::CollectionCapabilities { target } => {
             bounded(&s.collection_capabilities(&target)?, &mut remaining)?
         }
@@ -482,12 +512,110 @@ pub(crate) fn read(
             },
             &mut remaining,
         )?,
+        Query::FunctionCatalog { offset, limit } => {
+            functions::catalog(s, offset, limit, &mut remaining)?
+        }
+        Query::FunctionDefinition { definition } => {
+            functions::definition(s, &definition, &mut remaining)?
+        }
+        Query::FunctionInstances {
+            definition,
+            offset,
+            limit,
+        } => functions::instances(s, &definition, offset, limit, &mut remaining)?,
+        Query::FunctionInstance { instance } => functions::instance(s, &instance, &mut remaining)?,
+        Query::FunctionLocations {
+            definition,
+            offset,
+            limit,
+        } => functions::locations(s, &definition, offset, limit, &mut remaining)?,
+        Query::FunctionCall {
+            address,
+            offset,
+            limit,
+        } => functions::call(s, &address, offset, limit, &mut remaining)?,
+        Query::FunctionConnections {
+            address,
+            offset,
+            limit,
+        } => bounded(
+            &s.function_connections(&address, offset, limit)?,
+            &mut remaining,
+        )?,
+        Query::FunctionSourcePlan { address, source } => {
+            bounded(&s.plan_function_source(&address, source)?, &mut remaining)?
+        }
+        Query::FunctionSamples {
+            definition,
+            inputs,
+            outputs,
+        } => {
+            let program = s.function_snapshot()?;
+            let args = inputs.into_iter().collect();
+            let samples = if outputs.is_empty() {
+                program.sample(&definition, &args)?
+            } else {
+                program.sample_outputs(
+                    &definition,
+                    &args,
+                    &outputs.iter().map(String::as_str).collect::<Vec<_>>(),
+                )?
+            };
+            bounded(&samples, &mut remaining)?
+        }
+        Query::FunctionTableReaders { binding, output } => bounded(
+            &s.mesh_table_readers(&binding, output.as_deref())?,
+            &mut remaining,
+        )?,
+        Query::FunctionProperties {
+            parameter,
+            motion,
+            offset,
+            limit,
+        } => {
+            use zipzi_core::state::PropertyHost;
+            let host = match (parameter.as_deref(), motion.as_deref()) {
+                (Some(p), None) => PropertyHost::Parameter(p),
+                (None, Some(m)) => PropertyHost::Motion(m),
+                _ => {
+                    return Err(error(
+                        "INVALID_PROPERTY_ADDRESS",
+                        "Expected one parameter or motion",
+                    ))
+                }
+            };
+            functions::page(
+                s.properties(host)?.into_iter(),
+                offset,
+                limit,
+                &mut remaining,
+            )?
+        }
+        Query::FunctionSources { object, channel } => {
+            bounded(&s.function_sources_for(&object, channel)?, &mut remaining)?
+        }
+        Query::FunctionControls { inputs, outputs } => {
+            let program = s.function_snapshot()?;
+            let mut parameters = inputs.into_iter().collect();
+            let frame = program.apply_controls(&mut parameters)?;
+            let mut entry = parameters.clone();
+            for contribution in frame.contributions.iter().rev() {
+                entry.insert(contribution.parameter.clone(), contribution.before);
+            }
+            let samples = program.control_outputs(&parameters, &outputs, &frame)?;
+            json!({
+                "parameters": bounded(&parameters, &mut remaining)?,
+                "entry": bounded(&entry, &mut remaining)?,
+                "contributions": bounded(&frame.contributions, &mut remaining)?,
+                "outputs": bounded(&samples, &mut remaining)?,
+            })
+        }
         Query::MotionSummaries {
             clip,
             offset,
             limit,
         } => {
-            let clips: Box<dyn Iterator<Item = &MotionClip>> = match clip {
+            let clips: Box<dyn Iterator<Item = &MotionClipView>> = match clip {
                 Some(id) => Box::new(std::iter::once(motion::clip(s, &id)?)),
                 None => Box::new(motion::clips(s)),
             };
@@ -511,6 +639,17 @@ pub(crate) fn read(
             limit,
             &mut remaining,
         )?,
+        Query::MotionTrackData {
+            clip,
+            tracks,
+            offset,
+            limit,
+        } => {
+            let source = s
+                .motion_source(&clip)
+                .ok_or_else(|| error("MISSING_MOTION", &clip))?;
+            motion::track_data(&source.tracks, &tracks, offset, limit, &mut remaining)?
+        }
         Query::MotionKeys {
             clip,
             track,
@@ -527,9 +666,11 @@ pub(crate) fn read(
                     "Expected an ordered finite clip-local range",
                 ));
             }
-            let track = motion::clip(s, &clip)?
-                .all_tracks()
-                .find(|t| t.id() == track)
+            motion::clip(s, &clip)?;
+            let track = s
+                .motion_track(&track)
+                .filter(|(owner, _)| owner.id == clip)
+                .map(|(_, t)| t)
                 .ok_or_else(|| error("MISSING_MOTION_TRACK", &track))?;
             record_page(
                 motion::keys(track, start, end).skip(offset),

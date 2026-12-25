@@ -1,6 +1,7 @@
 //! Business ownership and typed uses share the same frozen scene relation index.
 use super::*;
-use std::collections::HashSet;
+use crate::model_validation::meshes::texture_ids;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Default)]
 struct CurveScope<'a> {
@@ -8,6 +9,8 @@ struct CurveScope<'a> {
     expressions: HashSet<&'a str>,
     parameters: HashSet<&'a str>,
     parts: HashSet<&'a str>,
+    meshes: HashSet<&'a str>,
+    scene: HashSet<&'a str>,
     tracks: HashSet<(Option<&'a str>, &'a str)>,
     keys: HashSet<(Option<&'a str>, &'a str)>,
 }
@@ -74,7 +77,9 @@ impl IndexBuilder {
         }
         for id in d.mesh_order() {
             self.checkpoint(control)?;
-            if let Some(asset) = d.get_mesh(id).unwrap().texture_asset_id.resolved_id() {
+            let mesh = d.get_mesh(id).unwrap();
+            // A texture can supply the base and multiple frames of the same mesh.
+            for asset in texture_ids(mesh).collect::<BTreeSet<_>>() {
                 self.edge(
                     object(DeletionKind::Mesh, id),
                     DeletionField::Texture,
@@ -316,6 +321,12 @@ impl IndexBuilder {
                 (DeletionKind::Parameter, _) => {
                     scope.parameters.insert(id);
                 }
+                (DeletionKind::Mesh, _) => {
+                    scope.meshes.insert(id);
+                }
+                (DeletionKind::Deformer | DeletionKind::Glue, _) => {
+                    scope.scene.insert(id);
+                }
                 (DeletionKind::Part, _) => {
                     scope.parts.insert(id);
                 }
@@ -331,7 +342,9 @@ impl IndexBuilder {
         if scope.motions.is_empty()
             && scope.expressions.is_empty()
             && scope.parameters.is_empty()
+            && scope.meshes.is_empty()
             && scope.parts.is_empty()
+            && scope.scene.is_empty()
             && scope.tracks.is_empty()
             && scope.keys.is_empty()
         {
@@ -340,6 +353,17 @@ impl IndexBuilder {
         for id in model.motion_order() {
             self.checkpoint(control)?;
             let clip = model.get_motion(id).unwrap();
+            if let Some(s) = &clip.skeletal {
+                for (target, t) in &s.channels.warps {
+                    if scope.scene.contains(target.as_str()) {
+                        self.edge(
+                            object(DeletionKind::MotionTrack, &t.id),
+                            DeletionField::MotionDeformer,
+                            object(DeletionKind::Deformer, target),
+                        );
+                    }
+                }
+            }
             if let Some(skeletal) = clip
                 .skeletal
                 .as_ref()
@@ -399,11 +423,22 @@ impl IndexBuilder {
         for track in tracks {
             self.checkpoint(control)?;
             let target = match &track.target {
-                MotionTrackTarget::Parameter { parameter_id } => {
-                    scope.parameters.contains(parameter_id.as_str())
-                }
-                MotionTrackTarget::PartOpacity { part_id } => {
-                    scope.parts.contains(part_id.as_str())
+                MotionTrackTarget::Property {
+                    key:
+                        crate::function::PropertyKey::Parameter {
+                            parameter: parameter_id,
+                        },
+                } => scope.parameters.contains(parameter_id.as_str()),
+                MotionTrackTarget::Property {
+                    key: crate::function::PropertyKey::MeshAppearance { mesh: mesh_id, .. },
+                } => scope.meshes.contains(mesh_id.as_str()),
+                MotionTrackTarget::Property {
+                    key:
+                        crate::function::PropertyKey::PartOrder { part: part_id }
+                        | crate::function::PropertyKey::PartOpacity { part: part_id },
+                } => scope.parts.contains(part_id.as_str()),
+                MotionTrackTarget::Property { key } => {
+                    key.object().is_some_and(|id| scope.scene.contains(id))
                 }
                 _ => false,
             };

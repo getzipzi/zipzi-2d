@@ -37,20 +37,20 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ConversionOutcome, Status> {
-        let mut report = None;
         self.write(|this| {
+            if let BindingGridEdit::Edit { owner, .. } = &edit {
+                control.check()?;
+                this.normalize_grid_source(owner)?;
+                this.publish_mesh_binding(owner)?;
+            }
             let changes = this
                 .content
                 .model()
                 .plan_binding_grid_with_control(edit, limits, control)?;
-            report = Some(ConversionOutcome {
-                report: changes.report().clone(),
-                work: changes.cost(),
-            });
-            this.install_grid_changes(changes)?;
-            control.check()
-        })?;
-        Ok(report.unwrap())
+            let outcome = this.install_grid_changes(changes)?;
+            control.check()?;
+            Ok(outcome)
+        })
     }
     pub fn edit_blend_shape(
         &mut self,
@@ -58,20 +58,15 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ConversionOutcome, Status> {
-        let mut report = None;
         self.write(|this| {
             let changes = this
                 .content
                 .model()
                 .plan_blend_authoring_with_control(edit, limits, control)?;
-            report = Some(ConversionOutcome {
-                report: changes.report().clone(),
-                work: changes.cost(),
-            });
-            this.install_blend_changes(changes)?;
-            control.check()
-        })?;
-        Ok(report.unwrap())
+            let outcome = this.install_blend_changes(changes)?;
+            control.check()?;
+            Ok(outcome)
+        })
     }
     pub fn edit_parameter_range(
         &mut self,
@@ -79,16 +74,11 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ConversionOutcome, Status> {
-        let mut report = None;
         self.write(|this| {
             let plan = this
                 .content
                 .model()
                 .plan_parameter_range_with_control(edit, limits, control)?;
-            report = Some(ConversionOutcome {
-                report: plan.report.clone(),
-                work: plan.cost(),
-            });
             let (minimum, maximum) = (plan.parameter.minimum, plan.parameter.maximum);
             let map = |v: &mut f32| {
                 *v = map_value(*v, plan.old_min, plan.old_max, minimum, maximum);
@@ -98,14 +88,7 @@ impl DocumentBuilder {
                 match a.owner {
                     GridOwner::Mesh => {
                         let mut b = this.binding(&a.id).unwrap().clone();
-                        let dimension = b.axes[..a.axis]
-                            .iter()
-                            .filter(|a| !a.parameter_id.is_empty())
-                            .count();
                         b.axes[a.axis].set_values(a.keys);
-                        for f in &mut b.keyforms {
-                            map(&mut f.keys[dimension]);
-                        }
                         this.replace_binding(b)?;
                     }
                     GridOwner::Scene => {
@@ -162,9 +145,12 @@ impl DocumentBuilder {
                 }
                 this.replace_blend_constraint(c)?;
             }
-            control.check()
-        })?;
-        Ok(report.unwrap())
+            control.check()?;
+            Ok(ConversionOutcome {
+                report: plan.report,
+                work: plan.cost,
+            })
+        })
     }
 }
 
@@ -172,7 +158,7 @@ impl DocumentBuilder {
     pub(super) fn install_grid_changes(
         &mut self,
         changes: crate::model_validation::conversion::ordinary::GridChanges,
-    ) -> Result<(), Status> {
+    ) -> Result<ConversionOutcome, Status> {
         let mut before = self.binding_metadata_ids();
         match changes.fragment {
             GridFragment::Delete { id, scene } => {
@@ -184,15 +170,25 @@ impl DocumentBuilder {
                 }
             }
             GridFragment::Mesh {
-                binding,
+                source,
                 base,
                 create,
             } => {
+                let id = source.application.id.clone();
                 if create {
-                    self.create_binding(binding)?;
-                } else {
-                    self.replace_binding(binding)?;
+                    self.check_new_id(&id)?;
                 }
+                self.touched
+                    .entry(RecordDomain::Binding)
+                    .or_default()
+                    .insert(id.clone());
+                self.content.bindings.insert(
+                    id,
+                    FunctionRecord::Published {
+                        source: Arc::new(source),
+                        view: Default::default(),
+                    },
+                );
                 if let Some(base) = base {
                     self.replace_mesh(base)?;
                 }
@@ -226,56 +222,31 @@ impl DocumentBuilder {
             GridFragment::Glue(g) => self.replace_glue(g)?,
         }
         self.clean_conversion_metadata(before);
-        Ok(())
+        Ok(ConversionOutcome {
+            report: changes.report,
+            work: changes.cost,
+        })
     }
     pub(super) fn install_blend_changes(
         &mut self,
         changes: crate::model_validation::conversion::blend::BlendChanges,
-    ) -> Result<(), Status> {
+    ) -> Result<ConversionOutcome, Status> {
         let before = self.binding_metadata_ids();
         let w = changes.writes;
-        macro_rules! put {
-            ($values:expr, $get:ident, $create:ident, $replace:ident) => {
-                for v in $values {
-                    if self.$get(&v.id).is_some() {
-                        self.$replace(v)?;
-                    } else {
-                        self.$create(v)?;
-                    }
-                }
-            };
-        }
-        put!(
-            w.tables,
-            blend_key_table,
-            create_blend_key_table,
-            replace_blend_key_table
-        );
-        put!(
-            w.constraints,
-            blend_constraint,
-            create_blend_constraint,
-            replace_blend_constraint
-        );
-        put!(
-            w.bindings,
-            blend_binding,
-            create_blend_binding,
-            replace_blend_binding
-        );
-        put!(w.meshes, mesh, create_mesh, replace_mesh);
-        put!(w.mesh_bindings, binding, create_binding, replace_binding);
-        put!(w.transforms, transform, create_transform, replace_transform);
-        put!(
-            w.scene_bindings,
-            scene_binding,
-            create_scene_binding,
-            replace_scene_binding
-        );
-        put!(w.parts, part, create_part, replace_part);
-        put!(w.glues, glue, create_glue, replace_glue);
-        put!(w.offscreens, offscreen, create_offscreen, replace_offscreen);
+        self.put_blend_key_tables(w.tables)?;
+        self.put_blend_constraints(w.constraints)?;
+        self.put_blend_bindings(w.bindings)?;
+        self.put_meshes(w.meshes)?;
+        self.put_bindings(w.mesh_bindings)?;
+        self.put_transforms(w.transforms)?;
+        self.put_scene_bindings(w.scene_bindings)?;
+        self.put_parts(w.parts)?;
+        self.put_glues(w.glues)?;
+        self.put_offscreens(w.offscreens)?;
         self.clean_conversion_metadata(before);
-        Ok(())
+        Ok(ConversionOutcome {
+            report: changes.report,
+            work: changes.cost,
+        })
     }
 }

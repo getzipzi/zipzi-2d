@@ -9,7 +9,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use zipzi_editor_core::{Document, Editor, ViewportId, ViewportKind};
+use zipzi_editor_core::{Document, Editor, ViewportId};
 
 type FinishBatch = Box<dyn FnOnce() -> anyhow::Result<()>>;
 mod background;
@@ -70,17 +70,17 @@ pub(super) fn run() -> anyhow::Result<()> {
     let (document, _) = Document::import_model3(model)?;
     let mut h = Harness::new()?;
     update(&mut h, |view, window, cx| {
-        view.replace_editor(Editor::from_document(document), cx);
+        let mut editor = Editor::from_document(document);
+        editor
+            .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+            .unwrap();
+        editor.enter_setup(editor.active_id().unwrap()).unwrap();
+        view.replace_editor(editor, cx);
         view.refresh_document(window, cx);
     })?;
     let ids = h.cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            view.install_viewport_scene(
-                &[ViewportKind::Modeling, ViewportKind::Modeling],
-                window,
-                cx,
-            )
-        })
+        h.view
+            .update(cx, |view, cx| view.install_viewport_scene(2, window, cx))
     })?;
     ready(&mut h, &ids, None)?;
     let (imported, _) = crate::test_fixture::import_model3_fixture(model)?;

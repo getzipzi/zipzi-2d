@@ -160,21 +160,27 @@ class ManualVertexTarget(Value):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Mesh(Value):
     """Authored drawable mesh with stable vertex identities, geometry and resource references.
+    Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+    whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+    `triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+    or rewriting vertex geometry and skinning weights.
 
     Fields:
     id: Stable document object ID used by references; it is distinct from the exported runtime_id.
     name: Human-readable display name; use the stable ID for identity because names can change.
     texture_asset_id: Image-asset reference; resolved values name the asset object ID and unresolved values
     preserve an external texture identifier.
+    sequence: Image frames and optional per-frame geometry in mesh vertex order.
     vertex_ids: Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     base_positions: Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids.
-    uvs: Texture UV pairs ordered by vertex_ids; keep one UV for each position.
+    uvs: Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention
+    (`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position.
     texture_repeat: Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy.
     triangles: Triangle triples of stable vertex IDs; preserve winding and do not substitute position-
     array offsets.
     meshing: Optional single-region modeling topology in UV space; independent of posed positions.
     skinning: Bone-local bindings for this geometry, independent of slot and skin selection.
-    A bound mesh has no geometry parent. Each influence references a bone in its Part.
+    A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part.
     runtime_id: External format/runtime identifier retained for import/export; not the document object ID.
     part_id: Organizational Part owner ID; independent of the deformation parent. An empty string
     represents the root/unassigned container.
@@ -193,6 +199,7 @@ class Mesh(Value):
     id: str
     name: str
     texture_asset_id: scene.SceneReference
+    sequence: rig.AttachmentSequence | None = None
     vertex_ids: tuple[int, ...]
     base_positions: tuple[common.Vec2, ...]
     uvs: tuple[common.Vec2, ...]
@@ -212,8 +219,19 @@ class Mesh(Value):
     masks: tuple[str, ...]
     raw_blend_mode: int | None = None
 
+class MeshAppearanceChannel(StrEnum):
+    """An independently keyed local appearance component, in offset array order.
+    """
+    OPACITY = 'opacity'
+    MULTIPLY_RED = 'multiply_red'
+    MULTIPLY_GREEN = 'multiply_green'
+    MULTIPLY_BLUE = 'multiply_blue'
+    SCREEN_RED = 'screen_red'
+    SCREEN_GREEN = 'screen_green'
+    SCREEN_BLUE = 'screen_blue'
+
 class MeshBindTarget(Value):
-    """Geometry binding for existing meshes and bones in the same Part.
+    """Bind existing meshes to bones across Parts without changing their Part ownership.
     """
     _type = 'MeshBindTarget'
 
@@ -295,7 +313,8 @@ class MeshGeometry(Value):
     vertex_ids: Stable vertex IDs in the same order as positions and UVs; IDs need not be contiguous.
     positions: Absolute XY coordinates in the mesh authoring space (model space without a deformation
     parent, otherwise the parent's local/parameter space), ordered by vertex_ids.
-    uvs: Texture UV coordinates ordered by vertex_ids.
+    uvs: Texture UV coordinates ordered by vertex_ids in Zipzi's native Y-down UV convention:
+    `u = 0` is left, `u = 1` is right, `v = 0` is top, and `v = 1` is bottom.
     triangles: Triangle entries reference vertex_ids values, never offsets into positions.
     meshing: Optional canonical UV boundary and retained internal structure edges.
     """
@@ -317,6 +336,46 @@ class MeshMeshing(Value):
     _type = 'MeshMeshing'
     boundary: tuple[int, ...]
     constraints: tuple[bindings.MeshConstraint, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshPatch(Value):
+    """Partial replacement of a mesh's scalar and metadata properties without querying
+    or rewriting its vertex geometry, skinning weights or image sequence.
+    Omitted or None fields preserve their current values; supplied values are validated
+    as replacements.
+
+    Fields:
+    name: Human-readable display name; use the stable ID for identity because names can change.
+    None preserves the current value.
+    part_id: Organizational Part owner ID; an empty string moves the mesh to the root/unassigned
+    container. None preserves the current value.
+    draw_order: Drawing-order coordinate. None preserves the current value; use CommandPutMesh if
+    clearing draw_order back to None is required.
+    enabled: Whether this mesh participates in evaluation. None preserves the current value.
+    double_sided: Whether both triangle faces contribute to drawing. None preserves the current value.
+    inverted_mask: Whether to invert the combined clipping mask for this drawable. None preserves
+    the current value.
+    blend_mode: Replaces the compositing mode, clearing any imported extended blend code.
+    None preserves both the mode and the imported code.
+    appearance: Opacity and multiply/screen color factors. None preserves the current value.
+    texture_repeat: Material UV addressing: true repeats, false clamps to the edge. None preserves
+    the current value.
+    masks: Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value.
+    texture_asset_id: Image-asset ID used by this mesh; an empty string leaves the texture unassigned.
+    None preserves the current value.
+    """
+    _type = 'MeshPatch'
+    name: str | None = None
+    part_id: str | None = None
+    draw_order: float | None = None
+    enabled: bool | None = None
+    double_sided: bool | None = None
+    inverted_mask: bool | None = None
+    blend_mode: common.BlendMode | None = None
+    appearance: common.Appearance | None = None
+    texture_repeat: bool | None = None
+    masks: tuple[str, ...] | None = None
+    texture_asset_id: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshPoseDisplacement(Value):
@@ -356,9 +415,12 @@ class MeshSkinning(Value):
     """One ordered set of bone influences for each vertex of a mesh or control shape.
 
     Fields:
+    reference: Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
+    Required for a Mesh under a deformer. Absent for model space and control shapes.
     vertices: One binding per geometry vertex, matched by vertex ID.
     """
     _type = 'MeshSkinning'
+    reference: tuple[float, ...] | None = None
     vertices: tuple[MeshSkinVertex, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -425,16 +487,17 @@ class WeightedVertex(Value):
 
 from . import bindings as bindings
 from . import common as common
+from . import rig as rig
 from . import scene as scene
 
 __all__ = [
     'BoneInfluence', 'GlueBrushMode', 'GlueVertexPair', 'ManualMeshOperation',
     'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices',
     'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect',
-    'ManualVertexTarget', 'Mesh', 'MeshBindTarget', 'MeshBindTargetRigid',
-    'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec', 'MeshDeformSample',
-    'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
-    'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
-    'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
-    'WeightedVertex',
+    'ManualVertexTarget', 'Mesh', 'MeshAppearanceChannel', 'MeshBindTarget',
+    'MeshBindTargetRigid', 'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec',
+    'MeshDeformSample', 'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing',
+    'MeshPatch', 'MeshPoseDisplacement', 'MeshSkinInfluence', 'MeshSkinVertex',
+    'MeshSkinning', 'NewMeshVertex', 'VertexSeed', 'VertexSeedBase',
+    'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
 ]

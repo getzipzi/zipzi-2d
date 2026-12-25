@@ -6,7 +6,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use zipzi_editor_core::{ViewportId, ViewportKind, ViewportPoint, WorkspaceKind};
+use zipzi_editor_core::{LayoutTemplate, ViewportId, ViewportKind, ViewportPoint};
 
 fn settled(h: &mut Harness, ids: &[ViewportId]) -> anyhow::Result<RgbaImage> {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -99,7 +99,9 @@ pub(super) fn viewport_screenshots(directory: &Path) -> anyhow::Result<()> {
             h.cx.update_window(h.window, |_, window, cx| {
                 h.view.update(cx, |view, cx| {
                     view.replace_editor(zipzi_editor_core::Editor::from_document(document), cx);
-                    view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
+                    view.editor
+                        .set_workspace(LayoutTemplate::Animation)
+                        .unwrap();
                     let selection = view.editor.document().unwrap().motion_resources()[0]
                         .selection
                         .clone();
@@ -111,9 +113,8 @@ pub(super) fn viewport_screenshots(directory: &Path) -> anyhow::Result<()> {
             })?;
         }
         let ids = h.cx.update_window(h.window, |_, window, cx| {
-            h.view.update(cx, |view, cx| {
-                view.install_viewport_scene(&[kind, kind], window, cx)
-            })
+            h.view
+                .update(cx, |view, cx| view.install_viewport_scene(2, window, cx))
         })?;
         let before = settled(&mut h, &ids)?;
         let (bounds, second_request) = h.view.read_with(&h.cx, |view, cx| {
@@ -352,7 +353,7 @@ fn transparency_grid_screenshots(directory: &Path) -> anyhow::Result<()> {
         // The Animation viewport keeps its own default backdrop, and returning
         // to Modeling preserves this viewport's selected display option.
         h.cx.update_window(h.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
         })?;
         let animation = h.capture()?;
         let animation_canvas = h.canvas_image(&animation)?;
@@ -364,7 +365,7 @@ fn transparency_grid_screenshots(directory: &Path) -> anyhow::Result<()> {
             "Modeling background toggle changed the Animation viewport"
         );
         h.cx.update_window(h.window, |_, window, cx| {
-            window.click("workspace-modeling", cx);
+            crate::workspace::choose_layout(window, "layout-modeling", cx);
         })?;
         let restored = h.capture()?;
         anyhow::ensure!(

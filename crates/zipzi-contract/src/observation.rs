@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 pub const DIAGNOSTICS_VERSION: u32 = 1;
 
 /// Default host policy bound for observation base levels, distinct from GPU limits.
-pub const DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES: u64 = 256 << 20;
+pub const DEFAULT_OBSERVATION_TEXTURE_RGBA_BYTES: u64 = 512 << 20;
 
 /// Explicit base-level texture policy. Budgets count logical straight RGBA8
 /// bytes per referenced asset ID, independently of physical buffer sharing.

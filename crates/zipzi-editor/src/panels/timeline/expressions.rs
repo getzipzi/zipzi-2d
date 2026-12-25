@@ -1,8 +1,10 @@
 use super::*;
+mod activation;
+mod links;
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
 use crate::ui::object_reference;
 use crate::ui::slide_number_input::{
-    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
+    SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions, format_one_decimal,
 };
 use zipzi_core::document::ExpressionTarget;
 use zipzi_editor_core::property::animation_entry::VALUE;
@@ -11,13 +13,13 @@ use zipzi_editor_core::{
 };
 
 #[derive(Default)]
-pub(super) struct ExpressionTrackOverlay {
+pub(super) struct ExpressionTable {
     rows: Option<Rows>,
+    pub(super) activation: Option<activation::KeyEditor>,
     pub(super) inputs: HashMap<String, ValueInput>,
 }
 
 pub(super) struct Rows {
-    base: Arc<[TimelineRow]>,
     document: DocumentId,
     revision: u64,
     expression: String,
@@ -39,22 +41,19 @@ pub(super) struct ValueEdit {
     patch: PropertyPatch,
 }
 
-pub(super) fn at_expression_key(editor: &Editor) -> bool {
-    editor.motion_head_editable()
-        && editor
-            .animation()
-            .is_some_and(|animation| animation.edit_time == 0.)
+pub(super) fn can_edit_expression(editor: &Editor) -> bool {
+    editor.expression_target().is_some() && editor.animation().is_some_and(|a| !a.playing)
 }
 
-impl Timeline {
+impl FunctionEditor {
     #[cfg(test)]
     pub(crate) fn expression_input(&self, id: &str) -> Entity<InputState> {
-        self.expression_overlay.inputs[id].input.clone()
+        self.expression_table_state.inputs[id].input.clone()
     }
 
     #[cfg(test)]
     pub(crate) fn expression_number(&self, id: &str) -> Entity<SlideNumberInput> {
-        self.expression_overlay.inputs[id].number.clone()
+        self.expression_table_state.inputs[id].number.clone()
     }
 
     #[cfg(test)]
@@ -67,33 +66,51 @@ impl Timeline {
             .name
     }
 
-    pub(super) fn rows_with_expression(
+    pub(super) fn expression_table(
         &mut self,
-        base: Arc<[TimelineRow]>,
+        editor: &Editor,
+        id: &str,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let rows = self.expression_rows(&self.view.clone(), editor, id);
+        self.visible_rows = rows.clone();
+        if let Some(axis) = self.activation_axis(editor, id, cx) {
+            return axis;
+        }
+        self.expression_table_state.activation = None;
+        uniform_list(
+            "expression-table",
+            rows.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                range
+                    .map(|i| {
+                        let row = &rows[i];
+                        let TimelineRowId::Object(object) = &row.id else {
+                            unreachable!()
+                        };
+                        this.expression_row(row, object, window, cx)
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .size_full()
+        .into_any_element()
+    }
+
+    fn expression_rows(
+        &mut self,
         state: &TimelineViewState,
         editor: &Editor,
+        id: &str,
     ) -> Arc<[TimelineRow]> {
-        let source = || {
-            if state.mode != TimelineDisplayMode::Overview {
-                return None;
-            }
-            Some((
-                editor.active_id()?,
-                editor.document()?,
-                editor.animation()?.preview_expression()?,
-            ))
-        };
-        let Some((document, doc, id)) = source() else {
-            self.expression_overlay.rows = None;
-            self.expression_overlay.inputs.clear();
-            return base;
+        let (Some(document), Some(doc)) = (editor.active_id(), editor.document()) else {
+            return Arc::from([]);
         };
         let expression = ObjectRef::new(ObjectKind::Expression, id);
         let group = TimelineRowId::Object(expression);
         let collapsed = state.collapsed.contains(&group);
         let revision = doc.model_generation();
-        if let Some(cached) = &self.expression_overlay.rows
-            && Arc::ptr_eq(&cached.base, &base)
+        if let Some(cached) = &self.expression_table_state.rows
             && cached.document == document
             && cached.revision == revision
             && cached.expression == id
@@ -103,18 +120,18 @@ impl Timeline {
             return cached.rows.clone();
         }
         let Some(asset) = doc.expression_definition(id) else {
-            self.expression_overlay.rows = None;
-            return base;
+            self.expression_table_state.rows = None;
+            return Arc::from([]);
         };
         if self
-            .expression_overlay
+            .expression_table_state
             .rows
             .as_ref()
             .is_none_or(|previous| previous.document != document || previous.expression != id)
         {
-            self.expression_overlay.inputs.clear();
+            self.expression_table_state.inputs.clear();
         } else {
-            self.expression_overlay
+            self.expression_table_state
                 .inputs
                 .retain(|id, _| asset.entries.iter().any(|entry| &entry.id == id));
         }
@@ -146,9 +163,7 @@ impl Timeline {
             })
             .collect();
         let rows = if group_matches || !entries.is_empty() {
-            base.iter()
-                .cloned()
-                .chain(std::iter::once(expression_row(group, asset.name, 0)))
+            std::iter::once(expression_row(group, asset.name, 0))
                 .chain(
                     entries
                         .into_iter()
@@ -156,10 +171,9 @@ impl Timeline {
                 )
                 .collect()
         } else {
-            base.clone()
+            Arc::from([])
         };
-        self.expression_overlay.rows = Some(Rows {
-            base,
+        self.expression_table_state.rows = Some(Rows {
             document,
             revision,
             expression: id.to_owned(),
@@ -170,11 +184,10 @@ impl Timeline {
         rows
     }
 
-    pub(super) fn expression_row(
+    fn expression_row(
         &mut self,
         row: &TimelineRow,
         object: &ObjectRef,
-        top: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -184,9 +197,6 @@ impl Timeline {
                 object.id
             )))
             .test_support()
-            .absolute()
-            .top(px(top))
-            .left_0()
             .w_full()
             .h(px(self.row_height()))
             .flex()
@@ -205,7 +215,7 @@ impl Timeline {
         if group {
             let id = row.id.clone();
             let collapsed = editor
-                .timeline_view()
+                .function_view_state()
                 .is_some_and(|view| view.collapsed.contains(&id));
             element = element.child(
                 Button::new("timeline-collapse-expression")
@@ -233,9 +243,25 @@ impl Timeline {
         } else {
             row.name.clone()
         };
+        if editor
+            .active_inspection()
+            .and_then(|selection| selection.object())
+            .as_ref()
+            == Some(object)
+        {
+            element = element.bg(cx.theme().primary.opacity(0.1));
+        }
+        let inspect = object.clone();
         element = element.child(object_reference::prefix(object.kind)).child(
             div()
+                .id(SharedString::from(format!("expression-name-{}", object.id)))
+                .test_support()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.inspect_expression_key(inspect.clone(), w, cx)
+                }))
                 .flex_1()
+                .max_w(compact::rem(300.))
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
@@ -243,8 +269,9 @@ impl Timeline {
         );
         let object = object.clone();
         if group {
+            let name = row.name.clone();
             let can_add = allowed
-                && at_expression_key(editor)
+                && can_edit_expression(editor)
                 && editor
                     .document()
                     .is_some_and(|doc| doc.ensure_editable(std::slice::from_ref(&object)).is_ok());
@@ -253,11 +280,7 @@ impl Timeline {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Plus)
-                    .tooltip(if at_expression_key(editor) {
-                        t!("authoring.new_expression_entry")
-                    } else {
-                        t!("timeline.expression_key_at_start")
-                    })
+                    .tooltip(t!("authoring.new_expression_entry"))
                     .disabled(!can_add)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.finish_number(cx);
@@ -269,29 +292,46 @@ impl Timeline {
                         else {
                             return;
                         };
-                        window.defer(cx, move |window, cx| {
-                            let _ = owner.update(cx, |owner, cx| {
-                                let editor = &owner.editor;
-                                if editor.active_id() != Some(document)
-                                    || !at_expression_key(editor)
-                                    || !editor.animation().is_some_and(|a| {
-                                        a.preview_expression() == Some(object.id.as_str())
-                                    })
-                                {
-                                    return;
-                                }
-                                if let Some(context) = AuthoringContext::capture(editor) {
-                                    owner.run_animation_action(
-                                        context,
-                                        AnimationAction::Create(
-                                            ObjectKind::ExpressionEntry,
-                                            Some(object),
-                                        ),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            });
+                        let name = name.clone();
+                        window.open_alert_dialog(cx, move |dialog, _, _| {
+                            let (owner, object) = (owner.clone(), object.clone());
+                            dialog
+                                .confirm()
+                                .title(t!("authoring.new_expression_entry"))
+                                .child(
+                                    div()
+                                        .id("expression-add-dialog")
+                                        .test_support()
+                                        .child(name.clone()),
+                                )
+                                .on_ok(move |_, window, cx| {
+                                    let (owner, object) = (owner.clone(), object.clone());
+                                    window.defer(cx, move |window, cx| {
+                                        let _ = owner.update(cx, |owner, cx| {
+                                            let editor = &owner.editor;
+                                            if editor.active_id() != Some(document)
+                                                || !can_edit_expression(editor)
+                                                || editor.expression_target()
+                                                    != Some(object.id.as_str())
+                                            {
+                                                return;
+                                            }
+                                            if let Some(context) = AuthoringContext::capture(editor)
+                                            {
+                                                owner.run_animation_action(
+                                                    context,
+                                                    AnimationAction::Create(
+                                                        ObjectKind::ExpressionEntry,
+                                                        Some(object),
+                                                    ),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        });
+                                    });
+                                    true
+                                })
                         });
                     })),
             );
@@ -302,9 +342,119 @@ impl Timeline {
         }) {
             let doc = editor.document().unwrap();
             let disabled = !allowed
-                || !at_expression_key(editor)
+                || !can_edit_expression(editor)
                 || doc.ensure_editable(std::slice::from_ref(&object)).is_err();
             let revision = doc.model_generation();
+            let model = doc.skeletal_document();
+
+            let linked = model
+                .expression_calls(editor.expression_target().unwrap_or_default())
+                .any(|l| l.outputs.contains_key(&object.id));
+            element = element.children(links::button(
+                self.owner.clone(),
+                editor,
+                &model,
+                &object.id,
+                disabled,
+            ));
+            let animated = model
+                .expression_entry(&object.id)
+                .is_some_and(|(a, _)| model.expression_curve(&a.id, &object.id).is_some());
+            use zipzi_core::document::ExpressionBlend as Blend;
+            let current = model
+                .expression_entry(&object.id)
+                .and_then(|(_, e)| e.blend)
+                .unwrap_or(Blend::Add);
+            let blend_name = |mode| match mode {
+                Blend::Add => t!("workspace.blend_add").into_owned(),
+                Blend::Multiply => t!("workspace.blend_multiply").into_owned(),
+                Blend::Overwrite => t!("workspace.blend_overwrite").into_owned(),
+            };
+            let host = self.owner.clone();
+            let token = editor.inspection_context_token();
+            let entry = object.id.clone();
+            element = element.child(
+                Button::new(SharedString::from(format!("expression-blend-{entry}")))
+                    .ghost()
+                    .xsmall()
+                    .label(blend_name(current))
+                    .disabled(disabled)
+                    .dropdown_menu(move |m, _, _| {
+                        let mut menu = compact::menu(m);
+                        for mode in [Blend::Add, Blend::Multiply, Blend::Overwrite] {
+                            let host = host.clone();
+                            let key = entry.clone();
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, _| {
+                                    div()
+                                        .id(SharedString::from(format!("entry-blend-{mode:?}")))
+                                        .test_support()
+                                        .child(blend_name(mode))
+                                })
+                                .checked(mode == current)
+                                .on_click(move |_, w, cx| {
+                                    if mode == current {
+                                        return;
+                                    }
+                                    let _ = host.update(cx, |o, cx| {
+                                        let Some(id) = o.editor.active_id() else {
+                                            return;
+                                        };
+                                        if !o.prepare_property_inputs(id, w, cx)
+                                            || token.is_none()
+                                            || token != o.editor.inspection_context_token()
+                                            || !can_edit_expression(&o.editor)
+                                        {
+                                            return;
+                                        }
+                                        let result = (|| -> anyhow::Result<()> {
+                                            let Some(doc) = o
+                                                .editor
+                                                .document()
+                                                .filter(|d| d.model_generation() == revision)
+                                            else {
+                                                return Ok(());
+                                            };
+                                            let address = doc.expression_entry_address(&key)?;
+                                            if address.owner.as_deref()
+                                                != o.editor.expression_target()
+                                            {
+                                                return Ok(());
+                                            }
+                                            let mut fields = address.value.clone();
+                                            fields.blend = Some(mode);
+                                            let plan =
+                                                doc.plan_expression_entry_patch(&address, fields)?;
+                                            o.editor.execute_expression_authoring(id, &plan)?;
+                                            Ok(())
+                                        })();
+                                        o.complete_edit(result, cx);
+                                    });
+                                }),
+                            );
+                        }
+                        menu
+                    }),
+            );
+            if linked {
+                return element.into_any_element();
+            }
+            let entry = object.id.clone();
+            let label = t!("timeline.contribution_curve").into_owned();
+            element = element.child(
+                Button::new(SharedString::from(format!("expression-curve-{entry}")))
+                    .xsmall()
+                    .ghost()
+                    .label(if animated { "ƒ(t)" } else { "ƒ" })
+                    .tooltip(label.clone())
+                    .accessibility_label(label)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.finish_number(cx);
+                        this.activation_key(&entry, None, w, cx);
+                    })),
+            );
+
             element = element
                 .child(self.expression_value_input(object, value, revision, disabled, window, cx));
         }
@@ -331,21 +481,21 @@ impl Timeline {
             disabled,
         };
         let control = self
-            .expression_overlay
+            .expression_table_state
             .inputs
             .entry(object.id.clone())
             .or_insert_with(|| {
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(text.clone()));
                 let number = cx.new(|cx| {
                     SlideNumberInput::new(input.clone(), label.clone(), options, window, cx)
-                        .readout_format(axis::number)
+                        .readout_format(format_one_decimal)
                 });
                 let entry = object.clone();
                 let events =
                     cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
                         if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur)
                             && this
-                                .expression_overlay
+                                .expression_table_state
                                 .inputs
                                 .get(&entry.id)
                                 .is_some_and(|control| &control.input == input)
@@ -359,7 +509,7 @@ impl Timeline {
                     window,
                     move |this, number, event: &SlideNumberGesture, window, cx| {
                         if !this
-                            .expression_overlay
+                            .expression_table_state
                             .inputs
                             .get(&entry.id)
                             .is_some_and(|control| &control.number == number)
@@ -385,7 +535,7 @@ impl Timeline {
                     window,
                     move |this, number, event: &SlideNumberChange, window, cx| {
                         if this
-                            .expression_overlay
+                            .expression_table_state
                             .inputs
                             .get(&entry.id)
                             .is_some_and(|control| &control.number == number)
@@ -434,41 +584,39 @@ impl Timeline {
             return;
         }
         self.finish_number(cx);
-        let revision = self.expression_overlay.inputs[&entry.id].revision;
-        let result =
-            self.owner
-                .update(cx, |owner, _| -> anyhow::Result<Option<ValueEdit>> {
-                    let editor = &mut owner.editor;
-                    let Some(doc) = editor.document().filter(|doc| {
-                        at_expression_key(editor) && doc.model_generation() == revision
-                    }) else {
-                        return Ok(None);
-                    };
-                    let model = doc.skeletal_document();
-                    let Some((expression, _)) = model.expression_entry(&entry.id) else {
-                        return Ok(None);
-                    };
-                    if editor.animation().and_then(|a| a.preview_expression())
-                        != Some(expression.id.as_str())
-                    {
-                        return Ok(None);
-                    }
-                    let expected = doc.property_values(entry)?;
-                    let patch = PropertyPatch {
-                        scope: doc.property_scope(entry),
-                        changes: [(VALUE.key, expected[&VALUE.key].clone())].into(),
-                        expected,
-                    };
-                    let context = editor
-                        .editing_context_token()
-                        .ok_or_else(|| anyhow::anyhow!("Expression context changed"))?;
-                    let token = editor.begin_property_edit(context, entry.clone(), &patch)?;
-                    Ok(Some(ValueEdit {
-                        token,
-                        expression: expression.id.clone(),
-                        patch,
-                    }))
-                });
+        let revision = self.expression_table_state.inputs[&entry.id].revision;
+        let result = self
+            .owner
+            .update(cx, |owner, _| -> anyhow::Result<Option<ValueEdit>> {
+                let editor = &mut owner.editor;
+                let Some(doc) = editor.document().filter(|doc| {
+                    can_edit_expression(editor) && doc.model_generation() == revision
+                }) else {
+                    return Ok(None);
+                };
+                let model = doc.skeletal_document();
+                let Some((expression, _)) = model.expression_entry(&entry.id) else {
+                    return Ok(None);
+                };
+                if editor.expression_target() != Some(expression.id.as_str()) {
+                    return Ok(None);
+                }
+                let expected = doc.property_values(entry)?;
+                let patch = PropertyPatch {
+                    scope: doc.property_scope(entry),
+                    changes: [(VALUE.key, expected[&VALUE.key].clone())].into(),
+                    expected,
+                };
+                let context = editor
+                    .editing_context_token()
+                    .ok_or_else(|| anyhow::anyhow!("Expression context changed"))?;
+                let token = editor.begin_property_edit(context, entry.clone(), &patch)?;
+                Ok(Some(ValueEdit {
+                    token,
+                    expression: expression.id.clone(),
+                    patch,
+                }))
+            });
         match result {
             Ok(Ok(edit)) => {
                 self.interaction = edit.map(TimelineInteraction::Expression);
@@ -562,7 +710,7 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((id, control)) = self
-            .expression_overlay
+            .expression_table_state
             .inputs
             .iter()
             .find(|(_, control)| control.input.read(cx).focus_handle(cx).is_focused(window))
@@ -590,7 +738,7 @@ impl Timeline {
         if !self.allowed(window, cx) {
             return;
         }
-        let control = &self.expression_overlay.inputs[id];
+        let control = &self.expression_table_state.inputs[id];
         let revision = control.revision;
         let value = control
             .input
@@ -615,14 +763,12 @@ impl Timeline {
                 let result = (|| {
                     let editor = &owner.editor;
                     let Some(doc) = editor.document().filter(|doc| {
-                        at_expression_key(editor) && doc.model_generation() == revision
+                        can_edit_expression(editor) && doc.model_generation() == revision
                     }) else {
                         return Ok(None);
                     };
                     let address = doc.expression_entry_address(&id)?;
-                    if editor.animation().and_then(|a| a.preview_expression())
-                        != address.owner.as_deref()
-                    {
+                    if editor.expression_target() != address.owner.as_deref() {
                         return Ok(None);
                     }
                     let value = value.ok_or_else(|| {
@@ -648,7 +794,7 @@ impl Timeline {
             });
             if let Ok(Some(revision)) = updated {
                 let _ = timeline.update(cx, |timeline, _| {
-                    if let Some(control) = timeline.expression_overlay.inputs.get_mut(&id) {
+                    if let Some(control) = timeline.expression_table_state.inputs.get_mut(&id) {
                         control.revision = revision;
                     }
                 });
@@ -667,26 +813,25 @@ impl Timeline {
         };
         let _ = self.owner.update(cx, |owner, cx| {
             let result = (|| {
-                let Some((expression, _)) = owner
-                    .editor
-                    .document()
-                    .and_then(|doc| doc.expression_entry(&object.id))
-                else {
+                let Some(id) = owner.editor.expression_target() else {
                     return Ok(());
                 };
-                if owner
+                if object.kind == ObjectKind::Expression {
+                    if object.id != id {
+                        return Ok(());
+                    }
+                } else if !owner
                     .editor
-                    .animation()
-                    .and_then(|a| a.preview_expression())
-                    != Some(expression.id.as_str())
+                    .document()
+                    .and_then(|d| d.expression_entry(&object.id))
+                    .is_some_and(|(a, _)| a.id == id)
                 {
                     return Ok(());
                 }
-                owner.editor.seek_timeline(target.document, 0.)?;
                 owner.inspect_panel_object(
                     target.document,
                     &object,
-                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    zipzi_editor_core::PanelKind::FunctionEditor,
                     window,
                     cx,
                 )

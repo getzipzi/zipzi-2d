@@ -109,7 +109,7 @@ fn test_post_import_editing() {
     let before = exported_drawable(&doc);
 
     let mut binding = doc.binding_for_mesh(&mesh_id).unwrap().clone();
-    binding.keyforms[1].positions[0].x += 0.17;
+    binding.columns.positions_mut(1).unwrap()[0].x += 0.17;
     doc = prepare(&doc, |builder| builder.replace_binding(binding));
     let mesh_edited = exported_drawable(&doc);
     assert_ne!(
@@ -128,10 +128,8 @@ fn test_post_import_editing() {
     );
 
     let mut binding = doc.binding_for_mesh(&mesh_id).unwrap().clone();
-    for keyform in &mut binding.keyforms {
-        keyform.appearance.opacity = 0.42;
-        keyform.draw_order = Some(42.0);
-    }
+    std::sync::Arc::make_mut(binding.columns.components[0].as_mut().unwrap()).fill(0.42);
+    std::sync::Arc::make_mut(binding.columns.order.as_mut().unwrap()).fill(Some(42.0));
     doc = prepare(&doc, |builder| builder.replace_binding(binding));
     let mut mesh = doc.mesh(&mesh_id).unwrap().clone();
     mesh.blend_mode = BlendMode::Additive;
@@ -241,7 +239,7 @@ fn import_regressions_match_document_and_runtime() {
                 .document
                 .binding(&imported.document.binding_order()[0])
                 .unwrap()
-                .keyforms
+                .columns
                 .len(),
             6
         );
@@ -821,6 +819,7 @@ fn test_zero_triangle_mesh_editing_and_lifecycle() {
         raw_blend_mode: None,
         texture_repeat: None,
         meshing: None,
+        sequence: None,
         skinning: None,
     };
     doc = prepare(&doc, |builder| builder.create_mesh(base_mesh.clone()));

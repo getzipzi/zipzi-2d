@@ -105,14 +105,27 @@ impl WgpuMetalSceneRenderer {
         config: MetalTargetConfig,
         scene: &SceneSnapshot,
         transform: ViewportTransform,
+        boundary: impl FnMut(&'static str),
+    ) -> Result<SubmittedFrame> {
+        self.submit_scene(
+            _queue,
+            config,
+            crate::SceneInput::Full(scene),
+            transform,
+            boundary,
+        )
+    }
+    pub fn submit_scene(
+        &mut self,
+        _queue: &metal::CommandQueueRef,
+        config: MetalTargetConfig,
+        scene: crate::SceneInput<'_>,
+        transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<SubmittedFrame> {
-        let submitted = self.inner.submit_transformed_traced(
-            target(config)?,
-            scene,
-            transform,
-            &mut boundary,
-        )?;
+        let submitted =
+            self.inner
+                .submit_scene(target(config)?, scene, transform, &mut boundary)?;
         // wgpu and GPUI have separate queues. Wait on the worker before publishing,
         // so the consumer never samples an unfinished image. The UI thread never waits.
         self.inner.context().device().poll(wgpu::PollType::Wait {

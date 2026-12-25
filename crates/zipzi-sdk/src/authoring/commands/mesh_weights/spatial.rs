@@ -122,6 +122,9 @@ impl<'a> WeightTransfer<'a> {
         }
     }
 
+    pub fn same_reference(&self, reference: Option<[f64; 6]>) -> bool {
+        self.mesh.skinning.as_ref().unwrap().reference == reference
+    }
     pub fn sample(
         &self,
         point: Vec2,
@@ -137,10 +140,11 @@ impl<'a> WeightTransfer<'a> {
             let base = self.mesh.base_positions[slot];
             let authored = self.authored[slot];
             // The evaluator adds each mesh's authored shape displacement to its bind points.
-            let delta = [
-                f64::from(authored.x) - f64::from(base.x) - target_delta[0],
-                f64::from(authored.y) - f64::from(base.y) - target_delta[1],
-            ];
+            let source = self.mesh.skinning.as_ref().unwrap().model_delta([
+                f64::from(authored.x) - f64::from(base.x),
+                f64::from(authored.y) - f64::from(base.y),
+            ]);
+            let delta = [source[0] - target_delta[0], source[1] - target_delta[1]];
             for influence in &self.vertices[&self.mesh.vertex_ids[slot]].influences {
                 let bind = &influence.bind;
                 let weight = coefficient * f64::from(bind.weight);

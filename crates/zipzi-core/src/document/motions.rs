@@ -1,8 +1,9 @@
-use crate::document::{EditorState, MotionCurve, MotionKey, MotionSegment};
+use crate::document::{EditorState, MotionCurve, MotionKey, MotionSegment, MotionTrackView};
 use crate::types::Status;
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::Arc};
 pub use zipzi_contract::document::MotionTrack;
+use zipzi_contract::document::NumericBinding;
 
 /// Cubism rounds the declared duration separately from its curve timestamps.
 pub fn maximum_motion_curve_end_time(duration: f32, fps: f32) -> f32 {
@@ -24,6 +25,21 @@ pub fn validate_motion_interval_times(start: f32, end: f32) -> Result<(), Status
         ));
     }
     Ok(())
+}
+
+/// Slot and constraint writes also require the target itself to be unlocked.
+pub fn motion_target_lock<'a>(state: &EditorState, track: MotionTrackView<'a>) -> Option<&'a str> {
+    let target = match track {
+        MotionTrackView::Numeric(NumericBinding::Rig(t))
+            if !matches!(t.channel, crate::skeleton::Channel::Bone(_)) =>
+        {
+            &t.target
+        }
+        MotionTrackView::Attachment(t) => &t.slot,
+        MotionTrackView::PhysicsReset(id, _) => id,
+        _ => return None,
+    };
+    state.get(target).locked.then_some(target)
 }
 
 /// Resolve the lock that prevents editing a particular outgoing interval.
@@ -99,11 +115,11 @@ impl MotionTrackEditing for MotionTrack {
     }
 }
 
-pub use zipzi_contract::document::{MotionClip, MotionSourceRange};
+pub use zipzi_contract::document::{MotionClipView, MotionSourceRange};
 pub trait MotionClipEditing {
     fn preserve_source_key_range(&mut self);
 }
-impl MotionClipEditing for MotionClip {
+impl MotionClipEditing for MotionClipView {
     fn preserve_source_key_range(&mut self) {
         let range = self.source_key_range();
         let start = self
@@ -153,6 +169,17 @@ pub fn rebuild_key_connections(
     keys: Vec<MotionKey>,
     internal: &BTreeMap<(String, String), MotionSegment>,
 ) -> Result<(), Status> {
+    rebuild_curve_connections(&mut track.initial, &mut track.segments, keys, internal)
+}
+
+/// Keep authored interpolation only for unchanged neighbours and for pairs
+/// transferred together. Mapping curves and registered tracks share this rule.
+pub fn rebuild_curve_connections(
+    initial: &mut MotionKey,
+    original: &mut Arc<Vec<MotionSegment>>,
+    keys: Vec<MotionKey>,
+    internal: &BTreeMap<(String, String), MotionSegment>,
+) -> Result<(), Status> {
     if keys.is_empty() {
         return Err(Status::error(
             "INVALID_SELECTION",
@@ -162,9 +189,10 @@ pub fn rebuild_key_connections(
     for pair in keys.windows(2) {
         validate_motion_interval_times(pair[0].time, pair[1].time)?;
     }
-    let old: Vec<_> = track.keys().collect();
-    let connections: BTreeMap<_, _> = track
-        .segments
+    let old: Vec<_> = std::iter::once(&*initial)
+        .chain(original.iter().map(|s| &s.end))
+        .collect();
+    let connections: BTreeMap<_, _> = original
         .iter()
         .enumerate()
         .map(|(i, s)| ((old[i].id.clone(), old[i + 1].id.clone()), (old[i], s)))
@@ -184,7 +212,7 @@ pub fn rebuild_key_connections(
                 .unwrap_or_else(|| MotionSegment::new(p[1].clone(), MotionCurve::Linear {}))
         })
         .collect();
-    track.initial = keys[0].clone();
-    track.segments = Arc::new(segments);
+    *initial = keys[0].clone();
+    *original = Arc::new(segments);
     Ok(())
 }

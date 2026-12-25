@@ -9,16 +9,9 @@ fn id(n: u32) -> String {
 }
 
 fn session() -> AuthoringSession {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
+    let mut sdk = crate::support::empty_session(
+        id(1),
+        Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0),
     );
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/asymmetric-2x2.png");
@@ -31,18 +24,10 @@ fn session() -> AuthoringSession {
         Vec2::new(60.0, 60.0),
     )
     .unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                crate::support::insert_mesh(edit, mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("fixture", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        crate::support::insert_mesh(edit, mesh)
+    })
     .unwrap();
     sdk
 }
@@ -368,9 +353,15 @@ fn model_space_and_source_reference_are_separate_project_fields() {
     let wire = crate::support::archive::project_json(&bytes);
     assert!(wire["document"].get("canvas").is_none());
     assert!(wire["document"].get("model_space").is_none());
-    assert_eq!(wire["document"]["export_settings"]["pixels_per_unit"], 20.);
-    assert_eq!(wire["document"]["source_canvas"]["pixels_per_unit"], 10.);
-    assert_eq!(wire["document"]["source_canvas"]["origin"]["x"], 50.);
+    assert_eq!(wire["document"]["setup"]["export"]["pixels_per_unit"], 20.);
+    assert_eq!(
+        wire["document"]["setup"]["source_canvas"]["pixels_per_unit"],
+        10.
+    );
+    assert_eq!(
+        wire["document"]["setup"]["source_canvas"]["origin"]["x"],
+        50.
+    );
     let loaded = crate::support::roundtrip(s.snapshot());
     assert_eq!(loaded.document().setup(), s.snapshot().document().setup());
 }

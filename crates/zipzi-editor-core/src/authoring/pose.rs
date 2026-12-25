@@ -79,7 +79,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         intent: PoseEdit,
     ) -> Result<crate::EditPreview<()>> {
-        self.ensure_animation_target(document)?;
+        self.ensure_setup_resource(document)?;
         self.document().unwrap().plan_pose_authoring(intent)
     }
     pub fn execute_pose_authoring(
@@ -87,7 +87,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_setup_resource(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|document| document.execute_pose_authoring(plan))

@@ -4,6 +4,7 @@ use zipzi_animation::{CompiledCurve, MotionPreview, sample_motion_curve};
 use zipzi_contract::kernel_commands::MotionInterpolation;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::MotionSegment;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
@@ -104,7 +105,7 @@ fn editing_preview_uses_raw_clip_result_preview_matches_sdk_and_keeps_expression
     assert_eq!(result.snapshot.as_ref(), expected);
     assert_ne!(result.snapshot.parameters[&id(2)], 0.5);
     let raw = e.timeline_projection().unwrap().raw_value(
-        &TimelineChannelId::Parameter(id(2)),
+        &TimelineChannelId::Property(StateProperty::Parameter { parameter: id(2) }),
         None,
         0.6,
     )?;
@@ -161,7 +162,7 @@ fn context_changes_and_play_cancel_candidate_and_save_command_commits() -> anyho
         let stale = e.animation_request().unwrap();
         match context {
             0 => {
-                e.set_workspace(WorkspaceKind::Modeling)?;
+                e.set_workspace(LayoutTemplate::Modeling)?;
             }
             1 => {
                 e.new_document()?;
@@ -366,13 +367,13 @@ fn timeline_sdk_and_protocol_share_event_edits_and_mixed_delete_history() -> any
     let retime = MotionEdit::PatchEvent {
         clip: clip_id.clone(),
         id: id(40),
-        time: Some(0.7),
+        time: Some(0.71),
         value: None,
     };
     let mut renamed = original.events[0].clone();
     renamed.value = "Renamed".into();
     let mut retimed = renamed.clone();
-    retimed.time = 0.7;
+    retimed.time = 0.71;
     let second = original.events[1].clone();
     let undo_delete = [retimed.clone(), second.clone()];
     let steps = [
@@ -510,7 +511,7 @@ fn clipboard_regenerates_ids_preserves_internal_segments_and_paste_is_one_atomic
     e.paste_timeline(
         d,
         Some(TimelinePasteTarget {
-            channel: TimelineChannelId::Parameter(id(3)),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter: id(3) }),
             track_id: None,
         }),
     )?;

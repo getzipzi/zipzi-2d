@@ -104,7 +104,7 @@ pub enum MeshBindingEdit {
     Update,
 }
 
-/// Geometry binding for existing meshes and bones in the same Part.
+/// Bind existing meshes to bones across Parts without changing their Part ownership.
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MeshBindTarget {
@@ -297,6 +297,36 @@ pub struct MotionPasteKey {
     pub point: MotionPoint,
     pub incoming: Option<MotionSegment>,
 }
+/// How a content edit reaches other direct applications of the same curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackSharing {
+    Reject,
+    Linked,
+    Independent,
+}
+
+/// Ordered changes within one clip. Replace only the content, preserving
+/// the binding, local track ID, ports, sampling and call metadata.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TrackChange {
+    Create {
+        track: TrackData,
+    },
+    ReplaceContent {
+        track: String,
+        content: TrackContent,
+    },
+    Delete {
+        track: String,
+    },
+    /// Use clip-local key references, including simultaneous cross-track moves.
+    Patch {
+        edit: MotionCurveEdit,
+    },
+}
+
 /// Key time order and Bezier roles use dedicated curve operations, never row sorting.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, zipzi_api_derive::ApiShape)]
 #[serde(
@@ -336,6 +366,13 @@ pub enum MotionCurveEdit {
         /// Additive offset, or a multiplier on scale channels. None samples the current contribution.
         value: Option<f32>,
     },
+    /// Change one slot or independent mesh in the shared order key.
+    /// New keys copy the preceding record. None clears just this priority.
+    WriteDrawOrder {
+        member: String,
+        time: f32,
+        value: Option<i32>,
+    },
     /// Select a Slot placeholder at clip-local seconds. None writes a hide key.
     /// An existing key at this time keeps its ID. Omitted IDs are allocated on creation.
     WriteSlotAttachment {
@@ -354,6 +391,16 @@ pub enum MotionCurveEdit {
         time: f32,
         /// Value in 0..=1. Omit to sample the existing curve or setup value.
         value: Option<f32>,
+    },
+    /// Insert or replace a Warp control lattice in local displacement units.
+    /// Omitting offsets samples the previous motion at this time.
+    WriteWarpKey {
+        deformer: String,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        offsets: Option<Vec<crate::model::Vec2>>,
+        bezier: Option<crate::warp_bezier::WarpBezier>,
     },
     /// Write the XY contribution of a vertex in an ordinary Mesh. A key already
     /// at this time retains its identity and its offsets for other vertices.
@@ -385,7 +432,9 @@ pub enum MotionCurveEdit {
         /// Target interpolation mode for the selected intervals.
         kind: MotionInterpolation,
     },
-    /// Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.
+    /// Apply a shared easing preset to selected outgoing intervals. Ordinary curves
+    /// retain their preset and frame stepping. Bone curves store the mapped controls
+    /// as Spine-compatible UniformCubic segments, without a preset tag.
     EasingPreset {
         /// Start keys whose outgoing intervals receive the preset.
         keys: Vec<MotionKeyRef>,
@@ -454,6 +503,19 @@ pub enum MotionCurveEdit {
         key_id: String,
         time: f32,
     },
+    /// Replace the selected continuous track's keys with a reference to a
+    /// source track. Editing either call updates every use of the definition.
+    Share {
+        /// Receiving track in the selected clip. Its target and fades stay local.
+        track: String,
+        /// Stable ID of a continuous source track in this project.
+        source_track: String,
+    },
+    /// Isolate a continuous track before editing it in the same draft.
+    MakeIndependent {
+        /// Track to detach. Existing local keys keep their timeline identities.
+        track: String,
+    },
 }
 
 /// Stable address. Nested objects are identified by their stable child ID.
@@ -500,9 +562,9 @@ pub enum Command {
     CreatePart {
         value: Part,
     },
-    /// Add a bone to the Part's skeleton, creating it for the first root.
+    /// Add a bone to the model skeleton.
     CreateBone {
-        /// Part that owns the new bone and its parent, if any.
+        /// Part that owns the new bone. Its parent may belong to another Part.
         part_id: PartId,
         /// New bone ID, hierarchy and setup pose.
         bone: crate::skeleton::Bone,
@@ -531,15 +593,25 @@ pub enum Command {
         #[serde(default)]
         skin: Option<String>,
     },
+    /// Replace mesh properties while preserving imported frame data.
     PutMesh {
         value: Mesh,
     },
-    /// Set per-vertex weights on a model-space mesh or remove an existing binding.
-    /// A bound mesh has no geometry parent and belongs to the same Part as its influence bones.
+    /// Partially update a mesh's scalar and metadata fields (such as enabled, draw_order,
+    /// part_id, appearance or masks) without querying or rewriting its geometry or skinning.
+    PatchMesh {
+        id: String,
+        patch: MeshPatch,
+    },
+    /// Set per-vertex Mesh weights or replace/remove weights on an already bound Warp.
+    /// A weighted mesh accepts a deformer with a frozen reference and can use bones in any Part.
     /// A mesh in a slot keeps its membership and skin mappings.
     SetMeshSkinning {
         /// Stable mesh ID.
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         /// Complete per-vertex binding. Omit to remove the mesh’s skinning.
         binding: Option<crate::skeleton::MeshSkinning>,
     },
@@ -584,17 +656,23 @@ pub enum Command {
         frame: f32,
         targets: Vec<BonePoseTarget>,
     },
-    /// Bind, automatically weight or update bind points at a parameter-defined pose.
+    /// Bind, automatically weight or update bind points at a parameter-defined pose. The mesh field accepts a Mesh or Warp ID.
     EditMeshBinding {
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         edit: MeshBindingEdit,
         #[serde(default)]
         parameter_values: crate::evaluation::PreviewValues,
     },
-    /// Absolute per-vertex weights for one bone. First use of a bone prepares
+    /// Absolute per-vertex weights for one bone. Warp point IDs start at 1 in row-major order. First use of a bone prepares
     /// zero-weight bind points in the setup pose on the rest of the mesh.
     AdjustMeshWeights {
         mesh: String,
+        /// Expected [rows, columns] for Warp point writes. Omit for Mesh targets.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp_grid: Option<[u32; 2]>,
         bone: String,
         updates: Vec<(VertexId, f32)>,
     },
@@ -633,12 +711,9 @@ pub enum Command {
     CreateBinding {
         spec: MeshBindingCreateSpec,
     },
-    PutBinding {
-        value: MeshBinding,
-    },
-    MeshKeyform {
+    MeshCell {
         binding: String,
-        value: MeshKeyformSpec,
+        value: MeshCellEdit,
     },
     CreateSceneBinding {
         value: SceneBinding,
@@ -729,6 +804,17 @@ pub enum Command {
     Motion {
         edit: MotionEdit,
     },
+    /// Apply dependent function and call edits atomically, in declared units.
+    Function {
+        /// Ordered changes to the same candidate, validated as one graph.
+        edits: Vec<crate::function::FunctionEdit>,
+    },
+    /// Edit direct tracks atomically. Deleting a track removes only its application.
+    MotionTracks {
+        clip: String,
+        changes: Vec<TrackChange>,
+        sharing: TrackSharing,
+    },
     MotionCurve {
         clip: String,
         edit: MotionCurveEdit,
@@ -781,11 +867,11 @@ pub enum Command {
         anchor: String,
         after: bool,
     },
-    /// Change a bone's parent in the same Part, preserving its bind and setup world transforms.
+    /// Change a bone's parent while preserving its Part and its bind and setup world transforms.
     ReparentBone {
         /// Bone whose parent changes.
         id: String,
-        /// New parent bone ID in the same Part. Omit to make the bone a root.
+        /// New parent bone ID in any Part. Omit to make the bone a root.
         parent: Option<String>,
     },
     /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
@@ -793,13 +879,13 @@ pub enum Command {
         /// Root of the bone chain to copy.
         id: String,
     },
-    /// Move a bone chain and its dependent geometry to a Part, preserving setup pose. A missing parent makes the chain a root.
+    /// Move a bone subtree, its Slot attachments and exclusively local geometry to a Part. Shared meshes keep their Part.
     MoveBoneSubtree {
         /// Root of the chain to move.
         id: String,
         /// Destination Part.
         part_id: PartId,
-        /// New parent in the destination Part. Omit to make the chain a root.
+        /// New parent in any Part. Omit to make the chain a root.
         parent: Option<String>,
     },
     /// Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.

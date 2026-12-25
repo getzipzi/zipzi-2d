@@ -1,6 +1,6 @@
 use super::common::*;
 use std::sync::Arc;
-use zipzi_animation::MotionPreview;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::*;
 
 #[test]
@@ -141,7 +141,9 @@ fn first_channel_key_updates_layout_once_then_reuses_it_during_scrubbing() -> an
         editor
             .timeline_projection()
             .unwrap()
-            .channel(&TimelineChannelId::Parameter(id(3)))
+            .channel(&TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: id(3)
+            }))
             .unwrap()
             .tracks
             .len(),
@@ -151,12 +153,11 @@ fn first_channel_key_updates_layout_once_then_reuses_it_during_scrubbing() -> an
 }
 
 #[test]
-fn result_candidate_uses_its_captured_draft_snapshot() -> anyhow::Result<()> {
+fn editing_candidate_uses_its_captured_draft_snapshot() -> anyhow::Result<()> {
     let (mut editor, _assets) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
-    editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
     editor.seek_timeline(document, 0.6)?;
-    let token = editor.begin_timeline_edit(document, "Result candidate")?;
+    let token = editor.begin_timeline_edit(document, "Edit candidate")?;
     let mut requests = Vec::new();
     for value in [0.7, 1.1] {
         editor.update_timeline_edit(document, token, write(2, None, value))?;
@@ -168,12 +169,7 @@ fn result_candidate_uses_its_captured_draft_snapshot() -> anyhow::Result<()> {
         let snapshot = request.source.evaluation_snapshot();
         assert!(std::ptr::eq(snapshot, request.source.evaluation_snapshot()));
         assert!(!std::ptr::eq(snapshot, &request.source.snapshot.snapshot));
-        let mut expected = MotionPreview::new(snapshot.document());
-        expected.schedule_motion(&id(4), 0.)?;
-        assert_eq!(
-            actual.snapshot.as_ref(),
-            expected.seek(request.identity.time)?
-        );
+        assert_eq!(actual.identity, request.identity);
     }
     assert_eq!(
         requests[0]

@@ -16,11 +16,14 @@ use zipzi_editor_core::Document;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reference {
     Bone(usize),
+    Driver,
     Target,
 }
 impl Reference {
     fn kind(self, c: &RigConstraint) -> ObjectKind {
-        if self == Self::Target && matches!(c.kind, ConstraintKind::Path { .. }) {
+        if self == Self::Target && matches!(c.kind, ConstraintKind::Slider { .. }) {
+            ObjectKind::Motion
+        } else if self == Self::Target && matches!(c.kind, ConstraintKind::Path { .. }) {
             ObjectKind::Slot
         } else {
             ObjectKind::Bone
@@ -28,6 +31,13 @@ impl Reference {
     }
     fn id(self, c: &RigConstraint) -> Option<&str> {
         match self {
+            Self::Driver => match &c.kind {
+                ConstraintKind::Slider {
+                    source: SliderSource::Bone { bone, .. },
+                    ..
+                } => Some(bone.as_str()),
+                _ => None,
+            },
             Self::Bone(i) => c.bones.get(i).map(String::as_str),
             Self::Target => (!c.target.is_empty()).then_some(c.target.as_str()),
         }
@@ -35,11 +45,13 @@ impl Reference {
     pub(crate) fn key(self) -> String {
         match self {
             Self::Bone(i) => format!("constraint-bone-{i}"),
+            Self::Driver => "slider-driver".into(),
             Self::Target => "constraint-target".into(),
         }
     }
     fn label(self, c: &RigConstraint) -> SharedString {
         match self {
+            Self::Driver => t!("skeletal.source_bone").into(),
             Self::Bone(i) if c.bones.len() > 1 => {
                 format!("{} {}", t!("skeletal.driven_bones"), i + 1).into()
             }
@@ -69,6 +81,16 @@ enum Change {
 impl Change {
     fn apply(self, d: &mut ConstraintDraft, doc: &Document) -> anyhow::Result<()> {
         match self {
+            Self::Set(Reference::Driver, id) => {
+                let ConstraintKind::Slider {
+                    source: SliderSource::Bone { bone, .. },
+                    ..
+                } = &mut d.record.kind
+                else {
+                    anyhow::bail!("Missing Slider driver")
+                };
+                *bone = id;
+            }
             Self::Set(Reference::Target, id) => d.record.target = id,
             Self::Set(Reference::Bone(i), id) => d.record.bones[i] = id,
             Self::Add(id) => d.record.bones.push(id),
@@ -151,7 +173,9 @@ impl FieldTarget {
         let model = doc.skeletal_document();
         let c = &self.record;
         let kind = field.kind(c);
-        let ids = if kind == ObjectKind::Slot {
+        let ids = if kind == ObjectKind::Motion {
+            model.motion_order()
+        } else if kind == ObjectKind::Slot {
             model.slot_order()
         } else {
             model.bone_order()
@@ -201,7 +225,11 @@ impl FieldTarget {
                 }
                 Some(Choice {
                     value: id.clone(),
-                    label: index.name(&object).to_owned().into(),
+                    label: if kind == ObjectKind::Motion {
+                        model.motion(id)?.name.clone().into()
+                    } else {
+                        index.name(&object).to_owned().into()
+                    },
                 })
             })
             .collect()

@@ -10,15 +10,14 @@ impl Model<'_> {
         }
         for (mesh, bone) in &order.mesh_bone_owners {
             if members.contains(mesh.as_str())
-                || !self.get_mesh(mesh).is_some_and(|m| {
-                    m.parent_id.is_none() && self.bone_part(bone) == Some(m.part_id.as_str())
-                })
+                || self.bone_part(bone).is_none()
+                || !self.get_mesh(mesh).is_some_and(|m| m.parent_id.is_none())
             {
                 issues.push(StructureIssue {
                     object_id: mesh.clone(),
                     status: Status::error(
                         "INVALID_HIERARCHY_ORDER",
-                        "Bone-tree owner requires an independent model-space Mesh in the same Part",
+                        "Bone-tree owner requires an existing bone and an independent model-space Mesh",
                     ),
                 });
             }

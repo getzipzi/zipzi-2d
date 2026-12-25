@@ -1,24 +1,56 @@
-//! Animation editing UI. Geometry and input use the same cached, clipped scene.
+//! Function editor. Each input has one ruler, a channel list and a camera.
+//! The dock header holds navigation and the panel owns the editing toolbar.
+mod add;
 mod axis;
+mod calls;
+mod control_functions;
+mod control_links;
 mod controls;
 mod curve_settings;
+mod definition;
 mod drawing;
 mod duration;
 mod effects;
 mod expressions;
+mod flow;
+mod flow_edit;
+mod function_curve;
 mod input;
 mod item_column;
+mod tabs;
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
+pub(crate) mod mapped;
+mod output_links;
+mod parameter_axis;
 mod playback_speed;
+mod ports;
+mod property_rows;
+mod sampling;
+mod scalar;
+mod shape_members;
+mod shared_samples;
+pub(crate) mod source_picker;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
+mod channels;
+mod clip_preview;
+mod constraint_inputs;
+pub(crate) use constraint_inputs::channel_name as constraint_channel_name;
+mod delta_links;
+mod driver_number;
+mod drivers;
 mod navigation;
+use channels::{Channels, action_button, source_button};
 mod seek;
+mod track_icon;
 mod transport;
+mod tree;
+use tree::{PropertyRow, ROW};
 mod view;
+mod weight_grid;
 
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::assets::IconName;
@@ -39,7 +71,6 @@ use zipzi_editor_core::{
     timeline_time,
 };
 
-const ROW: f32 = 24.;
 const RULER: f32 = 32.;
 const COMPACT_WIDTH: f32 = 780.;
 
@@ -47,10 +78,11 @@ enum TimelineInteraction {
     Pointer(input::Gesture),
     Number(values::NumberEdit),
     Expression(expressions::ValueEdit),
+    Sample(calls::sample::SampleDrag),
     Divider(item_column::ColumnDrag),
 }
 
-pub struct Timeline {
+pub struct FunctionEditor {
     pub(crate) id: zipzi_editor_core::TimelineId,
     pub(crate) input_region: crate::input_routing::InputRegion,
     ui_scale: f32,
@@ -64,8 +96,20 @@ pub struct Timeline {
     curve_popover: Option<curve_settings::CurveSettingsPopover>,
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
-    expression_overlay: expressions::ExpressionTrackOverlay,
+    expression_table_state: expressions::ExpressionTable,
+    link_form: Option<control_links::LinkForm>,
+    output_form: Option<output_links::OutputForm>,
+    motion_graph: Option<flow::MotionGraph>,
+    extraction: Option<(Rc<calls::Address>, Vec<String>)>,
+    call_form: Option<Entity<calls::CallDialog>>,
+    parameter_drivers_open: bool,
+    add_panel: Option<add::AddPanel>,
+    parameter_review: Option<Rc<parameter_axis::ParameterReview>>,
+    expanded_shape: Option<(DocumentId, String)>,
+    samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
+    tab_scroll: ScrollHandle,
+    revealed_tab: Option<String>,
     search: Entity<InputState>,
     search_placeholder: String,
     playback_speed: Option<playback_speed::Control>,
@@ -73,6 +117,11 @@ pub struct Timeline {
     graph: Rc<Cell<Bounds<Pixels>>>,
     item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
+    channel_height: f32,
+    viewport: Rc<Cell<Bounds<Pixels>>>,
+    view: TimelineViewState,
+    axis: Option<zipzi_editor_core::FunctionView>,
+    axis_drag: Option<parameter_axis::AxisDrag>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
     interaction: Option<TimelineInteraction>,
@@ -86,6 +135,7 @@ pub struct Timeline {
     seconds: bool,
     time_hint: Entity<SharedString>,
     compact: bool,
+    toolbar_width: Option<Pixels>,
     header_compact: bool,
     header_tiny: bool,
     error: Option<String>,
@@ -95,7 +145,7 @@ pub struct Timeline {
     _observe: Subscription,
 }
 
-impl Timeline {
+impl FunctionEditor {
     #[cfg(test)]
     pub(crate) fn pointer_move_updates(&self) -> usize {
         self.pointer_move_updates
@@ -176,7 +226,16 @@ impl Timeline {
                 ui_scale: compact::scale(cx),
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
                 visible_rows: Arc::from([]),
-                expression_overlay: Default::default(),
+                expression_table_state: Default::default(),
+                link_form: None,
+                output_form: None,
+                motion_graph: None,
+                extraction: None,
+                call_form: None,
+                parameter_drivers_open: false,
+                add_panel: None,
+                parameter_review: None,
+                expanded_shape: None,
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,
@@ -190,7 +249,7 @@ impl Timeline {
                 ),
                 _observe: crate::invalidation::EditorInvalidation::observe_in(
                     &owner,
-                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    zipzi_editor_core::PanelKind::FunctionEditor,
                     window,
                     |this, window, cx| {
                         this.sync(window, cx);
@@ -199,6 +258,7 @@ impl Timeline {
                     cx,
                 ),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
+                    this.cancel_axis_drag(window, cx);
                     if this
                         .interaction
                         .as_ref()
@@ -208,6 +268,9 @@ impl Timeline {
                     }
                 }),
                 _seek_activation: cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() {
+                        this.cancel_axis_drag(window, cx);
+                    }
                     if !window.is_window_active()
                         && this
                             .interaction
@@ -221,13 +284,21 @@ impl Timeline {
                 focus,
                 curve_focus: cx.focus_handle(),
                 curve_popover: None,
+                tab_scroll: ScrollHandle::new(),
+                revealed_tab: None,
                 search,
                 search_placeholder: t!("timeline.search").into_owned(),
                 playback_speed: None,
+                samples: Default::default(),
                 context: None,
                 graph: Rc::new(Cell::new(Bounds::default())),
                 item_column: Default::default(),
                 ruler: Rc::new(Cell::new(Bounds::default())),
+                channel_height: 0.,
+                viewport: Default::default(),
+                view: Default::default(),
+                axis: None,
+                axis_drag: None,
                 loop_range: Default::default(),
                 body_height: 180.,
                 interaction: None,
@@ -241,6 +312,7 @@ impl Timeline {
                 seconds: false,
                 time_hint: cx.new(|_| SharedString::default()),
                 compact: false,
+                toolbar_width: None,
                 header_compact: false,
                 header_tiny: false,
                 error: None,
@@ -253,7 +325,7 @@ impl Timeline {
             return;
         };
         let _ = self.owner.update(cx, |owner, cx| {
-            let result = owner.editor.update_timeline_view(target.document, change);
+            let result = owner.editor.update_function_view(target.document, change);
             owner.complete_edit(result, cx);
         });
     }
@@ -279,6 +351,15 @@ impl Timeline {
             return;
         };
         let view = owner.read(cx);
+        if let Some(axis) = self.axis.as_ref()
+            && self.numeric(cx)
+        {
+            let range = axis.bounds();
+            if range.0 < range.1 {
+                self.change_view(|view| view.time_range = range, cx);
+            }
+            return;
+        }
         let Some(end) = view.editor.timeline_seek_end() else {
             return;
         };
@@ -350,15 +431,15 @@ impl Timeline {
     }
 }
 
-impl EventEmitter<PanelEvent> for Timeline {}
-impl Focusable for Timeline {
+impl EventEmitter<PanelEvent> for FunctionEditor {}
+impl Focusable for FunctionEditor {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
-impl BasePanel for Timeline {
+impl BasePanel for FunctionEditor {
     fn panel_name(&self) -> &'static str {
-        "AnimationTimeline"
+        "FunctionEditor"
     }
 
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -371,9 +452,9 @@ impl BasePanel for Timeline {
         self.deactivate(window, cx);
     }
 }
-impl Panel for Timeline {
+impl Panel for FunctionEditor {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        t!("timeline.title")
+        t!("timeline.editor")
     }
 
     fn inner_padding(&self, _: &App) -> bool {
@@ -382,7 +463,7 @@ impl Panel for Timeline {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-impl Timeline {
+impl FunctionEditor {
     pub(crate) fn renders(&self) -> u64 {
         self.renders
     }

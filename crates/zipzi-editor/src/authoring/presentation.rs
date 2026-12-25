@@ -2,7 +2,7 @@
 //! rows. Explicit navigation and editing commands can also change the dock.
 use super::*;
 use crate::panels::RevealKind;
-use zipzi_editor_core::{PaletteProjection, PanelKind, WorkspaceKind};
+use zipzi_editor_core::{LayoutTemplate, PaletteProjection, PanelKind};
 
 #[derive(Clone)]
 pub(crate) enum AuthoringPresentation {
@@ -20,11 +20,11 @@ pub(crate) enum AuthoringPresentation {
 }
 fn primary_panel(
     object: &ObjectRef,
-    workspace: WorkspaceKind,
+    workspace: LayoutTemplate,
     projection: Option<PaletteProjection>,
 ) -> PanelKind {
     use ObjectKind as K;
-    let animation = workspace == WorkspaceKind::Animation;
+    let animation = workspace == LayoutTemplate::Animation;
     let kind = match object.kind {
         K::Skin => PanelKind::Skins,
         K::RigConstraint => PanelKind::Constraints,
@@ -51,27 +51,14 @@ fn primary_panel(
         | K::MotionRegistration
         | K::MotionTrack
         | K::MotionKey
-        | K::MotionEvent => {
-            if animation {
-                PanelKind::AnimationMotions
-            } else {
-                PanelKind::Relations
-            }
-        }
-        K::Expression | K::ExpressionEntry => {
-            if animation {
-                PanelKind::AnimationExpressions
-            } else {
-                PanelKind::Relations
-            }
-        }
-        K::Physics | K::PhysicsGroup | K::PhysicsInput | K::PhysicsOutput | K::PhysicsNode => {
-            if animation {
-                PanelKind::AnimationPhysics
-            } else {
-                PanelKind::Properties
-            }
-        }
+        | K::MotionEvent
+        | K::Expression
+        | K::ExpressionEntry
+        | K::Physics
+        | K::PhysicsGroup
+        | K::PhysicsInput
+        | K::PhysicsOutput
+        | K::PhysicsNode => PanelKind::Assets,
         K::Pose | K::PoseGroup | K::PoseEntry | K::PoseLink => {
             if animation {
                 PanelKind::AnimationPose
@@ -130,7 +117,7 @@ impl EditorView {
     /// Only explicit navigation and editing actions may activate another tab.
     pub(crate) fn show_panel(&self, kind: PanelKind, window: &mut Window, cx: &mut App) {
         if let Some(dock) = &self.dock
-            && kind.spec().available(self.editor.workspace())
+            && kind.spec().available_in_layout(self.editor.workspace())
             && !dock.displayed(kind, cx)
         {
             dock.show(kind, None, window, cx);
@@ -203,17 +190,13 @@ impl EditorView {
         let mut workspace = self.editor.workspace();
         let mut kind = primary_panel(&object, workspace, projection);
         if kind == PanelKind::Properties {
-            workspace = if workspace == WorkspaceKind::Animation {
-                WorkspaceKind::Modeling
+            workspace = if workspace == LayoutTemplate::Animation {
+                LayoutTemplate::Modeling
             } else {
-                WorkspaceKind::Animation
+                LayoutTemplate::Animation
             };
             kind = primary_panel(&object, workspace, projection);
             if kind == PanelKind::Properties {
-                return;
-            }
-            self.switch_workspace(workspace, window, cx);
-            if self.editor.workspace() != workspace {
                 return;
             }
         }
@@ -427,8 +410,7 @@ fn locate(
     let parts = dock.part_tree.clone();
     let deformer = dock.deformer_tree.clone();
     let parameters = dock.parameters.clone();
-    let motions = dock.animation_motions.clone();
-    let expressions = dock.animation_expressions.clone();
+    let assets = dock.assets.clone();
     let document_panel = dock.document_panels.get(&kind).cloned();
     let animation_panel = dock.animation_inspectors.get(&kind).cloned();
     match kind {
@@ -444,17 +426,14 @@ fn locate(
         PanelKind::Parameters => parameters.update(cx, |p, cx| {
             p.locate_moved_object(document, &object, window, cx)
         }),
-        PanelKind::AnimationMotions => {
-            motions.update(cx, |p, cx| p.locate_object(document, &object, cx))
-        }
-        PanelKind::AnimationExpressions => {
-            expressions.update(cx, |p, cx| p.locate_object(document, &object, cx))
+        PanelKind::Assets => {
+            assets.update(cx, |p, cx| p.locate_object(document, &object, window, cx))
         }
         _ => {
             if let Some(p) = document_panel {
                 p.update(cx, |p, cx| p.locate_object(document, object, cx));
             } else if let Some(p) = animation_panel {
-                p.update(cx, |p, cx| p.locate_object(document, &object, cx));
+                p.update(cx, |p, cx| p.locate_object(document, &object, window, cx));
             }
         }
     }

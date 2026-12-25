@@ -39,6 +39,7 @@ fn test_glue_blendshape_binding_crud_and_erase_references() {
         .state;
 
     let mut binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -123,6 +124,7 @@ fn test_glue_blendshape_and_ordinary_coexistence() {
     builder.create_blend_key_table(bkt).unwrap();
 
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -243,6 +245,7 @@ fn test_glue_blendshape_multi_binding_and_shared_constraint() {
 
     // Binding 1: delta +0.2
     let b1 = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -264,6 +267,7 @@ fn test_glue_blendshape_multi_binding_and_shared_constraint() {
     // Binding 2: delta +0.4
     let b2_id = "99999999-9999-4999-8999-999999999998";
     let b2 = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: b2_id.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,
@@ -347,6 +351,7 @@ fn test_glue_blendshape_negative_and_excess_delta_clamping() {
     // Delta keyforms: at 0.5 delta is -0.5 (raw 0.2 - 0.5 = -0.3, should clamp to 0.0)
     // At 1.0 delta is +1.2 (raw 0.2 + 1.2 = 1.4, should clamp to 1.0)
     let binding = BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: BINDING_BS.to_string(),
         target_id: GLUE_ID.to_string(),
         target_kind: BlendShapeTargetKind::Glue,

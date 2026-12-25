@@ -23,10 +23,7 @@ impl Model<'_> {
         let Some(p) = self.pose() else {
             return Ok(None);
         };
-        let status = self.validate_pose(p);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        self.validate_pose(p).into_result()?;
         let mut out = PoseProjection {
             groups: vec![],
             slots: BTreeMap::new(),

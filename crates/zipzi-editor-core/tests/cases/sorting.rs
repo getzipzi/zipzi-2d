@@ -208,14 +208,11 @@ fn sorting_imported_cdi_keeps_unresolved_entries_extensions_and_omitted_paramete
     };
     crate::support::publish_fixture(&mut session, "Fixture", |edit| {
         for index in 1..=3 {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(index),
-                    runtime_id: format!("Param{index}"),
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(index),
+                runtime_id: format!("Param{index}"),
+                ..Default::default()
+            })?;
         }
         edit.replace_display_info(DisplayInfo {
             origin: DisplayInfoOrigin::Imported,
@@ -364,7 +361,7 @@ fn invalid_part_destinations_and_noops_do_not_discard_redo() -> anyhow::Result<(
 }
 
 fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDir, Vec<String>)> {
-    use zipzi_core::{BindingAxis, Canvas, MeshBinding, MeshKeyform, Parameter, Part, Vec2};
+    use zipzi_core::{BindingAxis, MeshBinding, Parameter, Part};
     let (mut document, assets) = support::sample_document_with_two_layers()?;
     let saved = document.save(&assets.path().join("drawing.zipzi"))?;
     let mut session = crate::support::open_fixture(&saved.path)?;
@@ -394,16 +391,13 @@ fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDi
         for mesh in &meshes {
             edit.replace_mesh(mesh.clone())?;
         }
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(201),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: id(201),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         edit.create_binding(MeshBinding {
             id: id(202),
             mesh_id: ids[0].clone(),
@@ -413,14 +407,14 @@ fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDi
                 parameter_id: id(201),
                 keys: vec![0., 1.],
             }],
-            keyforms: [(0., 900.), (1., 0.)]
+            columns: [(0., 900.), (1., 0.)]
                 .into_iter()
-                .map(|(key, draw_order)| MeshKeyform {
-                    samples: Default::default(),
-                    keys: vec![key],
-                    positions: meshes[0].base_positions.clone(),
-                    appearance: Default::default(),
-                    draw_order: Some(draw_order),
+                .map(|(_, draw_order)| {
+                    (
+                        meshes[0].base_positions.clone(),
+                        Default::default(),
+                        Some(draw_order),
+                    )
                 })
                 .collect(),
         })?;

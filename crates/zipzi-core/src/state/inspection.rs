@@ -12,15 +12,14 @@ impl DocumentState {
                     .is_some_and(|other| other.texture_asset_id == mesh.texture_asset_id)
             })
             || self
-                .rig()
-                .into_iter()
-                .flat_map(|rig| rig.members())
-                .filter(|member| member.target_id() != mesh.id)
-                .any(|member| {
-                    member.sequence().is_some_and(|seq| {
-                        seq.frames.iter().any(|frame| {
-                            mesh.texture_asset_id.resolved_id() == Some(frame.asset.as_str())
-                        })
+                .mesh_order()
+                .iter()
+                .filter(|id| *id != &mesh.id)
+                .any(|id| {
+                    self.mesh_sequence(id).is_some_and(|s| {
+                        s.frames
+                            .iter()
+                            .any(|f| mesh.texture_asset_id.resolved_id() == Some(&f.asset))
                     })
                 });
         if shared {
@@ -41,33 +40,22 @@ impl DocumentState {
         self.motion_groups().iter().find(|g| g.id == id)
     }
     /// Find an authored curve or skeletal track and its owning clip.
-    pub fn motion_track(&self, id: &str) -> Option<(&MotionClip, MotionTrackView<'_>)> {
-        self.motion_order()
-            .iter()
-            .filter_map(|id| self.motion(id))
-            .find_map(|clip| {
-                clip.all_tracks()
-                    .find(|track| track.id() == id)
-                    .map(|track| (clip, track))
-            })
+    pub fn motion_track(&self, id: &str) -> Option<(&MotionClipView, MotionTrackView<'_>)> {
+        self.content.model().track_view(id)
     }
     /// Find an authored key together with its owning track and clip.
     pub fn motion_key(
         &self,
         id: &str,
-    ) -> Option<(&MotionClip, MotionTrackView<'_>, MotionKeyView<'_>)> {
-        self.motion_order()
-            .iter()
-            .filter_map(|id| self.motion(id))
-            .find_map(|clip| {
-                clip.all_tracks().find_map(|track| {
-                    track
-                        .keys()
-                        .find(|key| key.id == id)
-                        .map(|key| (clip, track, key))
-                })
-            })
+    ) -> Option<(&MotionClipView, MotionTrackView<'_>, MotionKeyView<'_>)> {
+        self.content.model().key_view(id)
     }
+    /// Return the clip-local track and the key offset in this snapshot.
+    pub fn motion_key_position(&self, id: &str) -> Option<(MotionTrackView<'_>, usize)> {
+        let (_, track, index) = self.content.model().key_position(id)?;
+        Some((track, index))
+    }
+
     pub fn parameter_group(&self, id: &str) -> Option<&CdiParameterGroup> {
         self.display_info()
             .parameter_groups
@@ -165,6 +153,18 @@ impl DocumentState {
             .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))
     }
 
+    /// Row-major grid point bindings on a Warp or vertex bindings on a Mesh.
+    pub fn geometry_skinning(&self, id: &str) -> Option<&crate::skeleton::MeshSkinning> {
+        self.mesh(id)
+            .and_then(|m| m.skinning.as_deref())
+            .or_else(|| {
+                self.transform(id)?
+                    .warp_skinning
+                    .as_ref()
+                    .map(|s| &s.binding)
+            })
+    }
+
     /// Meshes and warps whose geometry depends on native bone transforms.
     pub fn bone_driven_geometry(&self) -> impl Iterator<Item = &str> {
         self.mesh_order()
@@ -176,8 +176,10 @@ impl DocumentState {
                 })
             })
             .chain(self.transform_order().iter().filter(|id| {
-                self.transform(id)
-                    .is_some_and(|t| matches!(t.parent_id, Some(crate::SpaceParentId::Bone(_))))
+                self.transform(id).is_some_and(|t| {
+                    t.warp_skinning.is_some()
+                        || matches!(t.parent_id, Some(crate::SpaceParentId::Bone(_)))
+                })
             }))
             .map(String::as_str)
     }

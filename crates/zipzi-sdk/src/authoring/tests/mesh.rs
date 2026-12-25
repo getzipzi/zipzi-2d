@@ -16,19 +16,18 @@ fn manual_mesh_transfer_samples_ordinary_and_blend_channels_with_one_history_ste
                 parameter_id: id(2),
                 keys: vec![0., 1.],
             }],
-            keyforms: [0., 1.]
+            columns: [0., 1.]
                 .into_iter()
-                .map(|v| MeshKeyformSpec {
-                    keys: vec![v],
-                    positions: mesh()
-                        .base_positions
-                        .iter()
-                        .map(|p| Vec2::new(p.x + v * 8., p.y))
-                        .collect(),
-                    opacity: None,
-                    multiply: None,
-                    screen: None,
-                    draw_order: None,
+                .map(|v| {
+                    (
+                        mesh()
+                            .base_positions
+                            .iter()
+                            .map(|p| Vec2::new(p.x + v * 8., p.y))
+                            .collect(),
+                        Default::default(),
+                        None,
+                    )
                 })
                 .collect(),
         })?;
@@ -99,7 +98,12 @@ fn manual_mesh_transfer_samples_ordinary_and_blend_channels_with_one_history_ste
     let slot = mesh.vertex_ids.iter().position(|&v| v == 10).unwrap();
     assert_eq!(mesh.base_positions[slot], Vec2::new(0.25, 0.25));
     assert_eq!(
-        state.binding(&id(20)).unwrap().keyforms[1].positions[slot],
+        state
+            .binding(&id(20))
+            .unwrap()
+            .columns
+            .positions(1)
+            .unwrap()[slot],
         Vec2::new(8.25, 0.25)
     );
     let zipzi_core::DeltaKeyforms::Mesh(forms) = &state.blend_binding(&id(32)).unwrap().keyforms

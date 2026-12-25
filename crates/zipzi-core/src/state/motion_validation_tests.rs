@@ -7,13 +7,13 @@ fn id(n: u32) -> String {
     format!("30000000-0000-4000-8000-{n:012x}")
 }
 
-fn clip() -> MotionClip {
+fn clip() -> MotionClipView {
     serde_json::from_value(json!({
         "id": id(100), "name": "Motion", "duration": 1., "fps": 30.,
         "looping": false, "restricted_beziers": false,
         "fade_in": null, "fade_out": null, "track_order": [],
-        "tracks": [{"id": id(101), "target": {"kind": "parameter", "parameter_id": id(2)},
-            "initial": {"id": id(102), "time": 0., "value": 0.},
+        "tracks": [{"id": id(101), "target": {"kind":"property","key":{"kind":"parameter","parameter":id(2)}},
+            "before_first": "evaluate", "initial": {"id": id(102), "time": 0., "value": 0.},
             "segments": [], "fade_in": null, "fade_out": null, "extensions": {}}],
         "events": [{"id": id(103), "time": 0., "value": "cue", "extensions": {}}],
         "extensions": {}, "meta_extensions": {}, "opaque_source_ids": null
@@ -303,7 +303,7 @@ fn motion_curve_validation_checks_frame_counts_and_preset_provenance() {
 #[test]
 fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and_curves() {
     use crate::skeleton::{
-        Bone, BoneChannel, BoneLocal, Channel, Inherit, ScalarCurve, ScalarSegment, ScalarTrack,
+        Bone, BoneChannel, BoneLocal, BoundChannel, Channel, Inherit, LegacyInterval, NumericCurve,
         SkeletalChannels, SkeletalMotion,
     };
     let mut d = fixture();
@@ -321,17 +321,20 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
             name: "Root".into(),
             parent_id: None,
             length: 40.,
+            surface_anchor: None,
+            motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal::default(),
         },
     )
     .unwrap();
-    let scalar_track = |track_id: u32, key0: u32, channel: BoneChannel, value: f32| ScalarTrack {
+    let scalar_track = |track_id: u32, key0: u32, channel: BoneChannel, value: f32| BoundChannel {
+        before_first: zipzi_contract::function::BeforeFirst::Inactive,
         id: id(track_id),
         initial_key_id: id(key0),
         target: id(41),
         channel: Channel::Bone(channel),
-        curve: ScalarCurve {
+        curve: NumericCurve {
             initial: MotionPoint { time: 0., value },
             segments: Arc::new(vec![]),
         },
@@ -445,16 +448,21 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
     {
         let channels = Arc::make_mut(&mut bad_time.skeletal.as_mut().unwrap().channels);
         channels.scalars[0].curve.initial.time = 0.5;
-        Arc::make_mut(&mut channels.scalars[0].curve.segments).push(ScalarSegment {
-            key_id: id(520),
-            end: MotionPoint {
-                time: 0.25,
-                value: 1.,
-            },
-            stepped: false,
-            spine_bezier: None,
-            interior: vec![],
-        });
+        Arc::make_mut(&mut channels.scalars[0].curve.segments).push(
+            LegacyInterval {
+                key_id: id(520),
+                end: MotionPoint {
+                    time: 0.25,
+                    value: 1.,
+                },
+                stepped: false,
+                continuous: false,
+                spine_bezier: None,
+                interior: vec![],
+            }
+            .try_into()
+            .unwrap(),
+        );
     }
     assert_eq!(
         base.builder().validate_motion(&bad_time).code,
@@ -506,7 +514,7 @@ fn scoped_curve_checks_match_full_validation_for_shared_and_detached_segments() 
     let base = d.freeze().unwrap().state;
     let edit = base.builder();
     let original = base.motion(&id(100)).unwrap();
-    let check = |change: fn(&mut MotionClip), valid: bool| {
+    let check = |change: fn(&mut MotionClipView), valid: bool| {
         let mut candidate = original.clone();
         candidate.tracks[0].initial.value = 0.7;
         change(&mut candidate);
@@ -535,5 +543,43 @@ fn scoped_curve_checks_match_full_validation_for_shared_and_detached_segments() 
     check(
         |c| Arc::make_mut(&mut c.tracks[1].segments)[0].curve = MotionCurve::Linear {},
         true,
+    );
+}
+
+#[test]
+fn direct_track_changes_share_unselected_uses_and_invalidate_positions() {
+    let mut builder = fixture();
+    let mut original = clip();
+    original.track_order = vec![id(101)];
+    builder.create_motion(original).unwrap();
+    let base = builder.freeze().unwrap().state;
+    let source = base.motion_source(&id(100)).unwrap();
+    let retained = &source.tracks.uses[0];
+    let mut extra = retained.data().unwrap();
+    extra.id = id(104);
+    let TrackContent::Numeric { initial, .. } = &mut extra.content else {
+        unreachable!()
+    };
+    initial.id = id(105);
+    let mut builder = base.builder();
+    let mut draft = builder.motion_track_draft(&id(100)).unwrap();
+    draft.create(extra).unwrap();
+    builder.install_motion_tracks(draft, |_, _| Ok(())).unwrap();
+    let added = builder.freeze().unwrap().state;
+    assert_eq!(added.motion_key(&id(105)).unwrap().1.id(), id(104));
+    assert!(base.motion_key(&id(105)).is_none());
+    let changed = added.motion_source(&id(100)).unwrap();
+    assert_eq!(changed.track_order, [id(101), id(104)]);
+    assert!(Arc::ptr_eq(retained, &changed.tracks.uses[0]));
+    let mut builder = added.builder();
+    let mut draft = builder.motion_track_draft(&id(100)).unwrap();
+    draft.delete(id(101)).unwrap();
+    builder.install_motion_tracks(draft, |_, _| Ok(())).unwrap();
+    let removed = builder.freeze().unwrap().state;
+    assert!(removed.motion_key(&id(102)).is_none());
+    assert_eq!(removed.motion_key(&id(105)).unwrap().1.id(), id(104));
+    assert_eq!(
+        removed.motion_source(&id(100)).unwrap().track_order,
+        [id(104)]
     );
 }

@@ -71,6 +71,43 @@ pub(crate) struct Harness {
     _assets: tempfile::TempDir,
 }
 
+impl Harness {
+    /// Run within this test's window. The caller controls rendering and task scheduling.
+    #[track_caller]
+    fn in_window<T>(
+        &self,
+        cx: &mut TestAppContext,
+        run: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> T,
+    ) -> T {
+        cx.update_window(self.window, |_, window, cx| run(window, cx))
+            .expect("test window closed")
+    }
+
+    #[track_caller]
+    fn update_view<T>(
+        &self,
+        cx: &mut TestAppContext,
+        run: impl FnOnce(
+            &mut EditorView,
+            &mut gpui_kit::Window,
+            &mut gpui_kit::Context<EditorView>,
+        ) -> T,
+    ) -> T {
+        self.in_window(cx, |window, cx| {
+            self.view.update(cx, |view, cx| run(view, window, cx))
+        })
+    }
+
+    fn editor<'a>(&self, cx: &'a gpui_kit::App) -> &'a Editor {
+        &self.view.read(cx).editor
+    }
+
+    #[track_caller]
+    fn document<'a>(&self, cx: &'a gpui_kit::App) -> &'a Document {
+        self.editor(cx).document().expect("test document closed")
+    }
+}
+
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::sample_document_with_two_layers().unwrap();
     setup_with_document(cx, document, assets)
@@ -81,6 +118,45 @@ pub(crate) fn setup_with_document(
     document: Document,
     assets: tempfile::TempDir,
 ) -> Harness {
+    let mut editor = Editor::from_document(document);
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
+    setup_with_editor(cx, editor, assets)
+}
+
+/// Use a stored shape as the write target and restore the object being inspected.
+fn setup_character_document(
+    cx: &mut TestAppContext,
+    document: Document,
+    assets: tempfile::TempDir,
+) -> Harness {
+    let axis = document.parameters()[0].id.clone();
+    let object = document.context().selection.clone();
+    let mut editor = Editor::from_document(document);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &axis).unwrap();
+    if let Some(object) = object {
+        editor.inspect_authoring_object(id, object).unwrap();
+    }
+    setup_with_editor(cx, editor, assets)
+}
+
+pub(crate) fn setup_function_document(
+    cx: &mut TestAppContext,
+    document: Document,
+    assets: tempfile::TempDir,
+) -> Harness {
+    setup_with_editor(cx, Editor::from_document(document), assets)
+}
+
+fn setup_with_editor(
+    cx: &mut TestAppContext,
+    mut editor: Editor,
+    assets: tempfile::TempDir,
+) -> Harness {
+    // Model-authoring fixtures exercise the saved modeling arrangement.
+    editor
+        .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+        .unwrap();
     i18n::activate(Some("en"));
     let config_dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
@@ -89,6 +165,7 @@ pub(crate) fn setup_with_document(
             ConfigStore::new(config_dir.path()),
             cx.keyboard_mapper().as_ref(),
         ));
+        cx.global_mut::<settings::Settings>().layouts.active = editor.layout_id();
         actions::init(cx);
         crate::theme::init(cx);
     });
@@ -109,7 +186,7 @@ pub(crate) fn setup_with_document(
     });
     cx.update_window(window, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.replace_editor(Editor::from_document(document), cx);
+            view.replace_editor(editor, cx);
             cx.notify();
         });
         gpui_kit::test::TestWindowExt::render_frame(window, cx);
@@ -142,8 +219,21 @@ fn settle_object_deletion(h: &Harness, cx: &mut TestAppContext) {
     );
     // The result also notifies the independently rendered confirmation footer.
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.render_frame(cx));
+}
+
+fn click_popup_item(window: &mut gpui_kit::Window, index: usize, cx: &mut gpui_kit::App) {
+    use gpui_kit::test::TestWindowExt;
+    if !window.within("popup-menu").find(index).visible() {
+        use gpui_kit::{ScrollDelta, point, px};
+        window.scroll(
+            "popup-menu",
+            ScrollDelta::Pixels(point(px(0.), px(-1000.))),
+            cx,
+        );
+        window.render_frame(cx);
+    }
+    window.within("popup-menu").click(index, cx);
 }
 
 fn create_panel_object(

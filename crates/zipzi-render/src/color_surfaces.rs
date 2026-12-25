@@ -1,9 +1,8 @@
 //! CPU planning for target crops and command-local reusable color textures.
 use crate::{
-    scene::draws_color, surface_layout_bounds, Affine2, Bounds2, ScenePlan, TargetId, TargetItem,
-    ViewportConfig,
+    surface_layout_bounds, Affine2, Bounds2, ScenePlan, TargetId, TargetItem, ViewportConfig,
 };
-use zipzi_core::{DrawableFrame, Status, Vec2};
+use zipzi_contract::model::{Status, Vec2};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SurfaceLayout {
@@ -89,10 +88,10 @@ impl ColorPool {
     }
 }
 
-pub fn item_reads_destination(scene: &ScenePlan, frame: &DrawableFrame, item: TargetItem) -> bool {
+pub fn item_reads_destination(scene: &ScenePlan, item: TargetItem) -> bool {
     match item {
         TargetItem::Draw(id) => {
-            scene.meshes()[id.0].reads_destination && draws_color(&frame.drawables[id.0])
+            scene.meshes()[id.0].reads_destination && scene.meshes()[id.0].draws_color
         }
         TargetItem::Composite(id) => {
             let target = &scene.targets()[id.0];
@@ -239,7 +238,6 @@ pub struct ColorPlan {
 impl ColorPlan {
     pub fn new(
         scene: &ScenePlan,
-        frame: &DrawableFrame,
         view: ViewportConfig,
         size: (u32, u32),
         allocate_main: bool,
@@ -251,7 +249,7 @@ impl ColorPlan {
                 "Submit a scene before planning color passes.",
             ));
         }
-        let reads = |item| item_reads_destination(scene, frame, item);
+        let reads = |item| item_reads_destination(scene, item);
         let layout = color_layout(scene, view, size, allocate_main, force_global, reads)?;
         let mut passes = Vec::<ColorPass>::new();
         let mut items = Vec::with_capacity(scene.meshes().len());
@@ -265,7 +263,7 @@ impl ColorPlan {
             &reads,
             |target, item, child_slot, snapshot| {
                 match item {
-                    TargetItem::Draw(id) if !draws_color(&frame.drawables[id.0]) => return,
+                    TargetItem::Draw(id) if !scene.meshes()[id.0].draws_color => return,
                     TargetItem::Composite(child) => targets[child.0].slot = child_slot,
                     _ => {}
                 }

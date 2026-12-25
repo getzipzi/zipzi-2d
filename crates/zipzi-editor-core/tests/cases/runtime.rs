@@ -1,3 +1,4 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_core::{Canvas, Vec2};
 use zipzi_editor_core::{DocumentView, HostedDocument, ObjectKind, ObjectRef};
 use zipzi_runtime::Runtime;
@@ -222,6 +223,7 @@ fn r2_external_publication_rebuilds_projection_after_a_receipt_gap() -> anyhow::
 fn external_publication_invalidates_a_local_property_gesture() -> anyhow::Result<()> {
     use zipzi_editor_core::{PropertyPatch, PropertyValue, property as schema};
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let host = editor.runtime_host();
     let session = editor.document().unwrap().runtime_session_id();
     let agent = host.write().register_client()?;
@@ -534,6 +536,7 @@ fn external_busy_command_queries_do_not_require_a_workspace_sync() -> anyhow::Re
     use zipzi_editor_core::{CommandDisabledReason, CommandId};
 
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let host = editor.runtime_host();
     let session = editor.document().unwrap().runtime_session_id();
     let agent = host.write().register_client()?;
@@ -984,8 +987,8 @@ fn r2_quit_waits_for_foreign_provisional_loads() -> anyhow::Result<()> {
 fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() -> anyhow::Result<()>
 {
     use zipzi_editor_core::{
-        AnimationPreviewMode, DocumentChange, MotionSelection, TimelineChannelId, TimelineCommand,
-        TimelineKeyRef, WorkspaceKind,
+        AnimationPreviewMode, DocumentChange, LayoutTemplate, MotionSelection, TimelineChannelId,
+        TimelineCommand, TimelineKeyRef,
     };
     let (document, _assets) = crate::support::animation_document()?;
     let mut editor = crate::support::editor_from_document(document);
@@ -1086,8 +1089,9 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     editor.execute(EditorCommand::Select(mesh.clone()))?;
     editor.execute(EditorCommand::PreviewName("Human polish".into()))?;
     editor.execute(EditorCommand::FinishEdit)?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
     editor.select_motion(
         document,
@@ -1100,7 +1104,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     editor.execute_timeline(
         document,
         TimelineCommand::WriteValue {
-            channel: TimelineChannelId::Parameter(parameter),
+            channel: TimelineChannelId::Property(StateProperty::Parameter { parameter }),
             track_id: Some(track.id.clone()),
             selected_key: Some(TimelineKeyRef {
                 clip_id: motion.clip_id.clone(),

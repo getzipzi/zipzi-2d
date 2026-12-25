@@ -12,7 +12,7 @@ pub(super) struct Drag {
     candidate: f32,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn duration_handle(
         &self,
         duration: f64,
@@ -242,7 +242,7 @@ impl Timeline {
                 drag.candidate = time;
                 owner.refresh_motion_candidate(frame_trace::current_input(), cx);
                 if let Some(dock) = &owner.dock {
-                    dock.notify_displayed(&[zipzi_editor_core::PanelKind::AnimationMotions], cx);
+                    dock.notify_displayed(&[zipzi_editor_core::PanelKind::Assets], cx);
                 }
             }
             Ok(())

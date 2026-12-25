@@ -12,7 +12,8 @@ use zipzi_sdk::{
 mod sdk_fixtures;
 #[allow(unused_imports)]
 pub use sdk_fixtures::{
-    image_fixture, insert_glue, insert_image, insert_offscreen, insert_transform,
+    image_fixture, insert_fixture_mesh, insert_fixture_part, insert_glue, insert_image,
+    insert_offscreen, insert_transform,
 };
 
 pub fn fixture_session(
@@ -49,9 +50,7 @@ pub fn publish_fixture(
     description: &str,
     write: impl FnOnce(&mut Commands<'_>) -> Result<(), Status>,
 ) -> Result<Publication, Status> {
-    let mut draft = session.begin_draft();
-    draft.batch(draft.source(), write)?;
-    session.publish(draft.prepare(description)?)
+    session.edit(description, write).map(|(_, receipt)| receipt)
 }
 
 pub fn organize_mesh(
@@ -122,34 +121,4 @@ pub fn insert_blend_binding(
         &Default::default(),
     )?;
     commands.replace_blend_binding(binding)
-}
-
-pub fn insert_fixture_mesh(
-    commands: &mut Commands<'_>,
-    mut mesh: zipzi_core::Mesh,
-) -> Result<(), Status> {
-    if mesh.runtime_id.is_empty() {
-        mesh.runtime_id = mesh.id.clone();
-    }
-    commands.create_mesh(mesh)
-}
-
-pub fn insert_fixture_part(
-    commands: &mut Commands<'_>,
-    mut part: zipzi_core::Part,
-) -> Result<(), Status> {
-    if part.runtime_id.is_empty() {
-        part.runtime_id = part.id.clone();
-    }
-    commands.create_part(part)
-}
-
-pub fn insert_fixture_parameter(
-    commands: &mut Commands<'_>,
-    mut parameter: zipzi_core::Parameter,
-) -> Result<(), Status> {
-    if parameter.runtime_id.is_empty() {
-        parameter.runtime_id = parameter.id.clone();
-    }
-    commands.create_parameter(parameter)
 }

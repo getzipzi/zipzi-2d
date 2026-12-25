@@ -251,6 +251,6 @@ pub(super) fn prepare_state(
         }
         images.push(image);
     }
-    let json = crate::codec::encode_state(state, images)?;
+    let json = crate::codec::encode_functions(state, images)?;
     prepare_encoded(resources, json, asset_bytes, limits)
 }

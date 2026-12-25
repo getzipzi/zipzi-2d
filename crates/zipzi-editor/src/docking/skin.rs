@@ -809,12 +809,10 @@ pub(super) fn panel_icon(name: &str) -> IconName {
         Some(Constraints) => IconName::Link,
         Some(BlendShapes) => IconName::Blend,
         Some(Glue) => IconName::Link,
-        Some(AnimationMotions) => IconName::Film,
-        Some(AnimationExpressions) => IconName::Shapes,
-        Some(AnimationPhysics) => IconName::Activity,
         Some(Pose | AnimationPose) => IconName::Bone,
+        Some(Assets) => IconName::FolderOpen,
         Some(Resources) => IconName::Folder,
-        Some(AnimationTimeline) => IconName::ChartLine,
+        Some(FunctionEditor) => IconName::ChartLine,
         None => IconName::LayoutGrid,
     }
 }

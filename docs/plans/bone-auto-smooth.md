@@ -20,7 +20,7 @@
 
 - 当前写盘版本是 **v48**。实施时若下一版本号仍可用，升至 **v49**。自动段仅允许出现在骨骼通道，要求端点时间严格递增、`stepped == false`、`interior` 为空、`spine_bezier` 为空。Core 在装入和提交文档时校验这些约束。Project 在解码时拒绝标有旧版本号却带新模式的文件。同步更新共享契约、二进制编解码和生成的 Python 类型，另测 Local 与 Connected 的查询及写入。[版本常量](../../crates/zipzi-project/src/codec/mod.rs) · [解码准入](../../crates/zipzi-project/src/codec/state_decode.rs) · [现有曲线校验](../../crates/zipzi-core/src/skeleton/animation.rs)
 - 已支持的旧工程按原字段解释。线性和阶跃保留原模式，只有 `interior` 的区间保留原采样点及点序。带 `spine_bezier` 的区间保留手动控制点，即使手柄数值恰好等于 PCHIP 解。导入 Spine JSON 或二进制时也按源载荷建轨。首次打开、选中区间及另存时均无需拟合或重算这些区间。
-- 兼容测试覆盖从 v22 开始的受支持版本，另测 v25–v37 含旧骨骼附件记录的项目和实验版本 v40 仍按既有规则拒绝。重点使用 v39 有序采样、v41 起的 Spine 手柄、v48 混合轨道覆盖两种存储布局。[原生兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)
+- 兼容测试覆盖已发行的 v22、v23、v24、v47、v48，拒绝未发行的中间版本。使用 v48 验证有序采样和 Spine 手柄两种存储布局。[原生兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)
 
 ## 编辑行为
 

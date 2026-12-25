@@ -52,9 +52,8 @@ impl Model<'_> {
             .collect();
         if self.iter_blend_bindings_for_target(id).next().is_some() {
             let mut frame = crate::DrawableFrame::default();
-            check(crate::evaluation::evaluate_frame_including_hidden(
-                self, context, &mut frame,
-            ))?;
+            crate::evaluation::evaluate_frame_including_hidden(self, context, &mut frame)
+                .into_result()?;
             values = frame
                 .parameters
                 .iter()
@@ -155,17 +154,17 @@ impl Model<'_> {
                 let binding = Arc::make_mut(candidate.scene_bindings.get_mut(binding_id).unwrap());
                 match (&mut binding.track, restored) {
                     (SceneTrack::Warp { keyforms, .. }, TransformData::Warp(w)) => {
-                        let form = keyforms
-                            .iter_mut()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get_mut(slot))
                             .unwrap();
                         form.positions = w.points;
                         form.bezier = w.bezier;
                     }
                     (SceneTrack::Rotation { keyforms, .. }, TransformData::Rotation(r)) => {
-                        let form = keyforms
-                            .iter_mut()
-                            .find(|f| same_samples(&f.samples, samples))
+                        let form = crate::function::GridLayout::new(&binding.axes)
+                            .sample_slot(samples, keyforms)
+                            .and_then(|slot| keyforms.get_mut(slot))
                             .unwrap();
                         form.rotation = r.pose;
                     }
@@ -192,7 +191,4 @@ impl Model<'_> {
         }
         Ok(())
     }
-}
-fn same_samples(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().all(|id| b.contains(id))
 }

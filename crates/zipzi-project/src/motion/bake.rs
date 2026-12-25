@@ -5,7 +5,7 @@ use zipzi_animation::{
     motion_bezier_parameter, motion_bezier_time_is_monotonic, motion_frame_step_boundary,
     sample_motion_curve, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
-use zipzi_core::document::{MotionClip, MotionCurve, MotionFrameStep, MotionPoint, MotionTrack};
+use zipzi_core::document::{MotionClipView, MotionCurve, MotionFrameStep, MotionPoint, MotionTrack};
 
 const MAX_GRID_INDEX: u64 = (1 << 53) - 1;
 const FIXED_WORKSPACE: usize = 16 << 10;
@@ -97,7 +97,7 @@ fn ticks(
 }
 
 /// The endpoint itself is sampled, including at exact multiples of a loop.
-fn crop_end(clip: &MotionClip) -> Option<f32> {
+fn crop_end(clip: &MotionClipView) -> Option<f32> {
     clip.source_key_range().map(|_| {
         if clip.looping {
             clip.duration + 1. / clip.fps
@@ -112,7 +112,7 @@ fn playback_range(crop: Option<f32>, start: f32, end: f32) -> (f32, f32) {
 }
 
 pub(super) fn estimate(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     limits: &MotionExportLimits,
 ) -> Result<Estimate, MotionProjectError> {
     let source_segments = clip
@@ -415,7 +415,7 @@ fn set_endpoint_value(
 
 pub(super) fn track(
     track: &MotionTrack,
-    clip: &MotionClip,
+    clip: &MotionClipView,
     capacity: usize,
     summary: &mut MotionExportSummary,
 ) -> Result<(MotionPoint, Vec<CompiledSegment>), MotionProjectError> {
@@ -580,7 +580,7 @@ pub(super) fn track(
 // for the entire extra playback frame. Keep every visible change and shorten
 // only a terminal constant hold, whose Step kind also holds after its endpoint.
 fn finish_cropped_loop(
-    clip: &MotionClip,
+    clip: &MotionClipView,
     source: &CompiledCurve,
     initial: MotionPoint,
     output: &mut Vec<CompiledSegment>,

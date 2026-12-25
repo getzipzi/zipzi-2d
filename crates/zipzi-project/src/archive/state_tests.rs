@@ -22,6 +22,10 @@ fn every_persistent_domain_roundtrips_without_an_old_document() {
         .unwrap();
     assert_eq!(json(&first), json(&second));
     assert_eq!(state.content_id(), before);
+    assert_eq!(
+        state.function_data().unwrap(),
+        loaded.document.function_data().unwrap()
+    );
     assert_eq!(state.editor_state(), loaded.document.editor_state());
     assert_eq!(
         state.package_attachments(),

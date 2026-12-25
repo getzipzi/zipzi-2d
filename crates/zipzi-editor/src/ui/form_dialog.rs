@@ -94,7 +94,11 @@ pub(crate) struct FormDialogOptions {
     pub initial_focus: FocusHandle,
 }
 
-fn submit<V: FormDialogView>(view: &mut V, window: &mut Window, cx: &mut Context<V>) -> bool {
+pub(crate) fn submit<V: FormDialogView>(
+    view: &mut V,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> bool {
     // Invalid Enter attempts still run validation so the view can reveal/focus errors.
     // Unchanged edits and already submitted/closed dialogs never execute a command.
     if view.dialog().phase != Phase::Editing || !view.dialog().changed {
@@ -154,11 +158,7 @@ pub(crate) fn open<V: FormDialogView>(
 ) {
     let initial_focus = options.initial_focus.clone();
     let title = options.title.clone();
-    let footer = cx.new(|cx| FormDialogFooter {
-        _observe: cx.observe(&view, |_, _, cx| cx.notify()),
-        view: view.clone(),
-        options,
-    });
+    let footer = footer(&view, options, cx);
     let dialog_view = view.clone();
     window.open_dialog(cx, move |dialog, window, cx| {
         let confirm = dialog_view.clone();
@@ -187,6 +187,18 @@ pub(crate) fn open<V: FormDialogView>(
             window.focus(&initial_focus, cx);
         }
     });
+}
+
+pub(crate) fn footer<V: FormDialogView>(
+    view: &Entity<V>,
+    options: FormDialogOptions,
+    cx: &mut App,
+) -> Entity<impl Render> {
+    cx.new(|cx| FormDialogFooter {
+        _observe: cx.observe(view, |_, _, cx| cx.notify()),
+        view: view.clone(),
+        options,
+    })
 }
 
 struct FormDialogFooter<V: FormDialogView> {

@@ -18,18 +18,10 @@ fn apply(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
 fn bound() -> AuthoringSession {
     let mut s = fixture();
     let b = binding(&s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(parameter(false))?;
-                e.create_binding(b)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("bind")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("bind", |e| {
+        e.create_parameter(parameter(false))?;
+        e.create_binding(b)
+    })
     .unwrap();
     s.take_events();
     s
@@ -51,6 +43,16 @@ fn grid_roundtrip(s: &AuthoringSession) {
     let saved = crate::support::roundtrip(s.snapshot());
     let restored = saved.document();
     assert_eq!(
+        restored.parameter_order(),
+        s.snapshot().document().parameter_order()
+    );
+    for id in restored.parameter_order() {
+        assert_eq!(
+            restored.character_input(id),
+            s.snapshot().document().character_input(id)
+        );
+    }
+    assert_eq!(
         restored.hierarchy_order(),
         s.snapshot().document().hierarchy_order()
     );
@@ -65,33 +67,25 @@ fn grid_roundtrip(s: &AuthoringSession) {
 }
 
 fn rotation(s: &mut AuthoringSession, scale: f32) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: R.into(),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 12.0,
-                            pose: RotationPose {
-                                angle: 23.0,
-                                scale,
-                                origin: zipzi_core::PreciseVec2::new(5.0, -3.0),
-                                reflect_x: true,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: R.into(),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 12.0,
+                    pose: RotationPose {
+                        angle: 23.0,
+                        scale,
+                        origin: zipzi_core::PreciseVec2::new(5.0, -3.0),
+                        reflect_x: true,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
 }
 

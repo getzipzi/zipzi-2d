@@ -30,6 +30,11 @@ impl SharedGesture {
 
 pub(in crate::tools) struct ManualMeshSession {
     modes: Vec<ManualMeshMode>,
+    // Frozen model-space outlines never participate in picking or topology.
+    pub(in crate::tools) pose_reference: Vec<(
+        crate::ObjectRef,
+        Vec<(crate::ModelPoint, crate::ModelPoint)>,
+    )>,
     colors: Vec<usize>,
     active: usize,
     hovered: Option<usize>,
@@ -47,6 +52,7 @@ impl ManualMeshSession {
         colors: Vec<usize>,
     ) -> Self {
         Self {
+            pose_reference: Vec::new(),
             modes: targets
                 .into_iter()
                 .map(|t| ManualMeshMode::new(t, document))
@@ -636,6 +642,18 @@ impl ManualMeshSession {
                 out.feedback.manual_mesh_delete_unavailable =
                     other.feedback.manual_mesh_delete_unavailable;
                 out.feedback.selection_operation = other.feedback.selection_operation;
+            }
+        }
+        if !self.source_view() && self.edit_viewport() == Some(frame.version.binding.viewport) {
+            for (object, lines) in &self.pose_reference {
+                if frame.geometry.mesh_visible(&object.id) {
+                    out.reference_lines.extend(lines.iter().map(|&(a, b)| {
+                        (
+                            frame.transform.to_viewport(a),
+                            frame.transform.to_viewport(b),
+                        )
+                    }));
+                }
             }
         }
         self.binding_overlay(document, frame, alt, &mut out);

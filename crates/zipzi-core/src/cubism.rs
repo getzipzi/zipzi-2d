@@ -1,7 +1,8 @@
 //! Native features without a Cubism model or motion representation.
-use crate::document::{MotionClip, MotionTrackView};
+use crate::document::{MotionClipView, MotionTrackView};
 use crate::skeleton::Channel;
 use crate::state::DocumentState;
+use zipzi_contract::document::NumericBinding;
 
 pub struct Blocker<'a> {
     pub code: &'static str,
@@ -18,6 +19,15 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
             detail,
         })
     };
+    for id in doc.mesh_order() {
+        if doc.mesh_sequence(id).is_some() {
+            add(
+                id.as_str(),
+                "MESH_SEQUENCE_NOT_REPRESENTABLE",
+                format!("Image sequence on mesh {id}"),
+            );
+        }
+    }
     for id in doc.bone_driven_geometry() {
         add(
             id,
@@ -66,15 +76,31 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
     issues
 }
 
-pub fn motion_blockers(clip: &MotionClip) -> Vec<Blocker<'_>> {
+pub fn motion_blockers(clip: &MotionClipView) -> Vec<Blocker<'_>> {
     let mut issues = Vec::new();
     for track in clip.all_tracks() {
         if track.keys().len() == 0 {
             continue;
         }
         let (kind, target) = match track {
-            MotionTrackView::Curve(_) => continue,
-            MotionTrackView::Scalar(t) => (
+            MotionTrackView::Numeric(NumericBinding::Motion(track)) => {
+                // motion3 always evaluates the first interval before its first
+                // key. No constant key can express a missing layer contribution.
+                if track.before_first == zipzi_contract::function::BeforeFirst::Inactive
+                    && track.initial.time > 0.
+                {
+                    issues.push(Blocker {
+                        code: "MOTION_ACTIVATION_NOT_REPRESENTABLE",
+                        object: &track.id,
+                        detail: format!(
+                            "Motion '{}' track {} is inactive until {}s. motion3 evaluates from time zero",
+                            clip.name,track.id,track.initial.time
+                        ),
+                    });
+                }
+                continue;
+            }
+            MotionTrackView::Numeric(NumericBinding::Rig(t)) => (
                 match t.channel {
                     Channel::Bone(_) => "bone",
                     Channel::Constraint(_) => "constraint",
@@ -103,6 +129,7 @@ pub fn motion_blockers(clip: &MotionClip) -> Vec<Blocker<'_>> {
             }
             MotionTrackView::PhysicsReset(id, _) => ("physics reset", id.into()),
             MotionTrackView::Sequence(id, _) => ("sequence", id.into()),
+            MotionTrackView::Warp(id, _) => ("warp control points", id.into()),
             MotionTrackView::MeshDeform(id, _) | MotionTrackView::SourceDeform(id, _) => {
                 ("deform", id.into())
             }

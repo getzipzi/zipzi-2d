@@ -10,7 +10,15 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 
 - [zipzi.values.AnimationDeletionImpact](values-common.md#zipzi-values-animationdeletionimpact)
 - [zipzi.values.Appearance](values-common.md#zipzi-values-appearance)
+- [zipzi.values.AutoEyeBlinkDef](values-common.md#zipzi-values-autoeyeblinkdef)
 - [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
+- [zipzi.values.BreathDef](values-common.md#zipzi-values-breathdef)
+- [zipzi.values.ClipSelection](values-common.md#zipzi-values-clipselection)
+- [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+- [zipzi.values.ClipSelectionItemTrack](values-common.md#zipzi-values-clipselectionitemtrack)
+- [zipzi.values.ClipSelectionItemCall](values-common.md#zipzi-values-clipselectionitemcall)
+- [zipzi.values.ClipSelectionMode](values-common.md#zipzi-values-clipselectionmode)
+- [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain)
 - [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencyedge)
 - [zipzi.values.DependencyNode](values-common.md#zipzi-values-dependencynode)
 - [zipzi.values.DependencyRelation](values-common.md#zipzi-values-dependencyrelation)
@@ -18,20 +26,134 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.DependencyRoleObject](values-common.md#zipzi-values-dependencyroleobject)
 - [zipzi.values.DependencyRoleSpecial](values-common.md#zipzi-values-dependencyrolespecial)
 - [zipzi.values.DependencySpecial](values-common.md#zipzi-values-dependencyspecial)
+- [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+- [zipzi.values.DomainValue](values-common.md#zipzi-values-domainvalue)
+- [zipzi.values.DomainControl](values-common.md#zipzi-values-domaincontrol)
+- [zipzi.values.DomainDegrees](values-common.md#zipzi-values-domaindegrees)
+- [zipzi.values.DomainWeight](values-common.md#zipzi-values-domainweight)
+- [zipzi.values.DomainSeconds](values-common.md#zipzi-values-domainseconds)
 - [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource)
+- [zipzi.values.ExtractionScope](values-common.md#zipzi-values-extractionscope)
+- [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument)
+- [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
+- [zipzi.values.FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal)
+- [zipzi.values.FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
+- [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+- [zipzi.values.FunctionEditIsolateColumn](values-common.md#zipzi-values-functioneditisolatecolumn)
+- [zipzi.values.FunctionEditRejoinColumn](values-common.md#zipzi-values-functioneditrejoincolumn)
+- [zipzi.values.FunctionEditDisconnectColumn](values-common.md#zipzi-values-functioneditdisconnectcolumn)
+- [zipzi.values.FunctionEditEditColumnLayout](values-common.md#zipzi-values-functionediteditcolumnlayout)
+- [zipzi.values.FunctionEditSetSharedScalar](values-common.md#zipzi-values-functioneditsetsharedscalar)
+- [zipzi.values.FunctionEditEditSharedLayout](values-common.md#zipzi-values-functionediteditsharedlayout)
+- [zipzi.values.FunctionEditSetShapeScalar](values-common.md#zipzi-values-functioneditsetshapescalar)
+- [zipzi.values.FunctionEditSetColumnScalar](values-common.md#zipzi-values-functioneditsetcolumnscalar)
+- [zipzi.values.FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid)
+- [zipzi.values.FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid)
+- [zipzi.values.FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell)
+- [zipzi.values.FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid)
+- [zipzi.values.FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty)
+- [zipzi.values.FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty)
+- [zipzi.values.FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure)
+- [zipzi.values.FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate)
+- [zipzi.values.FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite)
+- [zipzi.values.FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs)
+- [zipzi.values.FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop)
+- [zipzi.values.FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid)
+- [zipzi.values.FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell)
+- [zipzi.values.FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample)
+- [zipzi.values.FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes)
+- [zipzi.values.FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample)
+- [zipzi.values.FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample)
+- [zipzi.values.FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments)
+- [zipzi.values.FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput)
+- [zipzi.values.FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput)
+- [zipzi.values.FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput)
+- [zipzi.values.FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall)
+- [zipzi.values.FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset)
+- [zipzi.values.FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument)
+- [zipzi.values.FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey)
+- [zipzi.values.FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey)
+- [zipzi.values.FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput)
+- [zipzi.values.FunctionEditSetStep](values-common.md#zipzi-values-functioneditsetstep)
+- [zipzi.values.FunctionEditRemoveStep](values-common.md#zipzi-values-functioneditremovestep)
+- [zipzi.values.FunctionEditSetSceneScalar](values-common.md#zipzi-values-functioneditsetscenescalar)
+- [zipzi.values.FunctionEditSetSlotColor](values-common.md#zipzi-values-functioneditsetslotcolor)
+- [zipzi.values.FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput)
+- [zipzi.values.FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol)
+- [zipzi.values.FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone)
+- [zipzi.values.FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance)
+- [zipzi.values.FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance)
+- [zipzi.values.FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete)
+- [zipzi.values.FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone)
+- [zipzi.values.FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol)
+- [zipzi.values.FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol)
+- [zipzi.values.FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey)
+- [zipzi.values.FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey)
+- [zipzi.values.FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes)
+- [zipzi.values.FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey)
+- [zipzi.values.FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall)
+- [zipzi.values.FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics)
+- [zipzi.values.FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics)
+- [zipzi.values.FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression)
+- [zipzi.values.FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression)
+- [zipzi.values.FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+- [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput)
+- [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+- [zipzi.values.FunctionValueInput](values-common.md#zipzi-values-functionvalueinput)
+- [zipzi.values.FunctionValueConstant](values-common.md#zipzi-values-functionvalueconstant)
+- [zipzi.values.FunctionValueOutput](values-common.md#zipzi-values-functionvalueoutput)
 - [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
 - [zipzi.values.InfluenceReport](values-common.md#zipzi-values-influencereport)
+- [zipzi.values.Input](values-common.md#zipzi-values-input)
 - [zipzi.values.ObjectAddress](values-common.md#zipzi-values-objectaddress)
 - [zipzi.values.ObjectKind](values-common.md#zipzi-values-objectkind)
 - [zipzi.values.ObjectTarget](values-common.md#zipzi-values-objecttarget)
 - [zipzi.values.ObjectTargetMesh](values-common.md#zipzi-values-objecttargetmesh)
 - [zipzi.values.ObjectTargetPart](values-common.md#zipzi-values-objecttargetpart)
 - [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2)
+- [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+- [zipzi.values.PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument)
+- [zipzi.values.PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight)
+- [zipzi.values.PropertyAddressState](values-common.md#zipzi-values-propertyaddressstate)
+- [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+- [zipzi.values.PropertyKeyPartOrder](values-common.md#zipzi-values-propertykeypartorder)
+- [zipzi.values.PropertyKeyGlueIntensity](values-common.md#zipzi-values-propertykeyglueintensity)
+- [zipzi.values.PropertyKeyDeformerAppearance](values-common.md#zipzi-values-propertykeydeformerappearance)
+- [zipzi.values.PropertyKeyRotation](values-common.md#zipzi-values-propertykeyrotation)
+- [zipzi.values.PropertyKeyWarpPoints](values-common.md#zipzi-values-propertykeywarppoints)
+- [zipzi.values.PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter)
+- [zipzi.values.PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance)
+- [zipzi.values.PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder)
+- [zipzi.values.PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry)
+- [zipzi.values.PropertyKeyBone](values-common.md#zipzi-values-propertykeybone)
+- [zipzi.values.PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor)
+- [zipzi.values.PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint)
+- [zipzi.values.PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity)
+- [zipzi.values.PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity)
+- [zipzi.values.PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
+- [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
+- [zipzi.values.SliderSourceManual](values-common.md#zipzi-values-slidersourcemanual)
+- [zipzi.values.SliderSourceBone](values-common.md#zipzi-values-slidersourcebone)
 - [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+- [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+- [zipzi.values.SolverSourceLocalRotation](values-common.md#zipzi-values-solversourcelocalrotation)
+- [zipzi.values.SolverSourceParameter](values-common.md#zipzi-values-solversourceparameter)
+- [zipzi.values.SolverSourceConstant](values-common.md#zipzi-values-solversourceconstant)
 - [zipzi.values.Status](values-common.md#zipzi-values-status)
+- [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+- [zipzi.values.StepTargetAttachment](values-common.md#zipzi-values-steptargetattachment)
+- [zipzi.values.StepTargetSequence](values-common.md#zipzi-values-steptargetsequence)
+- [zipzi.values.StepTargetSlotOrder](values-common.md#zipzi-values-steptargetslotorder)
+- [zipzi.values.StepTargetMeshOrder](values-common.md#zipzi-values-steptargetmeshorder)
+- [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+- [zipzi.values.StepValueAttachment](values-common.md#zipzi-values-stepvalueattachment)
+- [zipzi.values.StepValueSequence](values-common.md#zipzi-values-stepvaluesequence)
+- [zipzi.values.StepValueOrder](values-common.md#zipzi-values-stepvalueorder)
+- [zipzi.values.SurfaceAnchor](values-common.md#zipzi-values-surfaceanchor)
+- [zipzi.values.Unit](values-common.md#zipzi-values-unit)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
 
@@ -71,6 +193,24 @@ Opacity and RGB color factors applied to an object or shape.
 | `multiply` | `tuple[float, ...]` | Required | RGB multiply factors in channel order R, G, B; (1, 1, 1) is neutral. |
 | `screen` | `tuple[float, ...]` | Required | RGB screen factors in channel order R, G, B; (0, 0, 0) is neutral. |
 
+<a id="zipzi-values-autoeyeblinkdef"></a>
+
+## zipzi.values.AutoEyeBlinkDef
+
+```python
+class AutoEyeBlinkDef(Value)
+```
+
+Cubism automatic eye blink timing, in seconds. Playback owns the seed,
+next deadline and current phase.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `max_wait` | `float` | Required |  |
+| `closing` | `float` | Required |  |
+| `closed` | `float` | Required |  |
+| `opening` | `float` | Required |  |
+
 <a id="zipzi-values-blendmode"></a>
 
 ## zipzi.values.BlendMode
@@ -86,6 +226,120 @@ Compositing mode used when drawing a drawable.
 | `NORMAL` | `'normal'` | Use normal compositing. |
 | `ADDITIVE` | `'additive'` | Use additive compositing. |
 | `MULTIPLICATIVE` | `'multiplicative'` | Use multiplicative compositing. |
+
+<a id="zipzi-values-breathdef"></a>
+
+## zipzi.values.BreathDef
+
+```python
+class BreathDef(Value)
+```
+
+A sinusoidal contribution at an explicit time in seconds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `period` | `float` | Required | Positive cycle duration in seconds. |
+| `center` | `float` | Required | Vertical offset in parameter units. |
+| `amplitude` | `float` | Required | Nonnegative peak deviation from the center. |
+| `phase` | `float` | Required | Initial phase in radians. |
+
+<a id="zipzi-values-clipselection"></a>
+
+## zipzi.values.ClipSelection
+
+```python
+class ClipSelection(Value)
+```
+
+Choose direct tracks or independent nested writes on the editing baseline.
+
+Choose tracks or independent call subtrees once. [Workflow](../diagnostics.md)
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mode` | `ClipSelectionMode` | Required |  |
+| `items` | `tuple[ClipSelectionItem, ...]` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem), [zipzi.values.ClipSelectionMode](values-common.md#zipzi-values-clipselectionmode)
+
+<a id="zipzi-values-clipselectionitem"></a>
+
+## zipzi.values.ClipSelectionItem
+
+```python
+class ClipSelectionItem(Value)
+```
+
+ClipSelectionItem variants; inspect subclasses for constructors.
+
+Variants: [ClipSelectionItemTrack](values-common.md#zipzi-values-clipselectionitemtrack), [ClipSelectionItemCall](values-common.md#zipzi-values-clipselectionitemcall)
+
+<a id="zipzi-values-clipselectionitemtrack"></a>
+
+## zipzi.values.ClipSelectionItemTrack
+
+```python
+class ClipSelectionItemTrack(ClipSelectionItem)
+```
+
+Track variant of ClipSelectionItem.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `track` | `str` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+
+<a id="zipzi-values-clipselectionitemcall"></a>
+
+## zipzi.values.ClipSelectionItemCall
+
+```python
+class ClipSelectionItemCall(ClipSelectionItem)
+```
+
+Call variant of ClipSelectionItem.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+| `path` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.ClipSelectionItem](values-common.md#zipzi-values-clipselectionitem)
+
+<a id="zipzi-values-clipselectionmode"></a>
+
+## zipzi.values.ClipSelectionMode
+
+```python
+class ClipSelectionMode(StrEnum)
+```
+
+ClipSelectionMode choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `ONLY` | `'only'` |  |
+| `EXCLUDE` | `'exclude'` |  |
+
+<a id="zipzi-values-controldomain"></a>
+
+## zipzi.values.ControlDomain
+
+```python
+class ControlDomain(Value)
+```
+
+Numerical inputs to selection and evaluation, independent of host metadata.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `minimum` | `float` | Required |  |
+| `maximum` | `float` | Required |  |
+| `default_value` | `float` | Required |  |
+| `decimal_places` | `int` | Required |  |
+| `repeat` | `bool` | Required |  |
 
 <a id="zipzi-values-dependencyedge"></a>
 
@@ -212,6 +466,97 @@ DependencySpecial choices.
 | `GLUE_BINDING` | `'glue_binding'` |  |
 | `UNRESOLVED` | `'unresolved'` |  |
 
+<a id="zipzi-values-domain"></a>
+
+## zipzi.values.Domain
+
+```python
+class Domain(Value)
+```
+
+Domain variants; inspect subclasses for constructors.
+
+Variants: [DomainValue](values-common.md#zipzi-values-domainvalue), [DomainControl](values-common.md#zipzi-values-domaincontrol), [DomainDegrees](values-common.md#zipzi-values-domaindegrees), [DomainWeight](values-common.md#zipzi-values-domainweight), [DomainSeconds](values-common.md#zipzi-values-domainseconds)
+
+<a id="zipzi-values-domainvalue"></a>
+
+## zipzi.values.DomainValue
+
+```python
+class DomainValue(Domain)
+```
+
+Pass a scalar unchanged. Only outputs that read the port depend on it.
+All other variants describe axes shared by the entire call.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `Unit` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-domaincontrol"></a>
+
+## zipzi.values.DomainControl
+
+```python
+class DomainControl(Domain)
+```
+
+Control variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ControlDomain` | Required |  |
+
+Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domaindegrees"></a>
+
+## zipzi.values.DomainDegrees
+
+```python
+class DomainDegrees(Domain)
+```
+
+Degrees variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `ControlDomain` | Required |  |
+
+Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domainweight"></a>
+
+## zipzi.values.DomainWeight
+
+```python
+class DomainWeight(Domain)
+```
+
+Weight variant of Domain.
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
+<a id="zipzi-values-domainseconds"></a>
+
+## zipzi.values.DomainSeconds
+
+```python
+class DomainSeconds(Domain)
+```
+
+Seconds variant of Domain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `duration` | `float` | Required |  |
+| `fps` | `float` | Required |  |
+| `restricted_beziers` | `bool` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
+
 <a id="zipzi-values-draftsource"></a>
 
 ## zipzi.values.DraftSource
@@ -229,6 +574,1237 @@ Exact candidate source for queries and prepared worker results.
 | `sequence` | `int` | Required |  |
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
+
+<a id="zipzi-values-extractionscope"></a>
+
+## zipzi.values.ExtractionScope
+
+```python
+class ExtractionScope(StrEnum)
+```
+
+ExtractionScope choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `SELECTED` | `'selected'` |  |
+| `UPSTREAM` | `'upstream'` |  |
+
+<a id="zipzi-values-functionargument"></a>
+
+## zipzi.values.FunctionArgument
+
+```python
+class FunctionArgument(Value)
+```
+
+FunctionArgument contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `port` | `str` | Required |  |
+| `value` | `FunctionValue` | Required |  |
+
+Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioncalladdress"></a>
+
+## zipzi.values.FunctionCallAddress
+
+```python
+class FunctionCallAddress(Value)
+```
+
+A call is local to a definition. A path identifies an occurrence in one root.
+
+Variants: [FunctionCallAddressLocal](values-common.md#zipzi-values-functioncalladdresslocal), [FunctionCallAddressPath](values-common.md#zipzi-values-functioncalladdresspath)
+
+<a id="zipzi-values-functioncalladdresslocal"></a>
+
+## zipzi.values.FunctionCallAddressLocal
+
+```python
+class FunctionCallAddressLocal(FunctionCallAddress)
+```
+
+Local variant of FunctionCallAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
+
+<a id="zipzi-values-functioncalladdresspath"></a>
+
+## zipzi.values.FunctionCallAddressPath
+
+```python
+class FunctionCallAddressPath(FunctionCallAddress)
+```
+
+Path variant of FunctionCallAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+| `path` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionCallAddress](values-common.md#zipzi-values-functioncalladdress)
+
+<a id="zipzi-values-functionedit"></a>
+
+## zipzi.values.FunctionEdit
+
+```python
+class FunctionEdit(Value)
+```
+
+FunctionEdit variants; inspect subclasses for constructors.
+
+Variants: [FunctionEditIsolateColumn](values-common.md#zipzi-values-functioneditisolatecolumn), [FunctionEditRejoinColumn](values-common.md#zipzi-values-functioneditrejoincolumn), [FunctionEditDisconnectColumn](values-common.md#zipzi-values-functioneditdisconnectcolumn), [FunctionEditEditColumnLayout](values-common.md#zipzi-values-functionediteditcolumnlayout), [FunctionEditSetSharedScalar](values-common.md#zipzi-values-functioneditsetsharedscalar), [FunctionEditEditSharedLayout](values-common.md#zipzi-values-functionediteditsharedlayout), [FunctionEditSetShapeScalar](values-common.md#zipzi-values-functioneditsetshapescalar), [FunctionEditSetColumnScalar](values-common.md#zipzi-values-functioneditsetcolumnscalar), [FunctionEditAddDeformGrid](values-common.md#zipzi-values-functioneditadddeformgrid), [FunctionEditEditDeformGrid](values-common.md#zipzi-values-functionediteditdeformgrid), [FunctionEditSetDeformCell](values-common.md#zipzi-values-functioneditsetdeformcell), [FunctionEditRemoveDeformGrid](values-common.md#zipzi-values-functioneditremovedeformgrid), [FunctionEditSetProperty](values-common.md#zipzi-values-functioneditsetproperty), [FunctionEditMapProperty](values-common.md#zipzi-values-functioneditmapproperty), [FunctionEditExtractPure](values-common.md#zipzi-values-functioneditextractpure), [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditCreateComposite](values-common.md#zipzi-values-functioneditcreatecomposite), [FunctionEditEditInputs](values-common.md#zipzi-values-functionediteditinputs), [FunctionEditAddScalarOp](values-common.md#zipzi-values-functioneditaddscalarop), [FunctionEditAddScalarGrid](values-common.md#zipzi-values-functioneditaddscalargrid), [FunctionEditSetScalarCell](values-common.md#zipzi-values-functioneditsetscalarcell), [FunctionEditInsertScalarSample](values-common.md#zipzi-values-functioneditinsertscalarsample), [FunctionEditReorderScalarAxes](values-common.md#zipzi-values-functioneditreorderscalaraxes), [FunctionEditMoveScalarSample](values-common.md#zipzi-values-functioneditmovescalarsample), [FunctionEditDeleteScalarSample](values-common.md#zipzi-values-functioneditdeletescalarsample), [FunctionEditSetArguments](values-common.md#zipzi-values-functioneditsetarguments), [FunctionEditRenameOutput](values-common.md#zipzi-values-functioneditrenameoutput), [FunctionEditReplaceOutput](values-common.md#zipzi-values-functioneditreplaceoutput), [FunctionEditRemoveOutput](values-common.md#zipzi-values-functioneditremoveoutput), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditApplyPreset](values-common.md#zipzi-values-functioneditapplypreset), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditSetStep](values-common.md#zipzi-values-functioneditsetstep), [FunctionEditRemoveStep](values-common.md#zipzi-values-functioneditremovestep), [FunctionEditSetSceneScalar](values-common.md#zipzi-values-functioneditsetscenescalar), [FunctionEditSetSlotColor](values-common.md#zipzi-values-functioneditsetslotcolor), [FunctionEditSetConstraintInput](values-common.md#zipzi-values-functioneditsetconstraintinput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditApplyBone](values-common.md#zipzi-values-functioneditapplybone), [FunctionEditApplyMeshAppearance](values-common.md#zipzi-values-functioneditapplymeshappearance), [FunctionEditRemoveMeshAppearance](values-common.md#zipzi-values-functioneditremovemeshappearance), [FunctionEditRemoveDiscrete](values-common.md#zipzi-values-functioneditremovediscrete), [FunctionEditRemoveBone](values-common.md#zipzi-values-functioneditremovebone), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditBoneKey](values-common.md#zipzi-values-functioneditbonekey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditBindExpression](values-common.md#zipzi-values-functioneditbindexpression), [FunctionEditDisconnectExpression](values-common.md#zipzi-values-functioneditdisconnectexpression), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
+
+<a id="zipzi-values-functioneditisolatecolumn"></a>
+
+## zipzi.values.FunctionEditIsolateColumn
+
+```python
+class FunctionEditIsolateColumn(FunctionEdit)
+```
+
+Move a single absolute mesh contribution to a private table, preserving its application.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditrejoincolumn"></a>
+
+## zipzi.values.FunctionEditRejoinColumn
+
+```python
+class FunctionEditRejoinColumn(FunctionEdit)
+```
+
+Return a column to its mesh group only when the layout and input mapping match.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditdisconnectcolumn"></a>
+
+## zipzi.values.FunctionEditDisconnectColumn
+
+```python
+class FunctionEditDisconnectColumn(FunctionEdit)
+```
+
+Remove one absolute application. Other readers and the group domain survive.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functionediteditcolumnlayout"></a>
+
+## zipzi.values.FunctionEditEditColumnLayout
+
+```python
+class FunctionEditEditColumnLayout(FunctionEdit)
+```
+
+Reconfigure a private column's existing layout. An ordinary group requires a group edit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+| `operation` | `bindings.GridOperation` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
+
+<a id="zipzi-values-functioneditsetsharedscalar"></a>
+
+## zipzi.values.FunctionEditSetSharedScalar
+
+```python
+class FunctionEditSetSharedScalar(FunctionEdit)
+```
+
+Edit a shared scalar source after reviewing every reading application.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding` | `str` | Required |  |
+| `output` | `str` | Required |  |
+| `applications` | `tuple[str, ...]` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functionediteditsharedlayout"></a>
+
+## zipzi.values.FunctionEditEditSharedLayout
+
+```python
+class FunctionEditEditSharedLayout(FunctionEdit)
+```
+
+Resample an existing shared layout with an explicit set of readers.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding` | `str` | Required |  |
+| `applications` | `tuple[str, ...]` | Required |  |
+| `operation` | `bindings.GridOperation` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
+
+<a id="zipzi-values-functioneditsetshapescalar"></a>
+
+## zipzi.values.FunctionEditSetShapeScalar
+
+```python
+class FunctionEditSetShapeScalar(FunctionEdit)
+```
+
+Change one existing field of a scene shape without inserting samples.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `binding` | `str` | Required |  |
+| `key` | `PropertyKey` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-functioneditsetcolumnscalar"></a>
+
+## zipzi.values.FunctionEditSetColumnScalar
+
+```python
+class FunctionEditSetColumnScalar(FunctionEdit)
+```
+
+Write a scalar column at stable sample IDs without copying unrelated buffers.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditadddeformgrid"></a>
+
+## zipzi.values.FunctionEditAddDeformGrid
+
+```python
+class FunctionEditAddDeformGrid(FunctionEdit)
+```
+
+Create an independent neutral deformation table with one or more parameter axes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `mesh` | `str` | Required |  |
+| `axes` | `tuple[bindings.BindingAxis, ...]` | Required |  |
+
+Related: [zipzi.values.BindingAxis](values-bindings.md#zipzi-values-bindingaxis), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functionediteditdeformgrid"></a>
+
+## zipzi.values.FunctionEditEditDeformGrid
+
+```python
+class FunctionEditEditDeformGrid(FunctionEdit)
+```
+
+EditDeformGrid variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `operation` | `bindings.GridOperation` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.GridOperation](values-bindings.md#zipzi-values-gridoperation)
+
+<a id="zipzi-values-functioneditsetdeformcell"></a>
+
+## zipzi.values.FunctionEditSetDeformCell
+
+```python
+class FunctionEditSetDeformCell(FunctionEdit)
+```
+
+SetDeformCell variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `offsets` | `tuple[motion.MeshVertexOffset, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset)
+
+<a id="zipzi-values-functioneditremovedeformgrid"></a>
+
+## zipzi.values.FunctionEditRemoveDeformGrid
+
+```python
+class FunctionEditRemoveDeformGrid(FunctionEdit)
+```
+
+RemoveDeformGrid variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetproperty"></a>
+
+## zipzi.values.FunctionEditSetProperty
+
+```python
+class FunctionEditSetProperty(FunctionEdit)
+```
+
+Connect a source or explicitly disconnect according to the resolved property.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `PropertyAddress` | Required |  |
+| `source` | `FunctionValue \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-functioneditmapproperty"></a>
+
+## zipzi.values.FunctionEditMapProperty
+
+```python
+class FunctionEditMapProperty(FunctionEdit)
+```
+
+Insert a Remap with explicit input and output intervals before connecting.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `address` | `PropertyAddress` | Required |  |
+| `source` | `FunctionValue` | Required |  |
+| `input` | `Unit` | Required |  |
+| `from_` | `tuple[float, ...]` | Required |  |
+| `to` | `tuple[float, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functioneditextractpure"></a>
+
+## zipzi.values.FunctionEditExtractPure
+
+```python
+class FunctionEditExtractPure(FunctionEdit)
+```
+
+Move selected pure calls, optionally including upstream calls, into
+a named definition. Preserve the original public inputs and outputs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `definition` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `calls` | `tuple[str, ...]` | Required |  |
+| `scope` | `ExtractionScope` | Required |  |
+
+Related: [zipzi.values.ExtractionScope](values-common.md#zipzi-values-extractionscope), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditcreate"></a>
+
+## zipzi.values.FunctionEditCreate
+
+```python
+class FunctionEditCreate(FunctionEdit)
+```
+
+Create a named, single-axis control function. The input ID is x.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `domain` | `ControlDomain` | Required |  |
+| `unit` | `Unit` | Required |  |
+
+Related: [zipzi.values.ControlDomain](values-common.md#zipzi-values-controldomain), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functioneditcreatecomposite"></a>
+
+## zipzi.values.FunctionEditCreateComposite
+
+```python
+class FunctionEditCreateComposite(FunctionEdit)
+```
+
+Create a reusable composite with ordered, stable input IDs.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `inputs` | `tuple[Input, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Input](values-common.md#zipzi-values-input)
+
+<a id="zipzi-values-functionediteditinputs"></a>
+
+## zipzi.values.FunctionEditEditInputs
+
+```python
+class FunctionEditEditInputs(FunctionEdit)
+```
+
+Replace the signature. Update every affected caller in the same batch.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `inputs` | `tuple[Input, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Input](values-common.md#zipzi-values-input)
+
+<a id="zipzi-values-functioneditaddscalarop"></a>
+
+## zipzi.values.FunctionEditAddScalarOp
+
+```python
+class FunctionEditAddScalarOp(FunctionEdit)
+```
+
+Declare a unit-specialized scalar operation and one local call to it.
+Reuse the definition in another occurrence with AddCall.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `operation` | `motion.ScalarOp` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.ScalarOp](values-motion.md#zipzi-values-scalarop)
+
+<a id="zipzi-values-functioneditaddscalargrid"></a>
+
+## zipzi.values.FunctionEditAddScalarGrid
+
+```python
+class FunctionEditAddScalarGrid(FunctionEdit)
+```
+
+Add one scalar table and bind its assigned axes to Control sources.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `grid` | `motion.ScalarGrid` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.ScalarGrid](values-motion.md#zipzi-values-scalargrid)
+
+<a id="zipzi-values-functioneditsetscalarcell"></a>
+
+## zipzi.values.FunctionEditSetScalarCell
+
+```python
+class FunctionEditSetScalarCell(FunctionEdit)
+```
+
+Set a cell by axis ID to sample ID. Addresses survive insertion.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `output` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `samples` | `Mapping[str, str]` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditinsertscalarsample"></a>
+
+## zipzi.values.FunctionEditInsertScalarSample
+
+```python
+class FunctionEditInsertScalarSample(FunctionEdit)
+```
+
+Insert an interior sample and interpolate the entire new slice.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `function` | `str` | Required |  |
+| `axis` | `str` | Required |  |
+| `sample` | `bindings.BindingSample` | Required |  |
+
+Related: [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditreorderscalaraxes"></a>
+
+## zipzi.values.FunctionEditReorderScalarAxes
+
+```python
+class FunctionEditReorderScalarAxes(FunctionEdit)
+```
+
+Reorder every declared axis, including pending axes, by stable ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `function` | `str` | Required |  |
+| `axis_ids` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditmovescalarsample"></a>
+
+## zipzi.values.FunctionEditMoveScalarSample
+
+```python
+class FunctionEditMoveScalarSample(FunctionEdit)
+```
+
+Move a sample and its entire slice without resampling.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `function` | `str` | Required |  |
+| `sample_id` | `str` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditdeletescalarsample"></a>
+
+## zipzi.values.FunctionEditDeleteScalarSample
+
+```python
+class FunctionEditDeleteScalarSample(FunctionEdit)
+```
+
+Remove a slice, leaving at least one sample on the active axis.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `function` | `str` | Required |  |
+| `sample_id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetarguments"></a>
+
+## zipzi.values.FunctionEditSetArguments
+
+```python
+class FunctionEditSetArguments(FunctionEdit)
+```
+
+Replace all arguments, including added or removed input ports.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditrenameoutput"></a>
+
+## zipzi.values.FunctionEditRenameOutput
+
+```python
+class FunctionEditRenameOutput(FunctionEdit)
+```
+
+Set an export label without changing its ID. None restores the ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `name` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditreplaceoutput"></a>
+
+## zipzi.values.FunctionEditReplaceOutput
+
+```python
+class FunctionEditReplaceOutput(FunctionEdit)
+```
+
+Change the producer for an existing export while preserving its ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremoveoutput"></a>
+
+## zipzi.values.FunctionEditRemoveOutput
+
+```python
+class FunctionEditRemoveOutput(FunctionEdit)
+```
+
+Remove an export. References must be resolved in the same batch.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditaddcall"></a>
+
+## zipzi.values.FunctionEditAddCall
+
+```python
+class FunctionEditAddCall(FunctionEdit)
+```
+
+Insert an occurrence with explicit arguments. Exports and targets are separate edits.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `function` | `str` | Required |  |
+| `arguments` | `tuple[FunctionArgument, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditapplypreset"></a>
+
+## zipzi.values.FunctionEditApplyPreset
+
+```python
+class FunctionEditApplyPreset(FunctionEdit)
+```
+
+Select stateless default applications by preset ID, in selection order.
+Omit presets for all. Supply source_instance when copying from an instance.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `source_instance` | `str \| None` | `null` (`None`) |  |
+| `presets` | `tuple[str, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetargument"></a>
+
+## zipzi.values.FunctionEditSetArgument
+
+```python
+class FunctionEditSetArgument(FunctionEdit)
+```
+
+SetArgument variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `argument` | `FunctionArgument` | Required |  |
+
+Related: [zipzi.values.FunctionArgument](values-common.md#zipzi-values-functionargument), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditargumentkey"></a>
+
+## zipzi.values.FunctionEditArgumentKey
+
+```python
+class FunctionEditArgumentKey(FunctionEdit)
+```
+
+Make a new local curve only when explicitly requested. An existing
+connection may be edited only by naming its actual source curve.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `port` | `str` | Required |  |
+| `axis` | `str` | Required |  |
+| `curve` | `str` | Required |  |
+| `create` | `bool` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditscalarkey"></a>
+
+## zipzi.values.FunctionEditScalarKey
+
+```python
+class FunctionEditScalarKey(FunctionEdit)
+```
+
+Key a named scalar output on a reusable definition or a local character curve.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `axis` | `str` | Required |  |
+| `unit` | `Unit` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functioneditexportoutput"></a>
+
+## zipzi.values.FunctionEditExportOutput
+
+```python
+class FunctionEditExportOutput(FunctionEdit)
+```
+
+Re-export a child output from a reusable composite, without binding a scene target.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetstep"></a>
+
+## zipzi.values.FunctionEditSetStep
+
+```python
+class FunctionEditSetStep(FunctionEdit)
+```
+
+Insert or replace a single parameter selection, retaining an existing key ID.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `property` | `StepTarget` | Required |  |
+| `axis` | `str` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `StepValue` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget), [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-functioneditremovestep"></a>
+
+## zipzi.values.FunctionEditRemoveStep
+
+```python
+class FunctionEditRemoveStep(FunctionEdit)
+```
+
+Remove one key. Disconnect the application explicitly to remove the last key.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `key` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsetscenescalar"></a>
+
+## zipzi.values.FunctionEditSetSceneScalar
+
+```python
+class FunctionEditSetSceneScalar(FunctionEdit)
+```
+
+One component of the slot multiplier before motion and ordered sliders.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `key` | `PropertyKey` | Required |  |
+| `source` | `FunctionOutput \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-functioneditsetslotcolor"></a>
+
+## zipzi.values.FunctionEditSetSlotColor
+
+```python
+class FunctionEditSetSlotColor(FunctionEdit)
+```
+
+SetSlotColor variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `channel` | `SlotColorChannel` | Required |  |
+| `source` | `FunctionOutput \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+
+<a id="zipzi-values-functioneditsetconstraintinput"></a>
+
+## zipzi.values.FunctionEditSetConstraintInput
+
+```python
+class FunctionEditSetConstraintInput(FunctionEdit)
+```
+
+Connect a pure scalar output to one constraint setup channel.
+A missing source disconnects it, revealing the unchanged setup value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `channel` | `rig.ConstraintChannel` | Required |  |
+| `source` | `FunctionOutput \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionOutput](values-common.md#zipzi-values-functionoutput)
+
+<a id="zipzi-values-functioneditapplycontrol"></a>
+
+## zipzi.values.FunctionEditApplyControl
+
+```python
+class FunctionEditApplyControl(FunctionEdit)
+```
+
+Create or retarget one application of a character call's scalar result.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+| `parameter` | `str` | Required |  |
+| `blend` | `expressions.ExpressionBlend` | Required |  |
+| `weight` | `FunctionValue` | Required |  |
+
+Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioneditapplybone"></a>
+
+## zipzi.values.FunctionEditApplyBone
+
+```python
+class FunctionEditApplyBone(FunctionEdit)
+```
+
+Apply a scalar to a bone component relative to its incoming local pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `channel` | `motion.BoneChannel` | Required |  |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+| `bone` | `str` | Required |  |
+| `weight` | `FunctionValue` | Required |  |
+
+Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioneditapplymeshappearance"></a>
+
+## zipzi.values.FunctionEditApplyMeshAppearance
+
+```python
+class FunctionEditApplyMeshAppearance(FunctionEdit)
+```
+
+Apply a signed local appearance offset before blend shapes.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `mesh` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
+
+<a id="zipzi-values-functioneditremovemeshappearance"></a>
+
+## zipzi.values.FunctionEditRemoveMeshAppearance
+
+```python
+class FunctionEditRemoveMeshAppearance(FunctionEdit)
+```
+
+RemoveMeshAppearance variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremovediscrete"></a>
+
+## zipzi.values.FunctionEditRemoveDiscrete
+
+```python
+class FunctionEditRemoveDiscrete(FunctionEdit)
+```
+
+Disconnect one Character sequence or slot application. Keep its motion call.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremovebone"></a>
+
+## zipzi.values.FunctionEditRemoveBone
+
+```python
+class FunctionEditRemoveBone(FunctionEdit)
+```
+
+Remove one character bone contribution and its unshared export.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditmovecontrol"></a>
+
+## zipzi.values.FunctionEditMoveControl
+
+```python
+class FunctionEditMoveControl(FunctionEdit)
+```
+
+Reorder contributions to the same parameter. None places the entry last.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `before` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremovecontrol"></a>
+
+## zipzi.values.FunctionEditRemoveControl
+
+```python
+class FunctionEditRemoveControl(FunctionEdit)
+```
+
+Disconnect one application without deleting its reusable source.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditbonekey"></a>
+
+## zipzi.values.FunctionEditBoneKey
+
+```python
+class FunctionEditBoneKey(FunctionEdit)
+```
+
+Create or update one independently sampled bone channel.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `channel` | `motion.BoneChannel` | Required |  |
+| `owner` | `str` | Required |  |
+| `bone` | `str` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditmovekey"></a>
+
+## zipzi.values.FunctionEditMoveKey
+
+```python
+class FunctionEditMoveKey(FunctionEdit)
+```
+
+Update a numeric key by stable identity, including a change of coordinate.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+| `key` | `str` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditextractmeshes"></a>
+
+## zipzi.values.FunctionEditExtractMeshes
+
+```python
+class FunctionEditExtractMeshes(FunctionEdit)
+```
+
+Move the selected direct mesh uses into a named composite. Character
+ports, mesh IDs, axis IDs and sample identities are preserved.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `definition` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `bindings` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditindependentkey"></a>
+
+## zipzi.values.FunctionEditIndependentKey
+
+```python
+class FunctionEditIndependentKey(FunctionEdit)
+```
+
+Detach a single occurrence and edit a source key as one publication.
+Path starts at the root instance and ends at the numeric leaf.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `instance` | `str` | Required |  |
+| `path` | `tuple[str, ...]` | Required |  |
+| `definition` | `str` | Required |  |
+| `key` | `str` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremovecall"></a>
+
+## zipzi.values.FunctionEditRemoveCall
+
+```python
+class FunctionEditRemoveCall(FunctionEdit)
+```
+
+RemoveCall variant of FunctionEdit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsharephysics"></a>
+
+## zipzi.values.FunctionEditSharePhysics
+
+```python
+class FunctionEditSharePhysics(FunctionEdit)
+```
+
+Adopt another group's input configuration and particle chain. Both
+groups retain their own drivers, output mappings and playback state.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `group` | `str` | Required |  |
+| `source` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditindependentphysics"></a>
+
+## zipzi.values.FunctionEditIndependentPhysics
+
+```python
+class FunctionEditIndependentPhysics(FunctionEdit)
+```
+
+Fork just this use. Apply local property changes in the same transaction.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `group` | `str` | Required |  |
+| `changes` | `tuple[physics.PhysicsProperty, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.PhysicsProperty](values-physics.md#zipzi-values-physicsproperty)
+
+<a id="zipzi-values-functioneditbindexpression"></a>
+
+## zipzi.values.FunctionEditBindExpression
+
+```python
+class FunctionEditBindExpression(FunctionEdit)
+```
+
+Replace one expression-local call and its complete entry mapping.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `expression` | `str` | Required |  |
+| `call` | `expressions.ExpressionCall` | Required |  |
+
+Related: [zipzi.values.ExpressionCall](values-expressions.md#zipzi-values-expressioncall), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditdisconnectexpression"></a>
+
+## zipzi.values.FunctionEditDisconnectExpression
+
+```python
+class FunctionEditDisconnectExpression(FunctionEdit)
+```
+
+Restore just one entry to its original constant or activation curve.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `entry` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditexpressioncurve"></a>
+
+## zipzi.values.FunctionEditExpressionCurve
+
+```python
+class FunctionEditExpressionCurve(FunctionEdit)
+```
+
+Replace the tail after the current expression entry's time-zero value.
+An empty tail returns to a constant. Time is local to each activation.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `entry` | `str` | Required |  |
+| `fps` | `float` | Required |  |
+| `segments` | `tuple[motion.MotionSegment, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
+
+<a id="zipzi-values-functionoutput"></a>
+
+## zipzi.values.FunctionOutput
+
+```python
+class FunctionOutput(Value)
+```
+
+A confirmed local producer. A raw input or literal must be adapted first.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+<a id="zipzi-values-functionvalue"></a>
+
+## zipzi.values.FunctionValue
+
+```python
+class FunctionValue(Value)
+```
+
+FunctionValue variants; inspect subclasses for constructors.
+
+Variants: [FunctionValueInput](values-common.md#zipzi-values-functionvalueinput), [FunctionValueConstant](values-common.md#zipzi-values-functionvalueconstant), [FunctionValueOutput](values-common.md#zipzi-values-functionvalueoutput)
+
+<a id="zipzi-values-functionvalueinput"></a>
+
+## zipzi.values.FunctionValueInput
+
+```python
+class FunctionValueInput(FunctionValue)
+```
+
+Input variant of FunctionValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `input` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functionvalueconstant"></a>
+
+## zipzi.values.FunctionValueConstant
+
+```python
+class FunctionValueConstant(FunctionValue)
+```
+
+Constant variant of FunctionValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `Unit` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functionvalueoutput"></a>
+
+## zipzi.values.FunctionValueOutput
+
+```python
+class FunctionValueOutput(FunctionValue)
+```
+
+Output variant of FunctionValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
 
 <a id="zipzi-values-influencepath"></a>
 
@@ -267,6 +1843,24 @@ InfluenceReport contract value.
 | `next_offset` | `int \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.InfluencePath](values-common.md#zipzi-values-influencepath)
+
+<a id="zipzi-values-input"></a>
+
+## zipzi.values.Input
+
+```python
+class Input(Value)
+```
+
+Input contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `name` | `str` | Required |  |
+| `domain` | `Domain` | Required |  |
+
+Related: [zipzi.values.Domain](values-common.md#zipzi-values-domain)
 
 <a id="zipzi-values-objectaddress"></a>
 
@@ -405,6 +1999,325 @@ imported f32 runtime position must remain reversible before evaluation.
 | `x` | `float` | Required | Horizontal coordinate; its space and units are determined by the containing geometry or<br>pose. |
 | `y` | `float` | Required | Vertical coordinate; its space and units are determined by the containing geometry or pose. |
 
+<a id="zipzi-values-propertyaddress"></a>
+
+## zipzi.values.PropertyAddress
+
+```python
+class PropertyAddress(Value)
+```
+
+An address is resolved against the current document. Omit application
+when adding a new contribution to a parameter.
+
+Variants: [PropertyAddressArgument](values-common.md#zipzi-values-propertyaddressargument), [PropertyAddressApplicationWeight](values-common.md#zipzi-values-propertyaddressapplicationweight), [PropertyAddressState](values-common.md#zipzi-values-propertyaddressstate)
+
+<a id="zipzi-values-propertyaddressargument"></a>
+
+## zipzi.values.PropertyAddressArgument
+
+```python
+class PropertyAddressArgument(PropertyAddress)
+```
+
+Argument variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `port` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressapplicationweight"></a>
+
+## zipzi.values.PropertyAddressApplicationWeight
+
+```python
+class PropertyAddressApplicationWeight(PropertyAddress)
+```
+
+ApplicationWeight variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `application` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress)
+
+<a id="zipzi-values-propertyaddressstate"></a>
+
+## zipzi.values.PropertyAddressState
+
+```python
+class PropertyAddressState(PropertyAddress)
+```
+
+State variant of PropertyAddress.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `key` | `PropertyKey` | Required |  |
+| `application` | `str \| None` | `null` (`None`) |  |
+| `blend` | `expressions.ExpressionBlend \| None` | `null` (`None`) | Only parameter applications choose a blend explicitly. |
+
+Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.PropertyAddress](values-common.md#zipzi-values-propertyaddress), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykey"></a>
+
+## zipzi.values.PropertyKey
+
+```python
+class PropertyKey(Value)
+```
+
+PropertyKey variants; inspect subclasses for constructors.
+
+Variants: [PropertyKeyPartOrder](values-common.md#zipzi-values-propertykeypartorder), [PropertyKeyGlueIntensity](values-common.md#zipzi-values-propertykeyglueintensity), [PropertyKeyDeformerAppearance](values-common.md#zipzi-values-propertykeydeformerappearance), [PropertyKeyRotation](values-common.md#zipzi-values-propertykeyrotation), [PropertyKeyWarpPoints](values-common.md#zipzi-values-propertykeywarppoints), [PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter), [PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance), [PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder), [PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry), [PropertyKeyBone](values-common.md#zipzi-values-propertykeybone), [PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor), [PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint), [PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity), [PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity), [PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
+
+<a id="zipzi-values-propertykeypartorder"></a>
+
+## zipzi.values.PropertyKeyPartOrder
+
+```python
+class PropertyKeyPartOrder(PropertyKey)
+```
+
+PartOrder variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `part` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyglueintensity"></a>
+
+## zipzi.values.PropertyKeyGlueIntensity
+
+```python
+class PropertyKeyGlueIntensity(PropertyKey)
+```
+
+GlueIntensity variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `glue` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeydeformerappearance"></a>
+
+## zipzi.values.PropertyKeyDeformerAppearance
+
+```python
+class PropertyKeyDeformerAppearance(PropertyKey)
+```
+
+DeformerAppearance variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `deformer` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyrotation"></a>
+
+## zipzi.values.PropertyKeyRotation
+
+```python
+class PropertyKeyRotation(PropertyKey)
+```
+
+Rotation variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `deformer` | `str` | Required |  |
+| `channel` | `scene.RotationChannel` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.RotationChannel](values-scene.md#zipzi-values-rotationchannel)
+
+<a id="zipzi-values-propertykeywarppoints"></a>
+
+## zipzi.values.PropertyKeyWarpPoints
+
+```python
+class PropertyKeyWarpPoints(PropertyKey)
+```
+
+WarpPoints variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `deformer` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyparameter"></a>
+
+## zipzi.values.PropertyKeyParameter
+
+```python
+class PropertyKeyParameter(PropertyKey)
+```
+
+Parameter variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshappearance"></a>
+
+## zipzi.values.PropertyKeyMeshAppearance
+
+```python
+class PropertyKeyMeshAppearance(PropertyKey)
+```
+
+MeshAppearance variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+| `channel` | `meshes.MeshAppearanceChannel` | Required |  |
+
+Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshorder"></a>
+
+## zipzi.values.PropertyKeyMeshOrder
+
+```python
+class PropertyKeyMeshOrder(PropertyKey)
+```
+
+MeshOrder variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymeshgeometry"></a>
+
+## zipzi.values.PropertyKeyMeshGeometry
+
+```python
+class PropertyKeyMeshGeometry(PropertyKey)
+```
+
+MeshGeometry variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeybone"></a>
+
+## zipzi.values.PropertyKeyBone
+
+```python
+class PropertyKeyBone(PropertyKey)
+```
+
+Bone variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+| `channel` | `motion.BoneChannel` | Required |  |
+
+Related: [zipzi.values.BoneChannel](values-motion.md#zipzi-values-bonechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyslotcolor"></a>
+
+## zipzi.values.PropertyKeySlotColor
+
+```python
+class PropertyKeySlotColor(PropertyKey)
+```
+
+SlotColor variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `channel` | `SlotColorChannel` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
+
+<a id="zipzi-values-propertykeyconstraint"></a>
+
+## zipzi.values.PropertyKeyConstraint
+
+```python
+class PropertyKeyConstraint(PropertyKey)
+```
+
+Constraint variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `constraint` | `str` | Required |  |
+| `channel` | `rig.ConstraintChannel` | Required |  |
+
+Related: [zipzi.values.ConstraintChannel](values-rig.md#zipzi-values-constraintchannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeypartopacity"></a>
+
+## zipzi.values.PropertyKeyPartOpacity
+
+```python
+class PropertyKeyPartOpacity(PropertyKey)
+```
+
+PartOpacity variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `part` | `str` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeymodelopacity"></a>
+
+## zipzi.values.PropertyKeyModelOpacity
+
+```python
+class PropertyKeyModelOpacity(PropertyKey)
+```
+
+ModelOpacity variant of PropertyKey.
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
+
+<a id="zipzi-values-propertykeyselection"></a>
+
+## zipzi.values.PropertyKeySelection
+
+```python
+class PropertyKeySelection(PropertyKey)
+```
+
+Selection variant of PropertyKey.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `member` | `StepTarget` | Required |  |
+
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
 <a id="zipzi-values-querysource"></a>
 
 ## zipzi.values.QuerySource
@@ -449,6 +2362,53 @@ Draft variant of QuerySource.
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
+<a id="zipzi-values-slidersource"></a>
+
+## zipzi.values.SliderSource
+
+```python
+class SliderSource(Value)
+```
+
+Determines the sampled time at the Slider's position in constraint order.
+Mapping coefficients keep file precision through signed loop reduction.
+
+Variants: [SliderSourceManual](values-common.md#zipzi-values-slidersourcemanual), [SliderSourceBone](values-common.md#zipzi-values-slidersourcebone)
+
+<a id="zipzi-values-slidersourcemanual"></a>
+
+## zipzi.values.SliderSourceManual
+
+```python
+class SliderSourceManual(SliderSource)
+```
+
+Use the setup time or the active Time timeline.
+
+Related: [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
+
+<a id="zipzi-values-slidersourcebone"></a>
+
+## zipzi.values.SliderSourceBone
+
+```python
+class SliderSourceBone(SliderSource)
+```
+
+Read the current pose after preceding constraints.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required | Source bone identity in the containing skeleton. |
+| `property` | `rig.TransformProperty` | Required | Transform component used to compute the motion time. |
+| `local` | `bool` | Required | Read local coordinates when true and world coordinates otherwise. |
+| `from_` | `float` | Required | Origin in source property units. |
+| `to` | `float` | Required | Offset in target seconds. |
+| `scale` | `float` | Required | Seconds per unit of source property. |
+| `max` | `float \| None` | `null` (`None`) | Optional editor extent. The runtime uses the scale. |
+
+Related: [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource), [zipzi.values.TransformProperty](values-rig.md#zipzi-values-transformproperty)
+
 <a id="zipzi-values-slotcolorchannel"></a>
 
 ## zipzi.values.SlotColorChannel
@@ -469,6 +2429,67 @@ Color or dark-tint channel written on a Slot.
 | `DARK_GREEN` | `'DarkGreen'` |  |
 | `DARK_BLUE` | `'DarkBlue'` |  |
 
+<a id="zipzi-values-solversource"></a>
+
+## zipzi.values.SolverSource
+
+```python
+class SolverSource(Value)
+```
+
+Read the pose as it exists when this step is reached.
+
+Variants: [SolverSourceLocalRotation](values-common.md#zipzi-values-solversourcelocalrotation), [SolverSourceParameter](values-common.md#zipzi-values-solversourceparameter), [SolverSourceConstant](values-common.md#zipzi-values-solversourceconstant)
+
+<a id="zipzi-values-solversourcelocalrotation"></a>
+
+## zipzi.values.SolverSourceLocalRotation
+
+```python
+class SolverSourceLocalRotation(SolverSource)
+```
+
+LocalRotation variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+
+<a id="zipzi-values-solversourceparameter"></a>
+
+## zipzi.values.SolverSourceParameter
+
+```python
+class SolverSourceParameter(SolverSource)
+```
+
+Parameter variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `parameter` | `str` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+
+<a id="zipzi-values-solversourceconstant"></a>
+
+## zipzi.values.SolverSourceConstant
+
+```python
+class SolverSourceConstant(SolverSource)
+```
+
+Constant variant of SolverSource.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `Unit` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
 <a id="zipzi-values-status"></a>
 
 ## zipzi.values.Status
@@ -483,6 +2504,178 @@ Status contract value.
 | --- | --- | --- | --- |
 | `code` | `str` | Required |  |
 | `message` | `str` | Required |  |
+
+<a id="zipzi-values-steptarget"></a>
+
+## zipzi.values.StepTarget
+
+```python
+class StepTarget(Value)
+```
+
+A sparse selection in parameter space. No time, playback mode or event cursor.
+
+Variants: [StepTargetAttachment](values-common.md#zipzi-values-steptargetattachment), [StepTargetSequence](values-common.md#zipzi-values-steptargetsequence), [StepTargetSlotOrder](values-common.md#zipzi-values-steptargetslotorder), [StepTargetMeshOrder](values-common.md#zipzi-values-steptargetmeshorder)
+
+<a id="zipzi-values-steptargetattachment"></a>
+
+## zipzi.values.StepTargetAttachment
+
+```python
+class StepTargetAttachment(StepTarget)
+```
+
+Attachment variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetsequence"></a>
+
+## zipzi.values.StepTargetSequence
+
+```python
+class StepTargetSequence(StepTarget)
+```
+
+Sequence variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetslotorder"></a>
+
+## zipzi.values.StepTargetSlotOrder
+
+```python
+class StepTargetSlotOrder(StepTarget)
+```
+
+SlotOrder variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-steptargetmeshorder"></a>
+
+## zipzi.values.StepTargetMeshOrder
+
+```python
+class StepTargetMeshOrder(StepTarget)
+```
+
+MeshOrder variant of StepTarget.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.StepTarget](values-common.md#zipzi-values-steptarget)
+
+<a id="zipzi-values-stepvalue"></a>
+
+## zipzi.values.StepValue
+
+```python
+class StepValue(Value)
+```
+
+StepValue variants; inspect subclasses for constructors.
+
+Variants: [StepValueAttachment](values-common.md#zipzi-values-stepvalueattachment), [StepValueSequence](values-common.md#zipzi-values-stepvaluesequence), [StepValueOrder](values-common.md#zipzi-values-stepvalueorder)
+
+<a id="zipzi-values-stepvalueattachment"></a>
+
+## zipzi.values.StepValueAttachment
+
+```python
+class StepValueAttachment(StepValue)
+```
+
+Attachment variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `placeholder_id` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-stepvaluesequence"></a>
+
+## zipzi.values.StepValueSequence
+
+```python
+class StepValueSequence(StepValue)
+```
+
+Sequence variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `frame` | `int` | Required |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-stepvalueorder"></a>
+
+## zipzi.values.StepValueOrder
+
+```python
+class StepValueOrder(StepValue)
+```
+
+Order variant of StepValue.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `int` | Required |  |
+
+Related: [zipzi.values.StepValue](values-common.md#zipzi-values-stepvalue)
+
+<a id="zipzi-values-surfaceanchor"></a>
+
+## zipzi.values.SurfaceAnchor
+
+```python
+class SurfaceAnchor(Value)
+```
+
+Sample the displacement of a point from the source's unanimated setup.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `transform_id` | `str` | Required | Independent Warp or Rotation. All ancestors must also be independent of bones. |
+| `point` | `tuple[float, ...]` | Required | Warp UV or Rotation-local XY. |
+| `orient` | `bool` | Required | Follow the change in direction of the surface's positive horizontal tangent. |
+
+<a id="zipzi-values-unit"></a>
+
+## zipzi.values.Unit
+
+```python
+class Unit(StrEnum)
+```
+
+The unit travels with a value, including constants. A sampled weight is
+a single normalized scalar, distinct from a sparse vector of sample weights.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `SECONDS` | `'seconds'` |  |
+| `CONTROL` | `'control'` |  |
+| `DEGREES` | `'degrees'` |  |
+| `WEIGHT` | `'weight'` |  |
+| `DISTANCE` | `'distance'` |  |
+| `RATIO` | `'ratio'` |  |
 
 <a id="zipzi-values-vec2"></a>
 
@@ -520,9 +2713,11 @@ Publication identity. Restoring old content must still advance revision.
 These names are also available from this module.
 
 - <a id="zipzi-values-constraintkind"></a>[ConstraintKind](values-rig.md#zipzi-values-constraintkind)
+- <a id="zipzi-values-constraintkindfunction"></a>[ConstraintKindFunction](values-rig.md#zipzi-values-constraintkindfunction)
 - <a id="zipzi-values-constraintkindik"></a>[ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik)
 - <a id="zipzi-values-constraintkindpath"></a>[ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath)
 - <a id="zipzi-values-constraintkindphysics"></a>[ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics)
+- <a id="zipzi-values-constraintkindslider"></a>[ConstraintKindSlider](values-rig.md#zipzi-values-constraintkindslider)
 - <a id="zipzi-values-constraintkindtransform"></a>[ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform)
 - <a id="zipzi-values-pathrotation"></a>[PathRotation](values-rig.md#zipzi-values-pathrotation)
 - <a id="zipzi-values-pathspacing"></a>[PathSpacing](values-rig.md#zipzi-values-pathspacing)

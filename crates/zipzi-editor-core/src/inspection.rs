@@ -82,7 +82,11 @@ impl Editor {
                         .motion
                         .as_ref()
                         .map(|motion| motion.clip_id.clone()),
-                    expression: animation.preview_expression().map(str::to_owned),
+                    expression: if self.edit_target() == crate::EditTarget::Definition {
+                        None
+                    } else {
+                        animation.preview_expression().map(str::to_owned)
+                    },
                     channels: timeline
                         .map(|view| view.channels.iter().cloned().collect())
                         .unwrap_or_default(),
@@ -330,7 +334,7 @@ impl Editor {
         document: DocumentId,
         object: ObjectRef,
     ) -> anyhow::Result<()> {
-        self.ensure_authoring_target(document, "Inspection")?;
+        self.ensure_idle_session(document, "Inspection")?;
         match self.editing_context() {
             Some(EditingContext::Modeling) => {
                 self.execute_for(document, crate::EditorCommand::Navigate(object))
@@ -339,6 +343,23 @@ impl Editor {
             None => anyhow::bail!("Editing context changed"),
         }
     }
+    pub fn inspected_motion_call(&self) -> Option<&str> {
+        let selection = &self.animation()?.selection;
+        if self.edit_target() != crate::EditTarget::Motion
+            || selection.inspected.is_some()
+            || selection.inspected_field.is_some()
+        {
+            return None;
+        }
+        let id = self.function_view_state()?.focused_call.as_deref()?;
+        let motion = self.animation()?.motion.as_ref()?;
+        self.document()?
+            .committed_model()
+            .function_calls(&motion.clip_id)
+            .any(|edge| edge.id == id)
+            .then_some(id)
+    }
+
     pub fn active_inspection(&self) -> Option<Inspection> {
         self.inspection(self.editing_context()?)
     }

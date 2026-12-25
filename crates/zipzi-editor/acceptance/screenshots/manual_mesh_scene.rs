@@ -263,9 +263,9 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         crate::i18n::activate(Some("zh-CN"));
         h.view.update(cx, |v, cx| {
             v.replace_editor(Editor::from_document(document), cx);
-            v.editor
-                .enter_manual_mesh(v.editor.active_id().unwrap())
-                .unwrap();
+            let id = v.editor.active_id().unwrap();
+            v.editor.enter_setup(id).unwrap();
+            v.editor.enter_manual_mesh(id).unwrap();
             v.redraw(cx);
         });
     })?;
@@ -305,7 +305,8 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.cx.update_window(h.window, |_, window, cx| window.press("cmd-shift-z", cx))?;
     h.capture()?;
     check(&h, 5, (4, 0));
-    click_model(&mut h, ModelPoint { x: 128., y: 244. })?;
+    // Just outside the y=232 outline, inside the shorter docked viewport.
+    click_model(&mut h, ModelPoint { x: 128., y: 240. })?;
     let image = h.capture()?;
     assert!(
         h.view
@@ -392,9 +393,9 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.cx.update_window(h.window, |_, _, cx| {
         h.view.update(cx, |v, cx| {
             v.replace_editor(Editor::from_document(document), cx);
-            v.editor
-                .enter_manual_mesh(v.editor.active_id().unwrap())
-                .unwrap();
+            let id = v.editor.active_id().unwrap();
+            v.editor.enter_setup(id).unwrap();
+            v.editor.enter_manual_mesh(id).unwrap();
             v.redraw(cx);
         });
     })?;

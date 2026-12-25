@@ -144,8 +144,9 @@ fn inspecting_animation_children_does_not_activate_resources_or_touch_modeling_s
         .reference
         .clone();
     let mut editor = Editor::from_document(d);
+    editor.enter_setup(editor.active_id().unwrap())?;
     let document = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let before = {
         let a = editor.animation().unwrap();
         (a.motion.clone(), a.expression.clone(), a.playing, a.time)
@@ -199,7 +200,7 @@ fn parameter_capability_and_deletion_match_toolbar_menu_and_native_command_seman
         .map_err(|e| anyhow::anyhow!("save stage: {e}"))?;
     let mut d = Document::open(&saved.path).map_err(|e| anyhow::anyhow!("open stage: {e}"))?;
     d.navigate(group.clone())?;
-    let editor = Editor::from_document(d);
+    let editor = crate::support::editor_from_document(d);
     assert_eq!(
         editor.authoring_command_capability(zipzi_editor_core::CommandId::CreateParameter)?,
         C::Unavailable {

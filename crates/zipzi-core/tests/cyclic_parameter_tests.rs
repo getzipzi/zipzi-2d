@@ -7,7 +7,7 @@ use zipzi_core::types::{
 };
 use zipzi_core::{
     evaluate_frame, BindingAxis, Canvas, DeltaKeyforms, DeltaMeshKeyform, DrawableFrame, Mesh,
-    MeshBinding, MeshKeyform, Parameter, ParameterKind, Vec2,
+    MeshBinding, Parameter, ParameterKind, Vec2,
 };
 
 fn id(n: i32) -> String {
@@ -82,35 +82,37 @@ fn create_cyclic_fixture() -> (DocumentState, String, String) {
             parameter_id: param_id.clone(),
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![-1.0],
-                positions: vec![
+        columns: vec![
+            (
+                vec![
                     Vec2::new(-20.0, 0.0),
                     Vec2::new(80.0, 0.0),
                     Vec2::new(30.0, 100.0),
                 ],
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![0.0],
-                positions: vec![
+                Default::default(),
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(0.0, 0.0),
                     Vec2::new(100.0, 0.0),
                     Vec2::new(50.0, 100.0),
                 ],
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.0],
-                positions: vec![
+                Default::default(),
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(20.0, 0.0),
                     Vec2::new(120.0, 0.0),
                     Vec2::new(70.0, 100.0),
                 ],
-                ..Default::default()
-            },
-        ],
+                Default::default(),
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect(),
     };
     d.create_binding(b).unwrap();
 
@@ -333,6 +335,7 @@ fn test_cyclic_constraint_and_blendshape_combination() {
     // BlendShapeBinding on the mesh constrained by the cyclic parameter
     let bb_id = id(13);
     d.create_blend_binding(BlendShapeBinding {
+        constraint_mix: Default::default(),
         id: bb_id,
         target_id: mesh_id,
         target_kind: BlendShapeTargetKind::Mesh,

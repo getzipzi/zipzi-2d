@@ -1,11 +1,14 @@
 use super::*;
 use crate::properties::{FromProperty, Ordered, Properties};
+use zipzi_core::skeleton::SliderSource;
 pub(super) fn kind(kind: &ConstraintKind) -> &'static str {
     match kind {
+        ConstraintKind::Function { .. } => "function",
         ConstraintKind::Ik { .. } => "ik",
         ConstraintKind::Transform { .. } => "transform",
         ConstraintKind::Path { .. } => "path",
         ConstraintKind::Physics(_) => "physics",
+        ConstraintKind::Slider { .. } => "slider",
     }
 }
 pub(super) fn field<T: serde::Serialize>(key: T) -> String {
@@ -34,6 +37,51 @@ pub(super) fn encode(
             };
         }
         match &c.kind {
+            ConstraintKind::Function { .. } => {
+                return Err(problem(
+                    id,
+                    "Ordered Function steps cannot be exported to Spine",
+                ))
+            }
+            ConstraintKind::Slider {
+                source,
+                looping,
+                additive,
+            } => {
+                v.as_object_mut().unwrap().remove("bones");
+                v["animation"] = json!(
+                    doc.motion(&c.target)
+                        .ok_or_else(|| problem(id, "Missing Slider motion"))?
+                        .name
+                );
+                v["loop"] = json!(looping);
+                v["additive"] = json!(additive);
+                v["mix"] = json!(c.setup.get(&ConstraintChannel::Mix).copied().unwrap_or(0.));
+                if let SliderSource::Bone {
+                    bone,
+                    property,
+                    local,
+                    from,
+                    to,
+                    scale,
+                    max,
+                } = source
+                {
+                    v["bone"] = json!(
+                        doc.bone(bone)
+                            .ok_or_else(|| problem(id, "Missing Slider bone"))?
+                            .name
+                    );
+                    v["property"] = json!(property);
+                    v["local"] = json!(local);
+                    v["from"] = json!(from);
+                    v["to"] = json!(to);
+                    v["scale"] = json!(scale);
+                    if let Some(max) = max {
+                        v["max"] = json!(max);
+                    }
+                }
+            }
             ConstraintKind::Ik { scale_y } => {
                 v["target"] = json!(doc.bone(&c.target).unwrap().name);
                 v["scaleY"] = json!(scale_y);
@@ -178,6 +226,15 @@ pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String
         fields.remove("type");
         fields.insert("order".into(), json!(order));
         match &constraint.kind {
+            ConstraintKind::Function { .. } => {
+                return Err(check(
+                    &constraint.id,
+                    "Ordered Function steps cannot be exported to Spine",
+                ))
+            }
+            ConstraintKind::Slider { .. } => {
+                return Err(check(&constraint.id, "Slider requires Spine 4.3"))
+            }
             ConstraintKind::Ik { scale_y } => {
                 if *scale_y == ScaleYMode::Volume {
                     return Err(check(&constraint.id, "Volume-preserving IK"));

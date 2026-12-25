@@ -1,7 +1,7 @@
 //! Window workspace. Documents, tasks and previews are addressed by runtime identity.
 use crate::{
-    CloseDisposition, Document, DocumentSession, EditorCommand, EditorPreview, Layer, LoadRequest,
-    TreeNode, ViewState, WorkspaceKind,
+    CloseDisposition, Document, DocumentSession, EditorCommand, EditorPreview, Layer,
+    LayoutTemplate, LoadRequest, TreeNode, ViewState,
 };
 use anyhow::{Result, anyhow, ensure};
 use std::{
@@ -52,7 +52,7 @@ impl DocumentSummary {
 }
 pub struct Editor {
     runtime: crate::RuntimeHost,
-    workspace: WorkspaceKind,
+    layout: crate::LayoutId,
     pub(crate) viewports: crate::ViewportRegistry,
     pub(crate) timeline_panels: crate::TimelinePanels,
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
@@ -134,7 +134,7 @@ impl Editor {
     pub fn with_runtime(runtime: crate::RuntimeHost) -> Self {
         Self {
             runtime,
-            workspace: WorkspaceKind::default(),
+            layout: crate::LayoutId::default(),
             viewports: Default::default(),
             timeline_panels: Default::default(),
             timeline_scrub_owner: None,
@@ -177,7 +177,7 @@ impl Editor {
         for viewport in self.viewport_ids() {
             session.views.entry(viewport).or_default();
         }
-        self.documents.push(Entry::new(id, self.workspace, session));
+        self.documents.push(Entry::new(id, session));
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
@@ -199,64 +199,161 @@ impl Editor {
     pub fn active_id(&self) -> Option<DocumentId> {
         self.active
     }
-    pub fn workspace(&self) -> WorkspaceKind {
-        self.workspace
+    pub fn workspace(&self) -> LayoutTemplate {
+        self.layout.template()
+    }
+    pub fn layout_id(&self) -> crate::LayoutId {
+        self.layout
+    }
+    /// Manual physics can be auditioned while Setup owns all writes.
+    pub(crate) fn viewport_context(&self) -> Option<crate::EditingContext> {
+        if self.animation().is_some_and(|a| a.physics_preview.manual) {
+            return Some(crate::EditingContext::Animation);
+        }
+        self.editing_context()
     }
     pub fn editing_context(&self) -> Option<crate::EditingContext> {
         Some(self.entry(self.active?).ok()?.context)
     }
-    pub fn set_editing_context(&mut self, context: crate::EditingContext) -> Result<()> {
-        let id = self.active.ok_or_else(|| anyhow!("No active document"))?;
-        if self.entry(id)?.context == context {
+    /// Explicit viewport switches keep scene objects and compatible tools. Opening
+    /// a different function directly still restores that tab's own selection.
+    pub fn switch_viewport_context(
+        &mut self,
+        doc: DocumentId,
+        context: crate::EditingContext,
+    ) -> Result<()> {
+        use crate::{EditingContext, ToolId};
+        ensure!(self.active_id() == Some(doc), "Document changed");
+        let previous = self.editing_context();
+        let tool = self.active_tool();
+        let objects = self.workspace_selection().to_vec();
+        match context {
+            EditingContext::Modeling => self.enter_setup(doc)?,
+            EditingContext::Animation => self.resume_function(doc)?,
+        }
+        // Parameter functions share the modeling renderer. Use the actual
+        // destination for selection and tools, regardless of the requested mode.
+        let context = self.editing_context().unwrap();
+        if previous == Some(context) {
             return Ok(());
         }
-        ensure!(!self.exiting(), "Workspace is closing");
+        let index = self.document().unwrap().object_index();
+        if !objects.is_empty()
+            && objects.iter().all(|o| {
+                index.get(o).is_some()
+                    && matches!(
+                        o.kind,
+                        crate::ObjectKind::Mesh
+                            | crate::ObjectKind::Bone
+                            | crate::ObjectKind::Deformer
+                            | crate::ObjectKind::Part
+                            | crate::ObjectKind::Offscreen
+                            | crate::ObjectKind::Glue
+                            | crate::ObjectKind::Slot
+                    )
+            })
+            && objects != self.workspace_selection()
+        {
+            match context {
+                EditingContext::Modeling => {
+                    self.execute_for(doc, EditorCommand::SelectObjects(objects))?;
+                }
+                EditingContext::Animation => self.set_animation_workspace_selection(objects, false),
+            }
+        }
+        if matches!(
+            tool,
+            ToolId::Select
+                | ToolId::Lasso
+                | ToolId::BrushSelect
+                | ToolId::BoneWeights
+                | ToolId::Hand
+        ) && self.active_tool() != tool
+        {
+            let session = self.active_session_mut().unwrap();
+            match context {
+                EditingContext::Modeling => {
+                    session.modeling.tools.set_tool(tool, &mut session.document);
+                }
+                EditingContext::Animation => session.set_animation_tool(tool),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_editing_context(&mut self, context: crate::EditingContext) -> Result<()> {
+        let id = self.active.ok_or_else(|| anyhow!("No active document"))?;
+        match context {
+            crate::EditingContext::Modeling => self.enter_setup(id),
+            crate::EditingContext::Animation => self.resume_function(id),
+        }
+    }
+    pub(crate) fn change_function_target(
+        &mut self,
+        id: DocumentId,
+        context: crate::EditingContext,
+    ) -> Result<()> {
+        ensure!(
+            self.active == Some(id) && !self.is_busy() && !self.exiting(),
+            "Editing target changed"
+        );
         self.end_editing(id, EditingLifecycle::ContextChange)?;
-        self.entry_mut(id)?.context = context;
-        self.inspection_generation += 1;
-        self.invalidate_primary_presentation();
+        // A layout change keeps auditioning. An explicit target change restores
+        // the timeline clock before we remember the previous tab's cursor.
+        self.set_physics_manual(id, false)?;
+        if let Some(s) = self.active_session_mut()
+            && (s.document.parameter_preview().is_some()
+                || s.document.linked_preview()
+                || !s.document.shape_slice().is_empty())
+        {
+            s.document.clear_parameter_preview();
+            s.document.clear_shape_slice();
+            s.invalidate_scene();
+        }
+        if self.entry(id)?.context != context {
+            // Keep the weight brush preset without copying captures, mesh bindings
+            // or component picks between unlike geometry.
+            if let Some(session) = self.active_session_mut() {
+                let (source, dest) = match context {
+                    crate::EditingContext::Modeling => {
+                        (&session.animation.tools, &mut session.modeling.tools)
+                    }
+                    crate::EditingContext::Animation => {
+                        (&session.modeling.tools, &mut session.animation.tools)
+                    }
+                };
+                dest.brush_tools.presets.bone = source.brush_tools.presets.bone;
+                dest.bone_weights.mode = source.bone_weights.mode;
+            }
+            self.entry_mut(id)?.context = context;
+            self.inspection_generation += 1;
+        }
+        self.invalidate_viewport_bindings();
         Ok(())
     }
     pub fn workspace_revision(&self) -> u64 {
         self.workspace_revision
     }
     /// Finish property edits and roll back unfinished canvas gestures before
-    /// changing modes. View revisions also reject frames from the old mode.
-    pub fn set_workspace(&mut self, workspace: WorkspaceKind) -> Result<()> {
-        if self.workspace == workspace {
-            return if self.active.is_some() {
-                self.set_editing_context(workspace.into())
-            } else {
-                Ok(())
-            };
+    /// changing layouts. The active edit target belongs to the document.
+    pub fn set_workspace(&mut self, workspace: LayoutTemplate) -> Result<()> {
+        self.set_layout(crate::LayoutId::BuiltIn(workspace))
+    }
+    pub fn set_layout(&mut self, layout: crate::LayoutId) -> Result<()> {
+        if self.layout == layout {
+            return Ok(());
         }
         ensure!(!self.exiting(), "Workspace is closing");
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
-        if let Some(id) = self.active {
-            let entry = self.entry_mut(id)?;
-            entry.workspace = workspace;
-            entry.context = workspace.into();
-        }
-        self.update_workspace(workspace);
-        Ok(())
-    }
-    fn update_workspace(&mut self, workspace: WorkspaceKind) {
-        if self.workspace == workspace {
-            return;
-        }
-        self.workspace = workspace;
-        self.inspection_generation += 1;
+        self.layout = layout;
         self.advance_editing_context();
         self.workspace_revision += 1;
-        self.refresh_viewport_bindings();
+        // Even two copies of the same template must reject late callbacks.
+        self.invalidate_viewport_bindings();
         self.invalidate_primary_presentation();
-    }
-    fn restore_active_workspace(&mut self) {
-        if let Some(entry) = self.active.and_then(|id| self.entry(id).ok()) {
-            self.update_workspace(entry.workspace);
-        }
+        Ok(())
     }
     pub fn documents(&self) -> Vec<DocumentSummary> {
         self.documents.iter().map(Entry::summary).collect()
@@ -352,11 +449,96 @@ impl Editor {
             command,
         )
     }
+    /// Tree flags belong to the editor, independent of the active function's keys.
+    pub fn can_edit_tree_state(&self) -> bool {
+        !matches!(
+            self.edit_target(),
+            crate::EditTarget::SetupWeights | crate::EditTarget::Unavailable
+        ) && !self.read_only_preview()
+    }
+
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
         let policy = command.policy();
+        use crate::EditTarget as T;
+        use crate::editor::CommandEffect as E;
+        let target = self.edit_target();
+        ensure!(self.active == Some(id), "Document changed");
+        if target == T::Character && self.document().is_some_and(|d| d.linked_preview()) {
+            ensure!(
+                !matches!(
+                    command,
+                    EditorCommand::AdjustDeformer { .. }
+                        | EditorCommand::AdjustWarp { .. }
+                        | EditorCommand::WarpShape { .. }
+                ),
+                "Switch to shape editing first"
+            );
+        }
+        if let EditorCommand::OpenParameterTimeline(axis) = &command {
+            return self.open_character_axis(id, axis);
+        }
+        if let EditorCommand::SetBrushSelectionSettings(settings) = &command
+            && self.editing_context() == Some(crate::EditingContext::Animation)
+        {
+            ensure!(
+                self.active_tool() == crate::ToolId::BrushSelect
+                    && !self.viewport_interaction_active()
+                    && !self.is_busy(),
+                "Finish selecting first"
+            );
+            self.active_session_mut()
+                .unwrap()
+                .modeling
+                .tools
+                .brush_tools
+                .presets
+                .selection = settings.validate()?;
+            return Ok(());
+        }
+        if command.supports_setup_weights() {
+            ensure!(
+                matches!(target, T::Setup | T::SetupWeights),
+                "Enter Setup to edit weights"
+            );
+        } else if let EditorCommand::SetObjectProperties { object, patch } = &command {
+            ensure!(
+                self.property_write_allowed(object, &patch.scope),
+                "Property target changed"
+            );
+        } else if matches!(
+            command,
+            EditorCommand::AdjustDeformer { .. }
+                | EditorCommand::AdjustWarp { .. }
+                | EditorCommand::WarpShape { .. }
+        ) {
+            // The control resolver distinguishes a base shape from a stored keyform.
+            ensure!(
+                matches!(target, T::Setup | T::Character),
+                "Choose Setup or a character axis"
+            );
+        } else if matches!(policy.effect, E::Locks | E::Visibility) {
+            ensure!(
+                self.can_edit_tree_state(),
+                "Exit preview or weight editing to change tree state"
+            );
+        } else if matches!(
+            policy.effect,
+            E::Authoring | E::Property { .. } | E::AppearancePreview
+        ) {
+            ensure!(target == T::Setup, "Enter Setup to change base data");
+        }
+        if self.read_only_preview() {
+            ensure!(
+                !matches!(
+                    policy.effect,
+                    E::History | E::Authoring | E::Property { .. } | E::AppearancePreview
+                ),
+                "Exit read-only preview before editing"
+            );
+        }
         if self.entry(id)?.context == crate::EditingContext::Animation
-            && command.is_weight_command()
+            && command.supports_setup_weights()
         {
             self.ensure_animation_target(id)?;
             ensure!(
@@ -439,7 +621,6 @@ impl Editor {
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
-        self.restore_active_workspace();
         self.refresh_viewport_bindings();
         // The UI releases the inactive document's GPU image. Reissue a paused
         // target on return and reject results from its previous activation.
@@ -715,6 +896,40 @@ impl Editor {
         }
         session.modeling.tools.manual_edge_at(frame, point)
     }
+    /// Edit the base mesh against the paused pose. Validate every target before
+    /// leaving the motion, then use the normal Setup topology/undo path.
+    pub fn enter_setup_mesh_from_pose(&mut self, binding: crate::ViewportBinding) -> Result<()> {
+        ensure!(
+            self.viewport_binding_valid(binding)
+                && self.edit_target() == crate::EditTarget::Motion
+                && self.motion_head_editable()
+                && !self.viewport_interaction_active()
+                && self.timeline_edit().is_none(),
+            "Pause on an editable motion first"
+        );
+        let frame = self
+            .animation_selection_frame(binding)
+            .ok_or_else(|| anyhow!("Wait for the current animation frame"))?;
+        let objects = self.workspace_selection();
+        ensure!(
+            !objects.is_empty()
+                && objects.iter().all(
+                    |o| o.kind == crate::ObjectKind::Mesh && frame.geometry.mesh_visible(&o.id)
+                ),
+            "Select visible meshes"
+        );
+        for object in objects {
+            self.document().unwrap().manual_mesh_target_for(object)?;
+        }
+        self.switch_viewport_context(binding.document, crate::EditingContext::Modeling)?;
+        self.enter_manual_mesh_in_viewport(binding.document, Some(binding.viewport))?;
+        self.active_session_mut()
+            .unwrap()
+            .modeling
+            .tools
+            .pin_mesh_outlines(&frame);
+        Ok(())
+    }
     pub fn enter_manual_mesh(&mut self, id: DocumentId) -> Result<()> {
         self.enter_manual_mesh_in_viewport(id, self.primary_viewport_id())
     }
@@ -732,7 +947,8 @@ impl Editor {
         self.sync_runtime()?;
         ensure!(self.active == Some(id), "Manual mesh target changed");
         ensure!(
-            self.entry(id)?.context == crate::EditingContext::Modeling,
+            self.entry(id)?.context == crate::EditingContext::Modeling
+                && self.edit_target() == crate::EditTarget::Setup,
             "Manual mesh editing requires the Modeling workspace"
         );
         let session = self

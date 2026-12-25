@@ -1,0 +1,94 @@
+[package]
+name = "zipzi-rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Standalone CPU playback of compiled Zipzi game animations"
+
+[features]
+default = []
+authoring = ["dep:zipzi-core", "dep:zipzi-project", "dep:zipzi-animation", "dep:tempfile"]
+sdk = ["authoring", "dep:zipzi-sdk"]
+player = [
+    "dep:zipzi-core", "dep:zipzi-render", "dep:zipzi-render-metal",
+    "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation",
+]
+
+[dependencies]
+zipzi-eval.workspace = true
+sha2.workspace = true
+zipzi-contract.workspace = true
+zipzi-api-derive = { version = "=0.9.0-alpha.2", path = "../zipzi-api-derive" }
+zipzi-core = { workspace = true, optional = true }
+zipzi-project = { workspace = true, optional = true }
+zipzi-animation = { workspace = true, optional = true }
+zipzi-sdk = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+
+[[test]]
+name = "playback"
+required-features = ["authoring"]
+
+[[test]]
+name = "shared_kernel"
+required-features = ["sdk"]
+
+[[example]]
+name = "play"
+required-features = ["authoring"]
+
+[[example]]
+name = "compare"
+required-features = ["authoring"]
+
+[[example]]
+name = "sdk_playback"
+required-features = ["sdk"]
+
+[[bin]]
+name = "zipzi-bake"
+path = "src/bin/bake.rs"
+required-features = ["authoring"]
+
+[[example]]
+name = "paths"
+required-features = ["authoring"]
+
+[[example]]
+name = "inventory"
+required-features = ["authoring"]
+
+[dev-dependencies]
+zipzi-eval = { workspace = true, features = ["bench-instrumentation"] }
+serde_json.workspace = true
+
+[[example]]
+name = "host"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "model_cost"
+required-features = ["authoring"]
+
+[[example]]
+name = "sdk_cost"
+required-features = ["sdk"]
+
+[[example]]
+name = "player"
+required-features = ["player"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+zipzi-render = { workspace = true, optional = true }
+zipzi-render-metal = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
+    "std", "NSApplication", "NSRunningApplication", "NSWindow", "NSGraphics", "NSView",
+    "NSResponder", "NSEvent", "NSControl", "NSCell", "NSButton", "NSButtonCell",
+    "NSPopUpButton", "NSSlider", "NSTextField", "NSScreen", "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
+    "std", "NSString", "NSGeometry", "NSRunLoop", "NSDate", "objc2-core-foundation",
+] }

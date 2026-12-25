@@ -83,28 +83,15 @@ pub(crate) fn scope(
     let Some(binding) = glue.binding.as_ref() else {
         return PropertyScope::Object;
     };
-    let axes = binding
-        .axes
-        .iter()
-        .filter(|axis| !axis.parameter_id.is_empty())
-        .collect::<Vec<_>>();
-    if axes.is_empty() {
+    if !binding.axes.iter().any(|a| !a.parameter_id.is_empty()) {
         return PropertyScope::Object;
     }
-    let samples = axes
-        .iter()
-        .map(|axis| {
-            axis.samples
-                .iter()
-                .find(|sample| (values[&axis.parameter_id] - sample.value).abs() < 1e-6)
-                .map(|sample| sample.id.clone())
-        })
-        .collect::<Option<Vec<_>>>();
-    samples
-        .filter(|samples| binding.keyforms.iter().any(|form| form.samples == *samples))
-        .map_or(PropertyScope::Interpolated, |samples| {
-            PropertyScope::GlueKeyform { samples }
-        })
+    zipzi_core::evaluation::stored_keyform_slot(model, values, &binding.axes).map_or(
+        PropertyScope::Interpolated,
+        |slot| PropertyScope::GlueKeyform {
+            samples: binding.keyforms[slot].samples.clone(),
+        },
+    )
 }
 
 pub(crate) fn values(
@@ -120,10 +107,9 @@ pub(crate) fn values(
             glue.binding
                 .as_ref()
                 .and_then(|binding| {
-                    binding
-                        .keyforms
-                        .iter()
-                        .find(|form| form.samples == *samples)
+                    let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .sample_slot(samples, &binding.keyforms)?;
+                    binding.keyforms.get(slot)
                 })
                 .ok_or_else(|| anyhow!("Glue keyform no longer exists"))?
                 .intensity
@@ -183,10 +169,9 @@ pub(crate) fn apply_intensity(
                 .binding
                 .as_mut()
                 .and_then(|binding| {
-                    binding
-                        .keyforms
-                        .iter_mut()
-                        .find(|form| form.samples == *samples)
+                    let slot = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .sample_slot(samples, &binding.keyforms)?;
+                    binding.keyforms.get_mut(slot)
                 })
                 .ok_or_else(|| anyhow!("Glue keyform no longer exists"))?;
             form.intensity = value;
@@ -235,8 +220,7 @@ mod tests {
         Glue, GlueBinding, GlueKeyform, GlueVertexPair, Mesh, Parameter, ParameterKind, Vec2,
     };
 
-    #[test]
-    fn glue_strength_writes_the_selected_ordinary_or_blend_sample() -> Result<()> {
+    fn fixture(bound: bool) -> Result<(Document, ObjectRef)> {
         let mut document = Document::new_blank()?;
         let id = |n| uuid::Uuid::from_u128(n).to_string();
         let object = ObjectRef::new(ObjectKind::Glue, id(30));
@@ -259,18 +243,15 @@ mod tests {
                 )?;
             }
             for (n, kind) in [(40, ParameterKind::Normal), (50, ParameterKind::BlendShape)] {
-                crate::test_sdk::insert_fixture_parameter(
-                    edit,
-                    Parameter {
-                        id: id(n),
-                        kind,
-                        name: format!("Parameter {n}"),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.,
-                        ..Default::default()
-                    },
-                )?;
+                edit.create_parameter(Parameter {
+                    id: id(n),
+                    kind,
+                    name: format!("Parameter {n}"),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 0.,
+                    ..Default::default()
+                })?;
             }
             crate::test_sdk::insert_glue(
                 edit,
@@ -284,7 +265,7 @@ mod tests {
                         ..Default::default()
                     }],
                     intensity: 0.25,
-                    binding: Some(GlueBinding {
+                    binding: bound.then_some(GlueBinding {
                         axes: vec![BindingAxis {
                             parameter_id: id(40),
                             keys: vec![0., 1.],
@@ -314,6 +295,7 @@ mod tests {
             crate::test_sdk::insert_blend_binding(
                 edit,
                 BlendShapeBinding {
+                    constraint_mix: Default::default(),
                     id: id(70),
                     target_id: object.id.clone(),
                     target_kind: BlendShapeTargetKind::Glue,
@@ -329,6 +311,201 @@ mod tests {
                 },
             )
         })?;
+        Ok((document, object))
+    }
+
+    #[test]
+    fn new_glue_strength_grid_uses_the_glue_identity_and_can_be_undone() -> Result<()> {
+        use crate::{Editor, EditorCommand, SamplingAction};
+        let (document, object) = fixture(false)?;
+        let mut e = Editor::from_document(document);
+        let doc = e.active_id().unwrap();
+        e.open_character_axis(doc, &uuid::Uuid::from_u128(40).to_string())?;
+        e.execute(EditorCommand::SelectObject(object.clone()))?;
+        let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+        let plan = e.document().unwrap().plan_parameter_sampling(
+            view(&e).source(),
+            std::slice::from_ref(&object),
+            SamplingAction::Three,
+        )?;
+        assert_eq!(plan.changes()[0].after, 3);
+        e.execute_parameter_sampling(doc, &plan)?;
+        assert_eq!(view(&e).rows[0].binding, object.id);
+        assert_eq!(view(&e).rows[0].axes[0].keys, [0., 0.5, 1.]);
+        e.execute(EditorCommand::Undo)?;
+        assert!(view(&e).rows.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn parameter_glue_and_shared_tables_keep_independent_owners() -> Result<()> {
+        use crate::{Editor, EditorCommand, ParameterRowId, SampleAction as A, SampleState as S};
+        use zipzi_core::{
+            BlendShapeConstraint, ConstraintSample, document::BlendAuthoringEdit as Blend,
+        };
+        let id = |n| uuid::Uuid::from_u128(n).to_string();
+        let (mut document, object) = fixture(true)?;
+        document.session.edit("Shared table", None, |edit| {
+            let constraint = BlendShapeConstraint {
+                id: id(80),
+                parameter_id: id(40),
+                keys: vec![],
+                weights: vec![],
+                samples: vec![
+                    ConstraintSample {
+                        id: id(81),
+                        value: 0.,
+                        weight: 0.,
+                    },
+                    ConstraintSample {
+                        id: id(82),
+                        value: 1.,
+                        weight: 1.,
+                    },
+                ],
+            };
+            edit.edit_blend_shape(
+                Blend::CreateConstraint { constraint },
+                Default::default(),
+                &Default::default(),
+            )?;
+            edit.edit_blend_shape(
+                Blend::CreateBinding {
+                    id: id(71),
+                    target_id: id(10),
+                    target_kind: BlendShapeTargetKind::Mesh,
+                    key_table_id: id(60),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            for n in [70, 71] {
+                let mut b = edit.read_document()?.blend_binding(&id(n)).unwrap().clone();
+                b.constraint_ids.push(id(80));
+                edit.replace_blend_binding(b)?;
+            }
+            Ok(())
+        })?;
+        let pairs = document.model().glue(&object.id).unwrap().pairs.clone();
+        let mut e = Editor::from_document(document);
+        let doc = e.active_id().unwrap();
+        let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+        let model = |e: &Editor| e.document().unwrap().skeletal_document();
+        let plan = |e: &Editor, owner: &ObjectRef, action| {
+            e.document()
+                .unwrap()
+                .plan_parameter_sample(view(e).source(), owner, action)
+        };
+        let table = ObjectRef::new(ObjectKind::BlendKeyTable, id(60));
+        let constraint = ObjectRef::new(ObjectKind::BlendConstraint, id(80));
+        e.open_character_axis(doc, &id(40))?;
+        e.locate_function_input(doc, 0.5)?;
+        let v = view(&e);
+        let grid = v.rows.iter().find(|r| r.target == object).unwrap();
+        e.select_parameter_row(
+            doc,
+            v.source(),
+            ParameterRowId::Grid(grid.binding.clone()),
+            false,
+        )?;
+        e.key_function_selection(doc)?;
+        assert_eq!(
+            view(&e).sample_state(&model(&e), &object),
+            Some(S::Glue {
+                cell: 1,
+                strength: 0.625
+            })
+        );
+        e.execute_parameter_sample(doc, &plan(&e, &object, A::Strength(0.8))?)?;
+        assert_eq!(model(&e).glue(&object.id).unwrap().pairs, pairs);
+        assert_eq!(
+            view(&e).sample_state(&model(&e), &object),
+            Some(S::Glue {
+                cell: 1,
+                strength: 0.8
+            })
+        );
+        assert_eq!(
+            view(&e).sample_state(&model(&e), &constraint),
+            Some(S::Constraint {
+                stored: false,
+                weight: 0.5
+            })
+        );
+        let insert = plan(&e, &constraint, A::Insert)?;
+        assert_eq!(insert.users.len(), 2);
+        e.execute_parameter_sample(doc, &insert)?;
+        e.execute_parameter_sample(doc, &plan(&e, &constraint, A::Weight(0.25))?)?;
+        assert_eq!(
+            model(&e).blend_constraint(&constraint.id).unwrap().weights,
+            [0., 0.25, 1.]
+        );
+        e.open_character_axis(doc, &id(50))?;
+        e.locate_function_input(doc, 0.5)?;
+        let stale = plan(&e, &table, A::Insert)?;
+        e.locate_function_input(doc, 0.)?;
+        assert!(e.execute_parameter_sample(doc, &stale).is_err());
+        assert!(plan(&e, &table, A::Delete).is_err());
+        e.locate_function_input(doc, 0.5)?;
+        let insert = plan(&e, &table, A::Insert)?;
+        assert_eq!(insert.users.len(), 2);
+        e.execute_parameter_sample(doc, &insert)?;
+        for n in [70, 71] {
+            assert_eq!(model(&e).blend_binding(&id(n)).unwrap().keyforms.len(), 3);
+        }
+        assert_eq!(view(&e).shared[0].base, Some(0.));
+        let history = e.document().unwrap().history_lengths();
+        let error = plan(&e, &table, A::SetBase).err().unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("CONSTRAINED_REBASE_NOT_REPRESENTABLE")
+        );
+        assert_eq!(e.document().unwrap().history_lengths(), history);
+        assert_eq!(view(&e).shared[0].base, Some(0.));
+        e.open_character_axis(doc, &id(40))?;
+        for x in [0., 0.5] {
+            e.locate_function_input(doc, x)?;
+            e.execute_parameter_sample(doc, &plan(&e, &constraint, A::Weight(1.))?)?;
+        }
+        e.open_character_axis(doc, &id(50))?;
+        e.locate_function_input(doc, 0.5)?;
+        e.execute_parameter_sample(doc, &plan(&e, &table, A::SetBase)?)?;
+        assert!(plan(&e, &table, A::Delete).is_err());
+        assert_eq!(view(&e).shared[0].base, Some(0.5));
+        let dir = tempfile::tempdir()?;
+        let task = e.prepare_save(doc, &dir.path().join("shared.zipzi"), false)?;
+        let saved = e.finish_save(&mut task.run())?;
+        let reopened = Document::open(&saved.path)?;
+        let restored = reopened.skeletal_document();
+        let expected = model(&e);
+        assert_eq!(restored.glue(&object.id), expected.glue(&object.id));
+        assert_eq!(
+            restored.blend_key_table(&table.id),
+            expected.blend_key_table(&table.id)
+        );
+        assert_eq!(
+            restored.blend_constraint(&constraint.id),
+            expected.blend_constraint(&constraint.id)
+        );
+        for n in [70, 71] {
+            assert_eq!(
+                restored.blend_binding(&id(n)),
+                expected.blend_binding(&id(n))
+            );
+        }
+        e.execute(EditorCommand::Undo)?;
+        e.execute_parameter_sample(doc, &plan(&e, &table, A::Delete)?)?;
+        for n in [70, 71] {
+            assert_eq!(model(&e).blend_binding(&id(n)).unwrap().keyforms.len(), 2);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn glue_strength_writes_the_selected_ordinary_or_blend_sample() -> Result<()> {
+        let (mut document, object) = fixture(true)?;
+        let id = |n| uuid::Uuid::from_u128(n).to_string();
         let intensity = |document: &Document| {
             document.property_values(&object).unwrap()[&INTENSITY.key].clone()
         };

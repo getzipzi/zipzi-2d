@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 pub(super) fn collect(
     doc: &DocumentState,
+    bake: bool,
     check: &impl Fn() -> Result<(), Status>,
 ) -> Result<Vec<SpineIssue>, Status> {
     let mut issues = Vec::new();
@@ -23,7 +24,38 @@ pub(super) fn collect(
             suggestion,
         })
     };
+    let flatten = "Bake the sampled outputs into direct tracks or save a native project.";
+    if let Err(error) = doc.check_flat_export(Some(zipzi_core::function::CHARACTER_INSTANCE)) {
+        add(
+            doc.id(),
+            "FUNCTION_EXPORT_UNSUPPORTED",
+            error.message,
+            flatten,
+        );
+    }
     let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
+    let bake_pose = "Enable final-pose baking or save a native project.";
+    for bone in doc.rig().into_iter().flat_map(|rig| &rig.bones) {
+        if bone.motion_space.is_some() {
+            add(
+                &bone.id,
+                "SPINE_MOTION_SPACE",
+                format!("Bone '{}' uses a separate skinning parent", bone.name),
+                bake_pose,
+            );
+        }
+        if let Some(anchor) = &bone.surface_anchor {
+            add(
+                &bone.id,
+                "SPINE_SURFACE_ANCHOR",
+                format!(
+                    "Bone '{}' follows surface {}",
+                    bone.name, anchor.transform_id
+                ),
+                bake_pose,
+            );
+        }
+    }
     let rename = "Give each object in this namespace a unique, nonempty name.";
     let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
     for id in doc.mesh_order() {
@@ -122,6 +154,9 @@ pub(super) fn collect(
     }
     for id in doc.expression_order() {
         check()?;
+        if let Err(error) = doc.check_expression_export(id) {
+            add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
+        }
         for entry in &doc.expression(id).unwrap().entries {
             if let zipzi_core::document::ExpressionTarget::Resolved { parameter_id } = &entry.target
             {
@@ -137,6 +172,14 @@ pub(super) fn collect(
         }
     }
     if let Some(physics) = doc.physics() {
+        if let Err(error) = doc.check_physics_export() {
+            add(
+                &physics.id,
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                error.message,
+                flatten,
+            );
+        }
         for rig in physics.data.enabled_settings() {
             for output in &rig.outputs {
                 if let Some((parameter, targets)) = output
@@ -203,15 +246,15 @@ pub(super) fn collect(
                 "Assign a resolved image to this mesh.",
             );
         }
-        if let Some((s, memb)) = doc.slot_member(id) {
-            if memb.sequence().is_some() {
-                add(
-                    id,
-                    "SPINE_ATTACHMENT_SEQUENCE",
-                    "Attachment uses a sequence of images".into(),
-                    "Use independent attachments with editable timelines.",
-                );
-            }
+        if m.sequence.is_some() {
+            add(
+                id,
+                "SPINE_ATTACHMENT_SEQUENCE",
+                "Attachment uses a sequence of images".into(),
+                "Use independent attachments with editable timelines.",
+            );
+        }
+        if let Some((s, _)) = doc.slot_member(id) {
             if m.skinning.is_none() && m.parent() != s.bone_id {
                 add(
                     id,
@@ -346,6 +389,9 @@ pub(super) fn collect(
     for id in doc.motion_order() {
         check()?;
         clip_owner.set(Some(id));
+        if let Err(error) = doc.check_track_export(Some(id), bake) {
+            add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
+        }
         let clip = doc.motion(id).unwrap();
         for event in &clip.events {
             if event

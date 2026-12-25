@@ -1,59 +1,58 @@
 //! Concrete panel identity and shared input surface identity are distinct.
-use crate::viewports::{AnimationViewport, ModelingViewport, ViewportSurface};
+use crate::viewports::{ViewportPanel, ViewportSurface};
 use gpui_kit::component::dock::{BasePanelView, PanelId, panel_handle};
 use gpui_kit::{App, Entity, EntityId};
 use std::{collections::HashMap, sync::Arc};
-use zipzi_editor_core::{ViewportId, ViewportKind, WorkspaceKind};
+use zipzi_editor_core::{LayoutTemplate, ViewportId};
 
-pub(super) struct ViewportPanel {
+pub(super) struct ViewportEntry {
     pub id: ViewportId,
     pub panel_id: PanelId,
-    pub kind: ViewportKind,
+    pub workspace: LayoutTemplate,
     pub surface: Entity<ViewportSurface>,
     pub panel: Arc<dyn BasePanelView>,
 }
 pub(super) struct ViewportPanels {
     active: EntityId,
-    views: HashMap<EntityId, ViewportPanel>,
+    views: HashMap<EntityId, ViewportEntry>,
 }
 impl ViewportPanels {
     pub fn new(
-        modeling: Entity<ModelingViewport>,
-        animation: Entity<AnimationViewport>,
+        modeling: Entity<ViewportPanel>,
+        animation: Entity<ViewportPanel>,
         cx: &App,
     ) -> Self {
-        let modeling_surface = modeling.read(cx).surface.clone();
-        let animation_surface = animation.read(cx).surface.clone();
-        let active = modeling_surface.entity_id();
+        let active = modeling.read(cx).surface.entity_id();
         let views = [
-            ViewportPanel {
-                id: modeling_surface.read(cx).viewport,
-                panel_id: PanelId::from(modeling.entity_id()),
-                kind: ViewportKind::Modeling,
-                surface: modeling_surface,
-                panel: panel_handle(modeling),
-            },
-            ViewportPanel {
-                id: animation_surface.read(cx).viewport,
-                panel_id: PanelId::from(animation.entity_id()),
-                kind: ViewportKind::Animation,
-                surface: animation_surface,
-                panel: panel_handle(animation),
-            },
+            (LayoutTemplate::Modeling, modeling),
+            (LayoutTemplate::Animation, animation),
         ]
         .into_iter()
-        .map(|view| (view.surface.entity_id(), view))
+        .map(|(workspace, panel)| {
+            let surface = panel.read(cx).surface.clone();
+            let id = surface.read(cx).viewport;
+            (
+                surface.entity_id(),
+                ViewportEntry {
+                    id,
+                    panel_id: PanelId::from(panel.entity_id()),
+                    workspace,
+                    surface,
+                    panel: panel_handle(panel),
+                },
+            )
+        })
         .collect();
         Self { active, views }
     }
-    pub fn active(&self, workspace: WorkspaceKind) -> &ViewportPanel {
+    pub fn active(&self, workspace: LayoutTemplate) -> &ViewportEntry {
         self.views
             .get(&self.active)
-            .filter(|view| view.kind == ViewportKind::from(workspace))
+            .filter(|view| view.workspace == workspace)
             .unwrap_or_else(|| {
                 self.views
                     .values()
-                    .find(|view| view.kind == ViewportKind::from(workspace))
+                    .find(|view| view.workspace == workspace)
                     .unwrap()
             })
     }
@@ -62,10 +61,10 @@ impl ViewportPanels {
             self.active = id;
         }
     }
-    pub fn iter(&self) -> impl Iterator<Item = &ViewportPanel> {
+    pub fn iter(&self) -> impl Iterator<Item = &ViewportEntry> {
         self.views.values()
     }
-    pub fn panel_id(&self, workspace: WorkspaceKind) -> PanelId {
+    pub fn panel_id(&self, workspace: LayoutTemplate) -> PanelId {
         self.active(workspace).panel_id
     }
 }

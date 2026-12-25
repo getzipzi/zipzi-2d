@@ -23,7 +23,7 @@ pub(super) fn evaluate(
         .resize_with(doc.mesh_order().len(), Drawable::default);
 
     for (parameter_slot, id) in doc.parameter_order().iter().enumerate() {
-        let p = doc.get_parameter(id).unwrap();
+        let p = doc.control_domain(id).unwrap();
         let requested = preview.get(id).copied().unwrap_or(p.default_value);
         if !requested.is_finite() {
             return Status::error("NON_FINITE", format!("{}.preview_value", id));
@@ -50,7 +50,7 @@ pub(super) fn validate_preview(
     preview: &super::types::PreviewValues,
 ) -> Status {
     for (id, &v) in preview {
-        if doc.get_parameter(id).is_none() {
+        if doc.control_domain(id).is_none() {
             return Status::error("MISSING_PARAMETER", id);
         }
         if !v.is_finite() {
@@ -60,26 +60,12 @@ pub(super) fn validate_preview(
     Status::ok()
 }
 
-/// Same scalar normalization for runtime slots and captured authoring inputs.
-pub(super) fn normalize(p: &crate::Parameter, requested: f32) -> (f32, bool) {
-    let range_length = p.maximum - p.minimum;
-    if p.repeat {
-        let normalized = (requested - p.minimum) / range_length;
-        let wrapped = if normalized.is_finite() {
-            normalized - normalized.floor()
-        } else {
-            // Finite f32 inputs can overflow during subtraction or division.
-            (((requested as f64 - p.minimum as f64) % range_length as f64)
-                .rem_euclid(range_length as f64)
-                / range_length as f64) as f32
-        };
-        let mut val = wrapped * range_length + p.minimum;
-        if val < p.minimum || val >= p.maximum {
-            val = p.minimum;
-        }
-        (val, false)
-    } else {
-        let clamped_val = requested.clamp(p.minimum, p.maximum);
-        (clamped_val, requested != clamped_val)
-    }
+pub(crate) use zipzi_eval::parameters::normalize;
+
+pub(super) fn control_program(
+    doc: &impl EvaluationModel,
+) -> Option<&crate::function::FunctionProgram> {
+    doc.character_calls()?
+        .function_program()
+        .filter(|p| p.drives_controls())
 }

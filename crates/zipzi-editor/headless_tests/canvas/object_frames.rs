@@ -1,6 +1,6 @@
 use super::super::{Harness, setup};
 use super::common::present_canvas;
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{EditorCommand, ModelPoint, ObjectKind, ObjectRef};
 
 fn positions(h: &Harness, object: &ObjectRef, cx: &mut TestAppContext) -> Vec<ModelPoint> {
@@ -41,16 +41,14 @@ fn move_icon_keeps_frame_hover_drag_and_undo_working(cx: &mut TestAppContext) {
     let scale = h.view.read_with(cx, |view, _| {
         view.modeling_frame().unwrap().canvas.transform.scale
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         let icon = window.find(("canvas-move-handle", 0usize)).bounds();
         assert_eq!(icon.size.width, px(16.));
         assert_eq!(icon.size.height, px(16.));
         let handle = h
-            .view
-            .read(cx)
-            .editor
+            .editor(cx)
             .overlay()
             .handles
             .clone()
@@ -64,12 +62,11 @@ fn move_icon_keeps_frame_hover_drag_and_undo_working(cx: &mut TestAppContext) {
         assert!((icon.center().y - expected.y).as_f32().abs() <= 0.5);
         window.hover(("canvas-move-handle", 0usize), cx);
         assert_eq!(
-            h.view.read(cx).editor.overlay().feedback.active_handle,
+            h.editor(cx).overlay().feedback.active_handle,
             Some(DeformerHandle::Move)
         );
         window.drag(icon.center(), icon.center() + point(px(12.), px(-8.)), cx);
-    })
-    .unwrap();
+    });
     let after = positions(&h, &object, cx);
     for (a, b) in before.iter().zip(&after) {
         assert!((b.x - a.x - 12. / scale).abs() < 0.002);
@@ -136,7 +133,7 @@ fn rotation_deformer_cursor_uses_bone_normal_during_hover_and_capture(cx: &mut T
             view.redraw(cx);
         });
         present_canvas(&h, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.activate_window();
             let start = h.view.read_with(cx, |view, _| {
                 let frame = &view.modeling_frame().unwrap().canvas;
@@ -224,8 +221,7 @@ fn rotation_deformer_cursor_uses_bone_normal_during_hover_and_capture(cx: &mut T
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -263,7 +259,7 @@ fn command_rotation_drag_keeps_child_artwork_fixed_through_native_events(cx: &mu
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         let gizmo = h.view.read_with(cx, |view, _| {
             let frame = &view.modeling_frame().unwrap().canvas;
@@ -316,14 +312,7 @@ fn command_rotation_drag_keeps_child_artwork_fixed_through_native_events(cx: &mu
             .to_platform_input(),
             cx,
         );
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .overlay()
-                .feedback
-                .deformer_keep_children
-        );
+        assert!(h.editor(cx).overlay().feedback.deformer_keep_children);
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -335,8 +324,7 @@ fn command_rotation_drag_keeps_child_artwork_fixed_through_native_events(cx: &mu
             cx,
         );
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     for (a, b) in before.iter().zip(positions(&h, &mesh, cx)) {
         assert!((a.x - b.x).hypot(a.y - b.y) < 0.001);
     }
@@ -365,7 +353,7 @@ fn arrows_nudge_canvas_objects_and_points_but_leave_text_carets_alone(cx: &mut T
         object
     });
     let before = positions(&h, &object, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         let focus = h
             .view
@@ -382,33 +370,30 @@ fn arrows_nudge_canvas_objects_and_points_but_leave_text_carets_alone(cx: &mut T
             window.press(key, cx);
             window.render_frame(cx);
         }
-    })
-    .unwrap();
+    });
     let after = positions(&h, &object, cx);
     for (a, b) in before.iter().zip(&after) {
         assert!((b.x - a.x - 0.9).abs() < 0.002, "{a:?} {b:?}");
         assert!((b.y - a.y - 10.).abs() < 0.002);
     }
-    cx.update_window(h.window, |_, window, cx| {
-        let p = h.view.read(cx).editor.overlay().vertices[0].position;
+    h.in_window(cx, |window, cx| {
+        let p = h.editor(cx).overlay().vertices[0].position;
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
-        let overlay = h.view.read(cx).editor.overlay();
+        let overlay = h.editor(cx).overlay();
         assert!(overlay.warp_frame_lines.is_empty());
         assert!(overlay.handles.is_empty());
         window.press("shift-right", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let local = positions(&h, &object, cx);
     assert!((local[0].x - after[0].x - 10.).abs() < 0.002);
     assert_eq!(&local[1..], &after[1..]);
     super::super::properties::fill(&h, "property-input-name", "Editing", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("left", cx);
         window.press("shift-up", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     assert_eq!(positions(&h, &object, cx), local);
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error)
@@ -435,58 +420,48 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
         x: (before[0].x + before[2].x) / 2.,
         y: (before[0].y + before[2].y) / 2.,
     };
-    let end = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            assert!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .overlay()
-                    .vertices
-                    .iter()
-                    .all(|v| !v.selected)
+    let end = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        assert!(h.editor(cx).overlay().vertices.iter().all(|v| !v.selected));
+        let (start, scale) = h.view.read_with(cx, |view, _| {
+            (
+                view.editor.overlay().handles[4].position,
+                view.modeling_frame_for(view.presentation.viewport_slots[0])
+                    .unwrap()
+                    .canvas
+                    .transform
+                    .scale,
+            )
+        });
+        let from = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
+        let end = from
+            + point(
+                px((before[2].x - center.x) * 0.237 * scale),
+                px((center.y - before[0].y) * 0.237 * scale),
             );
-            let (start, scale) = h.view.read_with(cx, |view, _| {
-                (
-                    view.editor.overlay().handles[4].position,
-                    view.modeling_frame_for(view.presentation.viewport_slots[0])
-                        .unwrap()
-                        .canvas
-                        .transform
-                        .scale,
-                )
-            });
-            let from = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
-            let end = from
-                + point(
-                    px((before[2].x - center.x) * 0.237 * scale),
-                    px((center.y - before[0].y) * 0.237 * scale),
-                );
-            window.dispatch_event(
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position: from,
-                    modifiers: Modifiers::default(),
-                    click_count: 1,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.dispatch_event(
-                MouseMoveEvent {
-                    position: end,
-                    pressed_button: Some(MouseButton::Left),
-                    modifiers: Modifiers::default(),
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-            end
-        })
-        .unwrap();
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: end,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        end
+    });
     let free = positions(&h, &object, cx);
     let fine = Modifiers {
         shift: true,
@@ -495,7 +470,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
     };
     for _ in 0..2 {
         // No mouse movement: pressing Shift+Alt immediately changes pivot and scale steps.
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.dispatch_event(
                 ModifiersChangedEvent {
                     modifiers: fine,
@@ -505,8 +480,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
                 cx,
             );
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         for (a, b) in before.iter().zip(positions(&h, &object, cx)) {
             assert!(
                 (b.x - center.x - (a.x - center.x) * 1.24).abs() < 0.002,
@@ -522,7 +496,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
                     .interaction_label)
             );
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.dispatch_event(
                 ModifiersChangedEvent {
                     modifiers: Modifiers::default(),
@@ -532,12 +506,11 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
                 cx,
             );
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         assert_eq!(positions(&h, &object, cx), free);
     }
     // Pointer events also carry authoritative state if a modifier notification was missed.
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_event(
             ModifiersChangedEvent {
                 modifiers: fine,
@@ -556,10 +529,9 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
             cx,
         );
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     assert_eq!(positions(&h, &object, cx), free);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_event(
             ModifiersChangedEvent {
                 modifiers: fine,
@@ -579,8 +551,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
             cx,
         );
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     assert_eq!(positions(&h, &object, cx), free);
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);

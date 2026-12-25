@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
+from . import meshes as meshes
 from . import pose as pose
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -154,6 +155,8 @@ class EditorState(Value):
     rotation_bone_angle_offsets: Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.
     cursor_preview_bindings: Custom cursor mappings by parameter UUID. None uses standard parameter IDs.
     breath_preview_parameters: Interactive breath targets by parameter UUID. None uses ParamBreath if present.
+    breath_preset: Optional interactive breath settings shared by all selected targets.
+    blink_timing: Automatic blink scheduler durations in seconds. Does not affect keyed blinks.
     """
     _type = 'EditorState'
     objects: Mapping[str, ObjectEditorState] = field(default_factory=lambda: _default(EditorState, 'objects'))
@@ -162,6 +165,8 @@ class EditorState(Value):
     rotation_bone_angle_offsets: Mapping[str, float] = field(default_factory=lambda: _default(EditorState, 'rotation_bone_angle_offsets'))
     cursor_preview_bindings: Mapping[str, CursorPreviewBinding] | None = None
     breath_preview_parameters: tuple[str, ...] | None = None
+    breath_preset: common.BreathDef | None = None
+    blink_timing: common.AutoEyeBlinkDef | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ExportSettings(Value):
@@ -240,6 +245,24 @@ class PartId(Value):
     """
     _type = 'PartId'
     value: str
+
+class RotationChannel(StrEnum):
+    """RotationChannel choices.
+    """
+    ORIGIN_X = 'origin_x'
+    ORIGIN_Y = 'origin_y'
+    ANGLE = 'angle'
+    SCALE = 'scale'
+    REFLECT_X = 'reflect_x'
+    REFLECT_Y = 'reflect_y'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RotationOutput(Value):
+    """A local rotation offset applied to the corresponding driven bone.
+    """
+    _type = 'RotationOutput'
+    port: str
+    weight: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RotationPose(Value):
@@ -338,6 +361,7 @@ class Transform(Value):
     rotation-pose interpretation.
     enabled: Whether this object participates in evaluation; editor hiding is a separate state.
     appearance: Opacity and multiply/screen color factors for this object or shape.
+    warp_skinning: Weighted lattice points evaluated before the geometric parent. Warp only.
     warp_authoring: Persistent Warp editing policy; never used for runtime deformation evaluation.
     rotation_scale_unit: Unit multiplier already applied to an imported Rotation's scale channel.
     Retains its BlendShape clamp limits and export units without multiplying
@@ -353,6 +377,7 @@ class Transform(Value):
     data: TransformData
     enabled: bool
     appearance: common.Appearance
+    warp_skinning: WarpSkinning | None = None
     warp_authoring: WarpAuthoringSettings | None = None
     rotation_scale_unit: float | None = None
     original_shape: DeformerOriginal | None = None
@@ -479,6 +504,22 @@ class WarpGridPreviewMetrics(Value):
     maximum_controller_error: float | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class WarpKey(Value):
+    """WarpKey contract value.
+
+    Fields:
+    offsets: Row-major local displacements, with one entry per lattice node.
+    bezier: Optional authoring controller for this displacement lattice.
+    """
+    _type = 'WarpKey'
+    id: str
+    time: float
+    rows: int
+    columns: int
+    offsets: tuple[common.Vec2, ...]
+    bezier: WarpBezier | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class WarpPointPatch(Value):
     """Replacement lattice point at a row and column in a selected Warp shape.
 
@@ -497,6 +538,22 @@ class WarpShapeAction(StrEnum):
     """
     RESET_CONTROLLER = 'reset_controller'
     REFORM = 'reform'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class WarpSkinning(Value):
+    """Frozen local rest positions and row-major weights of a Warp lattice.
+
+    Fields:
+    columns: Horizontal cell count at binding or last resampling.
+    rows: Vertical cell count at binding or last resampling.
+    setup: Local base shape at binding. Edits to the base remain visible as deltas.
+    binding: Vertex IDs are one plus the row-major point index.
+    """
+    _type = 'WarpSkinning'
+    columns: int
+    rows: int
+    setup: tuple[common.Vec2, ...]
+    binding: meshes.MeshSkinning
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class WarpTransform(Value):
@@ -542,6 +599,7 @@ from .rig import (
     RigEditSetSlotColor as RigEditSetSlotColor,
     RigEditSetSlotDarkColor as RigEditSetSlotDarkColor,
     RigEditSetSlotDrawOrder as RigEditSetSlotDrawOrder,
+    RigEditMoveDrawing as RigEditMoveDrawing,
     RigEditSetSlotOrder as RigEditSetSlotOrder,
     RigEditRemoveSlot as RigEditRemoveSlot,
     RigEditRenameSkin as RigEditRenameSkin,
@@ -579,24 +637,26 @@ __all__ = [
     'DeformerOriginalAction', 'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate',
     'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot',
     'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'ModelSetup',
-    'ObjectEditorState', 'Part', 'PartId', 'RotationPose',
-    'RotationTransform', 'SceneReference', 'SceneReferenceUnspecified', 'SceneReferenceResolved',
-    'SceneReferenceUnresolved', 'SpaceParentId', 'SpaceParentIdTransform', 'SpaceParentIdBone',
-    'Transform', 'TransformData', 'TransformDataWarp', 'TransformDataRotation',
-    'TransformId', 'WarpAuthoringSettings', 'WarpBezier', 'WarpBezierControlPatch',
-    'WarpBezierEditMode', 'WarpBezierGrid', 'WarpBezierNode', 'WarpGridPreviewMetrics',
-    'WarpPointPatch', 'WarpShapeAction', 'WarpTransform', 'WeightedVertex',
+    'ObjectEditorState', 'Part', 'PartId', 'RotationChannel',
+    'RotationOutput', 'RotationPose', 'RotationTransform', 'SceneReference',
+    'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved', 'SpaceParentId',
+    'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform', 'TransformData',
+    'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings',
+    'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
+    'WarpBezierNode', 'WarpGridPreviewMetrics', 'WarpKey', 'WarpPointPatch',
+    'WarpShapeAction', 'WarpSkinning', 'WarpTransform', 'WeightedVertex',
     'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
     'BoneRecord', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
     'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
     'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
     'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot',
-    'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot',
-    'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape',
-    'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint',
-    'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditMoveDrawing', 'RigEditSetSlotOrder',
+    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
+    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
+    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
+    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint',
+    'RigEditRemoveConstraint', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
+    'TransformProperty',
 ]

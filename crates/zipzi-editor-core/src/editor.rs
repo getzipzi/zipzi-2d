@@ -20,7 +20,7 @@ pub enum EditorCommand {
         asset: zipzi_core::document::PhysicsAsset,
         expected_revision: u64,
     },
-    CreateParameter(crate::NewParameter),
+    CreateParameter(crate::ParameterDraft),
     CreateParameterChecked {
         draft: crate::ParameterDraft,
         expected_version: u64,
@@ -59,12 +59,16 @@ pub enum EditorCommand {
     SetBrushMode(crate::BrushMode),
     SetBoneBrushSettings(crate::BrushSelectionSettings),
     SetWeightBone(String),
+    SetSkinBindingPreview(bool),
+    StartBoneFollow,
+    CancelBoneBinding,
     ToggleWeightBinding,
     StartWeightIslandBinding,
     PruneBoneWeights {
         max_influences: Option<usize>,
         threshold: f32,
     },
+    UnbindSkinning,
     UpdateWeightBindings,
     AutoBoneWeights,
     SetBoneWeightMode(crate::BoneWeightMode),
@@ -114,6 +118,7 @@ pub enum EditorCommand {
     Select(String),
     SelectObject(crate::ObjectRef),
     FocusParameter(String),
+    OpenParameterTimeline(String),
     OpenBinding(crate::ObjectRef),
     Navigate(crate::ObjectRef),
     NavigateBack,
@@ -129,10 +134,6 @@ pub enum EditorCommand {
     },
     SetPreviewParameters {
         values: Vec<(String, f32)>,
-    },
-    EditSelectedParameterKeyforms {
-        parameter_id: String,
-        action: crate::ParameterKeyformAction,
     },
     ToggleParameterLink {
         parameter_id: String,
@@ -267,10 +268,13 @@ impl EditorCommand {
                 ..ACTIVE
             },
             SetObjectProperty { .. }
-            | EditSelectedParameterKeyforms { .. }
+            | SetSkinBindingPreview(_)
+            | StartBoneFollow
+            | CancelBoneBinding
             | ToggleWeightBinding
             | StartWeightIslandBinding
             | PruneBoneWeights { .. }
+            | UnbindSkinning
             | UpdateWeightBindings
             | AutoBoneWeights
             | AdjustDeformer { .. }
@@ -286,10 +290,12 @@ impl EditorCommand {
                 effect: E::Selection,
                 ..MODELING
             },
-            FocusParameter(_) | ToggleParameterLink { .. } => CommandPolicy {
-                effect: E::Context,
-                ..MODELING
-            },
+            OpenParameterTimeline(_) | FocusParameter(_) | ToggleParameterLink { .. } => {
+                CommandPolicy {
+                    effect: E::Context,
+                    ..MODELING
+                }
+            }
             SetPreviewParameter { .. } | SetPreviewParameters { .. } => CommandPolicy {
                 effect: E::ParameterPreview,
                 ..MODELING
@@ -347,7 +353,6 @@ pub enum LoadRequest {
     Model3(PathBuf),
     Spine(PathBuf),
     Psd(PathBuf),
-    Cubism(PathBuf),
 }
 
 impl LoadRequest {
@@ -412,7 +417,6 @@ impl LoadRequest {
             Self::Model3(path) => Document::import_model3(&path),
             Self::Spine(path) => Document::import_spine(&path),
             Self::Psd(source) => Document::import_psd(&source),
-            Self::Cubism(source) => Document::import_cubism(&source),
         }
     }
 }

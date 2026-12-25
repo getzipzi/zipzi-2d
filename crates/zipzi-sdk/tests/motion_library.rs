@@ -1,8 +1,8 @@
+use zipzi_contract::document::NumericBinding;
 use zipzi_core::document::AllocateModelMetadata;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{
-    AttachmentEdit as A, AttachmentRef, MotionContainer as C, MotionEdit as E,
-    MotionTrackTarget as T,
+    AttachmentEdit as A, AttachmentRef, MotionContainer as C, MotionEdit as E, MotionTrackTarget,
 };
 use zipzi_core::state::{RecordDomain, RootDomain};
 use zipzi_core::{Canvas, Parameter, Vec2};
@@ -11,17 +11,7 @@ fn id(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 10.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 10.))
 }
 fn apply(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
     let v = s.version();
@@ -72,16 +62,8 @@ fn attachment(s: &mut AuthoringSession, e: A) -> zipzi_sdk::Publication {
 fn lock(s: &mut AuthoringSession, object: u32) {
     let mut state = s.snapshot().document().editor_state().clone();
     state.objects.entry(id(object)).or_default().locked = true;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock object")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock object", |e| e.replace_editor_state(state))
+        .unwrap();
 }
 
 #[test]
@@ -164,19 +146,11 @@ fn attachment_planning_preserves_resolved_scene_metadata() {
         }]),
         ..Default::default()
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_image(e, asset)?;
-                e.create_mesh(mesh)?;
-                e.replace_model3_settings(settings.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Scene")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Scene", |e| {
+        crate::support::insert_image(e, asset)?;
+        e.create_mesh(mesh)?;
+        e.replace_model3_settings(settings.clone())
+    })
     .unwrap();
     attachment(
         &mut s,
@@ -263,16 +237,9 @@ fn locked_track_cannot_be_reordered_by_replacing_clip() {
     lock(&mut s, 30);
     let mut clip = s.snapshot().document().motion(&id(10)).cloned().unwrap();
     clip.track_order = vec![id(40), id(30)];
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Bypass track lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Bypass track lock", |e| e.replace_motion(clip))
+        .is_err());
 }
 
 #[test]
@@ -291,6 +258,9 @@ fn bezier_track_transfer_rejects_a_different_runtime_mode_atomically() {
         },
     );
     let mut clip = s.snapshot().document().motion(&id(10)).cloned().unwrap();
+    clip.tracks[0].target = MotionTrackTarget::Property {
+        key: zipzi_core::function::PropertyKey::ModelOpacity,
+    };
     clip.tracks[0].segments = std::sync::Arc::new(vec![MotionSegment::new(
         MotionKey {
             id: id(32),
@@ -309,28 +279,11 @@ fn bezier_track_transfer_rejects_a_different_runtime_mode_atomically() {
             preset: None,
         },
     )]);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Curve")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Curve", |e| e.replace_motion(clip)).unwrap();
     let mut destination = s.snapshot().document().motion(&id(20)).cloned().unwrap();
     destination.restricted_beziers = true;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(destination))
-            .and_then(|value| {
-                let prepared = draft.prepare("Restricted destination")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Restricted destination", |e| e.replace_motion(destination))
+        .unwrap();
     let version = s.version();
     let history = {
         let history = s.history_state();
@@ -404,18 +357,11 @@ fn erasing_last_root_registration_is_a_true_no_op() {
         let history = s.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion(E::DeleteRegistrations { ids: vec![id(11)] })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Keep last root")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Keep last root", |e| {
+            e.edit_motion(E::DeleteRegistrations { ids: vec![id(11)] })
+        })
+        .unwrap();
     assert!(receipt.writes.is_empty());
     assert_eq!(s.version(), version);
     assert_eq!(
@@ -650,7 +596,7 @@ fn group_copy_shares_clip_and_content_copy_remaps_owned_ids() {
     let b = s.snapshot().document().motion(&id(40)).cloned().unwrap();
     assert_ne!(a.tracks[0].id, b.tracks[0].id);
     assert_ne!(a.tracks[0].initial.id, b.tracks[0].initial.id);
-    let r = apply(&mut s, E::DeleteClip { id: id(10) });
+    let r = apply(&mut s, E::DeleteClip { clip: id(10) });
     assert!(s
         .snapshot()
         .document()
@@ -668,24 +614,16 @@ fn group_copy_shares_clip_and_content_copy_remaps_owned_ids() {
 fn track_display_order_does_not_change_duplicate_target_execution() {
     let mut s = session();
     create(&mut s, 10);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(Parameter {
-                    id: id(50),
-                    runtime_id: "P".into(),
-                    name: "P".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    ..Default::default()
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("parameter")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("parameter", |e| {
+        e.create_parameter(Parameter {
+            id: id(50),
+            runtime_id: "P".into(),
+            name: "P".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })
+    })
     .unwrap();
     for (t, k) in [(30, 31), (32, 33)] {
         apply(
@@ -701,8 +639,8 @@ fn track_display_order_does_not_change_duplicate_target_execution() {
             &mut s,
             E::SetTrackTarget {
                 id: id(t),
-                target: T::Parameter {
-                    parameter_id: id(50),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(50) },
                 },
             },
         );
@@ -711,16 +649,7 @@ fn track_display_order_does_not_change_duplicate_target_execution() {
     c.tracks[0].initial.value = 0.25;
     c.tracks[1].initial.value = 0.75;
     c.fade_in = Some(0.);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(c))
-            .and_then(|value| {
-                let prepared = draft.prepare("values")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("values", |e| e.replace_motion(c)).unwrap();
     let sample = |s: &AuthoringSession| {
         let mut p = zipzi_animation::MotionPreview::new(s.snapshot().document());
         p.schedule_motion(&id(10), 0.).unwrap();
@@ -812,16 +741,7 @@ fn track_move_is_atomic_and_retains_identity_and_validation() {
     );
     let mut c = s.snapshot().document().motion(&id(10)).cloned().unwrap();
     c.duration = 1.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(c))
-            .and_then(|value| {
-                let prepared = draft.prepare("short clip")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("short clip", |e| e.replace_motion(c)).unwrap();
     let v = s.version();
     assert!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands.edit_motion(
@@ -850,7 +770,7 @@ fn deleted_owned_handles_stay_dead_after_undo_and_redo() {
         },
     );
     let stale = s.begin_draft();
-    apply(&mut s, E::DeleteClip { id: id(10) });
+    apply(&mut s, E::DeleteClip { clip: id(10) });
     assert!(s.snapshot().document().motion_key(&id(31)).is_none());
     s.undo(s.version()).unwrap();
     assert!(s.snapshot().document().motion_key(&id(31)).is_some());
@@ -1041,16 +961,7 @@ fn locks_apply_to_plans_and_low_level_replacements() {
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock", |e| e.replace_editor_state(state)).unwrap();
     assert!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands
             .edit_motion(E::DeleteTracks { ids: vec![id(30)] }))
@@ -1058,16 +969,7 @@ fn locks_apply_to_plans_and_low_level_replacements() {
     );
     let mut c = s.snapshot().document().motion(&id(10)).cloned().unwrap();
     c.tracks[0].initial.value = 1.;
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(c))
-            .and_then(|value| {
-                let prepared = draft.prepare("bypass")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("bypass", |e| e.replace_motion(c)).is_err());
 }
 #[test]
 fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
@@ -1089,36 +991,28 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
             &mut s,
             E::SetTrackTarget {
                 id: id(t),
-                target: T::Model {
-                    runtime_id: "Opacity".into(),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::ModelOpacity,
                 },
             },
         );
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion_curve(
-                    &id(10),
-                    MotionCurveEdit::InsertKey {
-                        track: id(30),
-                        id: id(32),
-                        time: 0.5,
-                        value: Some(0.5),
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("keys")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("keys", |e| {
+        e.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::InsertKey {
+                track: id(30),
+                id: id(32),
+                time: 0.5,
+                value: Some(0.5),
+            },
+        )
+    })
     .unwrap();
     let before_transfer = s.snapshot().clone();
     let original = before_transfer.document().motion_key(&id(32)).unwrap().2;
     let segments = |snapshot: &zipzi_sdk::Snapshot| {
-        let (_, zipzi_core::document::MotionTrackView::Curve(track)) =
+        let (_, zipzi_core::document::MotionTrackView::Numeric(NumericBinding::Motion(track))) =
             snapshot.document().motion_track(&id(50)).unwrap()
         else {
             panic!("expected the untouched parameter curve");
@@ -1321,54 +1215,47 @@ fn library_planning_shares_curves_in_a_large_library() {
     let mut s = session();
     create(&mut s, 10);
     let template = s.snapshot().document().motion(&id(10)).cloned().unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for n in 0..64u32 {
-                    let mut clip = template.clone();
-                    clip.id = id(1000 + n);
-                    clip.name = format!("Clip {n}");
-                    for t in 0..32u32 {
-                        let base = 100000 + n * 256 + t * 8;
-                        clip.tracks.push(MotionTrack {
-                            id: id(base),
-                            target: T::Model {
-                                runtime_id: "Opacity".into(),
-                            },
-                            initial: MotionKey {
-                                id: id(base + 1),
-                                time: 0.,
-                                value: 0.5,
-                            },
-                            segments: std::sync::Arc::new(
-                                (1..4)
-                                    .map(|k| {
-                                        MotionSegment::new(
-                                            MotionKey {
-                                                id: id(base + 1 + k),
-                                                time: k as f32 * 0.5,
-                                                value: 0.5,
-                                            },
-                                            MotionCurve::Linear {},
-                                        )
-                                    })
-                                    .collect(),
-                            ),
-                            fade_in: None,
-                            fade_out: None,
-                            extensions: Default::default(),
-                        });
-                    }
-                    e.create_motion(clip)?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("large library")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("large library", |e| {
+        for n in 0..64u32 {
+            let mut clip = template.clone();
+            clip.id = id(1000 + n);
+            clip.name = format!("Clip {n}");
+            for t in 0..32u32 {
+                let base = 100000 + n * 256 + t * 8;
+                clip.tracks.push(MotionTrack {
+                    before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+                    id: id(base),
+                    target: MotionTrackTarget::Property {
+                        key: zipzi_core::function::PropertyKey::ModelOpacity,
+                    },
+                    initial: MotionKey {
+                        id: id(base + 1),
+                        time: 0.,
+                        value: 0.5,
+                    },
+                    segments: std::sync::Arc::new(
+                        (1..4)
+                            .map(|k| {
+                                MotionSegment::new(
+                                    MotionKey {
+                                        id: id(base + 1 + k),
+                                        time: k as f32 * 0.5,
+                                        value: 0.5,
+                                    },
+                                    MotionCurve::Linear {},
+                                )
+                            })
+                            .collect(),
+                    ),
+                    fade_in: None,
+                    fade_out: None,
+                    extensions: Default::default(),
+                });
+            }
+            e.create_motion(clip)?;
+        }
+        Ok(())
+    })
     .unwrap();
     group(&mut s, 20);
     let before = s
@@ -1442,16 +1329,8 @@ fn deleting_hidden_owned_content_cleans_flags_and_undo_restores_with_new_incarna
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("hide key")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("hide key", |e| e.replace_editor_state(state))
+        .unwrap();
     let stale = s.begin_draft();
     apply(&mut s, E::DeleteTracks { ids: vec![id(30)] });
     assert!(!s
@@ -1477,16 +1356,8 @@ fn deleting_hidden_owned_content_cleans_flags_and_undo_restores_with_new_incarna
     let mut clip = s.snapshot().document().motion(&id(10)).cloned().unwrap();
     clip.tracks.clear();
     clip.track_order.clear();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("replace content")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("replace content", |e| e.replace_motion(clip))
+        .unwrap();
     assert!(!s
         .snapshot()
         .document()

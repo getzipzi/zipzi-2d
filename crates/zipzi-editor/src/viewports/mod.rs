@@ -1,61 +1,99 @@
-//! Concrete viewport panels sharing measured surfaces and navigation.
-macro_rules! viewport_panel {
-    ($name:ident, $label:literal, $header_width:literal) => {
-        impl EventEmitter<gpui_kit::component::dock::PanelEvent> for $name {}
-        impl Focusable for $name {
-            fn focus_handle(&self, cx: &App) -> FocusHandle {
-                self.surface.read(cx).focus.clone()
-            }
-        }
-        impl gpui_kit::component::dock::BasePanel for $name {
-            fn panel_name(&self) -> &'static str {
-                stringify!($name)
-            }
-            fn closable(&self, _: &App) -> bool {
-                false
-            }
-        }
-        impl gpui_kit::component::dock::Panel for $name {
-            fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                t!($label)
-            }
-            fn inner_padding(&self, _: &App) -> bool {
-                false
-            }
-        }
-        impl Render for $name {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div().size_full().child(self.surface.clone())
-            }
-        }
-        impl $name {
-            pub(crate) fn header_state(
-                panel: &Entity<Self>,
-                window: &mut Window,
-                cx: &mut App,
-            ) -> Option<zoom_bar::HeaderState> {
-                ViewportSurface::header_state(&panel.read(cx).surface.clone(), window, cx)
-            }
-        }
-        impl crate::docking::header::PanelHeader for $name {
-            fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-                let surface = self.surface.read(cx);
-                let Some(owner) = surface.owner.upgrade() else {
-                    return div().into_any_element();
-                };
-                let modal = owner.read(cx).modal || window.has_active_dialog(cx);
-                zoom_bar::CanvasZoomBar {
-                    owner,
-                    canvas: self.surface.clone(),
-                    modal,
+//! Both layout slots mount the same viewport. Only the persisted slot ID differs.
+pub struct ViewportPanel {
+    slot: zipzi_editor_core::PanelKind,
+    pub(crate) surface: Entity<ViewportSurface>,
+    _observe: Subscription,
+    header: Option<zoom_bar::HeaderState>,
+    header_width: Pixels,
+}
+impl ViewportPanel {
+    pub fn new(
+        owner: WeakEntity<EditorView>,
+        viewport: zipzi_editor_core::ViewportId,
+        slot: zipzi_editor_core::PanelKind,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let surface = ViewportSurface::new(owner, viewport, window, cx);
+        surface.update(cx, |surface, _| {
+            surface.object_menu = Some(ViewportSurface::object_menu)
+        });
+        cx.new(|cx| Self {
+            _observe: cx.observe_in(&surface, window, |this: &mut Self, surface, window, cx| {
+                let next = ViewportSurface::header_state(&surface, window, cx);
+                if this.header != next {
+                    this.header = next;
+                    cx.notify();
                 }
-                .into_any_element()
-            }
-            fn header_min_width(&self) -> Pixels {
-                px($header_width)
-            }
+            }),
+            slot,
+            header: None,
+            header_width: px(0.),
+            surface,
+        })
+    }
+}
+impl EventEmitter<gpui_kit::component::dock::PanelEvent> for ViewportPanel {}
+impl Focusable for ViewportPanel {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.surface.read(cx).focus.clone()
+    }
+}
+impl gpui_kit::component::dock::BasePanel for ViewportPanel {
+    fn panel_name(&self) -> &'static str {
+        self.slot.name()
+    }
+    fn closable(&self, _: &App) -> bool {
+        false
+    }
+}
+impl gpui_kit::component::dock::Panel for ViewportPanel {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        t!("dock.canvas")
+    }
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}
+impl Render for ViewportPanel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.surface.clone())
+    }
+}
+impl ViewportPanel {
+    pub(crate) fn header_state(
+        panel: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Pixels, Option<zoom_bar::HeaderState>) {
+        (
+            panel.read(cx).header_width,
+            ViewportSurface::header_state(&panel.read(cx).surface.clone(), window, cx),
+        )
+    }
+}
+impl crate::docking::header::PanelHeader for ViewportPanel {
+    fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let surface = self.surface.read(cx);
+        let Some(owner) = surface.owner.upgrade() else {
+            return div().into_any_element();
+        };
+        let modal = owner.read(cx).modal || window.has_active_dialog(cx);
+        zoom_bar::CanvasZoomBar {
+            owner,
+            canvas: self.surface.clone(),
+            width: self.header_width,
+            modal,
         }
-    };
+        .into_any_element()
+    }
+    fn header_resized(&mut self, width: Pixels, cx: &mut Context<Self>) {
+        self.header_width = width;
+        cx.notify();
+    }
+    fn header_min_width(&self) -> Pixels {
+        px(160.)
+    }
 }
 
 mod brush_bar;
@@ -64,6 +102,8 @@ mod context_menu;
 mod cursor_preview;
 mod input;
 mod isolation;
+#[cfg(target_os = "macos")]
+pub(crate) mod latency;
 mod painting;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use painting::CanvasOverlay;
@@ -73,13 +113,12 @@ mod background;
 mod test_scene;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test_scene::ViewportScene;
+mod edit_target;
 mod modeling;
 mod modeling_toolbar;
 mod navigation;
 pub(crate) mod toolbar;
 pub(crate) mod zoom_bar;
-pub use animation::AnimationViewport;
-pub use modeling::ModelingViewport;
 
 use super::*;
 use gpui_kit::component::{
@@ -96,6 +135,7 @@ pub struct ViewportSurface {
     pub(crate) focus: FocusHandle,
     pub(crate) viewport: zipzi_editor_core::ViewportId,
     mode: SurfaceMode,
+    last_paint: Option<CanvasPaint>,
     brush_bar: Option<Entity<brush_bar::BrushSelectionBar>>,
     object_menu: Option<
         fn(
@@ -121,6 +161,45 @@ pub struct ViewportSurface {
     navigation: navigation::ViewportNavigation,
     interaction: Option<zipzi_editor_core::ViewportInteractionToken>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Only the painted geometry is kept here. The presentation host owns the
+/// texture and drops it when the viewport is hidden or its device is reset.
+struct CanvasPaint {
+    binding: zipzi_editor_core::ViewportBinding,
+    geometry: std::sync::Arc<zipzi_editor_core::OverlayGeometry>,
+}
+
+impl CanvasPaint {
+    fn previous_image<'a>(
+        &self,
+        state: &'a EditorView,
+    ) -> Option<(&'a preview::Image, ViewportMetrics)> {
+        let old = self.binding;
+        let current = state.editor.viewport_binding(old.viewport)?;
+        if current.document != old.document || current.generation <= old.generation {
+            return None;
+        }
+        let frames = state.presentation.viewport_frames.get(&old.viewport)?;
+        if frames.error.is_some()
+            || (current.kind == zipzi_editor_core::ViewportKind::Animation
+                && state.editor.animation().is_some_and(|a| a.error.is_some()))
+        {
+            return None;
+        }
+        match old.kind {
+            zipzi_editor_core::ViewportKind::Modeling => frames
+                .modeling
+                .as_ref()
+                .filter(|f| f.canvas.version.binding == old)
+                .map(|f| (&f.image, f.canvas.transform.metrics)),
+            zipzi_editor_core::ViewportKind::Animation => frames
+                .animation
+                .as_ref()
+                .filter(|f| f.state.viewport.binding == old)
+                .map(|f| (&f.image, f.state.transform.metrics)),
+        }
+    }
 }
 
 enum SurfaceMode {
@@ -153,22 +232,11 @@ impl ViewportSurface {
     fn new(
         owner: WeakEntity<EditorView>,
         viewport: zipzi_editor_core::ViewportId,
-        kind: zipzi_editor_core::ViewportKind,
-        toolbar: toolbar::ToolbarRegistry,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
-            let mode = match kind {
-                zipzi_editor_core::ViewportKind::Modeling => SurfaceMode::Modeling(ModelingState {
-                    mesh_input: Default::default(),
-                    brush_tick: None,
-                    brush_frame_pending: false,
-                }),
-                zipzi_editor_core::ViewportKind::Animation => {
-                    SurfaceMode::Animation(AnimationState::default())
-                }
-            };
+            let mode = Self::surface_mode(zipzi_editor_core::ViewportKind::Animation);
             let upgraded = owner.upgrade().unwrap();
             let focus = cx.focus_handle();
             let subscriptions = vec![
@@ -216,7 +284,7 @@ impl ViewportSurface {
             let surface = cx.weak_entity();
             let input_region =
                 crate::input_routing::InputRegion::new(focus.clone(), move |editor, _| {
-                    ViewportSurface::input_target(editor, viewport, kind)
+                    ViewportSurface::input_target(editor, viewport)
                 })
                 .with_capture(move |editor, cx| {
                     let entity = surface.upgrade()?;
@@ -249,10 +317,11 @@ impl ViewportSurface {
                 owner,
                 viewport,
                 mode,
+                last_paint: None,
                 brush_bar: None,
                 object_menu: None,
                 focus,
-                toolbar,
+                toolbar: toolbar::ToolbarRegistry::with_defaults(),
                 #[cfg(any(target_os = "macos", target_os = "windows"))]
                 overlay_renderer: Default::default(),
                 overlay_cache: Default::default(),
@@ -269,6 +338,19 @@ impl ViewportSurface {
             }
         })
     }
+    fn surface_mode(kind: zipzi_editor_core::ViewportKind) -> SurfaceMode {
+        match kind {
+            zipzi_editor_core::ViewportKind::Modeling => SurfaceMode::Modeling(ModelingState {
+                mesh_input: Default::default(),
+                brush_tick: None,
+                brush_frame_pending: false,
+            }),
+            zipzi_editor_core::ViewportKind::Animation => {
+                SurfaceMode::Animation(AnimationState::default())
+            }
+        }
+    }
+
     fn kind(&self) -> zipzi_editor_core::ViewportKind {
         match self.mode {
             SurfaceMode::Modeling(_) => zipzi_editor_core::ViewportKind::Modeling,
@@ -314,15 +396,28 @@ impl ViewportSurface {
             .map_or_else(Default::default, |state| state.display)
     }
 
-    pub(super) fn origin_crosshair_available(&self, owner: &EditorView) -> bool {
-        if self.kind() == zipzi_editor_core::ViewportKind::Animation {
-            return owner.animation_frame_for(self.viewport).is_some();
-        }
-        owner.editor.has_presented_frame(
-            owner
-                .modeling_frame_for(self.viewport)
-                .map(|frame| frame.canvas.version),
-        )
+    fn origin_crosshair_available(
+        &self,
+        owner: &EditorView,
+        kind: zipzi_editor_core::ViewportKind,
+    ) -> bool {
+        use zipzi_editor_core::ViewportKind;
+        let ready = match kind {
+            ViewportKind::Animation => owner.animation_frame_for(self.viewport).is_some(),
+            ViewportKind::Modeling => owner.editor.has_presented_frame(
+                owner
+                    .modeling_frame_for(self.viewport)
+                    .map(|frame| frame.canvas.version),
+            ),
+        };
+        // Display preferences stay available while the same viewport is
+        // showing its previous pose. Picking still requires a live frame.
+        ready
+            || self
+                .last_paint
+                .as_ref()
+                .and_then(|paint| paint.previous_image(owner))
+                .is_some()
     }
     pub(crate) fn command(
         &self,
@@ -346,13 +441,9 @@ impl ViewportSurface {
         self.benchmark_center().map(|_| self.bounds)
     }
     pub fn hand_tool(&self, cx: &App) -> bool {
-        self.owner.upgrade().is_some_and(|owner| {
-            if self.kind() == zipzi_editor_core::ViewportKind::Animation {
-                false
-            } else {
-                owner.read(cx).editor.active_tool() == ToolId::Hand
-            }
-        })
+        self.owner
+            .upgrade()
+            .is_some_and(|owner| owner.read(cx).editor.active_tool() == ToolId::Hand)
     }
     pub(super) fn sync_status_bar(&self, cx: &mut App) {
         if let Some(owner) = self.owner.upgrade() {
@@ -387,6 +478,13 @@ impl Render for ViewportSurface {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
+        let editor = &owner.read(cx).editor;
+        if let Some(binding) = editor.viewport_binding(self.viewport)
+            && binding.kind != self.kind()
+        {
+            self.cancel_pointer();
+            self.mode = Self::surface_mode(binding.kind);
+        }
         // A worker result can arrive after this UI frame has started. Adopt it
         // before deriving both the image and its overlay from the displayed pose.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -395,11 +493,8 @@ impl Render for ViewportSurface {
                 owner.latch_ready_preview(frame, Some(window), cx)
             });
         }
-        // Keep the animation workspace light until the weight controls are needed.
-        if self.brush_bar.is_none()
-            && self.kind() == zipzi_editor_core::ViewportKind::Animation
-            && owner.read(cx).editor.active_tool() == ToolId::BoneWeights
-        {
+        // Create the controls only when a brush is active, in either layout.
+        if self.brush_bar.is_none() && owner.read(cx).editor.active_tool().uses_brush() {
             self.prepare_brush_bar(window, cx);
         }
         let dialog = window.has_active_dialog(cx);
@@ -408,17 +503,15 @@ impl Render for ViewportSurface {
             && !state.modal
             && !state.editor.manual_active()
             && state.editor.active_tool().uses_brush();
+        let hand_tool = state.editor.active_tool() == ToolId::Hand;
         let SurfaceContent {
             image,
             mut overlay,
             error,
-            hand_tool,
             controls,
         } = match &self.mode {
-            SurfaceMode::Modeling(_) => modeling::ModelingViewport::content(state, self.viewport),
-            SurfaceMode::Animation(_) => {
-                animation::AnimationViewport::content(state, self.viewport)
-            }
+            SurfaceMode::Modeling(_) => ViewportSurface::modeling_content(state, self.viewport),
+            SurfaceMode::Animation(_) => ViewportSurface::animation_content(state, self.viewport),
         };
         if matches!(self.mode, SurfaceMode::Modeling(_))
             && !dialog
@@ -446,6 +539,7 @@ impl Render for ViewportSurface {
             .filter(|panel| panel.read(cx).viewport == self.viewport)
             .cloned();
         let active = state.editor.active_id();
+        let show_target = active.is_some();
         let modal = state.modal || dialog;
         let mut cursor_feedback = crate::tool_cursors::resolve(crate::tool_cursors::CursorInput {
             overlay: &overlay,
@@ -499,6 +593,7 @@ impl Render for ViewportSurface {
             || self.interaction.is_some()
             || overlay.feedback.constraint_captured;
         let palette = crate::canvas_overlay::Palette::new(cx.theme().is_dark())
+            .with_handle_color(edit_target::handle_color(state.editor.edit_target()))
             .with_object_colors(crate::theme::overlay_object_colors(cx));
         let muted = cx.theme().muted_foreground;
         let object_menu = self.object_menu.filter(|_| {
@@ -512,10 +607,41 @@ impl Render for ViewportSurface {
             .pose_label
             .clone()
             .or_else(|| overlay.feedback.hovered_object_label.clone());
-        let pose_handle_label = overlay.feedback.pose_handle_label.clone();
+        let pose_handle_label = overlay
+            .feedback
+            .pose_handle_label
+            .filter(|_| show_target && overlay.feedback.point_unavailable.is_none())
+            .and_then(|(position, kind)| {
+                edit_target::handle_label(&state.editor, kind)
+                    .map(|(text, color)| (position, text, color))
+            });
         let constraint_labels = overlay.feedback.constraint_labels.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
+        // Switching targets invalidates picking immediately. Until the worker
+        // delivers the new pose, paint the last image and its matching geometry
+        // together, without exposing either to tools, hit testing or inspectors.
+        let mut held = false;
+        let image = if image.is_some() {
+            self.last_paint = self.binding(&state.editor).map(|binding| CanvasPaint {
+                binding,
+                geometry: overlay.geometry.clone(),
+            });
+            image
+        } else if error.is_none()
+            && let Some(previous) = &self.last_paint
+            && let Some((image, metrics)) = previous.previous_image(state)
+        {
+            held = true;
+            overlay = zipzi_editor_core::OverlaySnapshot {
+                geometry: previous.geometry.clone(),
+                ..Default::default()
+            };
+            Some((image.clone(), metrics))
+        } else {
+            self.last_paint = None;
+            None
+        };
         let body = div()
             .id("canvas-body")
             .test_support()
@@ -551,6 +677,12 @@ impl Render for ViewportSurface {
             })
             .children(image.map(|(image, metrics)| {
                 div()
+                    .id(if held {
+                        "canvas-held-image"
+                    } else {
+                        "canvas-image"
+                    })
+                    .test_support()
                     .absolute()
                     .left_0()
                     .top_0()
@@ -586,17 +718,17 @@ impl Render for ViewportSurface {
                     .text_xs()
                     .child(label)
             }))
-            .children(pose_handle_label.map(|(position, label)| {
+            .children(pose_handle_label.map(|(position, label, color)| {
                 div()
                     .id("pose-handle-label")
                     .test_support()
                     .absolute()
                     .left(px(position.x + 10.))
-                    .top(px(position.y - 16.))
+                    .top(px((position.y - 16.).max(0.)))
                     .px_1()
                     .rounded_sm()
-                    .bg(cx.theme().background)
-                    .text_color(cx.theme().foreground)
+                    .bg(color)
+                    .text_color(white())
                     .text_xs()
                     .child(label)
             }))
@@ -663,6 +795,7 @@ impl Render for ViewportSurface {
             .track_focus(&self.focus)
             // The focused container owns keyboard dispatch; the canvas body is
             // its child and is outside the focus node's modifier-event path.
+            .on_key_down(cx.listener(Self::key_pose))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .key_context(if modal {
                 "ZipziViewport ZipziModal"
@@ -692,7 +825,6 @@ pub(super) struct SurfaceContent {
     image: Option<(preview::Image, ViewportMetrics)>,
     overlay: zipzi_editor_core::OverlaySnapshot,
     error: Option<String>,
-    hand_tool: bool,
     controls: Option<fn(&ViewportSurface, bool, &mut Context<ViewportSurface>) -> AnyElement>,
 }
 
@@ -702,7 +834,6 @@ impl SurfaceContent {
             image,
             error,
             overlay: Default::default(),
-            hand_tool: true,
             controls: None,
         }
     }

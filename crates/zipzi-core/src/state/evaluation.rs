@@ -30,9 +30,9 @@ impl DocumentState {
         let index = self.read_cache.blend_bindings.get_or_init(|| {
             let mut index = HashMap::<String, Vec<String>>::new();
             for id in self.blend_binding_order() {
-                let binding = self.blend_binding(id).unwrap();
+                let binding = self.delta_rows(id).unwrap();
                 index
-                    .entry(binding.target_id.clone())
+                    .entry(binding.target.to_owned())
                     .or_default()
                     .push(id.clone());
             }
@@ -41,28 +41,38 @@ impl DocumentState {
         index.get(target).map_or(&[], Vec::as_slice)
     }
     pub fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
+        self.binding(self.mesh_binding_id(id)?)
+    }
+    pub(super) fn mesh_binding_id(&self, id: &str) -> Option<&str> {
         let index = self.read_cache.mesh_bindings.get_or_init(|| {
             self.binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let b = self.binding(id)?;
-                    Some((b.mesh_id.clone(), id.clone()))
+                    let crate::function::Target::MeshDomain { mesh_id } =
+                        &self.mesh_shape(id)?.application.target
+                    else {
+                        return None;
+                    };
+                    Some((mesh_id.clone(), id.clone()))
                 })
                 .collect()
         });
-        self.binding(index.get(id)?)
+        index.get(id).map(String::as_str)
     }
     pub fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
+        self.scene_binding(self.scene_binding_id(id)?)
+    }
+    pub(super) fn scene_binding_id(&self, id: &str) -> Option<&str> {
         let index = self.read_cache.scene_bindings.get_or_init(|| {
             self.scene_binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let b = self.scene_binding(id)?;
-                    Some((b.target_id().to_owned(), id.clone()))
+                    let target = self.scene_function(id)?.layout().target;
+                    Some((target.to_owned(), id.clone()))
                 })
                 .collect()
         });
-        self.scene_binding(index.get(id)?)
+        index.get(id).map(String::as_str)
     }
     pub fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         let index = self.read_cache.part_offscreens.get_or_init(|| {
@@ -132,10 +142,10 @@ impl Content {
         let model = self.model();
         self.meshes
             .get(id)
-            .is_some_and(|mesh| mesh.skinning.is_some())
-            || self.slot_member(id).is_some_and(|(_, m)| {
-                m.sequence().is_some() || model.member_has_animated_positions(m)
-            })
+            .is_some_and(|mesh| mesh.skinning.is_some() || mesh.sequence.is_some())
+            || self
+                .slot_member(id)
+                .is_some_and(|(_, m)| model.member_has_animated_positions(m))
             || model
                 .skeletal_motions()
                 .any(|motion| motion.channels.deforms.contains_key(id))

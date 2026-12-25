@@ -76,8 +76,24 @@ impl Model<'_> {
         }
         for id in self.transform_order() {
             control.checkpoint()?;
-            let parent = self.get_transform(id).unwrap().parent();
-            if bones.contains(parent) && !deletes(DeletionKind::Deformer, id) {
+            let transform = self.get_transform(id).unwrap();
+            if deletes(DeletionKind::Deformer, id) {
+                continue;
+            }
+            if let Some(influence) = transform
+                .warp_skinning
+                .iter()
+                .flat_map(|s| s.binding.vertices.iter())
+                .flat_map(|v| &v.influences)
+                .find(|i| bones.contains(i.bind.bone_id.as_str()))
+            {
+                block(
+                    id,
+                    format!("Warp {id} is weighted to bone {}", influence.bind.bone_id),
+                );
+            }
+            let parent = transform.parent();
+            if bones.contains(parent) {
                 block(
                     id,
                     format!("Deformer {id} uses bone {parent} as its space parent"),
@@ -95,9 +111,27 @@ impl Model<'_> {
         }
         for constraint in &rig.constraints {
             control.checkpoint()?;
-            if let Some(id) = std::iter::once(&constraint.target)
-                .chain(&constraint.bones)
-                .find(|id| bones.contains(id.as_str()))
+            if let Some(id) = match &constraint.kind {
+                crate::skeleton::ConstraintKind::Slider {
+                    source: crate::skeleton::SliderSource::Bone { bone, .. },
+                    ..
+                } => Some(bone),
+                crate::skeleton::ConstraintKind::Slider { .. } => None,
+                crate::skeleton::ConstraintKind::Function { inputs, .. } => {
+                    inputs.values().find_map(|s| match s {
+                        crate::skeleton::SolverSource::LocalRotation { bone }
+                            if bones.contains(bone.as_str()) =>
+                        {
+                            Some(bone)
+                        }
+                        _ => None,
+                    })
+                }
+                _ => Some(&constraint.target),
+            }
+            .into_iter()
+            .chain(&constraint.bones)
+            .find(|id| bones.contains(id.as_str()))
             {
                 block(
                     &constraint.id,

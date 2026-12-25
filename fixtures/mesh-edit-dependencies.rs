@@ -85,22 +85,19 @@ pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
             keys: vec![0., 1.],
             ..Default::default()
         }],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![0.],
-                positions: base.clone(),
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.],
-                positions: base
-                    .iter()
+        columns: vec![
+            (base.clone(), Default::default(), None),
+            (
+                base.iter()
                     .enumerate()
                     .map(|(i, p)| Vec2::new(p.x + i as f32 * 2., p.y - 3.))
                     .collect(),
-                ..Default::default()
-            },
-        ],
+                Default::default(),
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect(),
     })?;
     for n in [10, 20] {
         e.create_parameter({
@@ -130,6 +127,7 @@ pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
         )?;
         {
             let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
                 id: id(n + 2),
                 target_id: id(2),
                 target_kind: BlendShapeTargetKind::Mesh,

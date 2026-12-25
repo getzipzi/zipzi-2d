@@ -334,16 +334,13 @@ pub(super) fn bound_deformer_editor(
                 ..Default::default()
             },
         )?;
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(24),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: id(24),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         edit.create_scene_binding(SceneBinding {
             id: id(25),
             axes: vec![BindingAxis {
@@ -383,6 +380,7 @@ pub(super) fn bound_deformer_editor(
     })?;
     let saved = crate::support::save_fixture(&mut session, &dir.path().join("bound"))?;
     let mut editor = crate::support::editor_from_document(Document::open(&saved.path)?);
+    editor.open_character_axis(editor.active_id().unwrap(), &id(24))?;
     let object = ObjectRef::new(ObjectKind::Deformer, id(23));
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -440,6 +438,14 @@ pub(super) fn explicit_warp_grid(
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
     *editor = crate::support::editor_from_document(Document::open(&saved.path)?);
+    if let Some(binding) = editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .binding_for_scene(&object.id)
+    {
+        editor.open_character_axis(editor.active_id().unwrap(), &binding.axes[0].parameter_id)?;
+    }
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

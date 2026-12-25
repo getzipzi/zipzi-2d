@@ -7,21 +7,23 @@ impl Editor {
         document: DocumentId,
         effects: AnimationPreviewEffects,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let animation = self.animation().unwrap();
         if animation.preview_effects() == effects {
             return Ok(());
         }
         let manual = animation.physics_preview.manual;
-        let mode_changed = if manual {
+        let mode_changed = if manual || self.edit_target() == crate::EditTarget::Setup {
             false
         } else {
-            self.cancel_timeline_edit();
-            self.apply_animation_preview_mode(if effects.is_enabled() {
+            let mode = if effects.is_enabled() {
                 AnimationPreviewMode::Result
             } else {
                 AnimationPreviewMode::Editing
-            })?
+            };
+            let changed = self.animation().unwrap().preview_mode != mode;
+            self.set_animation_preview_mode(document, mode)?;
+            changed
         };
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         if !manual || animation.mode.cursor().is_some() {
@@ -43,6 +45,28 @@ impl Editor {
         mode: AnimationPreviewMode,
     ) -> Result<()> {
         self.ensure_animation_target(document)?;
+        if self.animation().unwrap().preview_mode != mode {
+            ensure!(
+                matches!(
+                    self.edit_target(),
+                    crate::EditTarget::Motion
+                        | crate::EditTarget::Result
+                        | crate::EditTarget::ChooseFunction
+                ),
+                "Leave the current editing target before changing the preview"
+            );
+            self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
+            if mode == AnimationPreviewMode::Editing && self.previewing_caller() {
+                return self.resume_function(document);
+            }
+            if mode == AnimationPreviewMode::Result
+                && let Some((motion, time)) = self.caller_playback()
+            {
+                self.remember_cursor();
+                self.load_motion(document, motion)?;
+                self.seek_timeline(document, time)?;
+            }
+        }
         self.set_physics_manual(document, false)?;
         self.cancel_timeline_edit();
         self.apply_animation_preview_mode(mode)?;
@@ -58,7 +82,16 @@ impl Editor {
         if animation.preview_mode == mode {
             return Ok(false);
         }
-        let local = animation.edit_time;
+        let local = if mode == AnimationPreviewMode::Editing {
+            session
+                .document
+                .tabs
+                .preview_cursor
+                .take()
+                .unwrap_or(animation.edit_time)
+        } else {
+            animation.edit_time
+        };
         let time = if mode == AnimationPreviewMode::Result {
             if let Some(clip) = animation
                 .motion
@@ -76,7 +109,12 @@ impl Editor {
         } else {
             local
         };
+        if mode == AnimationPreviewMode::Result {
+            session.document.tabs.preview_cursor = Some(local);
+        }
+        animation.edit_time = local;
         session.animation.timeline.binding_generation += 1;
+        animation.clip_preview = None;
         animation.preview_mode = mode;
         animation.head_located = true;
         animation.time = time;
@@ -129,6 +167,14 @@ impl Editor {
         }
     }
     pub fn animation_playable(&self) -> bool {
+        if !matches!(
+            self.edit_target(),
+            crate::EditTarget::Motion
+                | crate::EditTarget::Result
+                | crate::EditTarget::ChooseFunction
+        ) {
+            return false;
+        }
         self.animation().is_some_and(|a| {
             if a.preview_mode == AnimationPreviewMode::Editing && a.motion.is_none() {
                 return false;
@@ -154,10 +200,10 @@ impl Editor {
         document: DocumentId,
         mut selection: MotionSelection,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
-        self.set_physics_manual(document, false)?;
-        self.cancel_timeline_edit();
-        let session = self.active_session_mut().unwrap();
+        ensure!(self.active_id() == Some(document), "Document changed");
+        let session = self
+            .active_session()
+            .ok_or_else(|| anyhow::anyhow!("No active document"))?;
         if selection.entry.is_none() {
             selection.entry = session
                 .document()
@@ -176,11 +222,22 @@ impl Editor {
                 .any(|r| r.selection == selection),
             "Motion registration no longer exists"
         );
+        self.prepare_motion_tab(document, &selection)?;
+        self.load_motion(document, selection)
+    }
+
+    fn load_motion(&mut self, document: DocumentId, selection: MotionSelection) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        self.set_physics_manual(document, false)?;
+        self.cancel_timeline_edit();
+        let session = self.active_session_mut().unwrap();
         session.animation.playback.selection.inspected = Some(crate::ObjectRef::new(
             crate::ObjectKind::Motion,
             &selection.clip_id,
         ));
         session.animation.playback.selection.inspected_field = None;
+        session.animation.timeline.parents.clear();
+        session.animation.timeline.origin = None;
         session.animation.playback.motion = Some(selection);
         // A newly registered entry may not exist in the ongoing run's snapshot.
         session.animation.playback.frames.source = None;
@@ -188,6 +245,18 @@ impl Editor {
         session.animation.playback.new_run();
         session.reconcile_animation();
         Ok(())
+    }
+    pub(crate) fn clear_active_motion(&mut self) {
+        let session = self.active_session_mut().unwrap();
+        session.animation.timeline.parents.clear();
+        session.animation.timeline.origin = None;
+        let playback = &mut session.animation.playback;
+        playback.motion = None;
+        playback.selection = Default::default();
+        playback.time = 0.;
+        playback.frames.source = None;
+        playback.new_run();
+        session.reconcile_animation();
     }
     pub fn select_expression(&mut self, document: DocumentId, expression_id: String) -> Result<()> {
         self.ensure_animation_target(document)?;
@@ -271,6 +340,26 @@ impl Editor {
         animation.expression_schedule_changed();
         Ok(())
     }
+    /// Remove this expression from the temporary schedule, including earlier
+    /// triggers so a rewind cannot re-activate the muted expression.
+    pub fn remove_preview_expression(&mut self, document: DocumentId, id: &str) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        self.cancel_timeline_edit();
+        let animation = &mut self.active_session_mut().unwrap().animation.playback;
+        if let Some(cursor) = animation.mode.cursor_mut() {
+            cursor.expressions.retain(|e| e.expression_id != id);
+        } else {
+            animation.expressions.retain(|e| e.expression_id != id);
+            animation.expression = animation
+                .expressions
+                .iter()
+                .rev()
+                .find(|e| e.time <= animation.time)
+                .map(|e| e.expression_id.clone());
+        }
+        animation.expression_schedule_changed();
+        Ok(())
+    }
     pub fn clear_expression(&mut self) -> Result<()> {
         let id = self
             .active_id()
@@ -292,6 +381,10 @@ impl Editor {
         Ok(())
     }
     pub fn reset_animation(&mut self) -> Result<()> {
+        ensure!(
+            self.edit_target() != crate::EditTarget::SetupWeights,
+            "Return to the function to move the reference pose"
+        );
         let id = self
             .active_id()
             .ok_or_else(|| anyhow::anyhow!("No active document"))?;
@@ -346,6 +439,10 @@ impl Editor {
         self.ensure_animation_target(document)?;
         self.set_physics_manual(document, false)?;
         self.timeline_scrub_owner = None;
+        ensure!(
+            self.edit_target() != crate::EditTarget::SetupWeights,
+            "Return to the function to move the reference pose"
+        );
         self.cancel_timeline_edit();
         ensure!(time.is_finite() && time >= 0., "Invalid animation time");
         let timeline_end = timeline.then(|| self.timeline_seek_end()).flatten();
@@ -451,6 +548,10 @@ impl Editor {
         }
     }
     pub fn toggle_animation(&mut self) -> Result<()> {
+        ensure!(
+            self.edit_target() != crate::EditTarget::SetupWeights,
+            "Return to the function to move the reference pose"
+        );
         self.timeline_scrub_owner = None;
         let id = self
             .active_id()
@@ -561,13 +662,17 @@ impl Editor {
         Ok(())
     }
     pub fn rewind_animation(&mut self) -> Result<()> {
+        ensure!(
+            self.edit_target() != crate::EditTarget::SetupWeights,
+            "Return to the function to move the reference pose"
+        );
         let id = self
             .active_id()
             .ok_or_else(|| anyhow::anyhow!("No active document"))?;
-        self.ensure_animation_target(id)?;
-        if self.animation().unwrap().physics_preview.manual {
+        if self.animation().is_some_and(|a| a.physics_preview.manual) {
             return self.reset_physics_inputs(id);
         }
+        self.ensure_animation_target(id)?;
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.locate(0.);
@@ -618,7 +723,7 @@ impl Editor {
             }
             if animation.physics_preview.manual {
                 animation.time = target.max(animation.time);
-                animation.sample_cursor_preview(&session.document);
+                animation.sample_cursor_preview();
                 return;
             }
             if let Some(motion) = motion {
@@ -654,6 +759,57 @@ impl Editor {
         );
         Ok(())
     }
+    pub fn parent_preview(&self) -> Option<FunctionPreview> {
+        let session = self.active_session()?;
+        if !session.document.tabs.showing_parent()
+            || self.edit_target() != crate::EditTarget::Motion
+        {
+            return None;
+        }
+        let (_, parent_values) = self.function_root_inputs().ok()?;
+        let projection = self.timeline_projection()?;
+        let context = &projection.context;
+        if context.instance.is_none() || context.path.is_empty() {
+            return None;
+        }
+        let mut inputs = context.fixed.clone();
+        inputs.insert(
+            context.axis.id.clone(),
+            session
+                .animation
+                .playback
+                .edit_time
+                .min(projection.duration as f32),
+        );
+        Some(FunctionPreview {
+            definition: context.definition.clone(),
+            instance: context.instance.clone(),
+            parent_values,
+            path: context.path.clone(),
+            inputs,
+        })
+    }
+
+    pub fn toggle_parent_preview(&mut self, document: DocumentId) -> Result<()> {
+        self.ensure_animation_target(document)?;
+        ensure!(
+            self.paused_motion()
+                && self
+                    .timeline_projection()
+                    .is_some_and(|p| p.context.instance.is_some() && !p.context.path.is_empty()),
+            "Choose a nested motion first"
+        );
+        ensure!(
+            self.timeline_edit().is_none() && !self.viewport_interaction_active(),
+            "Finish the current gesture"
+        );
+        let s = self.active_session_mut().unwrap();
+        s.animation.playback.clip_preview = None;
+        s.document.tabs.toggle_parent();
+        s.animation.playback.rebuild();
+        Ok(())
+    }
+
     pub fn animation_request(&mut self) -> Option<AnimationRequest> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.animation_request");
@@ -671,8 +827,22 @@ impl Editor {
                         .is_some_and(|metrics| metrics.visible())
             })?;
         let workspace_revision = self.workspace_revision();
+        let workspace = self.workspace();
         let metrics = self.viewport_metrics(binding.viewport)?;
         let viewport_id = binding.viewport;
+        let function = self.parent_preview().or_else(|| {
+            let view = self
+                .definition_view()
+                .filter(|_| self.edit_target() == crate::EditTarget::Definition)?;
+            Some(FunctionPreview {
+                definition: view.definition.clone(),
+                instance: view.instance.clone(),
+                parent_values: view.parent_values.clone(),
+                path: view.path.clone(),
+                inputs: view.values.clone(),
+            })
+        });
+        let expression = self.expression_target().map(str::to_owned);
         let session = self.active_session_mut()?;
         session.fit_default_view(viewport_id, metrics).ok()?;
         session.reconcile_animation();
@@ -698,7 +868,7 @@ impl Editor {
         let sequence = animation.frames.next();
         let identity = AnimationIdentity {
             document,
-            workspace: WorkspaceKind::Animation,
+            workspace,
             workspace_revision,
             model_generation: animation.model_generation,
             preview_generation: animation.preview_generation,
@@ -709,9 +879,32 @@ impl Editor {
             candidate: animation.candidate,
             range_progress,
         };
-        animation.frames.record(identity);
         let object_states = session.document.object_state_index();
-        Some(AnimationRequest {
+        let request = AnimationRequest {
+            clip_filter: animation
+                .clip_preview
+                .as_ref()
+                .filter(|p| {
+                    !p.bypassed
+                        && function.is_none()
+                        && !animation.physics_preview.manual
+                        && animation.preview_mode == AnimationPreviewMode::Editing
+                })
+                .map(|p| p.filter.clone()),
+            function,
+            editing_expression: (animation.expressions_enabled
+                && animation.preview_mode == AnimationPreviewMode::Editing)
+                .then(|| {
+                    expression.or_else(|| {
+                        animation
+                            .expression_schedule()
+                            .iter()
+                            .rev()
+                            .find(|t| t.time <= animation.time)
+                            .map(|t| t.expression_id.clone())
+                    })
+                })
+                .flatten(),
             capture_pose: true,
             capture_meshes: true,
             physics: animation.physics_preview.clone(),
@@ -726,7 +919,9 @@ impl Editor {
             } else {
                 vec![]
             },
-        })
+        };
+        animation.frames.record(&request);
+        Some(request)
     }
 }
 

@@ -13,6 +13,7 @@ use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
 pub(crate) struct CanvasSkeleton {
     pub(crate) paths: Vec<crate::constraint_paths::CanvasPath>,
     pub(crate) path_inputs: HashMap<String, HashMap<String, zipzi_core::skeleton::BoneWorld>>,
+    pub(crate) skin_worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
     pub(crate) hidden_locals: HashMap<String, zipzi_core::skeleton::BoneLocal>,
@@ -69,12 +70,13 @@ impl CanvasSkeleton {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
-        let sampled = model.scene_binding_order().iter().any(|id| {
-            matches!(
-                model.scene_binding(id).map(|binding| &binding.track),
-                Some(zipzi_core::SceneTrack::Bone { .. })
-            )
-        });
+        let sampled = rig.bones.iter().any(|b| b.surface_anchor.is_some())
+            || model.scene_binding_order().iter().any(|id| {
+                matches!(
+                    model.scene_binding(id).map(|binding| &binding.track),
+                    Some(zipzi_core::SceneTrack::Bone { .. })
+                )
+            });
         let locals = sampled
             .then(|| zipzi_core::evaluation::sample_bone_base(model, value))
             .and_then(Result::ok);
@@ -92,6 +94,7 @@ impl CanvasSkeleton {
             rig,
             prepared,
             &displayed.worlds,
+            &displayed.skin_worlds,
             locals
                 .as_deref()
                 .unwrap_or_else(|| prepared.bone_tree().setup()),
@@ -112,6 +115,7 @@ impl CanvasSkeleton {
             rig,
             prepared,
             &pose.worlds,
+            &pose.skin_worlds,
             &pose.locals,
             &pose.constraint_effects,
             &pose.slot_members,
@@ -123,6 +127,7 @@ impl CanvasSkeleton {
         rig: &zipzi_core::skeleton::Skeleton,
         prepared: &zipzi_core::skeleton::PreparedRig,
         worlds: &[zipzi_core::skeleton::BoneWorld],
+        skin: &[zipzi_core::skeleton::BoneWorld],
         locals: &[zipzi_core::skeleton::BoneLocal],
         effects: &[BoneConstraintEffect],
         selected: &[Option<usize>],
@@ -248,6 +253,12 @@ impl CanvasSkeleton {
         Self {
             paths,
             path_inputs,
+            skin_worlds: rig
+                .bones
+                .iter()
+                .zip(skin)
+                .map(|(b, w)| (b.id.clone(), *w))
+                .collect(),
             bones,
             hidden_locals,
             slots,
@@ -276,12 +287,14 @@ impl CanvasScene {
         )
     }
     /// Change control geometry only; the artwork and Glue preview keep the final pose.
-    pub(crate) fn with_original_points(&self, document: &Document) -> anyhow::Result<Self> {
+    pub(crate) fn with_original_points(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        selection: &[ObjectRef],
+    ) -> anyhow::Result<Self> {
         self.with_pre_glue_points(
-            document,
-            document
-                .context()
-                .selections
+            model,
+            selection
                 .iter()
                 .filter(|o| o.kind == K::Mesh)
                 .map(|o| o.id.as_str()),
@@ -299,7 +312,7 @@ impl CanvasScene {
             .iter()
             .flat_map(|op| [op.mesh_a.as_str(), op.mesh_b.as_str()])
             .collect();
-        let mut scene = self.with_pre_glue_points(document, affected.iter().copied())?;
+        let mut scene = self.with_pre_glue_points(&document.model(), affected.iter().copied())?;
         {
             let frame = Arc::make_mut(&mut scene.source.viewport_frame);
             for drawable in &mut frame.drawables {
@@ -326,18 +339,23 @@ impl CanvasScene {
 
     fn with_pre_glue_points<'a>(
         &self,
-        document: &Document,
+        doc: &zipzi_core::state::DocumentState,
         meshes_to_restore: impl Iterator<Item = &'a str>,
     ) -> anyhow::Result<Self> {
         let mut scene = self.clone();
         let values = self.parameter_values();
-        let doc = document.model();
         let skeletal = doc.rig().and_then(|rig| {
             let prepared = doc.prepared_rig().ok().flatten()?;
             let worlds = rig
                 .bones
                 .iter()
-                .map(|b| self.skeleton.worlds.get(&b.id).copied())
+                .map(|b| {
+                    self.skeleton
+                        .skin_worlds
+                        .get(&b.id)
+                        .or_else(|| self.skeleton.worlds.get(&b.id))
+                        .copied()
+                })
                 .collect::<Option<Vec<_>>>()?;
             let slots: HashMap<_, _> = doc
                 .mesh_order()
@@ -353,8 +371,8 @@ impl CanvasScene {
                 continue;
             };
             let mesh = doc.mesh(id).unwrap();
-            let space = crate::control_edit::ControlSpace::new(document, self, mesh.parent())?;
-            let mut local = zipzi_core::evaluation::authoring_mesh_positions(&*doc, id, values)
+            let space = crate::control_edit::ControlSpace::for_model(doc, self, mesh.parent())?;
+            let mut local = zipzi_core::evaluation::authoring_mesh_positions(doc, id, values)
                 .map_err(|e| anyhow::anyhow!("{}", e.message))?;
             if let Some((rig, worlds, slots)) = &skeletal {
                 rig.evaluate_mesh_geometry(slots[id], mesh, worlds, &mut local, None)?;

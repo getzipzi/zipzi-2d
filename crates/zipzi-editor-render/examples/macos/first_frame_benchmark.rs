@@ -1,11 +1,11 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, HashSet},
     hint::black_box,
     path::PathBuf,
     time::Instant,
 };
-use zipzi_editor_core::{Editor, LoadRequest, ViewportId, ViewportKind, ViewportMetrics};
+use zipzi_editor_core::{Editor, LayoutTemplate, LoadRequest, ViewportId, ViewportMetrics};
 use zipzi_editor_render::{MetalSceneRenderer, MetalTargetConfig};
 use zipzi_render::texture::{area_average_rgba8, straight_rgba_mipmaps};
 use zipzi_render_metal::{metal, read_rgba8};
@@ -30,7 +30,8 @@ pub fn main() -> Result<()> {
     let rounds: usize = args.get(1).map_or(Ok(3), |s| s.parse())?;
     ensure!(rounds > 0, "rounds must be positive");
     let mut editor = Editor::empty();
-    editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 470.5,
         height: 656.,
@@ -40,6 +41,12 @@ pub fn main() -> Result<()> {
         .prepare_load(LoadRequest::Open(PathBuf::from(&args[0]).canonicalize()?))?
         .unwrap();
     editor.finish_load(task.run())?;
+    // A project can open on a motion even in the Modeling layout.
+    editor.enter_setup(
+        editor
+            .active_id()
+            .context("No active project after loading")?,
+    )?;
     let preview = editor.preview()?;
     let scene = preview.scene;
     let transform = preview.canvas.unwrap().transform;

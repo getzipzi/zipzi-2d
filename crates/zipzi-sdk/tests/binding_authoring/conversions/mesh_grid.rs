@@ -16,22 +16,14 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    assert!(b.axes.is_empty() && b.keyforms.is_empty());
+    assert!(b.axes.is_empty() && b.columns.is_empty());
     let mut m = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
     m.base_positions.iter_mut().for_each(|p| p.x += 3.0);
     m.appearance.opacity = 0.6;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_mesh(m)?;
-                e.create_parameter(parameter(false))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("base")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("base", |e| {
+        e.replace_mesh(m)?;
+        e.create_parameter(parameter(false))
+    })
     .unwrap();
     assert_eq!(frame(&s, 0.0, 0.0).drawables[0].positions[0].x, 43.0);
     grid_roundtrip(&s);
@@ -49,33 +41,28 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
             },
         }),
     );
-    assert!(s
-        .snapshot()
-        .document()
-        .binding(BINDING_ID)
-        .cloned()
-        .unwrap()
-        .keyforms
-        .iter()
-        .all(|f| f.positions[0].x == 43.0 && f.appearance.opacity == 0.6));
-    let mut f = s
-        .snapshot()
-        .document()
-        .binding(BINDING_ID)
-        .cloned()
-        .unwrap()
-        .keyforms[1]
-        .clone();
-    f.positions.iter_mut().for_each(|p| p.y += 7.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.set_mesh_keyform(BINDING_ID, f))
-            .and_then(|value| {
-                let prepared = draft.prepare("shape")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    let b = s.snapshot().document().binding(BINDING_ID).unwrap();
+    assert!(
+        b.columns
+            .position_rows()
+            .enumerate()
+            .all(|(i, p)| p[0].x == 43.0
+                && b.columns.appearance(i, Default::default()).opacity == 0.6)
+    );
+    let samples = zipzi_core::function::GridLayout::new(&b.axes)
+        .sample_ids(1)
+        .unwrap();
+    let mut positions = b.columns.positions(1).unwrap().to_vec();
+    positions.iter_mut().for_each(|p| p.y += 7.);
+    s.edit("shape", |e| {
+        e.set_mesh_cell(
+            BINDING_ID,
+            zipzi_sdk::MeshCellEdit {
+                samples,
+                value: zipzi_core::MeshCellValue::Positions { positions },
+            },
+        )
+    })
     .unwrap();
     let expected = frame(&s, 0.25, 0.0).drawables[0].clone();
     {
@@ -98,7 +85,7 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap()
-        .keyforms
+        .columns
         .is_empty());
     grid_roundtrip(&s);
     s.undo(s.version()).unwrap();
@@ -108,7 +95,7 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms
+            .columns
             .len(),
         2
     );
@@ -133,45 +120,38 @@ fn expand_three_distinct_shapes_and_reorder_preserve_old_domain() {
         });
         apply(&mut s, intent)
     };
-    let mut f = s
-        .snapshot()
-        .document()
-        .binding(BINDING_ID)
-        .cloned()
-        .unwrap()
-        .keyforms[1]
-        .clone();
-    f.positions.iter_mut().for_each(|p| p.y += 8.0);
-    f.appearance.opacity = 0.25;
-    f.draw_order = Some(8.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.set_mesh_keyform(BINDING_ID, f))
-            .and_then(|value| {
-                let prepared = draft.prepare("middle shape")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    let b = s.snapshot().document().binding(BINDING_ID).unwrap();
+    let samples = zipzi_core::function::GridLayout::new(&b.axes)
+        .sample_ids(1)
+        .unwrap();
+    let mut positions = b.columns.positions(1).unwrap().to_vec();
+    positions.iter_mut().for_each(|p| p.y += 8.);
+    s.edit("middle shape", |e| {
+        for value in [
+            zipzi_core::MeshCellValue::Positions { positions },
+            zipzi_core::MeshCellValue::Scalar {
+                channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                value: 0.25,
+            },
+            zipzi_core::MeshCellValue::Order { value: Some(8.) },
+        ] {
+            e.set_mesh_cell(
+                BINDING_ID,
+                zipzi_sdk::MeshCellEdit {
+                    samples: samples.clone(),
+                    value,
+                },
+            )?;
+        }
+        Ok(())
+    })
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: Q.into(),
-                        ..Parameter::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("new driver")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("new driver", |e| {
+        e.create_parameter(Parameter {
+            id: Q.into(),
+            ..Parameter::default()
+        })
+    })
     .unwrap();
     let before: Vec<_> = (0..=20)
         .map(|i| frame(&s, i as f32 / 20., 0.).drawables[0].clone())
@@ -182,7 +162,7 @@ fn expand_three_distinct_shapes_and_reorder_preserve_old_domain() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap()
-        .keyforms;
+        .columns;
     apply(
         &mut s,
         E::Grid(zipzi_sdk::BindingGridEdit::Edit {
@@ -203,13 +183,14 @@ fn expand_three_distinct_shapes_and_reorder_preserve_old_domain() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    assert_eq!(b.keyforms.len(), 9);
-    for chunk in b.keyforms.chunks(3) {
-        for (f, old) in chunk.iter().zip(&old_forms) {
-            assert_eq!(f.positions, old.positions);
-            assert_eq!(f.appearance, old.appearance);
-            assert_eq!(f.draw_order, old.draw_order);
-        }
+    assert_eq!(b.columns.len(), 9);
+    for i in 0..9 {
+        assert_eq!(b.columns.positions(i), old_forms.positions(i % 3));
+        assert_eq!(
+            b.columns.appearance(i, Default::default()),
+            old_forms.appearance(i % 3, Default::default())
+        );
+        assert_eq!(b.columns.draw_order(i), old_forms.draw_order(i % 3));
     }
     {
         let intent = E::Grid(zipzi_sdk::BindingGridEdit::Edit {
@@ -270,8 +251,9 @@ fn insert_move_delete_and_slice_are_explicit_and_atomic() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms[1]
-            .positions[0]
+            .columns
+            .positions(1)
+            .unwrap()[0]
             .x,
         44.0
     );
@@ -281,9 +263,10 @@ fn insert_move_delete_and_slice_are_explicit_and_atomic() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms[1]
-            .keys,
-        vec![0.6]
+            .axes[0]
+            .samples[1]
+            .value,
+        0.6
     );
     let before = s.version();
     let bad = crate::support::binding(
@@ -314,7 +297,7 @@ fn insert_move_delete_and_slice_are_explicit_and_atomic() {
             .binding(BINDING_ID)
             .cloned()
             .unwrap()
-            .keyforms
+            .columns
             .len(),
         2
     );
@@ -347,7 +330,7 @@ fn insert_move_delete_and_slice_are_explicit_and_atomic() {
 }
 
 #[test]
-fn zero_axis_external_export_requires_explicit_acceptance_of_omission() {
+fn zero_axis_binding_is_omitted_without_mutating_the_document() {
     let mut s = fixture();
     apply(
         &mut s,
@@ -356,41 +339,14 @@ fn zero_axis_external_export_requires_explicit_acceptance_of_omission() {
             target: zipzi_sdk::BindingGridTarget::Mesh(MESH_ID.into()),
         }),
     );
-    let error = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options::default(),
-    )
-    .unwrap_err();
-    let zipzi_project::Cmo3Error::Unsupported(report) = error else {
-        panic!("{error:?}");
-    };
-    assert!(report
-        .diagnostics
-        .iter()
-        .any(|d| d.object_id == BINDING_ID && d.code == "ZERO_AXIS_BINDING"));
-    let artifact = zipzi_project::encode_document_cmo3(
-        s.snapshot().document(),
-        s.snapshot().resources(),
-        &zipzi_project::Cmo3Options {
-            loss_policy: zipzi_project::LossPolicy::Allow,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(!artifact.bytes.is_empty());
-    assert!(artifact
-        .report
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "ZERO_AXIS_BINDING"));
-    // The native authoring object remains present after either export path.
+    let projection = s.snapshot().document().available_binding_export().unwrap();
+    assert!(projection.binding(BINDING_ID).is_none());
     assert!(s
         .snapshot()
         .document()
         .binding(BINDING_ID)
         .cloned()
         .unwrap()
-        .keyforms
+        .columns
         .is_empty());
 }

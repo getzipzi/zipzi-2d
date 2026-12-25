@@ -1,11 +1,266 @@
+use crate::preview::CharacterExclusions;
 use std::borrow::Cow;
 
 use crate::{
-    skeleton::{ik_bend_positive, BoneChannel, BoneLocal, BoneWorld},
-    SceneTrack, Status,
+    skeleton::{ik_bend_positive, BoneLocal, BoneWorld},
+    SceneSamples, Status,
 };
 
 use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
+
+fn solver_parameters(doc: &impl EvaluationModel) -> impl Iterator<Item = &String> {
+    use crate::skeleton::{ConstraintKind, SolverSource};
+    doc.rig()
+        .into_iter()
+        .flat_map(|rig| &rig.constraints)
+        .filter_map(|step| match &step.kind {
+            ConstraintKind::Function { inputs, .. } => Some(inputs.values()),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|source| match source {
+            SolverSource::Parameter { parameter } => Some(parameter),
+            _ => None,
+        })
+}
+
+fn character_input(a: &crate::function::Application) -> bool {
+    crate::function::constraint_input(a).is_some()
+        || a.slot_color().is_some()
+        || a.target.selection().is_some()
+}
+
+fn has_character_inputs(doc: &impl EvaluationModel) -> bool {
+    solver_parameters(doc).next().is_some()
+        || doc.character_calls().is_some_and(|state| {
+            state
+                .function_applications(crate::function::CHARACTER_INSTANCE)
+                .any(character_input)
+        })
+}
+
+/// Sample only the pure sources, leaving channel precedence, activation and
+/// consumption of pending Slider writes to the ordered solver.
+pub fn sample_character_inputs(
+    doc: &impl EvaluationModel,
+    value: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
+    if !has_character_inputs(doc) {
+        return Ok(None);
+    }
+    let mut args = crate::function::Arguments::new();
+    for id in doc.parameter_order() {
+        let domain = doc.control_domain(id).unwrap();
+        let v = value(id).unwrap_or(domain.default_value);
+        if !v.is_finite() {
+            return Err(Status::error("NON_FINITE", id));
+        }
+        args.insert(id.clone(), super::parameters::normalize(domain, v).0);
+    }
+    let resolved;
+    let controls = match (controls, super::parameters::control_program(doc)) {
+        (None, Some(p)) => {
+            resolved = p.apply_controls(&mut args)?;
+            Some(&resolved)
+        }
+        _ => controls,
+    };
+    resolve_character_inputs(doc, &args, controls, &Default::default(), None)
+}
+
+pub(super) fn character_inputs(
+    doc: &impl EvaluationModel,
+    values: impl Iterator<Item = f32>,
+    controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
+    trace: Option<&mut crate::skeleton::RigFunctionTrace>,
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
+    if !has_character_inputs(doc) {
+        return Ok(None);
+    }
+    let args = doc.parameter_order().iter().cloned().zip(values).collect();
+    resolve_character_inputs(doc, &args, controls, exclusions, trace)
+}
+
+fn resolve_character_inputs(
+    doc: &impl EvaluationModel,
+    args: &crate::function::Arguments,
+    controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
+    mut trace: Option<&mut crate::skeleton::RigFunctionTrace>,
+) -> Result<Option<crate::skeleton::CharacterInputs>, Status> {
+    use crate::function::{constraint_input, CHARACTER_INSTANCE};
+    let mut inputs = crate::skeleton::CharacterInputs::default();
+    for parameter in solver_parameters(doc) {
+        if let Some(value) = args.get(parameter) {
+            inputs.parameters.insert(parameter.clone(), *value);
+        }
+    }
+    let Some(state) = doc.character_calls() else {
+        return Ok(Some(inputs));
+    };
+    for (app, sample) in
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, args, controls, |app| {
+            character_input(app) && exclusions.includes(app)
+        })?
+    {
+        if let Some((id, channel)) = app.slot_color() {
+            let Some(value) = sample.scalar() else {
+                continue;
+            };
+            if !crate::function::Unit::Weight.accepts(value) {
+                return Err(Status::error("INVALID_SLOT_COLOR", id));
+            }
+            let slot = state
+                .slot(id)
+                .ok_or_else(|| Status::error("MISSING_SLOT", id))?;
+            let inputs = inputs.slot_colors.entry(id.into()).or_insert_with(|| {
+                crate::skeleton::SlotInputs {
+                    light: slot.color,
+                    dark: slot.dark_color.unwrap_or_default(),
+                    components: [None; 7],
+                }
+            });
+            inputs.components[channel as usize] = Some(value);
+            if let Some(t) = trace.as_deref_mut() {
+                t.slot_colors.push(crate::skeleton::SlotColorWrite {
+                    application: app.id.clone(),
+                    slot: id.into(),
+                    channel,
+                    setup: channel.setup_value(slot),
+                    value,
+                    motion_weight: 0.,
+                });
+            }
+            continue;
+        }
+        let Some((target, ch)) = constraint_input(app) else {
+            use crate::function::{FunctionDef, SampleValue, StepTarget, Timeline};
+            let property = app.target.selection().unwrap();
+            if !matches!(sample.value, SampleValue::Timeline { .. }) {
+                use crate::function::{StepTarget as T, StepTrack, StepValue as V};
+                use crate::skeleton::{DiscretePosition, DiscreteValue as D, DiscreteWrite};
+                if sample.value == SampleValue::Inactive {
+                    continue;
+                }
+                let Some(FunctionDef::Steps(track)) = state.function_definition(&sample.definition)
+                else {
+                    return Err(Status::error("MISSING_STEP_TRACK", &app.id));
+                };
+                let x = sample.arguments[StepTrack::INPUT];
+                let Some(key) = track.sample(x) else { continue };
+                let value = match (property, &key.value) {
+                    (T::Attachment { slot }, V::Attachment { placeholder_id }) => {
+                        inputs.slots.insert(slot.clone(), placeholder_id.clone());
+                        D::Attachment {
+                            placeholder_id: placeholder_id.clone(),
+                        }
+                    }
+                    (T::Sequence { mesh }, V::Sequence { frame }) => {
+                        inputs.sequences.insert(mesh.clone(), *frame);
+                        D::Sequence { frame: *frame }
+                    }
+                    (T::MeshOrder { mesh }, V::Order { value }) => {
+                        inputs.mesh_order.insert(mesh.clone(), *value);
+                        D::MeshOrder { value: *value }
+                    }
+                    (T::SlotOrder { slot }, V::Order { value }) => {
+                        inputs.slot_order.insert(slot.clone(), *value);
+                        D::SlotOrder { value: *value }
+                    }
+                    _ => return Err(Status::error("INVALID_STEP_TARGET", property.object())),
+                };
+                if let Some(t) = trace.as_deref_mut() {
+                    t.discrete.push(DiscreteWrite {
+                        application: app.id.clone(),
+                        target: property.object().into(),
+                        key: key.id.clone(),
+                        position: DiscretePosition::Parameter {
+                            coordinate: x,
+                            key_coordinate: key.coordinate,
+                        },
+                        value,
+                        overridden: false,
+                    });
+                }
+                continue;
+            }
+            let SampleValue::Timeline { seconds } = sample.value else {
+                continue;
+            };
+            let body = state
+                .function_program()
+                .and_then(|p| p.definition(&sample.definition));
+            match (property, body) {
+                (
+                    StepTarget::Attachment { slot },
+                    Some(FunctionDef::Timeline(Timeline::Attachment(keys))),
+                ) => {
+                    if let Some(i) = keys.partition_point(|k| k.time <= seconds).checked_sub(1) {
+                        if let Some(t) = trace.as_deref_mut() {
+                            t.discrete.push(crate::skeleton::DiscreteWrite::attachment(
+                                &app.id, slot, seconds, &keys[i],
+                            ));
+                        }
+                        inputs
+                            .slots
+                            .insert(slot.clone(), keys[i].placeholder_id.clone());
+                    }
+                }
+                (
+                    StepTarget::Sequence { mesh: attachment },
+                    Some(FunctionDef::Timeline(Timeline::Sequence(keys))),
+                ) => {
+                    let (source, table) = state.sequence_source(attachment)?;
+                    if let Some(frame) =
+                        crate::curve::sequence_frame(table.frames.len(), keys, seconds)
+                    {
+                        if let Some(t) = trace.as_deref_mut() {
+                            t.discrete.push(crate::skeleton::DiscreteWrite::sequence(
+                                &app.id, source, seconds, keys, frame,
+                            ));
+                        }
+                        inputs.sequences.insert(source.to_owned(), frame);
+                    }
+                }
+                _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id)),
+            }
+            continue;
+        };
+        if let Some(t) = trace.as_deref_mut() {
+            let unit = state
+                .skeletal_constraint(target)
+                .and_then(|c| crate::function::constraint_input_unit(c, ch))
+                .ok_or_else(|| Status::error("INVALID_CONSTRAINT_INPUT", target))?;
+            t.candidates.push(crate::skeleton::ConstraintCandidate {
+                application: app.id.clone(),
+                constraint: target.to_owned(),
+                channel: ch,
+                unit,
+                value: sample.scalar(),
+            });
+        }
+        if let Some(v) = sample.scalar() {
+            if !crate::function::check_constraint_value(ch, v) {
+                return Err(Status::error("INVALID_CONSTRAINT_INPUT", target));
+            }
+            inputs
+                .channels
+                .entry(target.to_owned())
+                .or_default()
+                .insert(ch, v);
+        }
+    }
+    Ok((!inputs.channels.is_empty()
+        || !inputs.parameters.is_empty()
+        || !inputs.slot_colors.is_empty()
+        || !inputs.slot_order.is_empty()
+        || !inputs.mesh_order.is_empty()
+        || !inputs.slots.is_empty()
+        || !inputs.sequences.is_empty())
+    .then_some(inputs))
+}
 
 /// Constrained parent matrix for model authoring at the captured parameter values.
 pub fn bone_world_at(
@@ -58,11 +313,17 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.layout.bone_selections.is_empty() {
+    if rig.surfaces.is_empty()
+        && prepared.layout.bone_selections.is_empty()
+        && !doc.has_character_bone_calls()
+        && !has_character_inputs(doc)
+    {
         return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
+    let drivers = sample_character_inputs(doc, |id| values.get(id).copied(), None)?;
     let worlds = rig.pose_worlds(crate::skeleton::RigPoseInput {
+        character_inputs: drivers.as_ref(),
         locals: Some(&locals),
         ..Default::default()
     })?;
@@ -75,7 +336,15 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() {
+    if has_character_inputs(doc)
+        || prepared
+            .rig
+            .as_ref()
+            .is_some_and(|r| !r.surfaces.is_empty())
+    {
+        return Ok(doc.parameter_order().to_vec());
+    }
+    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(vec![]);
     }
     let inputs = prepared
@@ -93,6 +362,10 @@ pub(crate) fn world_parameters(
             );
         }
     }
+    // A remap may read any of the character inputs through intermediate calls.
+    if doc.has_character_bone_calls() || super::parameters::control_program(doc).is_some() {
+        parameters.extend_from_slice(doc.parameter_order());
+    }
     parameters.sort();
     parameters.dedup();
     Ok(parameters)
@@ -104,20 +377,70 @@ pub fn sample_bone_base(
     doc: &impl EvaluationModel,
     values: impl Fn(&str) -> Option<f32>,
 ) -> Result<Vec<BoneLocal>, Status> {
+    sample_bone_base_with_controls(doc, values, None)
+}
+
+/// A playback snapshot carries its pre-physics calls. Direct authoring
+/// inputs still need the parameter pass before the bone selections.
+pub fn sample_bone_base_with_controls(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Vec<BoneLocal>, Status> {
+    sample_bone_base_observed(doc, values, controls, None)
+}
+
+/// Ordered writes to the pre-motion local pose. Observers consume the original
+/// samples, including values that a later motion or constraint can replace.
+pub type BoneObserver<'a> = &'a mut dyn FnMut(&str, f32, f32, f32, f32);
+
+pub fn sample_bone_base_observed(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+    observer: Option<BoneObserver<'_>>,
+) -> Result<Vec<BoneLocal>, Status> {
+    sample_preview_bone_base(doc, values, controls, &Default::default(), observer)
+}
+
+/// Sample the pre-motion pose used for character preview and viewport edits.
+pub fn sample_preview_bone_base(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
+    observer: Option<BoneObserver<'_>>,
+) -> Result<Vec<BoneLocal>, Status> {
+    if let Some(frame) = controls {
+        frame.validate(
+            doc.character_calls()
+                .and_then(|state| state.function_program()),
+        )?;
+    }
     let mut locals = Vec::new();
     setup(doc, &mut locals);
-    if locals.is_empty() || doc.scene_binding_order().is_empty() {
+    if locals.is_empty()
+        || (doc.scene_binding_order().is_empty() && !doc.has_character_bone_calls())
+    {
         return Ok(locals);
     }
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() {
+    let surfaces = prepared
+        .rig
+        .as_ref()
+        .map(|r| &r.surfaces)
+        .filter(|s| !s.is_empty());
+    if surfaces.is_none()
+        && prepared.layout.bone_selections.is_empty()
+        && !doc.has_character_bone_calls()
+    {
         return Ok(locals);
     }
-    let parameters = doc
+    let mut parameters = doc
         .parameter_order()
         .iter()
         .map(|id| {
-            let parameter = doc.get_parameter(id).unwrap();
+            let parameter = doc.control_domain(id).unwrap();
             let value = values(id).unwrap_or(parameter.default_value);
             if !value.is_finite() {
                 return Err(Status::error("NON_FINITE", id));
@@ -125,8 +448,29 @@ pub fn sample_bone_base(
             Ok(super::parameters::normalize(parameter, value).0)
         })
         .collect::<Result<Vec<_>, Status>>()?;
+    let resolved;
+    let controls = if let Some(frame) = controls {
+        Some(frame)
+    } else if let Some(program) = super::parameters::control_program(doc) {
+        let mut args = doc
+            .parameter_order()
+            .iter()
+            .cloned()
+            .zip(parameters.iter().copied())
+            .collect();
+        resolved = program.apply_preview_controls(&mut args, exclusions)?;
+        for (p, id) in parameters.iter_mut().zip(doc.parameter_order()) {
+            *p = args[id];
+        }
+        Some(&resolved)
+    } else {
+        None
+    };
     let mut selections = std::collections::HashMap::new();
-    for (bone, binding, slot) in &prepared.layout.bone_selections {
+    for (bone, target, slot) in &prepared.layout.bone_selections {
+        if !exclusions.includes_shape(target) {
+            continue;
+        }
         let selection = selections.entry(*slot).or_insert_with(|| {
             let mut selected = Selection::default();
             super::selection::select_prepared_with(
@@ -136,9 +480,159 @@ pub fn sample_bone_base(
             );
             selected
         });
-        apply(doc, binding, selection, &mut locals[*bone]);
+        apply(doc, target, selection, &mut locals[*bone]);
     }
+    if let Some(surfaces) = surfaces {
+        surfaces.apply(
+            &mut locals,
+            |id| doc.get_transform(id),
+            |id| {
+                if !exclusions.includes_shape(id) {
+                    return None;
+                }
+                let slot = *prepared.layout.scene_selections.get(id)?;
+                let mut selection = Selection::default();
+                super::selection::select_prepared_with(
+                    &prepared.layout.selections[slot],
+                    &mut selection,
+                    |i| parameters[i],
+                );
+                Some((doc.scene_samples(id)?, selection))
+            },
+        )?;
+    }
+    apply_calls(
+        doc,
+        parameters.into_iter(),
+        &mut locals,
+        controls,
+        exclusions,
+        observer,
+    )?;
     Ok(locals)
+}
+
+pub(super) fn is_bone_application(a: &crate::function::Application) -> bool {
+    a.bone_channel().is_some()
+}
+
+/// Parameter-driven bone channels are offsets on the authored local pose.
+/// A call samples no solver state; constraints run once after composition.
+pub(super) fn apply_calls(
+    doc: &impl EvaluationModel,
+    values: impl Iterator<Item = f32>,
+    locals: &mut [BoneLocal],
+    controls: Option<&crate::function::ControlFrame>,
+    exclusions: &CharacterExclusions,
+    observer: Option<BoneObserver<'_>>,
+) -> Result<(), Status> {
+    use crate::function::CHARACTER_INSTANCE;
+    if !doc.has_character_bone_calls() {
+        return Ok(());
+    }
+    let Some(state) = doc.character_calls() else {
+        return Ok(());
+    };
+    let inputs = doc.parameter_order().iter().cloned().zip(values).collect();
+    apply_bone_outputs(
+        doc,
+        locals,
+        state.function_program(),
+        state
+            .function_program()
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", CHARACTER_INSTANCE))?
+            .sample_bone_applications(
+                &inputs,
+                state
+                    .function_applications(CHARACTER_INSTANCE)
+                    .filter(|a| is_bone_application(a) && exclusions.includes(a))
+                    .collect(),
+                controls,
+            )?,
+        observer,
+    )
+}
+
+/// Preview only the explicitly bound bone outputs of an unregistered template.
+/// A standalone definition has no motion clock or caller pose.
+pub fn sample_template_bones(
+    doc: &crate::state::DocumentState,
+    definition: &str,
+    inputs: &crate::function::Arguments,
+) -> Result<Vec<BoneLocal>, Status> {
+    let template = doc
+        .function_catalog()
+        .get(definition)
+        .ok_or_else(|| Status::error("MISSING_FUNCTION", definition))?;
+    let program = doc
+        .function_program()
+        .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", definition))?;
+    let samples = program.sample(definition, inputs)?;
+    let mut locals = Vec::new();
+    setup(doc, &mut locals);
+    let outputs = template
+        .applications
+        .iter()
+        .filter_map(|a| Some((a, samples.get(&a.output_id)?.scalar(), Some(1.))));
+    apply_bone_outputs(doc, &mut locals, None, outputs, None)?;
+    Ok(locals)
+}
+
+fn apply_bone_outputs<'a>(
+    doc: &impl EvaluationModel,
+    locals: &mut [BoneLocal],
+    program: Option<&crate::function::FunctionProgram>,
+    outputs: impl IntoIterator<Item = (&'a crate::function::Application, Option<f32>, Option<f32>)>,
+    mut observer: Option<BoneObserver<'_>>,
+) -> Result<(), Status> {
+    if doc.rig().is_none() {
+        return Ok(());
+    }
+    let slots = &doc
+        .prepared_evaluation()
+        .map_err(Clone::clone)?
+        .layout
+        .bone_slots;
+    let mut bases = std::collections::HashMap::new();
+    for (application, value, weight) in outputs {
+        let Some(weight) = weight else { continue };
+        if !(0.0..=1.).contains(&weight) {
+            return Err(Status::error("INVALID_BONE_WEIGHT", &application.id));
+        }
+        let (Some((target, channel)), Some(value)) = (application.bone_channel(), value) else {
+            continue;
+        };
+        let &i = slots
+            .get(target)
+            .ok_or_else(|| Status::error("MISSING_BONE", target))?;
+        use crate::function::MixMode;
+        let setup = *bases.entry(i).or_insert(locals[i]);
+        let mode = program
+            .and_then(|p| p.character_mix(&application.output_id))
+            .unwrap_or(MixMode::Override);
+        let after = zipzi_eval::function::character_bone(
+            channel,
+            channel.value(setup),
+            channel.value(locals[i]),
+            value,
+            weight,
+            mode,
+        );
+        if !after.is_finite() {
+            return Err(Status::error("NON_FINITE", &application.id));
+        }
+        if let Some(record) = observer.as_deref_mut() {
+            record(
+                &application.id,
+                channel.value(locals[i]),
+                value,
+                weight,
+                after,
+            );
+        }
+        channel.set(&mut locals[i], after);
+    }
+    Ok(())
 }
 
 pub(super) fn apply_prepared(
@@ -146,10 +640,13 @@ pub(super) fn apply_prepared(
     prepared: &EvaluationLayout,
     selections: &[Selection],
     locals: &mut Vec<BoneLocal>,
+    exclusions: &CharacterExclusions,
 ) {
     setup(doc, locals);
-    for (bone, binding, slot) in &prepared.bone_selections {
-        apply(doc, binding, &selections[*slot], &mut locals[*bone]);
+    for (bone, target, slot) in &prepared.bone_selections {
+        if exclusions.includes_shape(target) {
+            apply(doc, target, &selections[*slot], &mut locals[*bone]);
+        }
     }
 }
 
@@ -161,7 +658,7 @@ fn setup(doc: &impl EvaluationModel, locals: &mut Vec<BoneLocal>) {
 }
 
 fn apply(doc: &impl EvaluationModel, id: &str, selection: &Selection, local: &mut BoneLocal) {
-    let SceneTrack::Bone { keyforms, .. } = &doc.get_scene_binding(id).unwrap().track else {
+    let Some(SceneSamples::Bone(keyforms)) = doc.scene_samples(id) else {
         unreachable!("prepared bone binding")
     };
     *local = blend_locals(
@@ -173,16 +670,4 @@ fn apply(doc: &impl EvaluationModel, id: &str, selection: &Selection, local: &mu
     );
 }
 
-pub(crate) fn blend_locals(poses: impl IntoIterator<Item = (BoneLocal, f32)>) -> BoneLocal {
-    let mut values = [0f64; BoneChannel::ALL.len()];
-    for (pose, weight) in poses {
-        for (channel, value) in BoneChannel::ALL.into_iter().zip(&mut values) {
-            *value += f64::from(channel.value(pose)) * f64::from(weight);
-        }
-    }
-    let mut local = BoneLocal::default();
-    for (channel, value) in BoneChannel::ALL.into_iter().zip(values) {
-        channel.set(&mut local, value as f32);
-    }
-    local
-}
+pub(crate) use zipzi_eval::grid::blend_locals;

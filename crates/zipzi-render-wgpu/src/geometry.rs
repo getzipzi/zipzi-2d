@@ -28,7 +28,7 @@ pub(crate) struct MeshBuffers {
 impl MeshBuffers {
     pub fn quad(device: &wgpu::Device) -> Self {
         let positions: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        let uvs: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
         let pos_bytes = bytemuck::cast_slice(&positions);
         let uv_bytes = bytemuck::cast_slice(&uvs);
@@ -79,10 +79,11 @@ impl WgpuRenderer {
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
         let frame = zipzi_render::clip_render_geometry(frame)?;
-        self.validate_frame_textures(&frame, textures)?;
+        self.validate_frame_textures(&*frame, textures)?;
         let max_buffer = device.limits().max_buffer_size;
         validate_buffer_sizes(&frame, size_of::<[f32; 2]>(), max_buffer, "wgpu")?;
         let previous = self.state.sync(frame, textures)?;
+        self.static_streams.clear();
         let frame = self.state.frame();
         // Poses normally preserve mesh order. Only build an ID map for a reorder
         // or model edit, so unchanged buffers can still follow their mesh.
@@ -131,6 +132,100 @@ impl WgpuRenderer {
             buffers.revision = self.next_geometry_revision;
             self.next_geometry_revision += 1;
         }
+        Self::upload_streams(
+            device,
+            &mut self.geometry,
+            &positions,
+            &uvs,
+            &indices,
+            |i| (&meshes[i].positions, &meshes[i].uvs, &meshes[i].indices),
+            &mut self.pending_uploads,
+            &mut self.pending_vertex_bytes,
+            &mut self.pending_index_bytes,
+        );
+        Ok(())
+    }
+
+    /// Upload borrowed streams before the caller advances the instance. Only
+    /// immutable image streams can survive a pose change without an upload.
+    pub fn sync_playback(
+        &mut self,
+        device: &wgpu::Device,
+        frame: zipzi_render::RenderFrameView<'_>,
+        textures: &WgpuTextureCatalog<'_>,
+    ) -> Result<(), Status> {
+        self.ensure_device(device)?;
+        let limit = device.limits().max_buffer_size;
+        let mut streams = vec![None; frame.mesh_count()];
+        self.validate_textures(
+            frame
+                .draws()
+                .chain(frame.dependencies())
+                .map(|d| d.texture_id),
+            textures,
+        )?;
+        for d in frame.draws().chain(frame.dependencies()) {
+            if d.positions.len() as u64 > limit / 8
+                || d.indices.len() as u64 > limit / 4
+                || d.indices.len() > u32::MAX as usize
+            {
+                return Err(Status::error("GPU_BUFFER_LIMIT", d.id));
+            }
+            streams[d.mesh] = Some((d.positions, d.uvs, d.indices, d.static_image));
+        }
+        self.state.sync_playback(frame, textures)?;
+        self.geometry.resize_with(streams.len(), || None);
+        self.static_streams.resize(streams.len(), None);
+        let mut positions = vec![];
+        let mut topology = vec![];
+        for (i, entry) in streams.iter().enumerate() {
+            let Some((_, _, indices, image)) = entry.filter(|(_, _, idx, _)| !idx.is_empty())
+            else {
+                self.geometry[i] = None;
+                self.static_streams[i] = None;
+                continue;
+            };
+            let key = image.map(|index| (frame.generation(), index));
+            if key.is_none() || self.static_streams[i] != key {
+                topology.push(i);
+            }
+            self.static_streams[i] = key;
+            positions.push(i);
+            let b = self.geometry[i].get_or_insert_with(|| self.quad.clone());
+            b.index_count = indices.len() as u32;
+            b.revision = self.next_geometry_revision;
+            self.next_geometry_revision += 1;
+        }
+        Self::upload_streams(
+            device,
+            &mut self.geometry,
+            &positions,
+            &topology,
+            &topology,
+            |i| {
+                let (p, u, t, _) = streams[i].unwrap();
+                (p, u, t)
+            },
+            &mut self.pending_uploads,
+            &mut self.pending_vertex_bytes,
+            &mut self.pending_index_bytes,
+        );
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_streams<'a>(
+        device: &wgpu::Device,
+        geometry: &mut [Option<MeshBuffers>],
+        positions: &[usize],
+        uvs: &[usize],
+        indices: &[usize],
+        streams: impl Fn(usize) -> (&'a [Vec2], &'a [Vec2], &'a [u32]),
+        uploads: &mut u64,
+        vertex_bytes: &mut u64,
+        index_bytes: &mut u64,
+    ) {
+        let max_buffer = device.limits().max_buffer_size;
         let upload = |label, usage, contents: &[u8]| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -138,20 +233,20 @@ impl WgpuRenderer {
                 contents,
             })
         };
-        let geometry = &mut self.geometry;
+
         // Vec2 has no stable GPU representation. Pack both streams as XY pairs.
         for (slots, label, uv) in [
-            (&positions, "zipzi.positions", false),
-            (&uvs, "zipzi.uvs", true),
+            (positions, "zipzi.positions", false),
+            (uvs, "zipzi.uvs", true),
         ] {
             let values = |i: usize| -> &[Vec2] {
                 if uv {
-                    &meshes[i].uvs
+                    streams(i).1
                 } else {
-                    &meshes[i].positions
+                    streams(i).0
                 }
             };
-            self.pending_uploads += upload_slabs(
+            *uploads += upload_slabs(
                 slots,
                 max_buffer,
                 |i, data| data.extend(values(i).iter().map(|v| [v.x, v.y])),
@@ -170,15 +265,15 @@ impl WgpuRenderer {
                         (b.positions, b.position_offset, b.position_bytes) =
                             (buffer.clone(), offset, bytes);
                     }
-                    self.pending_vertex_bytes += bytes;
+                    *vertex_bytes += bytes;
                 },
                 |i| values(i).len(),
             ) as u64;
         }
-        self.pending_uploads += upload_slabs(
-            &indices,
+        *uploads += upload_slabs(
+            indices,
             max_buffer,
-            |i, data| data.extend_from_slice(&meshes[i].indices),
+            |i, data| data.extend_from_slice(streams(i).2),
             |data| {
                 upload(
                     "zipzi.indices",
@@ -189,10 +284,9 @@ impl WgpuRenderer {
             |i, buffer, offset, bytes| {
                 let b = geometry[i].as_mut().unwrap();
                 (b.indices, b.index_offset, b.index_bytes) = (buffer.clone(), offset, bytes);
-                self.pending_index_bytes += bytes;
+                *index_bytes += bytes;
             },
-            |i| meshes[i].indices.len(),
+            |i| streams(i).2.len(),
         ) as u64;
-        Ok(())
     }
 }

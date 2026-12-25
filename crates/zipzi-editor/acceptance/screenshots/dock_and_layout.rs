@@ -113,8 +113,83 @@ pub(crate) fn compact_popup_screenshots(directory: &std::path::Path) -> anyhow::
     Ok(())
 }
 
+/// Hold evaluation so this captures the actual transition, even on fast GPUs.
+fn mode_switch_screenshot(directory: &std::path::Path) -> anyhow::Result<()> {
+    let mut h = Harness::with_size(1280., 840.)?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.dispatch_action(
+            Box::new(crate::actions::SetLanguage {
+                language: Some("zh-CN".into()),
+            }),
+            cx,
+        );
+        h.view.update(cx, |v, cx| {
+            v.show_panel(zipzi_editor_core::PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+    })?;
+    let before = h.capture()?;
+    let canvas = h.canvas_image(&before)?;
+    let header_id = h.cx.update_window(h.window, |_, _, cx| {
+        let dock = h.view.read(cx).dock.as_ref().unwrap();
+        let tree = dock
+            .area
+            .read(cx)
+            .layout(gpui_kit::component::dock::DockPlacement::Center)
+            .unwrap();
+        let node = tree.find_panel_node(dock.viewport_panel_id()).unwrap();
+        format!("dock-header-{}", node.as_u64())
+    })?;
+    let header = h.element_image(&before, &header_id)?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        assert_eq!(w.find("edit-setup").label(), Some("建模"));
+        assert_eq!(w.find("edit-function").label(), Some("动画"));
+        h.view.update(cx, |v, _| {
+            v.presentation.animation_worker = None;
+        });
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        assert!(w.find("canvas-held-image").visible());
+    })?;
+    let pending = h.cx.capture_screenshot(h.window)?;
+    save(&before, directory, "mode-setup.png")?;
+    save(&pending, directory, "mode-animate-pending.png")?;
+    anyhow::ensure!(
+        header == h.element_image(&pending, &header_id)?,
+        "Viewport header changed before the new frame arrived"
+    );
+    let held = h.canvas_image(&pending)?;
+    anyhow::ensure!(
+        held.dimensions() == canvas.dimensions(),
+        "Mode switch resized canvas"
+    );
+    // Ignore the tool strip. The scene itself should remain pixel-identical.
+    let center = |image: &image::RgbaImage| {
+        image::imageops::crop_imm(
+            image,
+            image.width() / 10,
+            image.height() / 10,
+            image.width() * 8 / 10,
+            image.height() * 8 / 10,
+        )
+        .to_image()
+    };
+    let original = center(&canvas);
+    anyhow::ensure!(
+        original.pixels().any(|p| p != original.get_pixel(0, 0)),
+        "Empty fixture"
+    );
+    anyhow::ensure!(
+        center(&held) == original,
+        "Canvas changed before the new frame arrived"
+    );
+    Ok(())
+}
+
 pub(crate) fn titlebar_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     use gpui_kit::component::ThemeMode;
+    mode_switch_screenshot(directory)?;
     for (mode, locale, appearance) in [
         (ThemeMode::Dark, "en", "dark"),
         (ThemeMode::Light, "zh-CN", "light-zh"),
@@ -130,7 +205,7 @@ pub(crate) fn titlebar_screenshots(directory: &std::path::Path) -> anyhow::Resul
                 view.editor.activate(first).unwrap();
                 view.editor
                     .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                        zipzi_editor_core::NewParameter {
+                        zipzi_editor_core::ParameterDraft {
                             name: "Test".into(),
                             runtime_id: "ParamTest".into(),
                             minimum: -1.,
@@ -198,7 +273,7 @@ pub(crate) fn compact_screenshots(directory: &std::path::Path) -> anyhow::Result
     let mut harness = Harness::new()?;
     let (mut document, assets) = fixture::sample_document()?;
     for index in 0..3 {
-        document.create_parameter(zipzi_editor_core::NewParameter {
+        document.create_parameter(zipzi_editor_core::ParameterDraft {
             name: format!("Parameter {index}"),
             runtime_id: format!("Param{index}"),
             minimum: -1.,
@@ -498,8 +573,8 @@ pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyho
                 let view = harness.view.read(cx);
                 let dock = view.dock.as_ref().unwrap();
                 let canvas = window.find("canvas-body").bounds();
-                let timeline = window.find("animation-timeline").bounds();
-                let motions = window.find("AnimationMotions").bounds();
+                let timeline = window.find("function-editor").bounds();
+                let motions = window.find("workspace-assets").bounds();
                 anyhow::ensure!(
                     canvas.bottom() <= timeline.top()
                         && motions.right() <= timeline.left()
@@ -508,7 +583,7 @@ pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyho
                 );
                 anyhow::ensure!(
                     dock.displayed(PanelKind::Properties, cx)
-                        && dock.displayed(PanelKind::AnimationMotions, cx)
+                        && dock.displayed(PanelKind::Assets, cx)
                 );
                 anyhow::ensure!(
                     (motions.size.width - px(width * 0.16)).abs() < px(12.),

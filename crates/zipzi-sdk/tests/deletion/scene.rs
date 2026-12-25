@@ -4,52 +4,41 @@ use zipzi_project::OpaqueExportProblem;
 
 pub(super) fn tree() -> AuthoringSession {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part(Part {
-                    id: id(90),
-                    runtime_id: "Outside".into(),
-                    ..Default::default()
-                })?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(91),
-                        runtime_id: "Parent".into(),
-                        part_id: Some(id(4).into()),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 0.,
-                            pose: RotationPose {
-                                angle: 30.,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("cross-part tree", |e| {
+        e.create_part(Part {
+            id: id(90),
+            runtime_id: "Outside".into(),
+            ..Default::default()
+        })?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(91),
+                runtime_id: "Parent".into(),
+                part_id: Some(id(4).into()),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: RotationPose {
+                        angle: 30.,
                         ..Default::default()
                     },
-                )?;
-                {
-                    let mut mesh = e.read_document()?.mesh(&id(12)).unwrap().clone();
-                    mesh.part_id = (&id(90)).to_owned();
-                    e.replace_mesh(mesh)
-                }?;
-                e.edit_scene(
-                    SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(&id(12)).to_owned()],
-                            (&id(91)).to_owned(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("cross-part tree")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )?;
+        {
+            let mut mesh = e.read_document()?.mesh(&id(12)).unwrap().clone();
+            mesh.part_id = id(90);
+            e.replace_mesh(mesh)
+        }?;
+        e.edit_scene(
+            SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![id(12)], id(91)),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     s
 }
@@ -68,8 +57,8 @@ fn positions(s: &AuthoringSession) -> Vec<Vec2> {
         .unwrap()
         .positions
 }
-fn clip() -> MotionClip {
-    MotionClip {
+fn clip() -> MotionClipView {
+    MotionClipView {
         id: id(100),
         name: "Motion".into(),
         duration: 1.,
@@ -78,11 +67,15 @@ fn clip() -> MotionClip {
         restricted_beziers: true,
         fade_in: None,
         fade_out: None,
+        execution_order: Vec::new(),
         track_order: vec![id(101), id(103)],
         tracks: vec![
             MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(101),
-                target: MotionTrackTarget::PartOpacity { part_id: id(4) },
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::PartOpacity { part: id(4) },
+                },
                 initial: MotionKey {
                     id: id(102),
                     time: 0.,
@@ -101,9 +94,10 @@ fn clip() -> MotionClip {
                 extensions: Default::default(),
             },
             MotionTrack {
+                before_first: zipzi_contract::function::BeforeFirst::Evaluate,
                 id: id(103),
-                target: MotionTrackTarget::Parameter {
-                    parameter_id: id(3),
+                target: MotionTrackTarget::Property {
+                    key: zipzi_core::function::PropertyKey::Parameter { parameter: id(3) },
                 },
                 initial: MotionKey {
                     id: id(104),
@@ -133,88 +127,80 @@ fn clip() -> MotionClip {
     }
 }
 pub(super) fn animation(s: &mut AuthoringSession) {
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_motion(clip())?;
-                let mut pose = PoseAsset::empty(id(110));
-                pose.groups = vec![PoseGroup {
-                    id: id(111),
-                    name: "Group".into(),
-                    entries: vec![
-                        PoseEntry {
-                            id: id(112),
-                            part: PosePartRef::Resolved { part_id: id(4) },
-                            links: Some(
-                                vec![PoseLink {
-                                    id: id(113),
-                                    target: PosePartRef::Resolved { part_id: id(90) },
-                                }]
-                                .into(),
-                            ),
-                            extensions: Default::default(),
-                        },
-                        PoseEntry {
-                            id: id(114),
-                            part: PosePartRef::Resolved { part_id: id(90) },
-                            links: Some(
-                                vec![PoseLink {
-                                    id: id(115),
-                                    target: PosePartRef::Resolved { part_id: id(4) },
-                                }]
-                                .into(),
-                            ),
-                            extensions: Default::default(),
-                        },
-                    ]
-                    .into(),
-                }]
-                .into();
-                e.replace_pose(Some(pose))?;
-                let mut info = e.read_document().unwrap().display_info().clone();
-                info.parts = Some(vec![
-                    CdiPartEntry::Resolved {
-                        part_id: id(4),
-                        extensions: Default::default(),
-                    },
-                    CdiPartEntry::Unresolved {
-                        runtime_id: "Legacy".into(),
-                        name: "Keep".into(),
-                        extensions: Default::default(),
-                    },
-                ]);
-                e.replace_display_info(info)?;
-                let mut expression = ExpressionAsset {
-                    id: id(120),
-                    name: "Expression".into(),
-                    file_type: None,
-                    fade_in: None,
-                    fade_out: None,
-                    entries: vec![],
+    s.edit("cross-domain references", |e| {
+        e.create_motion(clip())?;
+        let mut pose = PoseAsset::empty(id(110));
+        pose.groups = vec![PoseGroup {
+            id: id(111),
+            name: "Group".into(),
+            entries: vec![
+                PoseEntry {
+                    id: id(112),
+                    part: PosePartRef::Resolved { part_id: id(4) },
+                    links: Some(
+                        vec![PoseLink {
+                            id: id(113),
+                            target: PosePartRef::Resolved { part_id: id(90) },
+                        }]
+                        .into(),
+                    ),
                     extensions: Default::default(),
-                    source_scene: None,
-                    opaque_source_ids: None,
-                    opaque_source_content_hash: None,
-                };
-                let mut scene = clip();
-                scene.id = expression.id.clone();
-                scene.name = "Source".into();
-                scene.events.clear();
-                scene.track_order.clear();
-                scene.tracks[0].id = id(121);
-                scene.tracks[0].initial.id = id(122);
-                scene.tracks[0].segments = Default::default();
-                scene.tracks[1].id = id(123);
-                scene.tracks[1].initial.id = id(124);
-                expression.source_scene = Some(scene.into());
-                e.create_expression(expression)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("cross-domain references")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                },
+                PoseEntry {
+                    id: id(114),
+                    part: PosePartRef::Resolved { part_id: id(90) },
+                    links: Some(
+                        vec![PoseLink {
+                            id: id(115),
+                            target: PosePartRef::Resolved { part_id: id(4) },
+                        }]
+                        .into(),
+                    ),
+                    extensions: Default::default(),
+                },
+            ]
+            .into(),
+        }]
+        .into();
+        e.replace_pose(Some(pose))?;
+        let mut info = e.read_document().unwrap().display_info().clone();
+        info.parts = Some(vec![
+            CdiPartEntry::Resolved {
+                part_id: id(4),
+                extensions: Default::default(),
+            },
+            CdiPartEntry::Unresolved {
+                runtime_id: "Legacy".into(),
+                name: "Keep".into(),
+                extensions: Default::default(),
+            },
+        ]);
+        e.replace_display_info(info)?;
+        let mut expression = ExpressionAsset {
+            id: id(120),
+            name: "Expression".into(),
+            file_type: None,
+            fade_in: None,
+            fade_out: None,
+            entries: vec![],
+            extensions: Default::default(),
+            source_scene: None,
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        };
+        let mut scene = clip();
+        scene.id = expression.id.clone();
+        scene.name = "Source".into();
+        scene.events.clear();
+        scene.track_order.clear();
+        scene.tracks[0].id = id(121);
+        scene.tracks[0].initial.id = id(122);
+        scene.tracks[0].segments = Default::default();
+        scene.tracks[1].id = id(123);
+        scene.tracks[1].initial.id = id(124);
+        expression.source_scene = Some(scene.into());
+        e.create_expression(expression)
+    })
     .unwrap();
 }
 
@@ -308,35 +294,27 @@ fn explicit_deformer_scope_is_unioned_before_parent_roots_are_deduplicated() {
 #[test]
 fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_write_bindings() {
     let mut s = tree();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut t = e
-                    .read_document()
-                    .unwrap()
-                    .transform(&id(91))
-                    .unwrap()
-                    .clone();
-                t.data = TransformData::Warp(WarpTransform {
-                    rows: 1,
-                    columns: 1,
-                    quad: false,
-                    bezier: None,
-                    points: vec![
-                        Vec2::new(0., 0.),
-                        Vec2::new(10., 0.),
-                        Vec2::new(0., 10.),
-                        Vec2::new(12., 9.),
-                    ],
-                });
-                e.replace_transform(t)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("nonlinear")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("nonlinear", |e| {
+        let mut t = e
+            .read_document()
+            .unwrap()
+            .transform(&id(91))
+            .unwrap()
+            .clone();
+        t.data = TransformData::Warp(WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: false,
+            bezier: None,
+            points: vec![
+                Vec2::new(0., 0.),
+                Vec2::new(10., 0.),
+                Vec2::new(0., 10.),
+                Vec2::new(12., 9.),
+            ],
+        });
+        e.replace_transform(t)
+    })
     .unwrap();
     let mut request = roots(vec![DeletionTarget::Part(id(4))]);
     let before = s.snapshot().document().clone();
@@ -381,33 +359,25 @@ fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_
 #[test]
 fn deletion_preservation_honors_locked_deformer_ancestors() {
     let mut s = tree();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(92),
-                        runtime_id: "Kept".into(),
-                        data: TransformData::Rotation(RotationTransform::default()),
-                        ..Default::default()
-                    },
-                )?;
-                let mut t = e
-                    .read_document()
-                    .unwrap()
-                    .transform(&id(91))
-                    .unwrap()
-                    .clone();
-                t.parent_id = Some(id(92).into());
-                e.replace_transform(t)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("ancestor")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("ancestor", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(92),
+                runtime_id: "Kept".into(),
+                data: TransformData::Rotation(RotationTransform::default()),
+                ..Default::default()
+            },
+        )?;
+        let mut t = e
+            .read_document()
+            .unwrap()
+            .transform(&id(91))
+            .unwrap()
+            .clone();
+        t.parent_id = Some(id(92).into());
+        e.replace_transform(t)
+    })
     .unwrap();
     lock(&mut s, &id(92));
     let request = roots(vec![DeletionTarget::Part(id(4))]);
@@ -483,24 +453,16 @@ fn dissolve_part_requires_a_legal_offscreen_owner_and_explicit_state_loss_choice
 #[test]
 fn offscreen_can_migrate_into_an_owner_freed_by_the_same_deletion() {
     let mut s = tree();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(92),
-                        part_id: id(90),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("occupied destination")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("occupied destination", |e| {
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(92),
+                part_id: id(90),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let mut request = roots(vec![
@@ -552,16 +514,10 @@ fn opaque_pose_and_unrelated_motion_namespace_regressions_are_reported_without_r
         .unwrap()
         .runtime_id
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft.batch(draft.source(), |e| {
+    s.edit("opaque imports", |e| {
         {let imported=zipzi_project::import_pose3(&e.read_document()?, &id(130), &serde_json::json!({"Type":"Live2D Pose","Groups":[[{"Id":part_runtime}]],"Vendor":true}).to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.replace_pose(Some(imported.candidate.pose().as_ref().unwrap().as_ref().clone()))}?;
         {let imported=zipzi_project::import_motion3(&e.read_document()?, &id(131), "Unrelated", &serde_json::json!({"Version":3,"Meta":{"Duration":1.,"Fps":30.,"Loop":false,"AreBeziersRestricted":true,"CurveCount":1,"TotalSegmentCount":0,"TotalPointCount":1,"UserDataCount":0,"TotalUserDataSize":0},"Curves":[{"Target":"Parameter","Id":param_runtime,"Segments":[0.,0.]}],"Vendor":true}).to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.create_motion(imported.candidate.motion(&id(131)).unwrap().clone())}?; Ok(())
-    }).and_then(|value| {
-            let prepared = draft.prepare("opaque imports")?;
-            s.publish(prepared).map(|receipt| (value, receipt))
-        })
-    }.unwrap();
+    }).unwrap();
     let request = roots(vec![DeletionTarget::Part(id(4))]);
     let report = analyze(&s, &request).unwrap();
     assert!(report.1.contains(&zipzi_project::OpaqueExportIssue::Pose {
@@ -610,33 +566,25 @@ fn opaque_pose_and_unrelated_motion_namespace_regressions_are_reported_without_r
 fn deleted_drawing_group_flattens_external_members_in_source_order() {
     use zipzi_core::draw_order::DrawOrderGroup;
     let mut s = tree();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::drawing_groups(
-                    e,
-                    vec![
-                        DrawOrderGroup {
-                            owner: String::new(),
-                            items: vec![id(10), id(4), id(11)],
-                            min_order: -10,
-                            max_order: 10,
-                        },
-                        DrawOrderGroup {
-                            owner: id(4),
-                            items: vec![id(12)],
-                            min_order: -20,
-                            max_order: 20,
-                        },
-                    ],
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("independent drawing")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("independent drawing", |e| {
+        crate::support::drawing_groups(
+            e,
+            vec![
+                DrawOrderGroup {
+                    owner: String::new(),
+                    items: vec![id(10), id(4), id(11)],
+                    min_order: -10,
+                    max_order: 10,
+                },
+                DrawOrderGroup {
+                    owner: id(4),
+                    items: vec![id(12)],
+                    min_order: -20,
+                    max_order: 20,
+                },
+            ],
+        )
+    })
     .unwrap();
     let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::Part(id(4))])).unwrap();
     assert!(plan.0.report.effects.iter().any(|e| matches!(e, DeletionEffect::DrawingGroupFlattened { group, dynamic_order: true, .. } if group.id == id(4))));
@@ -691,6 +639,56 @@ fn numeric_conversion_failure_is_a_typed_choice_and_never_a_silent_local_fallbac
             || !analysis.0.decisions.is_empty()
     );
     assert_eq!(s.snapshot().content_id(), before.content_id());
+}
+
+#[test]
+fn removing_an_isolated_deformer_releases_its_grid_and_undo_restores_it() {
+    let mut s = fixture();
+    s.edit("Animated rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(91),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: RotationPose::default(),
+                }),
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(92),
+            axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: id(91).into(),
+                keyforms: [0., 1.]
+                    .into_iter()
+                    .map(|key| RotationKeyform {
+                        keys: vec![key],
+                        rotation: RotationPose {
+                            angle: key * 30.,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+    })
+    .unwrap();
+    let before = s.snapshot().document().function_data().unwrap();
+    let grid = format!("scene/{}", id(92));
+    assert!(before.function_graph.functions.contains_key(&grid));
+    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveDeformer(id(91))])).unwrap();
+    s.publish(plan.1).unwrap();
+    let doc = s.snapshot().document();
+    assert!(doc.scene_binding(&id(92)).is_none());
+    let after = doc.function_data().unwrap();
+    assert!(!after.function_graph.functions.contains_key(&grid));
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().function_data().unwrap(), before);
+    s.redo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().function_data().unwrap(), after);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{hint::black_box, io::Write, path::PathBuf, time::Instant};
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{property as schema, *};
 
 struct Samples {
@@ -111,7 +112,7 @@ fn visible(editor: &Editor, object: &ObjectRef, spec: PropertySpec) -> Result<Pr
 // CPU scene/evaluation, but no window layout, GPU rendering or display delivery.
 fn preview(editor: &mut Editor, evaluator: &mut AnimationEvaluator) -> Result<SceneSnapshot> {
     black_box(editor.document().unwrap().object_index());
-    if editor.workspace() == WorkspaceKind::Modeling {
+    if editor.editing_context() == Some(EditingContext::Modeling) {
         let result = editor.preview()?;
         ensure!(
             !result.scene.runtime_frame.drawables.is_empty(),
@@ -360,7 +361,12 @@ fn timeline_case(samples: &mut Samples, editor: &mut Editor, clip_id: &str) -> R
         .tracks
         .iter()
         .find_map(|track| {
-            let zipzi_core::document::MotionTrackTarget::Parameter { parameter_id } = &track.target
+            let zipzi_core::document::MotionTrackTarget::Property {
+                key:
+                    zipzi_core::function::PropertyKey::Parameter {
+                        parameter: parameter_id,
+                    },
+            } = &track.target
             else {
                 return None;
             };
@@ -385,7 +391,9 @@ fn timeline_case(samples: &mut Samples, editor: &mut Editor, clip_id: &str) -> R
         values.iter().all(|v| *v != original),
         "no-op timeline input"
     );
-    let channel = TimelineChannelId::Parameter(parameter.id);
+    let channel = TimelineChannelId::Property(StateProperty::Parameter {
+        parameter: parameter.id,
+    });
     editor.seek_timeline(document, track.initial.time)?;
     editor.update_timeline_view(document, |view| view.snap = false)?;
     let mut evaluator = AnimationEvaluator::default();
@@ -517,7 +525,9 @@ fn main() -> Result<()> {
     };
     let (document, diagnostics) = load.load()?;
     let mut editor = Editor::from_document(document);
-    for kind in [ViewportKind::Modeling, ViewportKind::Animation] {
+    editor.set_workspace(LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    for kind in zipzi_editor_core::LayoutTemplate::ALL {
         editor.register_primary_viewport(ViewportId::new(), kind)?;
     }
     editor.set_canvas_metrics(ViewportMetrics {
@@ -692,13 +702,14 @@ fn main() -> Result<()> {
             [PropertyValue::Float(a), PropertyValue::Float(b)]
         )
     );
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1100.,
         height: 740.,
         scale_factor: 1.,
     });
     let document = editor.active_id().unwrap();
+    editor.resume_function(document)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
     if let Some(motion) = motion {
         editor.select_motion(document, motion.selection.clone())?;
@@ -742,6 +753,7 @@ fn main() -> Result<()> {
             .push(json!({"type":"skip","case":"motion","reason":"no motion resource"}));
     }
     if let Some(expression) = expression {
+        editor.select_expression(document, expression.id.clone())?;
         let target = ObjectRef::new(ObjectKind::Expression, &expression.id);
         run!(
             "expression_read",
@@ -778,6 +790,7 @@ fn main() -> Result<()> {
             .push(json!({"type":"skip","case":"expression","reason":"no expression resource"}));
     }
     if let Some(target) = physics {
+        editor.enter_setup(document)?;
         let mut spec = schema::physics::MOBILITY;
         let asset = editor.document().unwrap().physics_definition().unwrap();
         let node = &schema::physics::group(&asset, &target)?.vertices[1];

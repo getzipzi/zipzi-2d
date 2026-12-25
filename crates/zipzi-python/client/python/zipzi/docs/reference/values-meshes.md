@@ -22,6 +22,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ManualMeshOperationReconnect](values-meshes.md#zipzi-values-manualmeshoperationreconnect)
 - [zipzi.values.ManualVertexTarget](values-meshes.md#zipzi-values-manualvertextarget)
 - [zipzi.values.Mesh](values-meshes.md#zipzi-values-mesh)
+- [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel)
 - [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
 - [zipzi.values.MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid)
 - [zipzi.values.MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
@@ -31,6 +32,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace)
 - [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 - [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing)
+- [zipzi.values.MeshPatch](values-meshes.md#zipzi-values-meshpatch)
 - [zipzi.values.MeshPoseDisplacement](values-meshes.md#zipzi-values-meshposedisplacement)
 - [zipzi.values.MeshSkinInfluence](values-meshes.md#zipzi-values-meshskininfluence)
 - [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)
@@ -268,19 +270,24 @@ class Mesh(Value)
 ```
 
 Authored drawable mesh with stable vertex identities, geometry and resource references.
+Note that creation specs (`MeshCreateSpec`) group geometry under `geometry.positions`,
+whereas stored `Mesh` records expose flat `vertex_ids`, `base_positions`, `uvs` and
+`triangles`. Use `Command::PatchMesh` to update scalar/metadata fields without pulling
+or rewriting vertex geometry and skinning weights.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable document object ID used by references; it is distinct from the exported runtime_id. |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |
 | `texture_asset_id` | `scene.SceneReference` | Required | Image-asset reference; resolved values name the asset object ID and unresolved values<br>preserve an external texture identifier. |
+| `sequence` | `rig.AttachmentSequence \| None` | `null` (`None`) | Image frames and optional per-frame geometry in mesh vertex order. |
 | `vertex_ids` | `tuple[int, ...]` | Required | Stable u32 vertex IDs in the same order as positions and UVs; IDs need not be contiguous. |
 | `base_positions` | `tuple[common.Vec2, ...]` | Required | Absolute base-shape XY positions in the mesh authoring space, ordered by vertex_ids. |
-| `uvs` | `tuple[common.Vec2, ...]` | Required | Texture UV pairs ordered by vertex_ids; keep one UV for each position. |
+| `uvs` | `tuple[common.Vec2, ...]` | Required | Texture UV pairs ordered by vertex_ids in Zipzi's native Y-down UV convention<br>(`u = 0` left to `1` right, `v = 0` top to `1` bottom); keep one UV for each position. |
 | `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. Omitted uses the renderer's legacy policy. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle triples of stable vertex IDs; preserve winding and do not substitute position-<br>array offsets. |
 | `meshing` | `MeshMeshing \| None` | `null` (`None`) | Optional single-region modeling topology in UV space; independent of posed positions. |
-| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh has no geometry parent. Each influence references a bone in its Part. |
+| `skinning` | `MeshSkinning \| None` | `null` (`None`) | Bone-local bindings for this geometry, independent of slot and skin selection.<br>A bound mesh may have a Transform parent with a frozen skinning reference. Influences can reference bones in any Part. |
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `part_id` | `str` | Required | Organizational Part owner ID; independent of the deformation parent. An empty string<br>represents the root/unassigned container. |
 | `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | Typed Transform or Bone space parent. None denotes model space. |
@@ -293,7 +300,27 @@ Authored drawable mesh with stable vertex identities, geometry and resource refe
 | `masks` | `tuple[str, ...]` | Required | Ordered stable mesh IDs used as clipping-mask sources, not texture IDs. |
 | `raw_blend_mode` | `int \| None` | `null` (`None`) | Original format-specific blend-mode code; None means no preserved raw code. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.AttachmentSequence](values-rig.md#zipzi-values-attachmentsequence), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode), [zipzi.values.MeshMeshing](values-meshes.md#zipzi-values-meshmeshing), [zipzi.values.MeshSkinning](values-meshes.md#zipzi-values-meshskinning), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-meshappearancechannel"></a>
+
+## zipzi.values.MeshAppearanceChannel
+
+```python
+class MeshAppearanceChannel(StrEnum)
+```
+
+An independently keyed local appearance component, in offset array order.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `OPACITY` | `'opacity'` |  |
+| `MULTIPLY_RED` | `'multiply_red'` |  |
+| `MULTIPLY_GREEN` | `'multiply_green'` |  |
+| `MULTIPLY_BLUE` | `'multiply_blue'` |  |
+| `SCREEN_RED` | `'screen_red'` |  |
+| `SCREEN_GREEN` | `'screen_green'` |  |
+| `SCREEN_BLUE` | `'screen_blue'` |  |
 
 <a id="zipzi-values-meshbindtarget"></a>
 
@@ -303,7 +330,7 @@ Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [z
 class MeshBindTarget(Value)
 ```
 
-Geometry binding for existing meshes and bones in the same Part.
+Bind existing meshes to bones across Parts without changing their Part ownership.
 
 Variants: [MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid), [MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted), [MeshBindTargetWeightedChain](values-meshes.md#zipzi-values-meshbindtargetweightedchain)
 
@@ -428,7 +455,7 @@ local/parameter space.
 | --- | --- | --- | --- |
 | `vertex_ids` | `tuple[int, ...]` | Required | Stable vertex IDs in the same order as positions and UVs; IDs need not be contiguous. |
 | `positions` | `tuple[common.Vec2, ...]` | Required | Absolute XY coordinates in the mesh authoring space (model space without a deformation<br>parent, otherwise the parent's local/parameter space), ordered by vertex_ids. |
-| `uvs` | `tuple[common.Vec2, ...]` | Required | Texture UV coordinates ordered by vertex_ids. |
+| `uvs` | `tuple[common.Vec2, ...]` | Required | Texture UV coordinates ordered by vertex_ids in Zipzi's native Y-down UV convention:<br>`u = 0` is left, `u = 1` is right, `v = 0` is top, and `v = 1` is bottom. |
 | `triangles` | `tuple[tuple[int, ...], ...]` | Required | Triangle entries reference vertex_ids values, never offsets into positions. |
 | `meshing` | `MeshMeshing \| None` | `null` | Optional canonical UV boundary and retained internal structure edges. |
 
@@ -450,6 +477,35 @@ A canonical counterclockwise outer boundary and the internal edges retained by r
 | `constraints` | `tuple[bindings.MeshConstraint, ...]` | Required | Internal constraints sorted by their canonical endpoint pairs; excludes boundary edges. |
 
 Related: [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
+
+<a id="zipzi-values-meshpatch"></a>
+
+## zipzi.values.MeshPatch
+
+```python
+class MeshPatch(Value)
+```
+
+Partial replacement of a mesh's scalar and metadata properties without querying
+or rewriting its vertex geometry, skinning weights or image sequence.
+Omitted or None fields preserve their current values; supplied values are validated
+as replacements.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `name` | `str \| None` | `null` (`None`) | Human-readable display name; use the stable ID for identity because names can change.<br>None preserves the current value. |
+| `part_id` | `str \| None` | `null` (`None`) | Organizational Part owner ID; an empty string moves the mesh to the root/unassigned<br>container. None preserves the current value. |
+| `draw_order` | `float \| None` | `null` (`None`) | Drawing-order coordinate. None preserves the current value; use CommandPutMesh if<br>clearing draw_order back to None is required. |
+| `enabled` | `bool \| None` | `null` (`None`) | Whether this mesh participates in evaluation. None preserves the current value. |
+| `double_sided` | `bool \| None` | `null` (`None`) | Whether both triangle faces contribute to drawing. None preserves the current value. |
+| `inverted_mask` | `bool \| None` | `null` (`None`) | Whether to invert the combined clipping mask for this drawable. None preserves<br>the current value. |
+| `blend_mode` | `common.BlendMode \| None` | `null` (`None`) | Replaces the compositing mode, clearing any imported extended blend code.<br>None preserves both the mode and the imported code. |
+| `appearance` | `common.Appearance \| None` | `null` (`None`) | Opacity and multiply/screen color factors. None preserves the current value. |
+| `texture_repeat` | `bool \| None` | `null` (`None`) | Material UV addressing: true repeats, false clamps to the edge. None preserves<br>the current value. |
+| `masks` | `tuple[str, ...] \| None` | `null` (`None`) | Ordered stable mesh IDs used as clipping-mask sources. None preserves the current value. |
+| `texture_asset_id` | `str \| None` | `null` (`None`) | Image-asset ID used by this mesh; an empty string leaves the texture unassigned.<br>None preserves the current value. |
+
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.BlendMode](values-common.md#zipzi-values-blendmode)
 
 <a id="zipzi-values-meshposedisplacement"></a>
 
@@ -515,6 +571,7 @@ One ordered set of bone influences for each vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `reference` | `tuple[float, ...] \| None` | `null` (`None`) | Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).<br>Required for a Mesh under a deformer. Absent for model space and control shapes. |
 | `vertices` | `tuple[MeshSkinVertex, ...]` | Required | One binding per geometry vertex, matched by vertex ID. |
 
 Related: [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)

@@ -3,18 +3,15 @@ use super::common::*;
 #[path = "../../../../fixtures/multi-mesh-edit.rs"]
 mod glue_fixture;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{
-    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext, point,
-    px,
-};
+use gpui_kit::{InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px};
 
 #[gpui_kit::test]
 fn mesh_scene_demand_flushes_latest_and_uses_release_position(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        let start = harness.view.read(cx).editor.overlay().vertices[1].position;
+    harness.in_window(cx, |window, cx| {
+        let start = harness.editor(cx).overlay().vertices[1].position;
         let from = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
         window.dispatch_event(
             MouseDownEvent {
@@ -27,7 +24,7 @@ fn mesh_scene_demand_flushes_latest_and_uses_release_position(cx: &mut TestAppCo
             .to_platform_input(),
             cx,
         );
-        let before = harness.view.read(cx).editor.evaluation_count();
+        let before = harness.editor(cx).evaluation_count();
         let pointer_move = |dx, dy| {
             MouseMoveEvent {
                 position: from + point(px(dx), px(dy)),
@@ -37,31 +34,25 @@ fn mesh_scene_demand_flushes_latest_and_uses_release_position(cx: &mut TestAppCo
             .to_platform_input()
         };
         window.dispatch_event(pointer_move(-1., 0.), cx);
-        assert_eq!(harness.view.read(cx).editor.evaluation_count(), before);
+        assert_eq!(harness.editor(cx).evaluation_count(), before);
         for index in 1..=3 {
             window.dispatch_event(pointer_move(-12. * index as f32, 6.), cx);
             assert_eq!(
-                harness.view.read(cx).editor.evaluation_count(),
+                harness.editor(cx).evaluation_count(),
                 before + 1,
                 "the first changed candidate requests a scene immediately"
             );
         }
         window.simulate_next_frame(cx);
         assert_eq!(
-            harness.view.read(cx).editor.evaluation_count(),
+            harness.editor(cx).evaluation_count(),
             before + 2,
             "one trailing evaluation for both queued moves"
         );
-        let shown = harness
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .selected_vertex_positions();
+        let shown = harness.document(cx).selected_vertex_positions();
         window.dispatch_event(pointer_move(-24., 6.), cx);
         window.dispatch_event(pointer_move(-12., 6.), cx);
-        assert_eq!(harness.view.read(cx).editor.evaluation_count(), before + 3);
+        assert_eq!(harness.editor(cx).evaluation_count(), before + 3);
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -72,40 +63,15 @@ fn mesh_scene_demand_flushes_latest_and_uses_release_position(cx: &mut TestAppCo
             .to_platform_input(),
             cx,
         );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .selected_vertex_positions(),
-            shown
-        );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(harness.document(cx).selected_vertex_positions(), shown);
+        assert_eq!(harness.document(cx).history_lengths(), (1, 0));
         window.simulate_next_frame(cx);
         assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .selected_vertex_positions(),
+            harness.document(cx).selected_vertex_positions(),
             shown,
             "scheduled callback must not replay input after release"
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -121,7 +87,7 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
             view.editor.set_zoom_at(0.5, None);
         });
         present_canvas(&harness, cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             let surface = harness
                 .view
                 .read(cx)
@@ -130,18 +96,10 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
                 .unwrap()
                 .active_viewport()
                 .clone();
-            let positions = |cx: &gpui_kit::App| {
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .selected_vertex_positions()
-            };
-            let evaluations = |cx: &gpui_kit::App| harness.view.read(cx).editor.evaluation_count();
+            let positions = |cx: &gpui_kit::App| harness.document(cx).selected_vertex_positions();
+            let evaluations = |cx: &gpui_kit::App| harness.editor(cx).evaluation_count();
             let original = positions(cx);
-            let start = harness.view.read(cx).editor.overlay().vertices[1].position;
+            let start = harness.editor(cx).overlay().vertices[1].position;
             let from = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
             window.dispatch_event(
                 MouseDownEvent {
@@ -178,23 +136,11 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
                 "the second candidate must apply before the frame"
             );
             assert_eq!(evaluations(cx), before + 1);
-            let valid_feedback = harness
-                .view
-                .read(cx)
-                .editor
-                .overlay()
-                .feedback
-                .interaction_label;
+            let valid_feedback = harness.editor(cx).overlay().feedback.interaction_label;
             let invalid = point(px(f32::MAX), from.y);
             window.dispatch_event(move_to(invalid), cx);
             assert_eq!(positions(cx), last_legal);
-            let rejected_feedback = harness
-                .view
-                .read(cx)
-                .editor
-                .overlay()
-                .feedback
-                .interaction_label;
+            let rejected_feedback = harness.editor(cx).overlay().feedback.interaction_label;
             assert!(
                 rejected_feedback.is_some() && rejected_feedback != valid_feedback,
                 "the rejected candidate must report its constraint: {rejected_feedback:?}"
@@ -236,8 +182,7 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
                 window.press("secondary-z", cx);
                 assert_eq!(positions(cx), original);
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -247,18 +192,9 @@ fn mesh_scene_demand_preserves_shift_lock_through_modifier_changes(cx: &mut Test
 
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        let vertex = |cx: &gpui_kit::App| {
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .selected_vertex_positions()[1]
-                .1
-        };
-        let start = harness.view.read(cx).editor.overlay().vertices[1].position;
+    harness.in_window(cx, |window, cx| {
+        let vertex = |cx: &gpui_kit::App| harness.document(cx).selected_vertex_positions()[1].1;
+        let start = harness.editor(cx).overlay().vertices[1].position;
         let from = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
         let original = vertex(cx);
         window.dispatch_event(
@@ -311,18 +247,8 @@ fn mesh_scene_demand_preserves_shift_lock_through_modifier_changes(cx: &mut Test
         );
         window.simulate_next_frame(cx);
         assert_eq!(vertex(cx), unlocked);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (1, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (1, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -465,17 +391,14 @@ fn glue_toolbar_switches_connections_and_visible_weight_brushes(cx: &mut TestApp
         crate::test_fixture::save_fixture(&mut session, &assets.path().join("glue.zipzi")).unwrap();
     let document = zipzi_editor_core::Document::open(&saved.path).unwrap();
     let harness = super::super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.editor
-                .execute(EditorCommand::SelectObjects(vec![]))
-                .unwrap();
-            view.redraw(cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, _, cx| {
+        view.editor
+            .execute(EditorCommand::SelectObjects(vec![]))
+            .unwrap();
+        view.redraw(cx);
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_glue", cx);
         window.render_frame(cx);
         assert!(window.find(format!("glue-label-{glue_id}")).visible());
@@ -483,45 +406,32 @@ fn glue_toolbar_switches_connections_and_visible_weight_brushes(cx: &mut TestApp
             window.try_find("brush-selection-controls").is_none(),
             "brush controls wait for a Glue target"
         );
-        assert!(!harness.view.read(cx).editor.glue_editing_weights());
+        assert!(!harness.editor(cx).glue_editing_weights());
         window.click(format!("glue-label-{glue_id}"), cx);
         window.render_frame(cx);
         assert!(window.find("glue-brush-modes").visible());
-        assert!(harness.view.read(cx).editor.glue_editing_weights());
+        assert!(harness.editor(cx).glue_editing_weights());
         window.click("tool_select", cx);
         window.render_frame(cx);
         assert!(window.try_find("brush-selection-controls").is_none());
         window.click(format!("glue-label-{glue_id}"), cx);
         window.render_frame(cx);
         assert!(window.find("glue-brush-modes").visible());
-        assert!(harness.view.read(cx).editor.glue_editing_weights());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.editor
-                .execute(EditorCommand::SelectObjects(
-                    [2, 4]
-                        .map(|id| ObjectRef::new(ObjectKind::Mesh, glue_fixture::id(id)))
-                        .into(),
-                ))
-                .unwrap();
-            view.redraw(cx);
-        });
-    })
-    .unwrap();
+        assert!(harness.editor(cx).glue_editing_weights());
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
+    harness.update_view(cx, |view, _, cx| {
+        view.editor
+            .execute(EditorCommand::SelectObjects(
+                [2, 4]
+                    .map(|id| ObjectRef::new(ObjectKind::Mesh, glue_fixture::id(id)))
+                    .into(),
+            ))
+            .unwrap();
+        view.redraw(cx);
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_manual_mesh", cx);
         window.render_frame(cx);
         assert!(window.find("mesh-edit-actions").visible());
@@ -533,17 +443,8 @@ fn glue_toolbar_switches_connections_and_visible_weight_brushes(cx: &mut TestApp
         window.render_frame(cx);
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
-                .manual_glue_controls(
-                    harness
-                        .view
-                        .read(cx)
-                        .editor
-                        .primary_viewport_binding()
-                        .unwrap()
-                )
+                .editor(cx)
+                .manual_glue_controls(harness.editor(cx).primary_viewport_binding().unwrap())
                 .unwrap()
                 .add_glue_point
         );
@@ -557,39 +458,24 @@ fn glue_toolbar_switches_connections_and_visible_weight_brushes(cx: &mut TestApp
                 .unwrap();
             view.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("glue-edit-points", cx);
         window.render_frame(cx);
         assert!(window.find("mesh-edit-actions").visible());
-        assert!(harness.view.read(cx).editor.manual_active());
-    })
-    .unwrap();
+        assert!(harness.editor(cx).manual_active());
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("mesh-glue-weights", cx);
         window.render_frame(cx);
         assert!(window.find("glue-brush-modes").visible());
         window.click("glue-mode-follow-b", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.glue_brush_mode(),
-            GlueBrushMode::FollowB
-        );
-        assert_eq!(harness.view.read(cx).editor.active_tool(), ToolId::Glue);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.editor(cx).glue_brush_mode(), GlueBrushMode::FollowB);
+        assert_eq!(harness.editor(cx).active_tool(), ToolId::Glue);
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -655,22 +541,27 @@ fn assert_preview_slider_quiet_until_edit_at(
         0.65
     });
     let harness = super::super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, _| window.activate_window())
-        .unwrap();
+    if is_blend && expected_reason.is_empty() {
+        harness.view.update(cx, |v, cx| {
+            v.editor
+                .open_character_axis(v.editor.active_id().unwrap(), &parameter)
+                .unwrap();
+            v.redraw(cx);
+        });
+    }
+    harness.in_window(cx, |window, _| window.activate_window());
     cx.run_until_parked();
     present_canvas(&harness, cx);
     harness
         .view
         .update(cx, |view, cx| view.set_status_message("Ready", cx));
-    let track = cx
-        .update_window(harness.window, |_, window, _| {
-            window
-                .within(format!("parameter-row-{parameter}"))
-                .find("slider-bar-container")
-                .bounds()
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let track = harness.in_window(cx, |window, _| {
+        window
+            .within(format!("parameter-row-{parameter}"))
+            .find("slider-bar-container")
+            .bounds()
+    });
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseDownEvent {
                 button: MouseButton::Left,
@@ -682,10 +573,9 @@ fn assert_preview_slider_quiet_until_edit_at(
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     for fraction in [0.35, 0.65] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.dispatch_event(
                 MouseMoveEvent {
                     position: point(track.left() + track.size.width * fraction, track.center().y),
@@ -695,8 +585,7 @@ fn assert_preview_slider_quiet_until_edit_at(
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         present_canvas(&harness, cx);
         harness.view.update(cx, |view, cx| {
@@ -735,7 +624,7 @@ fn assert_preview_slider_quiet_until_edit_at(
             );
         });
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseMoveEvent {
                 position: point(
@@ -748,9 +637,8 @@ fn assert_preview_slider_quiet_until_edit_at(
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -764,14 +652,18 @@ fn assert_preview_slider_quiet_until_edit_at(
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let p = harness
-            .view
-            .read_with(cx, |view, _| view.editor.overlay().vertices[0].position);
+        let p = harness.view.read_with(cx, |view, _| {
+            let overlay = view.editor.overlay();
+            if is_blend && expected_reason.is_empty() {
+                assert!(overlay.vertices[0].editable);
+                assert_eq!(overlay.feedback.blend_shape_target, final_fraction != 0.);
+            }
+            overlay.vertices[0].position
+        });
         let start = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
         window.dispatch_event(
             MouseDownEvent {
@@ -823,8 +715,7 @@ fn assert_preview_slider_quiet_until_edit_at(
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             });
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -966,12 +857,11 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
         );
         reason
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("canvas-vertex-notice").is_none());
         assert!(window.find("app-status-message").visible());
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
@@ -1019,7 +909,7 @@ fn hover_without_a_presented_frame_keeps_document_observers_idle(cx: &mut TestAp
     let observed = notifications.clone();
     let _observe =
         cx.update(|cx| cx.observe(&harness.view, move |_, _| observed.set(observed.get() + 1)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.hover("canvas-body", cx);
         window.dispatch_event(
             gpui_kit::MouseExitEvent {
@@ -1030,8 +920,7 @@ fn hover_without_a_presented_frame_keeps_document_observers_idle(cx: &mut TestAp
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(notifications.get(), 0);
     harness.view.read_with(cx, |view, _| {
@@ -1089,10 +978,7 @@ fn losing_the_presented_frame_rolls_back_a_live_edit_and_notifies_observers(
     let observed = notifications.clone();
     let _observe =
         cx.update(|cx| cx.observe(&harness.view, move |_, _| observed.set(observed.get() + 1)));
-    cx.update_window(harness.window, |_, window, cx| {
-        window.hover("canvas-body", cx)
-    })
-    .unwrap();
+    harness.in_window(cx, |window, cx| window.hover("canvas-body", cx));
     assert!(notifications.get() > 0);
     harness.view.read_with(cx, |view, _| {
         assert!(!view.editor.gesture_active());
@@ -1108,7 +994,7 @@ fn losing_the_presented_frame_rolls_back_a_live_edit_and_notifies_observers(
 fn surface_click_and_tool_shortcuts_use_document_selection(cx: &mut TestAppContext) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let (selected, point) = harness.view.read_with(cx, |view, _| {
             (
                 view.editor
@@ -1159,7 +1045,7 @@ fn surface_click_and_tool_shortcuts_use_document_selection(cx: &mut TestAppConte
         );
         window.press("g", cx);
         assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
+            harness.editor(cx).active_tool(),
             zipzi_editor_core::ToolId::Glue
         );
         harness.view.update(cx, |view, cx| {
@@ -1183,8 +1069,7 @@ fn surface_click_and_tool_shortcuts_use_document_selection(cx: &mut TestAppConte
             assert!(checked(zipzi_editor_core::CommandId::GlueTool));
             assert!(!checked(zipzi_editor_core::CommandId::SelectTool));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1202,7 +1087,7 @@ fn overlap_menu_selects_a_candidate_and_keeps_history(cx: &mut TestAppContext) {
             .unwrap()
             .id
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let center = harness.view.read_with(cx, |view, _| {
             view.modeling_frame()
                 .unwrap()
@@ -1217,10 +1102,9 @@ fn overlap_menu_selects_a_candidate_and_keeps_history(cx: &mut TestAppContext) {
                 .with_button(gpui_kit::MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some());
         assert_eq!(
@@ -1234,10 +1118,9 @@ fn overlap_menu_selects_a_candidate_and_keeps_history(cx: &mut TestAppContext) {
             original
         );
         window.within("popup-menu").click(1usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
         harness.view.read_with(cx, |view, cx| {
@@ -1256,8 +1139,7 @@ fn overlap_menu_selects_a_candidate_and_keeps_history(cx: &mut TestAppContext) {
             );
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1298,7 +1180,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
         ),
         (1usize, DeformerVisibility::default()),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             let center = harness.view.read_with(cx, |view, _| {
                 view.modeling_frame()
                     .unwrap()
@@ -1313,10 +1195,9 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
                     .with_button(gpui_kit::MouseButton::Right),
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let mut root = window.within("popup-menu");
             let display = (0..12usize)
@@ -1340,10 +1221,9 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
                 );
             }
             menu.click(index, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("popup-menu").is_none());
             harness.view.read_with(cx, |view, cx| {
@@ -1364,8 +1244,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
                         .is_focused(window)
                 );
             });
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1376,7 +1255,7 @@ fn vertex_drag_commits_once_and_shortcut_undo_redo_restores_geometry(cx: &mut Te
     let original = harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().selected_vertex_positions()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let start = harness
             .view
             .read_with(cx, |view, _| view.editor.overlay().vertices[1].position);
@@ -1429,23 +1308,21 @@ fn vertex_drag_commits_once_and_shortcut_undo_redo_restores_geometry(cx: &mut Te
                 vec![original[1].0]
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, _| window.activate_window())
-        .unwrap();
+    harness.in_window(cx, |window, _| window.activate_window());
     cx.run_until_parked();
     let original = harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().selected_vertex_positions()
     });
     for cancel in 0..3 {
         present_canvas(&harness, cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click("tool_select", cx);
             let start = harness
                 .view
@@ -1522,10 +1399,9 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
                     window.focus(&focus, cx);
                 }
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             harness.view.read_with(cx, |view, _| {
                 assert!(
@@ -1557,8 +1433,7 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
                 assert!(!view.editor.gesture_active());
                 assert!(!view.editor.document().unwrap().has_pending_edit());
             });
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1601,7 +1476,7 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
     let harness =
         super::super::setup_with_document(cx, Document::open(&saved.path).unwrap(), assets);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let outline = harness
             .view
             .read(cx)
@@ -1612,10 +1487,9 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
             .transform
             .to_viewport(ModelPoint { x: 128., y: 32. });
         window.click_at("canvas-body", point(px(outline.x), px(outline.y)), cx);
-    })
-    .unwrap();
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find("deformer-actions").is_none());
         assert!(window.try_find("tool_deformer").is_none());
         assert!(window.try_find("deformer-adjust").is_none());
@@ -1656,7 +1530,7 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
                 1
             );
         });
-        assert_eq!(harness.view.read(cx).editor.overlay().vertices.len(), 8);
+        assert_eq!(harness.editor(cx).overlay().vertices.len(), 8);
         assert!(window.try_find("deformer-keep-children").is_none());
         assert!(window.try_find("deformer-warp-bezier").is_none());
         assert!(window.try_find("deformer-warp-fine").is_none());
@@ -1676,10 +1550,9 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
             assert_eq!(view.editor.active_tool(), ToolId::Select);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
         });
-    })
-    .unwrap();
+    });
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let original = harness.view.read_with(cx, |view, _| {
             view.modeling_frame()
                 .as_ref()
@@ -1708,16 +1581,15 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
                 original
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppContext) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        let start = harness.view.read(cx).editor.overlay().vertices[1].position;
+    harness.in_window(cx, |window, cx| {
+        let start = harness.editor(cx).overlay().vertices[1].position;
         let position = window.find("canvas-body").bounds().origin + point(px(start.x), px(start.y));
         let press = gpui_kit::MouseDownEvent {
             button: gpui_kit::MouseButton::Left,
@@ -1727,7 +1599,7 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
             first_mouse: false,
         };
         window.dispatch_event(press.clone().to_platform_input(), cx);
-        assert!(harness.view.read(cx).editor.gesture_active());
+        assert!(harness.editor(cx).gesture_active());
         let canvas = harness
             .view
             .read(cx)
@@ -1741,7 +1613,7 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
                 .end_editing(document, zipzi_editor_core::EditingLifecycle::BlockingUi)
                 .unwrap();
         });
-        assert!(!harness.view.read(cx).editor.gesture_active());
+        assert!(!harness.editor(cx).gesture_active());
         harness.view.update(cx, |view, _| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
             assert!(view.editor.present_frame(frame.clone()));
@@ -1755,7 +1627,7 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
             });
         });
         window.dispatch_event(press.to_platform_input(), cx);
-        assert!(harness.view.read(cx).editor.gesture_active());
+        assert!(harness.editor(cx).gesture_active());
         window.dispatch_event(
             gpui_kit::MouseUpEvent {
                 button: gpui_kit::MouseButton::Left,
@@ -1766,34 +1638,23 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
             .to_platform_input(),
             cx,
         );
-        assert!(!harness.view.read(cx).editor.gesture_active());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert!(!harness.editor(cx).gesture_active());
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
 fn escape_under_canvas_select_exits_points_before_clearing_objects(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, _| window.activate_window())
-        .unwrap();
+    harness.in_window(cx, |window, _| window.activate_window());
     cx.run_until_parked();
     present_canvas(&harness, cx);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_select", cx);
         assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
+            harness.editor(cx).active_tool(),
             zipzi_editor_core::ToolId::Select
         );
 
@@ -1917,7 +1778,7 @@ fn escape_under_canvas_select_exits_points_before_clearing_objects(cx: &mut Test
         // Switch to Hand tool: pressing escape does NOT clear selection.
         window.press("h", cx);
         assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
+            harness.editor(cx).active_tool(),
             zipzi_editor_core::ToolId::Hand
         );
         window.press("escape", cx);
@@ -1937,7 +1798,7 @@ fn escape_under_canvas_select_exits_points_before_clearing_objects(cx: &mut Test
         // Switch back to Select tool.
         window.press("v", cx);
         assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
+            harness.editor(cx).active_tool(),
             zipzi_editor_core::ToolId::Select
         );
 
@@ -1962,8 +1823,7 @@ fn escape_under_canvas_select_exits_points_before_clearing_objects(cx: &mut Test
             );
             assert!(view.editor.overlay().vertices.is_empty());
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1974,8 +1834,7 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
         .set_preview_parameter(&uuid::Uuid::from_u128(904).to_string(), 0.5)
         .unwrap();
     let harness = super::super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, _| window.activate_window())
-        .unwrap();
+    harness.in_window(cx, |window, _| window.activate_window());
     cx.run_until_parked();
     present_canvas(&harness, cx);
     harness.view.update(cx, |view, cx| {
@@ -1990,7 +1849,7 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
                 .any(|p| p.state == zipzi_editor_core::GluePointState::Restricted)
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let p = harness
             .view
@@ -2025,8 +1884,7 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
             window.find("hovered-object-name").label(),
             Some("Rectangle")
         );
-    })
-    .unwrap();
+    });
     harness.view.update(cx, |view, cx| {
         let binding = view.modeling_frame().unwrap().canvas.version.binding;
         view.editor.hover_canvas(binding, None).unwrap();
@@ -2036,9 +1894,8 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
             Some(("Ready", false))
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("hovered-object-name").is_none());
-    })
-    .unwrap();
+    });
 }

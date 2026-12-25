@@ -57,6 +57,7 @@ impl Layout {
                         boundaries.len()
                     ),
                 );
+                issue.suggestion = "Keep one boundary per island. For a PSD layer, rebuild the contour with psd_layer_remesh(..., spine_compatible=True).";
                 issue
                     .details
                     .insert("boundary_count".into(), boundaries.len());
@@ -85,7 +86,7 @@ impl Layout {
         faces: Vec<usize>,
         vertices: Vec<usize>,
     ) -> Result<Self, SpineIssue> {
-        // Clockwise in model space, clockwise in the original image (V up).
+        // Spine hulls run clockwise in the image, giving positive area with V down.
         let area: f64 = boundary
             .iter()
             .zip(boundary.iter().cycle().skip(1))
@@ -105,7 +106,7 @@ impl Layout {
                 suggestion: "Inspect the UV coordinates of the mesh boundary.",
             });
         }
-        if area > 0. {
+        if area < 0. {
             boundary[1..].reverse();
         }
         let hull = boundary.len();
@@ -136,7 +137,7 @@ impl Layout {
         let uvs: Vec<_> = self
             .order
             .iter()
-            .flat_map(|&i| [mesh.uvs[i].x, 1. - mesh.uvs[i].y])
+            .flat_map(|&i| [mesh.uvs[i].x, mesh.uvs[i].y])
             .collect();
         let triangles: Vec<_> = self
             .faces

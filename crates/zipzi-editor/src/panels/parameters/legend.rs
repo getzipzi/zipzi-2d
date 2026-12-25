@@ -1,5 +1,5 @@
 use super::super::toolbar::PanelToolbarPopover;
-use super::track::{animation_cursor_marker, cursor_color, cursor_marker, key_marker_style};
+use super::track::{cursor_color, cursor_marker, key_marker_style, source_key_marker};
 use crate::{
     t,
     ui::{compact, keyframe_mark::KeyframeMark},
@@ -8,11 +8,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::{ActiveTheme, Theme, button::Button};
 use gpui_kit::{prelude::*, *};
-use zipzi_core::ParameterKind::{BlendShape, Normal};
 
 #[derive(gpui_kit::IntoElement)]
 pub(super) struct LegendButton {
-    pub(super) animation: bool,
+    pub(super) motion: bool,
 }
 
 impl RenderOnce for LegendButton {
@@ -51,51 +50,24 @@ impl RenderOnce for LegendButton {
                         .tooltip(label),
                 )
                 .anchor(anchor)
-                .content(move |_, window, cx| content(window, cx, space, self.animation)),
+                .content(move |_, window, cx| content(window, cx, space, self.motion)),
             )
     }
 }
 
-fn content(window: &Window, cx: &App, space: Pixels, animation: bool) -> impl IntoElement + use<> {
+fn content(window: &Window, cx: &App, space: Pixels, motion: bool) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let cursor = |repeat, has_keys| cursor_marker(cursor_color(repeat, has_keys, theme), false);
-    let key = |kind, base, selected, partial| {
-        key_marker_style(div(), kind, base, selected, partial, animation, theme)
-    };
-    let selected_key = || key(Normal, false, true, false);
-    let red_ring = || cursor_marker(cursor_color(false, true, theme), true);
-    let cursor_at_key = if animation {
-        div()
-            .relative()
-            .child(animation_cursor_marker(theme.foreground, true))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(selected_key()),
-            )
-    } else {
-        div()
-            .flex()
-            .items_center()
-            .gap(compact::rem(4.))
-            .child(red_ring().id("parameter-legend-red-ring").test_support())
-            .child(
-                div()
-                    .relative()
-                    .child(selected_key())
-                    .child(div().absolute().top_0().left_0().child(red_ring())),
-            )
-    };
-    let blend_shape_keys = div()
+    let color = cursor_color(false, true, theme);
+    let cursor = div()
         .flex()
         .items_center()
         .gap(compact::rem(4.))
-        .child(key(BlendShape, false, true, false))
-        .child(key(BlendShape, true, true, false));
+        .child(cursor_marker(color, false))
+        .child(
+            cursor_marker(color, true)
+                .id("parameter-legend-cursor-ring")
+                .test_support(),
+        );
 
     div()
         .id("parameter-legend-content")
@@ -114,39 +86,20 @@ fn content(window: &Window, cx: &App, space: Pixels, animation: bool) -> impl In
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(t!("parameter.legend_title")),
                 )
-                .child(heading(t!("parameter.legend_current_value"), theme))
                 .child(entry(
-                    cursor(false, false),
-                    t!(if animation {
-                        "parameter.legend_non_repeating"
-                    } else {
-                        "parameter.legend_no_keys"
-                    }),
-                ))
-                .when(!animation, |legend| {
-                    legend.child(entry(cursor(false, true), t!("parameter.legend_has_keys")))
-                })
-                .child(entry(cursor_at_key, t!("parameter.legend_at_key")))
-                .child(entry(cursor(true, true), t!("parameter.legend_repeat")))
-                .child(heading(
-                    t!(if animation {
-                        "parameter.legend_model_key_points"
-                    } else {
-                        "parameter.legend_key_points"
-                    }),
-                    theme,
-                ))
-                .child(entry(selected_key(), t!("parameter.legend_all_targets")))
-                .child(entry(
-                    key(Normal, false, true, true),
-                    t!("parameter.legend_some_targets"),
+                    key_marker_style(div(), true, theme),
+                    t!("parameter.legend_key"),
                 ))
                 .child(entry(
-                    key(Normal, false, false, false),
+                    key_marker_style(div(), false, theme),
                     t!("parameter.legend_other_targets"),
                 ))
-                .child(entry(blend_shape_keys, t!("parameter.legend_blend_shape")))
-                .when(animation, |legend| {
+                .child(entry(
+                    source_key_marker(div(), theme),
+                    t!("parameter.legend_function_key"),
+                ))
+                .child(entry(cursor, t!("parameter.legend_current_value")))
+                .when(motion, |legend| {
                     legend
                         .child(
                             heading(t!("parameter.legend_motion_keys"), theme)

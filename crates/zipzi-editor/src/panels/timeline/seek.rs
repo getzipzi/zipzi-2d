@@ -36,7 +36,7 @@ pub(super) struct SeekDrag {
     pub(super) pointer_trace: u64,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn seek_token(&self) -> Option<TimelineScrubToken> {
         match self.gesture() {
             Some(Gesture::Seek(drag)) => Some(drag.token),
@@ -84,6 +84,10 @@ impl Timeline {
             cx.notify();
         }
         cx.stop_propagation();
+    }
+
+    pub(super) fn graph_time(&self, editor: &Editor, position: Point<Pixels>) -> Option<f32> {
+        self.seek_mapping(editor)?.time_at(position)
     }
 
     fn seek_mapping(&self, editor: &Editor) -> Option<SeekMapping> {
@@ -151,10 +155,20 @@ impl Timeline {
                 frame_trace::emit(trace, "timeline_seek_target", &[]);
                 frame_trace::emit(trace, "timeline_seek_apply_begin", &[]);
                 let result = owner.editor.update_timeline_scrub(token, time);
-                owner.complete_edit_for_input(result, trace, cx);
+                if result.is_ok() {
+                    // A seek changes the head and the requested pose, never
+                    // the workspace layout. The accepted frame updates the
+                    // inspector and the other time-dependent controls.
+                    owner.clear_edit_error(cx);
+                    owner.sync_runtime_editor_context();
+                    owner.redraw_canvas_for_input(cx, trace);
+                } else {
+                    owner.complete_edit_for_input(result, trace, cx);
+                }
                 frame_trace::emit(trace, "timeline_seek_apply_end", &[]);
             }
         });
+        cx.notify();
     }
 
     pub(super) fn release_seek(

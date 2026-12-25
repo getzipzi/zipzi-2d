@@ -42,8 +42,11 @@ impl CapturedAuthoring {
     pub(super) fn restore_binding_coordinates(&mut self) -> Result<(), ObservationError> {
         for binding in &mut self.bindings {
             axes(&mut binding.axes);
-            for form in &mut binding.keyforms {
-                form.keys = coordinates(&binding.axes, &form.samples)?;
+            let n = zipzi_core::function::GridLayout::new(&binding.axes)
+                .row_count()
+                .map_err(|_| failure("SCENE_FORMAT", "Mesh layout overflow"))?;
+            if binding.columns.lengths().any(|len| len != n) {
+                return Err(failure("SCENE_FORMAT", "Mesh column length mismatch"));
             }
         }
         for binding in &mut self.scene_bindings {

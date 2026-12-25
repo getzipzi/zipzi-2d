@@ -86,9 +86,9 @@ impl Model<'_> {
                 }
             }
             V::Enabled(_) => Ok(()),
-            V::Appearance(appearance) => check(validate_appearance(appearance, id)),
+            V::Appearance(appearance) => validate_appearance(appearance, id).into_result(),
             V::Texture(target) => {
-                check(target.validate())?;
+                target.validate().into_result()?;
                 if target
                     .resolved_id()
                     .is_some_and(|target| !self.content.assets.contains_key(target))
@@ -111,7 +111,7 @@ impl Model<'_> {
                 Ok(())
             }
             V::MeshDrawing { draw_order, .. } => match draw_order {
-                Some(value) => check(validate_draw_order(*value, id)),
+                Some(value) => validate_draw_order(*value, id).into_result(),
                 None => Ok(()),
             },
             V::Warp(data) => {
@@ -128,12 +128,12 @@ impl Model<'_> {
                     }
                 }
                 next.data = TransformData::Warp(data.clone());
-                check(self.validate_transform(&next))
+                self.validate_transform(&next).into_result()
             }
             V::Rotation(data) => {
                 let mut next = self.get_transform(id).unwrap().clone();
                 next.data = TransformData::Rotation(data.clone());
-                check(self.validate_transform(&next))
+                self.validate_transform(&next).into_result()
             }
             V::GlueEndpoints { a, b } => {
                 let mut next = self.get_glue(id).unwrap().clone();
@@ -142,7 +142,7 @@ impl Model<'_> {
                 if clear_pairs {
                     next.pairs.clear();
                 }
-                check(self.validate_glue(&next))
+                self.validate_glue(&next).into_result()
             }
             V::GlueIntensity(value) => {
                 if value.is_finite() {
@@ -162,7 +162,7 @@ impl Model<'_> {
                 next.flags = *flags;
                 next.keyforms = keyforms.clone();
                 next.part_keyform_indices = part_keyform_indices.clone();
-                check(self.validate_offscreen(&next))
+                self.validate_offscreen(&next).into_result()
             }
             V::Context { .. } => Err(Status::error(
                 "EXPLICIT_RELATION_EDIT_REQUIRED",

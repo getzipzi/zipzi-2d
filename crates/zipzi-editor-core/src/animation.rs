@@ -1,4 +1,5 @@
 //! Detached playback descriptions and frame provenance. No authoring edits.
+mod clip_preview;
 mod evaluation;
 mod fields;
 mod playback;
@@ -6,18 +7,21 @@ mod provenance;
 mod range;
 mod resources;
 mod session;
+mod viewport_playback;
 use crate::{
-    AnimationFailure, AnimationPreviewMode, Document, DocumentId, Editor, SceneSnapshot,
-    SceneTexture, TimelineCandidateIdentity, WorkspaceKind,
+    AnimationFailure, AnimationPreviewMode, Document, DocumentId, Editor, LayoutTemplate,
+    SceneSnapshot, SceneTexture, TimelineCandidateIdentity,
 };
 use anyhow::{Result, ensure};
 pub use evaluation::{
-    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, TimelineEffectsSource,
+    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, AnimationPlayback,
+    PlaybackFrame, PresentedFunctionTrace, TimelineEffectsSource,
 };
-pub use provenance::{AnimationIdentity, AnimationRequest};
+pub use provenance::{AnimationIdentity, AnimationRequest, FunctionPreview};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};
 pub use resources::{ExpressionResource, ExpressionTrigger, MotionResource, MotionSelection};
 use std::sync::Arc;
+pub use viewport_playback::ViewportScene;
 use zipzi_animation::ExpressionTransition;
 use zipzi_animation::MotionPreview;
 use zipzi_animation::MotionSnapshot;
@@ -61,7 +65,7 @@ impl AnimationPreviewEffects {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct AnimationSelection {
     pub inspected_field: Option<crate::TimelineChannelId>,
     pub(crate) inspected: Option<crate::ObjectRef>,
@@ -97,6 +101,7 @@ impl PlaybackMode {
 }
 
 pub struct AnimationSession {
+    pub(crate) clip_preview: Option<clip_preview::ClipPreview>,
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) mode: PlaybackMode,
     pub selection: AnimationSelection,

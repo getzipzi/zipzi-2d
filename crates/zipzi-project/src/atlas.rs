@@ -5,22 +5,6 @@ use zipzi_core::{
     state::{AssetContent, AssetRecord, DocumentBuilder, DocumentState},
     Mesh, Status, Vec2,
 };
-pub(crate) fn unpack_atlas_images(
-    state: &DocumentState,
-    resources: &ResourceView,
-    store: &ResourceStore,
-    known_atlases: &HashSet<String>,
-) -> Result<(DocumentState, ResourceView), Status> {
-    let mut pages = known_atlases.clone();
-    pages.extend(
-        mesh_texture_users(state)
-            .into_iter()
-            .filter(|(_, ids)| ids.len() > 1)
-            .map(|(asset, _)| asset),
-    );
-    unpack_selected_images(state, resources, store, |_, _, asset| pages.contains(asset))
-}
-
 pub(crate) fn unpack_selected_images(
     state: &DocumentState,
     resources: &ResourceView,
@@ -47,11 +31,10 @@ pub(crate) fn unpack_selected_images(
         unpacked_pages.insert(source_id);
     }
 
-    for member in state.rig().into_iter().flat_map(|rig| rig.members()) {
-        let Some(sequence) = member.sequence() else {
+    for id in state.mesh_order() {
+        let Some(sequence) = state.mesh_sequence(id) else {
             continue;
         };
-        let id = member.target_id();
         let mesh = state.mesh(id).unwrap();
         let mut edited = None;
         for (index, frame) in sequence.frames.iter().enumerate() {
@@ -78,7 +61,9 @@ pub(crate) fn unpack_selected_images(
             frame.uvs = uvs;
         }
         if let Some(edited) = edited {
-            builder.replace_member_sequence(id, edited)?;
+            let mut cropped = builder.mesh(id).unwrap().clone();
+            cropped.sequence = Some(edited);
+            builder.replace_mesh(cropped)?;
         }
     }
     for id in unpacked_pages.difference(&retained_pages) {
@@ -194,10 +179,7 @@ impl Crop {
         let mut min = [f64::INFINITY; 2];
         let mut max = [f64::NEG_INFINITY; 2];
         for uv in uvs {
-            let p = [
-                uv.x as f64 * width as f64,
-                (1. - uv.y as f64) * height as f64,
-            ];
+            let p = [uv.x as f64 * width as f64, uv.y as f64 * height as f64];
             for axis in 0..2 {
                 min[axis] = min[axis].min(p[axis]);
                 max[axis] = max[axis].max(p[axis]);
@@ -219,9 +201,7 @@ impl Crop {
     fn rebase(&self, uvs: &mut [Vec2], width: u32, height: u32) {
         for uv in uvs {
             uv.x = ((uv.x as f64 * width as f64 - self.left as f64) / self.width as f64) as f32;
-            uv.y = (1.
-                - ((1. - uv.y as f64) * height as f64 - self.top as f64) / self.height as f64)
-                as f32;
+            uv.y = ((uv.y as f64 * height as f64 - self.top as f64) / self.height as f64) as f32;
         }
     }
     fn extract(&self, mesh: &Mesh, uvs: &[Vec2], texture: &TextureData) -> Result<Vec<u8>, Status> {
@@ -237,7 +217,7 @@ impl Crop {
             .zip(uvs.iter().map(|uv| {
                 [
                     uv.x as f64 * texture.width as f64,
-                    (1. - uv.y as f64) * texture.height as f64,
+                    uv.y as f64 * texture.height as f64,
                 ]
             }))
             .collect();
@@ -326,7 +306,7 @@ mod tests {
 
     fn sample(image: &TextureData, uv: Vec2) -> [f64; 4] {
         let x = uv.x as f64 * image.width as f64 - 0.5;
-        let y = (1. - uv.y as f64) * image.height as f64 - 0.5;
+        let y = uv.y as f64 * image.height as f64 - 0.5;
         let (fx, fy) = (x - x.floor(), y - y.floor());
         let pixel = |dx: f64, dy: f64, channel| {
             let x = (x.floor() + dx).clamp(0., (image.width - 1) as f64) as usize;
@@ -435,7 +415,7 @@ mod tests {
         let document = document.freeze().unwrap().state;
         let resources = ResourceView::default().with_images([image.clone()]);
         let (next, view) =
-            unpack_atlas_images(&document, &resources, &store, &HashSet::new()).unwrap();
+            unpack_selected_images(&document, &resources, &store, |_, _, _| false).unwrap();
         assert_eq!(document.content_id(), next.content_id());
         assert_eq!(
             view.read_asset(&asset).unwrap().rgba.as_slice(),
@@ -450,7 +430,7 @@ mod tests {
         builder.create_mesh(copy).unwrap();
         let document = builder.freeze().unwrap().state;
         let (next, view) =
-            unpack_atlas_images(&document, &resources, &store, &HashSet::new()).unwrap();
+            unpack_selected_images(&document, &resources, &store, |_, _, _| true).unwrap();
         assert_eq!(next.asset_order().len(), 2);
         assert_eq!(view.len(), 1);
     }

@@ -83,9 +83,9 @@ fn convert(
         context: Some(ReparentContext {
             parameter_values: builder
                 .content
-                .parameters
+                .character_inputs
                 .ordered()
-                .map(|p| (p.id.clone(), p.default_value))
+                .map(|p| (p.id().to_owned(), p.domain().default_value))
                 .collect(),
             parameter_domain: vec![],
             edit_time_seconds: 0.,
@@ -101,5 +101,5 @@ fn convert(
     if plan.baked {
         return Err(Status::error("PASTE_REQUIRES_BAKE", parent));
     }
-    builder.install_scene_delta(plan.delta())
+    builder.install_scene_delta(plan.delta)
 }

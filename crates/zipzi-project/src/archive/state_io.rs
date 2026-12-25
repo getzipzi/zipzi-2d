@@ -11,6 +11,7 @@ pub struct ProjectMetadata {
 
 #[derive(Debug, Clone)]
 pub struct LoadedProject {
+    pub document_version: u64,
     pub document: DocumentState,
     pub resources: ResourceView,
     pub metadata: ProjectMetadata,
@@ -25,19 +26,43 @@ pub struct ProjectLoadStats {
     pub asset_bytes: u64,
     pub peak_working_bytes: u64,
 }
+impl crate::codec::DecodedState {
+    // Admission tests measure this same path, including the stage graph check.
+    pub(super) fn freeze(self) -> Result<DocumentState> {
+        let document = match self.functions {
+            Some((data, stages)) => DocumentState::from_function_data(self.model, data)?
+                .restore_native_stages(&stages)?,
+            None => DocumentState::from_owned(self.model)?,
+        };
+        Ok(document)
+    }
+}
+
 /// Reusable I/O policy. All model and resource inputs/results are owned values.
 #[derive(Clone)]
 pub struct ProjectIo {
+    upgrade_copy: bool,
     pub(super) archive: ProjectArchiveStore,
     resources: ResourceStore,
 }
 impl ProjectIo {
     pub fn new(workspace_parent: impl Into<PathBuf>, resources: ResourceStore) -> Self {
         Self {
+            upgrade_copy: false,
             archive: ProjectArchiveStore::new(workspace_parent),
             resources,
         }
     }
+    /// Opt in for a single Save As to an unused path. No replacement permit
+    /// is valid for an upgrade copy.
+    pub fn for_upgrade_copy(mut self) -> Self {
+        self.upgrade_copy = true;
+        self
+    }
+    pub fn is_upgrade_copy(&self) -> bool {
+        self.upgrade_copy
+    }
+
     pub fn with_filesystem(mut self, filesystem: Arc<dyn ArchiveFileSystem>) -> Self {
         self.archive = self.archive.with_filesystem(filesystem);
         self
@@ -103,17 +128,13 @@ impl ProjectIo {
             };
         }
         let resources = ResourceView::default().with_images(loaded.images.into_values());
-        let mut diagnostics = loaded.diagnostics;
-        let document = DocumentState::from_owned(decoded.model)?;
-        if let Some(migration) = decoded.migration {
-            if document.contains_id(&migration.retired_rig_id) {
-                return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
-            }
-            diagnostics.extend(migration.diagnostics);
-        }
+        let diagnostics = loaded.diagnostics;
+        let document_version = decoded.version;
+        let document = decoded.freeze()?;
         let resources = resources.for_state(&document)?;
         check(&mut keep_going)?;
         Ok(LoadedProject {
+            document_version,
             document,
             resources,
             metadata: ProjectMetadata {
@@ -141,6 +162,13 @@ impl ProjectIo {
         check(&mut keep_going)?;
         self.archive.prepare_workspace()?;
         let target = self.normalize_path(target)?;
+        if self.upgrade_copy && (expected.is_some() || target.try_exists()?) {
+            return Err(Status::error(
+                "INVALID_DESTINATION",
+                "Choose a new file for an upgrade copy",
+            )
+            .into());
+        }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }

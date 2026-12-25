@@ -1,24 +1,24 @@
 //! Test-only simultaneous panels, using the production surfaces and render workers.
 //! Product workspaces continue to contain their single declared primary viewport.
 use super::*;
-use zipzi_editor_core::{ViewportId, ViewportKind};
+use zipzi_editor_core::ViewportId;
 
 pub(crate) struct ViewportScene {
     pub panels: Vec<AnyView>,
     pub surfaces: Vec<Entity<ViewportSurface>>,
-    pub instances: Vec<(ViewportId, ViewportKind)>,
+    pub instances: Vec<ViewportId>,
 }
 impl EditorView {
     pub(crate) fn install_viewport_scene(
         &mut self,
-        kinds: &[ViewportKind],
+        count: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<ViewportId> {
         self.presentation.focused_viewport = None;
         self.input_router.menu_target.set(None);
         if let Some(previous) = self.presentation.viewport_scene.take() {
-            for (id, _) in previous.instances {
+            for id in previous.instances {
                 self.editor.unregister_viewport(id);
                 self.presentation.viewport_frames.remove(&id);
                 if let Some(requests) = &self.presentation.requests {
@@ -31,24 +31,23 @@ impl EditorView {
             surfaces: Vec::new(),
             instances: Vec::new(),
         };
-        for &kind in kinds {
+        for _ in 0..count {
             let id = ViewportId::new();
-            let (panel, surface) = match kind {
-                ViewportKind::Modeling => {
-                    let panel = ModelingViewport::new(cx.weak_entity(), id, window, cx);
-                    (AnyView::from(panel.clone()), panel.read(cx).surface.clone())
-                }
-                ViewportKind::Animation => {
-                    let panel = AnimationViewport::new(cx.weak_entity(), id, window, cx);
-                    (AnyView::from(panel.clone()), panel.read(cx).surface.clone())
-                }
-            };
-            self.editor.register_viewport(id, kind).unwrap();
+            let panel = ViewportPanel::new(
+                cx.weak_entity(),
+                id,
+                zipzi_editor_core::PanelKind::primary_viewport(self.editor.workspace()),
+                window,
+                cx,
+            );
+            let surface = panel.read(cx).surface.clone();
+            let panel = AnyView::from(panel);
+            self.editor.register_viewport(id);
             scene.panels.push(panel);
             scene.surfaces.push(surface);
-            scene.instances.push((id, kind));
+            scene.instances.push(id);
         }
-        let ids = scene.instances.iter().map(|(id, _)| *id).collect();
+        let ids = scene.instances.clone();
         self.presentation.viewport_scene = Some(scene);
         self.sync_viewport_visibility(window, cx);
         self.redraw(cx);

@@ -54,6 +54,7 @@ fn blend_colors_and_fractional_orders_match_core_and_roundtrip() {
     right.draw_order = Some(0.5);
     doc = prepare(&doc, |builder| {
         builder.create_blend_binding(BlendShapeBinding {
+            constraint_mix: Default::default(),
             id: id(402),
             target_id: mesh_id.clone(),
             target_kind: BlendShapeTargetKind::Mesh,

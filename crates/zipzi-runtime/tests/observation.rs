@@ -223,6 +223,7 @@ fn render_sequence_retains_frozen_draws_and_protects_managed_destination() {
             client,
             source,
             SampleInput::Clip {
+                selection: None,
                 clip: id(4),
                 unit: zipzi_contract::kernel_tasks::MotionTimeUnit::Frames,
                 times: vec![0., 1.],

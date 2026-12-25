@@ -1,10 +1,29 @@
 # Bones, slots and skins
 
-A bone supplies a coordinate system. A slot on that bone lists candidate meshes
+A bone supplies a coordinate system. A child can inherit from a bone in another
+Part. `CommandReparentBone` preserves Part ownership and the bind and setup
+world transforms. A slot on that bone lists candidate meshes
 and controls. To select a member, Zipzi looks up the slot's current placeholder
 in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see
 [pixel picking and chain preview](guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
+
+## Resolve an eye slot
+
+Use the [switch inventory](animation.md#find-a-blink) on either host. A
+placeholder belongs to one slot. Its name can differ from the mesh name.
+`slot.options().mappings[skin.id]` gives the entries for that skin, including
+an empty tuple for a skin without entries here. Match each entry's
+`placeholder_id` and inspect its `target_id` in the slot members.
+Sample again after changing setup skins in a Draft. The same placeholder
+may now resolve to another mesh.
+
+In `frame.slots[slot.id]`, a missing placeholder means hidden. A selected
+placeholder with no member is unresolved. A member without a mesh can be a
+control. Check each eye separately and write the original slot's placeholder
+or explicit `None`. A placeholder from another slot raises ValueError.
+
+## Build a sleeve slot
 
 This example gives an arm two sleeves. Start with a session, the ID of an
 existing Part (`part_id`), and the IDs of two meshes in that Part
@@ -31,7 +50,9 @@ with session.draft("Rig the sleeves") as draft:
             id=forearm, parent_id=upper_arm, name="Forearm", length=10,
             inherit=rig.Inherit.NORMAL, setup=replace(rest, x=10))),
         v.CommandRig(edit=rig.RigEditCreateSlot(
-            id=slot, bone=upper_arm, name="Sleeve", placeholder=sleeve)),
+            id=slot, bone=upper_arm, name="Sleeve",
+            placeholders=(rig.Placeholder(id=sleeve, name="Sleeve"),),
+            setup_placeholder_id=sleeve)),
     )
     for skin, name, mesh in ((short_skin, "Short", short_mesh), (long_skin, "Long", long_mesh)):
         draft.apply(
@@ -120,6 +141,10 @@ fractional frame before publishing. [Edit and verify a bone curve](animation.md#
 
 ## Read and edit Slot animation
 
+Attachment keys choose placeholders. A mesh can also change images while
+the placeholder stays fixed. Check [mesh sequences](frame-animation.md)
+and the selected skin before assuming a blink is missing.
+
 Discover clips with `QueryMotionSummaries` and tracks with `QueryMotionTracks`.
 These return metadata even for motions whose complete `MotionClip` exceeds a
 control response. A summary includes edit duration, fps, the loop period in
@@ -171,3 +196,36 @@ Slot. To restore the preceding key or setup selection, use
 `MotionCurveEditDeleteKeys` with its track and key IDs. To change the switch
 time while preserving identity, use `MotionCurveEditMoveKeys` with the same
 IDs, the new clip-local time and a point value of zero.
+
+## Create hidden alternatives and place them between layers
+
+Register all choices when creating the slot. Omitting `setup_placeholder_id`
+leaves the slot empty in setup. To start visible, supply one of the choice IDs.
+Skin mappings can reference any of the choices in the same Draft batch.
+
+```python
+from zipzi import values as v
+
+draft.apply(
+    v.CommandRig(edit=v.RigEditCreateSlot(
+        id=slot, bone=upper_arm, name="Folded arms",
+        placeholders=(v.Placeholder(id=left, name="Left on top"),
+                      v.Placeholder(id=right, name="Right on top")),
+        setup_placeholder_id=None)),
+    v.CommandRig(edit=v.RigEditMoveDrawing(id=slot, anchor=torso_mesh, after=True)),
+)
+```
+
+New PSD imports assign raster priorities 0, 10, 20 and so on. Existing projects
+keep their saved values. `RigEditMoveDrawing` accepts slots and independent
+meshes in the same drawing group. Use the slot ID for an attached mesh.
+`after=True` places the item above the anchor, `False` below it. The operation
+uses the next integer priority, shifting occupied priorities only until a gap.
+It edits setup values. Animated draw orders can override them. A nested Part
+blocking the move must be repositioned separately.
+
+## Constraint channels
+
+Use `setup={v.ConstraintChannel.BEND_POSITIVE: 1.0}` or
+`setup={"bend_positive": 1.0}` on `RigConstraint`. Python exposes snake_case
+names and converts them to the serialized channel names on the wire.

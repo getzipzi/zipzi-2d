@@ -112,9 +112,9 @@ fn renders_pixels_through_native_metal() {
                 Vec2::new(0.0, -(SIDE as f32)),
             ],
             uvs: Arc::from([
-                Vec2::new(0.0, 0.0),
-                Vec2::new(1.0, 0.0),
                 Vec2::new(0.0, 1.0),
+                Vec2::new(1.0, 1.0),
+                Vec2::new(0.0, 0.0),
             ]),
             indices: Arc::from([0, 1, 2]),
             ..Default::default()

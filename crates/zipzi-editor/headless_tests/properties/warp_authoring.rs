@@ -38,7 +38,7 @@ fn new_warp_density_matches_properties_and_combined_canvas_controls(cx: &mut Tes
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
             assert!(view.editor.present_frame(frame.clone()));
@@ -56,7 +56,7 @@ fn new_warp_density_matches_properties_and_combined_canvas_controls(cx: &mut Tes
         use zipzi_editor_core::OverlayVertexKind as K;
         assert!(window.try_find("deformer-warp-bezier").is_none());
         assert!(window.try_find("deformer-warp-fine").is_none());
-        let overlay = h.view.read(cx).editor.overlay();
+        let overlay = h.editor(cx).overlay();
         assert_eq!(
             overlay
                 .vertices
@@ -75,8 +75,7 @@ fn new_warp_density_matches_properties_and_combined_canvas_controls(cx: &mut Tes
         );
         assert!(!overlay.bezier_tangents.is_empty());
         assert!(!overlay.bezier_lines.is_empty());
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
@@ -88,7 +87,7 @@ fn warp_density_is_inline_and_removed_actions_are_absent(cx: &mut TestAppContext
     let (document, assets, _) = warp_grid_document();
     let h = setup_with_document(cx, document, assets);
     show(&h, "property-input-bezier_rows", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let panel = window.find("object-properties").bounds();
         for id in ["columns", "rows", "bezier_columns", "bezier_rows"] {
@@ -109,8 +108,7 @@ fn warp_density_is_inline_and_removed_actions_are_absent(cx: &mut TestAppContext
         ] {
             assert!(window.try_find(id).is_none());
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -132,11 +130,10 @@ fn inline_density_commits_and_undoes_while_bezier_density_keeps_grid_points(
                 .clone()
         });
         fill(&h, &format!("property-input-{field}"), value, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.press("enter", cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let doc = view.editor.document().unwrap();
@@ -176,11 +173,10 @@ fn inline_density_escape_and_invalid_values_leave_the_document_unchanged(cx: &mu
     let h = setup_with_document(cx, document, assets);
     for value in ["6", "0", "65"] {
         fill(&h, "property-input-columns", value, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.press("escape", cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             assert_eq!(
@@ -209,11 +205,10 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
     document.navigate(object.clone()).unwrap();
     let h = setup_with_document(cx, document, assets);
     show(&h, "property-warp-reset", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-warp-reset", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let before = h.view.update(cx, |view, cx| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         view.editor
@@ -267,11 +262,10 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
     });
     assert_ne!(detail, before);
     show(&h, "property-warp-reform", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-warp-reform", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
@@ -289,11 +283,10 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
         view.redraw(cx);
     });
     show(&h, "property-toggle-auto_reform", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-toggle-auto_reform", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
@@ -306,14 +299,13 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
         );
     });
     show(&h, "property-select-bezier_edit_mode", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-select-bezier_edit_mode", cx);
         window.render_frame(cx);
         window.press("down", cx);
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor

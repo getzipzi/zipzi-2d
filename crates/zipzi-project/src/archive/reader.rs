@@ -139,11 +139,10 @@ pub(super) fn open_content(
         return Err(invalid("Document hash mismatch"));
     }
     if let Some(memory) = memory {
-        memory.ensure_at_least(
-            index_workspace
-                .checked_add(document_decode_workspace(&bytes, &mut keep_going)?)
-                .ok_or(ArchiveError::Limit("document workspace overflow"))?,
-        )?;
+        let workspace = index_workspace
+            .checked_add(document_decode_workspace(&bytes, &mut keep_going)?)
+            .ok_or(ArchiveError::Limit("document workspace overflow"))?;
+        memory.ensure_at_least(workspace)?;
     }
     let document = crate::codec::decode_state(
         std::str::from_utf8(&bytes).map_err(|_| invalid("Invalid UTF-8 document"))?,

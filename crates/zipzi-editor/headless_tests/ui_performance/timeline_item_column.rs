@@ -1,7 +1,6 @@
 use super::super::{
     document_fixture, setup_with_document,
     slide_number_input::{press, release, slide},
-    workspaces::reset_from_window_menu,
 };
 use crate::{EditorView, docking::LayoutConfig, settings::Settings};
 use gpui_kit::{
@@ -9,7 +8,7 @@ use gpui_kit::{
     test::TestWindowExt,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc};
-use zipzi_editor_core::{CommandId, Editor, WorkspaceKind};
+use zipzi_editor_core::{CommandId, Editor, LayoutTemplate};
 
 fn item_width(window: &Window) -> gpui_kit::Pixels {
     window.find("timeline-rows").bounds().size.width
@@ -19,24 +18,22 @@ fn item_width(window: &Window) -> gpui_kit::Pixels {
 fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.simulate_next_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 
     let store = cx.update(|cx| cx.global::<Settings>().store.clone());
     let saved_width = || {
         store
-            .read::<LayoutConfig>("layout-animation.json")
+            .read::<LayoutConfig>("layout-function-animation.json")
             .unwrap()
             .unwrap()
             .timeline_item_width
@@ -54,44 +51,42 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
     let observed = notifications.clone();
     let _observe =
         cx.update(|cx| cx.observe(&harness.view, move |_, _| observed.set(observed.get() + 1)));
-    let (committed, scale) = cx
-        .update_window(harness.window, |_, window, cx| {
-            let before = item_width(window);
-            let origin = window.find("timeline-item-divider").bounds().center();
-            let motion_time = harness.view.read(cx).editor.animation().unwrap().edit_time;
+    let (committed, scale) = harness.in_window(cx, |window, cx| {
+        let before = item_width(window);
+        let origin = window.find("timeline-item-divider").bounds().center();
+        let motion_time = harness.editor(cx).animation().unwrap().edit_time;
 
-            press(window, origin, cx);
+        press(window, origin, cx);
+        window.draw(cx).clear(cx);
+        assert_eq!(item_width(window), before);
+        for delta in [32., 72.] {
+            slide(window, origin + point(px(delta), px(0.)), false, cx);
             window.draw(cx).clear(cx);
-            assert_eq!(item_width(window), before);
-            for delta in [32., 72.] {
-                slide(window, origin + point(px(delta), px(0.)), false, cx);
-                window.draw(cx).clear(cx);
-                assert!((item_width(window) - before - px(delta)).abs() < px(1.5));
-                let graph = window.find("timeline-graph").bounds();
-                let ruler = window.find("timeline-ruler").bounds();
-                assert_eq!(graph.left(), ruler.left());
-                assert_eq!(graph.left(), window.find("timeline-rows").bounds().right());
-                let editor = &harness.view.read(cx).editor;
-                assert!(Arc::ptr_eq(
-                    &projection,
-                    &editor.timeline_projection().unwrap()
-                ));
-                assert!(Arc::ptr_eq(&rows, &editor.timeline_visible_rows().unwrap()));
-                assert_eq!(editor.timeline_view().unwrap().time_range, time_range);
-                assert_eq!(editor.animation().unwrap().edit_time, motion_time);
-                assert_eq!(saved_width(), None);
-            }
-            release(window, origin + point(px(52.), px(0.)), cx);
-            window.draw(cx).clear(cx);
-            let committed = item_width(window);
-            assert!((committed - before - px(52.)).abs() < px(1.5));
-            (committed, crate::ui::compact::scale(cx))
-        })
-        .unwrap();
+            assert!((item_width(window) - before - px(delta)).abs() < px(1.5));
+            let graph = window.find("timeline-graph").bounds();
+            let ruler = window.find("timeline-ruler").bounds();
+            assert_eq!(graph.left(), ruler.left());
+            assert_eq!(graph.left(), window.find("timeline-rows").bounds().right());
+            let editor = &harness.view.read(cx).editor;
+            assert!(Arc::ptr_eq(
+                &projection,
+                &editor.timeline_projection().unwrap()
+            ));
+            assert!(Arc::ptr_eq(&rows, &editor.timeline_visible_rows().unwrap()));
+            assert_eq!(editor.timeline_view().unwrap().time_range, time_range);
+            assert_eq!(editor.animation().unwrap().edit_time, motion_time);
+            assert_eq!(saved_width(), None);
+        }
+        release(window, origin + point(px(52.), px(0.)), cx);
+        window.draw(cx).clear(cx);
+        let committed = item_width(window);
+        assert!((committed - before - px(52.)).abs() < px(1.5));
+        (committed, crate::ui::compact::scale(cx))
+    });
     let saved = saved_width().unwrap();
     assert!((px(saved * scale) - committed).abs() < px(1.));
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let origin = window.find("timeline-item-divider").bounds().center();
         press(window, origin, cx);
         slide(window, origin + point(px(1000.), px(0.)), false, cx);
@@ -99,8 +94,7 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
         let graph = window.find("timeline-graph").bounds();
         assert!(item_width(window) > committed);
         assert!(
-            graph.size.width
-                >= window.find("animation-timeline").bounds().size.width * 0.35 - px(1.)
+            graph.size.width >= window.find("function-editor").bounds().size.width * 0.35 - px(1.)
         );
         window.press("escape", cx);
         window.draw(cx).clear(cx);
@@ -108,18 +102,8 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
         release(window, origin + point(px(1000.), px(0.)), cx);
         window.draw(cx).clear(cx);
         assert_eq!(item_width(window), committed);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            history
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), history);
+    });
     assert_eq!(saved_width(), Some(saved));
     assert_eq!(
         notifications.get(),
@@ -134,34 +118,32 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    let (default, resized) = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.click(("animation-motion", 0usize), cx);
-            window.render_frame(cx);
-            window.simulate_next_frame(cx);
-            let default = item_width(window);
-            let origin = window.find("timeline-item-divider").bounds().center();
-            let target = origin + point(px(64.), px(0.));
-            press(window, origin, cx);
-            slide(window, target, false, cx);
-            release(window, target, cx);
-            window.render_frame(cx);
-            let resized = item_width(window);
-            assert!(resized > default);
+    let (default, resized) = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        window.simulate_next_frame(cx);
+        let default = item_width(window);
+        let origin = window.find("timeline-item-divider").bounds().center();
+        let target = origin + point(px(64.), px(0.));
+        press(window, origin, cx);
+        slide(window, target, false, cx);
+        release(window, target, cx);
+        window.render_frame(cx);
+        let resized = item_width(window);
+        assert!(resized > default);
 
-            window.click("workspace-modeling", cx);
-            window.render_frame(cx);
-            window.click("workspace-animation", cx);
-            window.render_frame(cx);
-            window.simulate_next_frame(cx);
-            assert_eq!(item_width(window), resized);
-            window.remove_window();
-            (default, resized)
-        })
-        .unwrap();
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
+        window.render_frame(cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.simulate_next_frame(cx);
+        assert_eq!(item_width(window), resized);
+        window.remove_window();
+        (default, resized)
+    });
 
     let store = cx.update(|cx| cx.global::<Settings>().store.clone());
     let (window, view) = cx.update(|cx| {
@@ -186,7 +168,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
     cx.update_window(window, |_, window, cx| {
         window.activate_window();
         let mut editor = Editor::from_document(document);
-        editor.set_workspace(WorkspaceKind::Animation).unwrap();
+        editor.set_workspace(LayoutTemplate::Animation).unwrap();
         view.update(cx, |view, cx| {
             view.replace_editor(editor, cx);
             view.dismiss_welcome(window, cx);
@@ -205,29 +187,29 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
     ] {
         if reset_from_modeling {
             cx.update_window(window, |_, window, cx| {
-                window.click("workspace-modeling", cx);
+                crate::workspace::choose_layout(window, "layout-modeling", cx);
                 window.render_frame(cx);
             })
             .unwrap();
         }
         cx.update_window(window, |_, window, cx| {
-            reset_from_window_menu(command, window, cx);
+            view.update(cx, |view, cx| view.run_command(command, window, cx));
         })
         .unwrap();
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             if reset_from_modeling {
-                window.click("workspace-animation", cx);
+                crate::workspace::choose_layout(window, "layout-default", cx);
                 window.render_frame(cx);
             }
             window.simulate_next_frame(cx);
             assert_eq!(item_width(window), default);
             let config = store
-                .read::<LayoutConfig>("layout-animation.json")
+                .read::<LayoutConfig>("layout-function-animation.json")
                 .unwrap()
                 .unwrap();
             assert_eq!(config.timeline_item_width, None);
-            crate::docking::validate_layout(&config.layout, WorkspaceKind::Animation).unwrap();
+            crate::docking::validate_layout(&config.layout, LayoutTemplate::Animation).unwrap();
 
             let origin = window.find("timeline-item-divider").bounds().center();
             press(window, origin, cx);

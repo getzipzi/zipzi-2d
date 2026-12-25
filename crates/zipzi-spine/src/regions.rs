@@ -8,7 +8,7 @@ use zipzi_core::state::DocumentBuilder;
 use zipzi_core::{Appearance, BlendMode, Mesh, PartId, Status, Vec2};
 
 /// An image region in a document texture. Corners are bottom left, bottom right,
-/// top right and top left. UVs are in native texture coordinates (V up).
+/// top right and top left. UVs are in native texture coordinates (V down).
 #[derive(Debug, Clone)]
 pub struct ResolvedRegion {
     pub asset_id: String,
@@ -25,10 +25,10 @@ impl ResolvedRegion {
     }
 
     const WHOLE_UVS: [Vec2; 4] = [
-        Vec2 { x: 0., y: 0. },
-        Vec2 { x: 1., y: 0. },
-        Vec2 { x: 1., y: 1. },
         Vec2 { x: 0., y: 1. },
+        Vec2 { x: 1., y: 1. },
+        Vec2 { x: 1., y: 0. },
+        Vec2 { x: 0., y: 0. },
     ];
 
     pub fn whole_image(asset_id: String) -> Self {
@@ -327,8 +327,14 @@ pub fn import_mesh_setup(
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
-    let (mut staged, rig) =
-        build_normalized_setup(builder, &part_id, &json, regions, &mut |_, _, _| {})?;
+    let (mut staged, rig) = build_normalized_setup(
+        builder,
+        &part_id,
+        &json,
+        regions,
+        &Default::default(),
+        &mut |_, _, _| {},
+    )?;
     staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
@@ -340,6 +346,7 @@ pub(super) fn build_normalized_setup(
     part_id: &PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
+    animations: &std::collections::BTreeMap<String, String>,
     visit: &mut impl FnMut(&str, Option<usize>, &ResolvedRegion),
 ) -> Result<(DocumentBuilder, Skeleton), Status> {
     if builder
@@ -450,7 +457,7 @@ pub(super) fn build_normalized_setup(
     rig.constraints = setup
         .constraints
         .into_iter()
-        .map(|c| c.decode(&rig, reference_scale))
+        .map(|c| c.decode(&rig, reference_scale, animations))
         .collect::<Result<_, _>>()?;
     let mut staged = builder.clone();
     let mut imported_meshes = Vec::new();
@@ -653,6 +660,12 @@ pub(super) fn build_normalized_setup(
                 visit(&geometry_id, None, region);
                 let mesh_id = geometry_id;
                 let mesh = Mesh {
+                    sequence: (!sequence.is_empty()).then(|| {
+                        zipzi_core::skeleton::AttachmentSequence {
+                            setup: setup_frame,
+                            frames: sequence.into_iter().map(|s| s.1).collect(),
+                        }
+                    }),
                     runtime_id: mesh_id.clone(),
                     id: mesh_id.clone(),
                     name: name.to_owned(),
@@ -692,12 +705,6 @@ pub(super) fn build_normalized_setup(
                     name: name.to_owned(),
                     region: kind == "region",
                     timeline_source,
-                    sequence: (!sequence.is_empty()).then(|| {
-                        zipzi_core::skeleton::AttachmentSequence {
-                            setup: setup_frame,
-                            frames: sequence.into_iter().map(|s| s.1).collect(),
-                        }
-                    }),
                 });
             }
         }

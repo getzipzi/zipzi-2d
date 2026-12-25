@@ -1,18 +1,19 @@
+use zipzi_core::function::PropertyKey as StateProperty;
 use super::slide_number_input::{press, release, slide};
-use super::{Harness, document_fixture, setup_with_document};
+use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, Focusable, InputEvent as _, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
+    Focusable, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use std::time::Duration;
 use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand};
 
 fn animation(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+    let harness = setup_function_document(cx, document, assets);
+    harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -25,8 +26,7 @@ fn animation(cx: &mut TestAppContext) -> Harness {
         });
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness
 }
 
@@ -34,18 +34,17 @@ fn animation(cx: &mut TestAppContext) -> Harness {
 fn timeline_time_hint_tracks_the_playhead_while_hovered(cx: &mut TestAppContext) {
     let harness = animation(cx);
     for seconds in [false, true] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             if seconds {
                 crate::headless_tests::timeline::tool(window, "timeline-seconds", cx);
             }
             window.hover("timeline-time", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         for time in [0.5, 1.5] {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 harness.view.update(cx, |view, cx| {
                     view.editor
                         .seek_animation(view.editor.active_id().unwrap(), time)
@@ -73,8 +72,7 @@ fn timeline_time_hint_tracks_the_playhead_while_hovered(cx: &mut TestAppContext)
                         label.starts_with(&format!("{frame} ")) && label.ends_with(unit.as_ref())
                     );
                 }
-            })
-            .unwrap();
+            });
         }
     }
 }
@@ -82,7 +80,7 @@ fn timeline_time_hint_tracks_the_playhead_while_hovered(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn seek_applies_press_move_and_release_against_the_current_ruler(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let view = harness.view.read(cx);
         let timeline = view.dock.as_ref().unwrap().timeline.clone();
         let history = view.editor.document().unwrap().history_lengths();
@@ -104,10 +102,10 @@ fn seek_applies_press_move_and_release_against_the_current_ruler(cx: &mut TestAp
                 bounds.center().y,
             )
         };
-        let time = |cx: &gpui_kit::App| harness.view.read(cx).editor.animation().unwrap().edit_time;
+        let time = |cx: &gpui_kit::App| harness.editor(cx).animation().unwrap().edit_time;
         press(window, at(0.25), cx);
         assert_eq!(time(cx), 0.5);
-        assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
+        assert!(!harness.editor(cx).animation().unwrap().playing);
         slide(window, at(0.375), false, cx);
         assert_eq!(time(cx), 0.75);
         slide(window, at(0.625), false, cx);
@@ -131,19 +129,9 @@ fn seek_applies_press_move_and_release_against_the_current_ruler(cx: &mut TestAp
         release(window, at(0.313), cx);
         assert_eq!(time(cx), mapped(0.313));
         assert!(!timeline.read(cx).pointer_active());
-        assert!(!harness.view.read(cx).editor.editing_input_active());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            history
-        );
-    })
-    .unwrap();
+        assert!(!harness.editor(cx).editing_input_active());
+        assert_eq!(harness.document(cx).history_lengths(), history);
+    });
 }
 
 #[gpui_kit::test]
@@ -185,7 +173,7 @@ fn fast_seek_to_retained_tail_holds_the_composed_endpoint(cx: &mut TestAppContex
         (AnimationPreviewMode::Result, duration),
         (AnimationPreviewMode::Editing, tail),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 let document = view.editor.active_id().unwrap();
                 view.editor
@@ -199,10 +187,7 @@ fn fast_seek_to_retained_tail_holds_the_composed_endpoint(cx: &mut TestAppContex
             let right = point(ruler.right() - px(2.), ruler.center().y);
             press(window, left, cx);
             slide(window, right, false, cx);
-            assert_eq!(
-                harness.view.read(cx).editor.animation().unwrap().edit_time,
-                tail
-            );
+            assert_eq!(harness.editor(cx).animation().unwrap().edit_time, tail);
             slide(window, left, false, cx);
             release(window, right, cx);
             harness.view.update(cx, |view, cx| {
@@ -215,34 +200,31 @@ fn fast_seek_to_retained_tail_holds_the_composed_endpoint(cx: &mut TestAppContex
                 let shown = &view.displayed_animation().unwrap().motion_positions[0];
                 assert!((shown.local_time - sample).abs() < 0.00001);
             });
-        })
-        .unwrap();
+        });
     }
 }
 
 #[gpui_kit::test]
 fn seek_edge_scroll_updates_the_playhead_without_mouse_events(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    let (ruler, edge) = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, _| {
-                let document = view.editor.active_id().unwrap();
-                view.editor
-                    .update_timeline_view(document, |state| {
-                        state.time_range = (0.25, 1.25);
-                        state.snap = false;
-                    })
-                    .unwrap();
-            });
-            window.render_frame(cx);
-            let ruler = window.find("timeline-ruler").bounds();
-            let edge = point(ruler.right() - px(4.), ruler.center().y);
-            press(window, ruler.center(), cx);
-            slide(window, ruler.center() + point(px(20.), px(0.)), false, cx);
-            slide(window, edge, false, cx);
-            (ruler, edge)
-        })
-        .unwrap();
+    let (ruler, edge) = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, _| {
+            let document = view.editor.active_id().unwrap();
+            view.editor
+                .update_timeline_view(document, |state| {
+                    state.time_range = (0.25, 1.25);
+                    state.snap = false;
+                })
+                .unwrap();
+        });
+        window.render_frame(cx);
+        let ruler = window.find("timeline-ruler").bounds();
+        let edge = point(ruler.right() - px(4.), ruler.center().y);
+        press(window, ruler.center(), cx);
+        slide(window, ruler.center() + point(px(20.), px(0.)), false, cx);
+        slide(window, edge, false, cx);
+        (ruler, edge)
+    });
     let at_edge = |range: (f64, f64)| {
         range.0
             + f64::from((edge.x - ruler.left()).as_f32()) / f64::from(ruler.size.width.as_f32())
@@ -252,42 +234,35 @@ fn seek_edge_scroll_updates_the_playhead_without_mouse_events(cx: &mut TestAppCo
     cx.background_executor
         .advance_clock(Duration::from_millis(16));
     cx.run_until_parked();
-    let first_range = cx
-        .update_window(harness.window, |_, _, cx| {
-            let view = harness.view.read(cx);
-            let range = view.editor.timeline_view().unwrap().time_range;
-            assert!(range.0 > 0.25);
-            assert_eq!(
-                harness.view.read(cx).editor.animation().unwrap().edit_time,
-                at_edge(range) as f32
-            );
-            range
-        })
-        .unwrap();
+    let first_range = harness.in_window(cx, |_, cx| {
+        let view = harness.view.read(cx);
+        let range = view.editor.timeline_view().unwrap().time_range;
+        assert!(range.0 > 0.25);
+        assert_eq!(
+            harness.editor(cx).animation().unwrap().edit_time,
+            at_edge(range) as f32
+        );
+        range
+    });
     cx.background_executor
         .advance_clock(Duration::from_millis(16));
     cx.run_until_parked();
-    let final_range = cx
-        .update_window(harness.window, |_, window, cx| {
-            let view = harness.view.read(cx);
-            let range = view.editor.timeline_view().unwrap().time_range;
-            assert!(
-                range.0 > first_range.0,
-                "stationary pointer keeps scrolling"
-            );
-            assert_eq!(
-                view.editor.animation().unwrap().edit_time,
-                at_edge(range) as f32
-            );
-            release(window, ruler.center(), cx);
-            let expected = ((range.0 + range.1) * 0.5) as f32;
-            assert!(
-                (harness.view.read(cx).editor.animation().unwrap().edit_time - expected).abs()
-                    < 1e-6
-            );
-            range
-        })
-        .unwrap();
+    let final_range = harness.in_window(cx, |window, cx| {
+        let view = harness.view.read(cx);
+        let range = view.editor.timeline_view().unwrap().time_range;
+        assert!(
+            range.0 > first_range.0,
+            "stationary pointer keeps scrolling"
+        );
+        assert_eq!(
+            view.editor.animation().unwrap().edit_time,
+            at_edge(range) as f32
+        );
+        release(window, ruler.center(), cx);
+        let expected = ((range.0 + range.1) * 0.5) as f32;
+        assert!((harness.editor(cx).animation().unwrap().edit_time - expected).abs() < 1e-6);
+        range
+    });
     cx.background_executor
         .advance_clock(Duration::from_millis(64));
     cx.run_until_parked();
@@ -300,7 +275,7 @@ fn seek_edge_scroll_updates_the_playhead_without_mouse_events(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn shift_wheel_and_hand_and_middle_drag_pan_without_asset_edits(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             view.editor
@@ -311,13 +286,7 @@ fn shift_wheel_and_hand_and_middle_drag_pan_without_asset_edits(cx: &mut TestApp
         window.render_frame(cx);
         let position = window.find("timeline-graph").bounds().center();
         for delta in [point(px(24.), px(0.)), point(px(0.), px(24.))] {
-            let before = harness
-                .view
-                .read(cx)
-                .editor
-                .timeline_view()
-                .unwrap()
-                .time_range;
+            let before = harness.editor(cx).timeline_view().unwrap().time_range;
             window.dispatch_event(
                 ScrollEvent {
                     position,
@@ -331,52 +300,22 @@ fn shift_wheel_and_hand_and_middle_drag_pan_without_asset_edits(cx: &mut TestApp
                 .to_platform_input(),
                 cx,
             );
-            let after = harness
-                .view
-                .read(cx)
-                .editor
-                .timeline_view()
-                .unwrap()
-                .time_range;
+            let after = harness.editor(cx).timeline_view().unwrap().time_range;
             assert!(after.0 < before.0);
             assert!((after.1 - after.0 - 0.5).abs() < 1e-9);
         }
         super::timeline::toggle_pan_tool(&harness, window, cx);
         window.render_frame(cx);
-        let before = harness
-            .view
-            .read(cx)
-            .editor
-            .timeline_view()
-            .unwrap()
-            .time_range
-            .0;
+        let before = harness.editor(cx).timeline_view().unwrap().time_range.0;
         let origin = window.find("timeline-graph").bounds().center();
         press(window, origin, cx);
         slide(window, origin - point(px(40.), px(0.)), false, cx);
         release(window, origin - point(px(40.), px(0.)), cx);
-        assert!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .timeline_view()
-                .unwrap()
-                .time_range
-                .0
-                > before
-        );
-        assert!(harness.view.read(cx).editor.timeline_edit().is_none());
+        assert!(harness.editor(cx).timeline_view().unwrap().time_range.0 > before);
+        assert!(harness.editor(cx).timeline_edit().is_none());
         super::timeline::toggle_pan_tool(&harness, window, cx);
         window.render_frame(cx);
-        let before = harness
-            .view
-            .read(cx)
-            .editor
-            .timeline_view()
-            .unwrap()
-            .time_range
-            .0;
+        let before = harness.editor(cx).timeline_view().unwrap().time_range.0;
         window.dispatch_event(
             MouseDownEvent {
                 button: MouseButton::Middle,
@@ -407,36 +346,16 @@ fn shift_wheel_and_hand_and_middle_drag_pan_without_asset_edits(cx: &mut TestApp
             .to_platform_input(),
             cx,
         );
-        assert!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .timeline_view()
-                .unwrap()
-                .time_range
-                .0
-                > before
-        );
-        assert!(harness.view.read(cx).editor.timeline_edit().is_none());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert!(harness.editor(cx).timeline_view().unwrap().time_range.0 > before);
+        assert!(harness.editor(cx).timeline_edit().is_none());
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
 fn transport_buttons_and_shortcuts_share_endpoints_and_key_navigation(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let focus = harness
             .view
             .read(cx)
@@ -450,112 +369,85 @@ fn transport_buttons_and_shortcuts_share_endpoints_and_key_navigation(cx: &mut T
         crate::keybindings::reset(cx).unwrap();
         window.hover("timeline-graph", cx);
         window.press("shift-right", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            2.
-        );
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 2.);
         window.press("shift-left", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            0.
-        );
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 0.);
         window.press("secondary-right", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            2.
-        );
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 2.);
         window.press("secondary-left", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            0.
-        );
-        window.click("timeline-end", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            2.
-        );
-        window.click("timeline-start", cx);
-        crate::headless_tests::timeline::tool(window, "timeline-next-frame", cx);
-        assert!(
-            (harness.view.read(cx).editor.animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 0.);
+        crate::headless_tests::timeline::tool(window, "timeline-end", cx);
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 2.);
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
+        crate::headless_tests::timeline::tool(window, "timeline-start", cx);
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        crate::headless_tests::timeline::tool(window, "timeline-next-frame", cx);
+        assert!((harness.editor(cx).animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6);
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
         crate::headless_tests::timeline::tool(window, "timeline-previous-frame", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.animation().unwrap().edit_time,
-            0.
-        );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(harness.editor(cx).animation().unwrap().edit_time, 0.);
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
         assert!(window.try_find("timeline-motion").is_none());
         assert!(window.try_find("timeline-new-motion").is_none());
-        assert!(window.find("animation-motion-create").visible());
-    })
-    .unwrap();
+        assert!(window.find("assets-create").visible());
+    });
 }
 
 #[gpui_kit::test]
 fn edge_pan_keeps_key_candidate_alive_and_commits_one_undo_step(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    let (key, pointer, before) = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                let document = view.editor.active_id().unwrap();
-                view.editor
-                    .update_timeline_view(document, |state| {
-                        state.time_range = (0., 0.5);
-                        state.snap = false;
-                    })
-                    .unwrap();
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            let p = harness.view.read(cx).editor.timeline_projection().unwrap();
-            let key = p.tracks.values().next().unwrap().keys[0].reference.clone();
-            let origin = harness
-                .view
-                .read(cx)
-                .dock
-                .as_ref()
-                .unwrap()
-                .timeline
-                .read(cx)
-                .key_position(&key)
-                .unwrap()
-                + point(px(2.), px(0.));
-            let bounds = window.find("timeline-graph").bounds();
-            let pointer = point(bounds.right() - px(2.), origin.y);
-            press(window, origin, cx);
-            slide(window, pointer, false, cx);
-            let edit = harness.view.read(cx).editor.timeline_edit().unwrap();
-            let before = (edit.identity.edit, edit.candidate.tracks[0].initial.time);
-            window.dispatch_event(
-                ScrollEvent {
-                    position: pointer,
-                    delta: ScrollDelta::Pixels(point(px(-24.), px(0.))),
-                    modifiers: Modifiers {
-                        shift: true,
-                        ..Default::default()
-                    },
+    let (key, pointer, before) = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor
+                .update_timeline_view(document, |state| {
+                    state.time_range = (0., 0.5);
+                    state.snap = false;
+                })
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        let p = harness.editor(cx).timeline_projection().unwrap();
+        let key = p.tracks.values().next().unwrap().keys[0].reference.clone();
+        let origin = harness
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .timeline
+            .read(cx)
+            .key_position(&key)
+            .unwrap()
+            + point(px(2.), px(0.));
+        let bounds = window.find("timeline-graph").bounds();
+        let pointer = point(bounds.right() - px(2.), origin.y);
+        press(window, origin, cx);
+        slide(window, pointer, false, cx);
+        let edit = harness.editor(cx).timeline_edit().unwrap();
+        let before = (edit.identity.edit, edit.candidate.tracks[0].initial.time);
+        window.dispatch_event(
+            ScrollEvent {
+                position: pointer,
+                delta: ScrollDelta::Pixels(point(px(-24.), px(0.))),
+                modifiers: Modifiers {
+                    shift: true,
                     ..Default::default()
-                }
-                .to_platform_input(),
-                cx,
-            );
-            (key, pointer, before)
-        })
-        .unwrap();
+                },
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        (key, pointer, before)
+    });
     cx.run_until_parked();
     for _ in 0..8 {
         cx.executor().advance_clock(Duration::from_millis(16));
@@ -571,26 +463,15 @@ fn edge_pan_keeps_key_candidate_alive_and_commits_one_undo_step(cx: &mut TestApp
         assert!(view.editor.timeline_view().unwrap().time_range.0 > 0.);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, pointer, cx);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (1, 0));
         harness
             .view
             .update(cx, |view, cx| view.run_command(CommandId::Undo, window, cx));
         assert_eq!(
             harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .timeline_projection()
                 .unwrap()
                 .key(&key)
@@ -598,8 +479,7 @@ fn edge_pan_keeps_key_candidate_alive_and_commits_one_undo_step(cx: &mut TestApp
                 .time,
             0.
         );
-    })
-    .unwrap();
+    });
     cx.executor().advance_clock(Duration::from_millis(64));
     cx.run_until_parked();
     harness
@@ -610,53 +490,50 @@ fn edge_pan_keeps_key_candidate_alive_and_commits_one_undo_step(cx: &mut TestApp
 #[gpui_kit::test]
 fn escape_stops_edge_pan_and_restores_asset_after_late_pointer_input(cx: &mut TestAppContext) {
     let harness = animation(cx);
-    let pointer = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                let document = view.editor.active_id().unwrap();
-                view.editor
-                    .update_timeline_view(document, |view| {
-                        view.time_range = (0., 0.5);
-                        view.snap = false;
-                    })
-                    .unwrap();
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            let p = harness.view.read(cx).editor.timeline_projection().unwrap();
-            let key = &p.tracks.values().next().unwrap().keys[0].reference;
-            let origin = harness
-                .view
-                .read(cx)
-                .dock
-                .as_ref()
-                .unwrap()
-                .timeline
-                .read(cx)
-                .key_position(key)
-                .unwrap()
-                + point(px(2.), px(0.));
-            let pointer = point(
-                window.find("timeline-graph").bounds().right() - px(2.),
-                origin.y,
-            );
-            press(window, origin, cx);
-            slide(window, pointer, false, cx);
-            pointer
-        })
-        .unwrap();
+    let pointer = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            let document = view.editor.active_id().unwrap();
+            view.editor
+                .update_timeline_view(document, |view| {
+                    view.time_range = (0., 0.5);
+                    view.snap = false;
+                })
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        let p = harness.editor(cx).timeline_projection().unwrap();
+        let key = &p.tracks.values().next().unwrap().keys[0].reference;
+        let origin = harness
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .timeline
+            .read(cx)
+            .key_position(key)
+            .unwrap()
+            + point(px(2.), px(0.));
+        let pointer = point(
+            window.find("timeline-graph").bounds().right() - px(2.),
+            origin.y,
+        );
+        press(window, origin, cx);
+        slide(window, pointer, false, cx);
+        pointer
+    });
     cx.run_until_parked();
     for _ in 0..4 {
         cx.executor().advance_clock(Duration::from_millis(16));
         cx.run_until_parked();
     }
-    cx.update_window(harness.window, |_, window, cx| {
-        assert!(harness.view.read(cx).editor.timeline_edit().is_some());
+    harness.in_window(cx, |window, cx| {
+        assert!(harness.editor(cx).timeline_edit().is_some());
         window.press("escape", cx);
         slide(window, pointer, false, cx);
         release(window, pointer, cx);
-    })
-    .unwrap();
+    });
     let range = harness.view.read_with(cx, |view, _| {
         view.editor.timeline_view().unwrap().time_range
     });
@@ -684,50 +561,50 @@ fn escape_stops_edge_pan_and_restores_asset_after_late_pointer_input(cx: &mut Te
 #[gpui_kit::test]
 fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(24).unwrap();
-    let harness = setup_with_document(cx, document, assets);
-    let pointer = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
-            harness.view.update(cx, |view, cx| {
-                let d = view.editor.active_id().unwrap();
-                view.editor.create_timeline_motion(d).unwrap();
-                view.editor.seek_timeline(d, 0.25).unwrap();
-                let parameters = view.editor.document().unwrap().parameters();
-                for parameter in parameters {
-                    view.editor
-                        .execute_timeline(
-                            d,
-                            TimelineCommand::WriteValue {
-                                channel: zipzi_editor_core::TimelineChannelId::Parameter(
-                                    parameter.id,
-                                ),
-                                track_id: None,
-                                selected_key: None,
-                                value: 0.,
-                            },
-                        )
-                        .unwrap();
-                }
+    let harness = setup_function_document(cx, document, assets);
+    let pointer = harness.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        harness.view.update(cx, |view, cx| {
+            let d = view.editor.active_id().unwrap();
+            view.editor.create_timeline_motion(d).unwrap();
+            view.editor.seek_timeline(d, 0.25).unwrap();
+            let parameters = view.editor.document().unwrap().parameters();
+            for parameter in parameters {
                 view.editor
-                    .update_timeline_view(d, |state| {
-                        state.time_range = (0., 0.5);
-                        state.keys.clear();
-                        state.channels.clear();
-                        state.reveal_row = None;
-                        state.scroll = 0.;
-                    })
+                    .execute_timeline(
+                        d,
+                        TimelineCommand::WriteValue {
+                            channel: zipzi_editor_core::TimelineChannelId::Property(
+                                StateProperty::Parameter {
+                                    parameter: parameter.id,
+                                },
+                            ),
+                            track_id: None,
+                            selected_key: None,
+                            value: 0.,
+                        },
+                    )
                     .unwrap();
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            let bounds = window.find("timeline-graph").bounds();
-            let origin = bounds.origin + point(px(8.), px(2.));
-            let pointer = point(bounds.right() - px(2.), bounds.bottom() - px(2.));
-            press(window, origin, cx);
-            slide(window, pointer, false, cx);
-            pointer
-        })
-        .unwrap();
+            }
+            view.editor
+                .update_timeline_view(d, |state| {
+                    state.time_range = (0., 0.5);
+                    state.keys.clear();
+                    state.channels.clear();
+                    state.reveal_row = None;
+                    state.scroll = 0.;
+                })
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        let bounds = window.find("timeline-graph").bounds();
+        let origin = bounds.origin + point(px(8.), px(2.));
+        let pointer = point(bounds.right() - px(2.), bounds.bottom() - px(2.));
+        press(window, origin, cx);
+        slide(window, pointer, false, cx);
+        pointer
+    });
     let (initial, history) = harness.view.read_with(cx, |view, _| {
         (
             view.editor.timeline_view().unwrap().keys.clone(),
@@ -748,8 +625,7 @@ fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContex
         assert!(state.keys.len() > initial.len());
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
     });
-    cx.update_window(harness.window, |_, window, cx| release(window, pointer, cx))
-        .unwrap();
+    harness.in_window(cx, |window, cx| release(window, pointer, cx));
     let range = harness.view.read_with(cx, |view, _| {
         view.editor.timeline_view().unwrap().time_range
     });
@@ -765,93 +641,216 @@ fn search_clear_restores_channels_and_expression_selection_keeps_preview_mode(
     cx: &mut TestAppContext,
 ) {
     let harness = animation(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("timeline-search", cx);
         window.input("nothing matches", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        let rows = harness
-            .view
-            .read(cx)
-            .editor
-            .timeline_projection()
-            .unwrap()
-            .rows
-            .len();
-        assert!(harness.view.read(cx).editor.timeline_rows().unwrap().len() < rows);
+    harness.in_window(cx, |window, cx| {
+        let rows = harness.editor(cx).timeline_projection().unwrap().rows.len();
+        assert!(harness.editor(cx).timeline_rows().unwrap().len() < rows);
         window.within("timeline-search").click("clean", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let rows = harness
-            .view
-            .read(cx)
-            .editor
+            .editor(cx)
             .timeline_projection()
             .unwrap()
             .visible_rows(&Default::default())
             .len();
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .timeline_view()
                 .unwrap()
                 .search
                 .is_empty()
         );
-        assert_eq!(
-            harness.view.read(cx).editor.timeline_rows().unwrap().len(),
-            rows
-        );
+        assert_eq!(harness.editor(cx).timeline_rows().unwrap().len(), rows);
         super::animation::click_expression(&harness, window, 0, cx);
         assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .animation()
-                .unwrap()
-                .preview_mode,
+            harness.editor(cx).animation().unwrap().preview_mode,
             AnimationPreviewMode::Editing
         );
-        assert!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .animation()
-                .unwrap()
-                .expression
-                .is_some()
-        );
+        assert!(harness.editor(cx).animation().unwrap().expression.is_some());
         super::animation::toggle_preview_effect(window, "animation-preview-expressions", cx);
         assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .animation()
-                .unwrap()
-                .preview_mode,
+            harness.editor(cx).animation().unwrap().preview_mode,
             AnimationPreviewMode::Result
         );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn transport_slots_stay_fixed_across_frame_digits_and_subframes(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        for seconds in [false, true] {
+            if seconds {
+                super::timeline::tool(w, "timeline-seconds", cx);
+            }
+            let mut samples = Vec::new();
+            for frame in [9., 10., 19.125, 99., 100., 110.0625] {
+                h.view.update(cx, |v, cx| {
+                    v.editor
+                        .seek_animation(v.editor.active_id().unwrap(), frame / 60.)
+                        .unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                let play = w.find("animation-play-pause").bounds();
+                let time = w.find("timeline-time");
+                let slot = time.bounds();
+                let label = time.label().unwrap().to_owned();
+                let speed = w.find("timeline-playback-speed").bounds();
+                let positions = [play.center().x, slot.left(), slot.right(), speed.left()];
+                assert!(slot.right() <= speed.left());
+                samples.push((label, positions));
+            }
+            for (label, positions) in &samples[1..] {
+                assert_ne!(label, &samples[0].0);
+                for (a, b) in positions.iter().zip(samples[0].1) {
+                    assert!((*a - b).abs() <= px(0.5), "{samples:?}");
+                }
+            }
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn transport_stays_aligned_during_playback_and_wrap(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    cx.run_until_parked();
+    for seconds in [false, true] {
+        h.in_window(cx, |w, cx| {
+            if seconds {
+                super::timeline::tool(w, "timeline-seconds", cx);
+            }
+            let bounds = |w: &gpui_kit::Window| {
+                [
+                    "animation-play-pause",
+                    "timeline-time",
+                    "timeline-playback-speed",
+                    "timeline-more",
+                ]
+                .map(|id| w.find(id).bounds())
+            };
+            let initial = bounds(w);
+            w.click("animation-play-pause", cx);
+            let mut evaluator = zipzi_editor_core::AnimationEvaluator::default();
+            let mut labels = std::collections::HashSet::new();
+            for start in [0.13, 0.16, 1.64, 1.67, 1.999] {
+                h.view.update(cx, |view, cx| {
+                    let anchor = std::time::Instant::now() - Duration::from_millis(12);
+                    view.presentation.animation_anchor = Some((anchor, start));
+                    view.schedule_animation_frame(w, cx);
+                });
+                w.simulate_next_frame(cx);
+                h.view.update(cx, |view, cx| {
+                    super::canvas::common::present_motion(view, cx, &mut evaluator);
+                });
+                w.render_frame(cx);
+                assert_eq!(bounds(w), initial);
+                labels.insert(w.find("timeline-time").label().unwrap().to_owned());
+            }
+            assert!(labels.len() >= 3, "{labels:?}");
+            assert!(h.editor(cx).animation().unwrap().playing);
+            w.click("animation-play-pause", cx);
+            w.render_frame(cx);
+            assert_eq!(bounds(w), initial);
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn transport_fits_the_visible_panel_as_dock_width_changes(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    for width in [640., 780., 1024., 1440.] {
+        cx.simulate_window_resize(h.window.into(), gpui_kit::size(px(width), px(680.)));
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let outer = w.find("timeline-toolbar").bounds();
+            let mut edge = outer.left();
+            for id in [
+                "timeline-curve-tools",
+                "animation-play-pause",
+                "timeline-time",
+                "timeline-more",
+            ] {
+                let b = w.find(id).bounds();
+                assert!(
+                    b.left() >= edge && b.right() <= outer.right() + px(0.5),
+                    "{width} {outer:?} {id} {b:?} {edge:?}"
+                );
+                edge = b.right();
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn transport_fits_measured_dock_widths_at_all_ui_scales(cx: &mut TestAppContext) {
+    use crate::settings::{Settings, UiScale};
+    use gpui_kit::BorrowAppContext;
+    use gpui_kit::component::ThemeMode;
+    let h = animation(cx);
+    for scale in UiScale::ALL {
+        h.in_window(cx, |w, cx| {
+            cx.update_global::<Settings, _>(|s, _| s.set_ui_scale(scale).unwrap());
+            crate::theme::change(ThemeMode::Dark, cx);
+            h.view.update(cx, |_, cx| cx.notify());
+            w.refresh();
+        });
+        cx.run_until_parked();
+        for target in [1024., 780., 480., 320.] {
+            let mut width = target + 320.;
+            // Account for the left dock, splitters and padding in this layout.
+            for _ in 0..4 {
+                cx.simulate_window_resize(h.window.into(), gpui_kit::size(px(width), px(680.)));
+                cx.run_until_parked();
+                let measured = h.in_window(cx, |w, cx| {
+                    w.render_frame(cx);
+                    w.find("timeline-toolbar").bounds().size.width.as_f32()
+                });
+                if (measured - target).abs() <= 0.5 {
+                    break;
+                }
+                width += target - measured;
+            }
+            h.in_window(cx, |w, cx| {
+                w.render_frame(cx);
+                let outer = w.find("timeline-toolbar").bounds();
+                assert!(
+                    (outer.size.width.as_f32() - target).abs() <= 0.5,
+                    "{target} {scale:?} {outer:?}"
+                );
+                let mut edge = outer.left();
+                for id in [
+                    "timeline-curve-tools",
+                    "function-add",
+                    "animation-play-pause",
+                    "timeline-time",
+                    "timeline-more",
+                ] {
+                    let Some(item) = w.try_find(id) else {
+                        assert_eq!(id, "function-add");
+                        continue;
+                    };
+                    let b = item.bounds();
+                    assert!(
+                        b.left() >= edge - px(0.5) && b.right() <= outer.right() + px(0.5),
+                        "{target} {scale:?} {id} {b:?} after {edge:?}, {outer:?}"
+                    );
+                    edge = b.right();
+                }
+            });
+        }
+    }
 }

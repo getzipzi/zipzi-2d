@@ -5,6 +5,8 @@ use gpui_kit::component::{
     select::{Select, SelectEvent, SelectItem, SelectState},
 };
 
+pub(super) const CHOICES: [f32; 9] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 2., 3., 4.];
+
 #[derive(Clone)]
 pub(super) struct Speed(f32);
 impl SelectItem for Speed {
@@ -25,7 +27,7 @@ pub(super) struct Control {
     _change: Subscription,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn sync_playback_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(owner) = self.owner.upgrade() else {
             return;
@@ -44,10 +46,7 @@ impl Timeline {
             .as_ref()
             .is_none_or(|control| control.context != context)
         {
-            let choices: Vec<_> = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 2., 3., 4.]
-                .into_iter()
-                .map(Speed)
-                .collect();
+            let choices: Vec<_> = CHOICES.into_iter().map(Speed).collect();
             let selected = choices
                 .iter()
                 .position(|choice| choice.0 == speed)
@@ -66,17 +65,7 @@ impl Timeline {
                         return;
                     }
                     if let SelectEvent::Confirm(Some(speed)) = event {
-                        let _ = this.owner.update(cx, |owner, cx| {
-                            if !owner.editor.editing_context_token_valid(context) {
-                                return;
-                            }
-                            owner.settle_animation_clock();
-                            let result = owner
-                                .editor
-                                .set_animation_playback_speed(context.document, *speed);
-                            owner.presentation.animation_anchor = None;
-                            owner.complete_edit(result, cx);
-                        });
+                        this.choose_speed(context, *speed, window, cx);
                     }
                 },
             );
@@ -92,6 +81,29 @@ impl Timeline {
                 .state
                 .update(cx, |state, cx| state.set_selected_value(&speed, window, cx));
         }
+    }
+
+    pub(super) fn choose_speed(
+        &mut self,
+        context: zipzi_editor_core::EditingContextToken,
+        speed: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.allowed(window, cx) {
+            return;
+        }
+        let _ = self.owner.update(cx, |owner, cx| {
+            if !owner.editor.editing_context_token_valid(context) {
+                return;
+            }
+            owner.settle_animation_clock();
+            let result = owner
+                .editor
+                .set_animation_playback_speed(context.document, speed);
+            owner.presentation.animation_anchor = None;
+            owner.complete_edit(result, cx);
+        });
     }
 
     pub(super) fn render_playback_speed(&self, allowed: bool) -> AnyElement {

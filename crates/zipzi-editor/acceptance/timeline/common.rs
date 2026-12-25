@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use zipzi_core::document::MotionClip;
+use zipzi_core::document::MotionClipView;
 use zipzi_editor_core::TimelineCommand;
 
 pub(crate) fn pump(h: &mut Harness) -> anyhow::Result<()> {
@@ -90,7 +90,7 @@ pub(crate) fn select(h: &mut Harness, group: &str) -> anyhow::Result<()> {
     drain(h)
 }
 
-pub(crate) fn clip(h: &Harness) -> MotionClip {
+pub(crate) fn clip(h: &Harness) -> MotionClipView {
     h.view.read_with(&h.cx, |view, _| {
         view.editor
             .document()

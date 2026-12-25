@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 use zipzi_core::{state::DocumentState, Vec2};
+use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
 use zipzi_project::{ProjectImporter, TransferFormat, TransferSnapshot};
 use zipzi_sdk::{AuthoringSession, NameTarget, ProjectIo, ResourceStore, Snapshot};
 const DOCUMENT: &str = "00000000-0000-4000-8000-000000000001";
@@ -229,17 +230,17 @@ fn psd_capture_can_edit_save_and_export_after_source_and_session_are_gone() {
     );
     assert!(!blocked.exists());
     let model_sampling = crate::support::psd_with_model_sampling(&captured);
-    for format in [TransferFormat::Runtime, TransferFormat::Cubism] {
-        let transfer = TransferSnapshot::new(
-            model_sampling.document().clone(),
-            model_sampling.resources().clone(),
-            vec![],
-        )
+    let transfer = TransferSnapshot::new(
+        model_sampling.document().clone(),
+        model_sampling.resources().clone(),
+        vec![],
+    )
+    .unwrap();
+    let destination = root.path().join("runtime");
+    transfer
+        .publish(TransferFormat::Runtime, &destination)
         .unwrap();
-        let destination = root.path().join(format!("{format:?}"));
-        transfer.publish(format, &destination).unwrap();
-        assert!(fs::read_dir(destination).unwrap().next().is_some());
-    }
+    assert!(fs::read_dir(destination).unwrap().next().is_some());
 }
 #[test]
 fn failed_import_or_native_load_preserves_an_existing_session_and_its_redo() {
@@ -402,3 +403,332 @@ fn moved_archive_opens_in_new_process_without_sources_and_stale_process_conflict
     );
     assert_eq!(fs::read(moved).unwrap(), saved);
 }
+
+#[test]
+fn function_upgrade_is_independent_of_history_and_only_published_saves_change_the_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v48.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi");
+    fs::write(&path, bytes).unwrap();
+    let default = io(dir.path());
+    let (mut session, _) = AuthoringSession::open(&default, &path, || true).unwrap();
+    assert!(!session.is_dirty());
+    assert!(session.upgrade_pending());
+    assert_eq!(session.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    let project = session.project().unwrap().clone();
+    assert_eq!(project.document_version(), 48);
+    let version = session.version();
+    let history = session.history_state();
+    let marker = session.saved_marker();
+    assert!(session.save(&default, || false).is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(session.project(), Some(&project));
+    assert_eq!(session.saved_marker(), marker);
+    assert!(session.upgrade_pending());
+    fs::write(&path, b"external change").unwrap();
+    assert!(session.save(&default, || true).is_err());
+    assert_eq!(session.project(), Some(&project));
+    assert_eq!(session.saved_marker(), marker);
+    assert_eq!(fs::read(&path).unwrap(), b"external change");
+    let copy = dir.path().join("upgraded.zipzi");
+    let pending = session.prepare_save_as(&default, &copy, None).unwrap();
+    let completed = pending.write(|| true).unwrap();
+    assert_eq!(session.project(), Some(&project));
+    let receipt = session.complete_save(&completed).unwrap();
+    assert_eq!(receipt.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(
+        session.project().unwrap().document_version(),
+        CURRENT_DOCUMENT_VERSION
+    );
+    assert_eq!(
+        session.project().unwrap().path(),
+        default.normalize_path(&copy).unwrap()
+    );
+    assert!(!session.upgrade_pending());
+    assert!(!session.is_dirty());
+    assert_eq!(session.version(), version);
+    assert_eq!(session.history_state(), history);
+    assert_eq!(session.saved_marker(), marker);
+    assert_eq!(
+        session.save(&default, || true).unwrap().document_version,
+        CURRENT_DOCUMENT_VERSION
+    );
+    let reopened = default.load(&copy, || true).unwrap();
+    assert_eq!(reopened.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        reopened.document.function_data().unwrap()
+    );
+}
+
+#[test]
+fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys() {
+    use zipzi_core::document::{MotionContainer, MotionEdit, MotionPoint};
+    use zipzi_sdk::{MotionCurveEdit as Edit, MotionKeyMove, MotionKeyRef};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blink.zipzi");
+    fs::write(
+        &path,
+        include_bytes!("../../../fixtures/function/legacy/blink-v48.zipzi"),
+    )
+    .unwrap();
+    let io = io(dir.path());
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    let doc = session.snapshot().document();
+    let idle = doc.motion_order()[0].clone();
+    let track = doc.motion(&idle).unwrap().tracks[0].id.clone();
+    let happy = "81000000-0000-4000-8000-000000000001";
+    let (_, duplicate) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::DuplicateClip {
+            source: idle.clone(),
+            id: happy.into(),
+            name: "Happy".into(),
+            registration_id: "81000000-0000-4000-8000-000000000002".into(),
+            destination: MotionContainer::Root,
+        })
+    })
+    .unwrap();
+    session.publish(duplicate).unwrap();
+    let doc = session.snapshot().document();
+    let other = doc.motion(happy).unwrap().tracks[0].id.clone();
+    let original = doc
+        .motion_source(happy)
+        .unwrap()
+        .tracks
+        .get(&other)
+        .unwrap()
+        .call
+        .function_id
+        .clone();
+    assert_eq!(doc.motion_curve_users(&track).unwrap(), [&track]);
+    let (_, share) = prepared(&session, |c| {
+        c.edit_motion_curve(
+            happy,
+            Edit::Share {
+                track: other.clone(),
+                source_track: track.clone(),
+            },
+        )
+    })
+    .unwrap();
+    session.publish(share).unwrap();
+    assert_eq!(
+        session.save(&io, || true).unwrap().document_version,
+        CURRENT_DOCUMENT_VERSION
+    );
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    let doc = session.snapshot().document();
+    assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert!(doc
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(&original));
+    let source_key = doc.motion(&idle).unwrap().tracks[0].segments[0]
+        .end
+        .id
+        .clone();
+    let alias = doc.motion(happy).unwrap().tracks[0].segments[0]
+        .end
+        .id
+        .clone();
+    let (_, moved) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::TransferKeys {
+            ids: vec![source_key.clone()],
+            destination_track: other.clone(),
+            time_offset: -0.5,
+            copy: false,
+        })
+    })
+    .unwrap();
+    session.publish(moved).unwrap();
+    for time in [0.5, 1.] {
+        if time == 1. {
+            session.undo(session.version()).unwrap();
+        }
+        for (clip, key) in [(&idle[..], &source_key), (happy, &alias)] {
+            let track = &session.snapshot().document().motion(clip).unwrap().tracks[0];
+            assert_eq!(track.segments[0].end.time, time);
+            assert_eq!(&track.segments[0].end.id, key);
+        }
+    }
+    let insert = Edit::InsertKey {
+        track: track.clone(),
+        id: "81000000-0000-4000-8000-000000000003".into(),
+        time: 0.5,
+        value: Some(0.35),
+    };
+    let (_, edit) = prepared(&session, |c| c.edit_motion_curve(&idle, insert)).unwrap();
+    session.publish(edit).unwrap();
+    let key =
+        |doc: &DocumentState, id: &str| doc.motion(id).unwrap().tracks[0].segments[0].end.clone();
+    let before = session.snapshot().document();
+    let local = key(before, happy);
+    assert_ne!(local.id, key(before, &idle).id);
+    assert_eq!(local.value, 0.35);
+    let update = |value| {
+        Edit::MoveKeys(vec![MotionKeyMove {
+            key: MotionKeyRef {
+                track_id: other.clone(),
+                key_id: local.id.clone(),
+            },
+            point: MotionPoint { time: 0.5, value },
+        }])
+    };
+    let mut locks = before.editor_state().clone();
+    locks
+        .objects
+        .entry(key(before, &idle).id)
+        .or_default()
+        .locked = true;
+    let version = session.version();
+    let error = prepared(&session, |c| {
+        c.replace_editor_state(locks)?;
+        c.edit_motion_curve(happy, update(1.))
+    })
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "OBJECT_LOCKED");
+    assert_eq!(session.version(), version);
+    let (_, edit) = prepared(&session, |c| c.edit_motion_curve(happy, update(0.7))).unwrap();
+    session.publish(edit).unwrap();
+    assert_eq!(key(session.snapshot().document(), &idle).value, 0.7);
+    let (_, detach) = prepared(&session, |c| {
+        c.edit_motion_curves(
+            happy,
+            vec![
+                Edit::MakeIndependent {
+                    track: other.clone(),
+                },
+                update(1.),
+            ],
+        )
+    })
+    .unwrap();
+    session.publish(detach).unwrap();
+    let isolated = session.snapshot().document();
+    assert_eq!(key(isolated, &idle).value, 0.7);
+    assert_eq!(key(isolated, happy).value, 1.);
+    assert_eq!(isolated.motion_curve_users(&other).unwrap(), [&other]);
+    session.undo(session.version()).unwrap();
+    let linked = session.snapshot().document();
+    assert_eq!(linked.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert_eq!(key(linked, happy).id, local.id);
+    assert_eq!(key(linked, happy).value, 0.7);
+    session.save(&io, || true).unwrap();
+    let loaded = io.load(&path, || true).unwrap();
+    assert_eq!(
+        loaded.document.motion_curve_users(&track).unwrap(),
+        [&track, &other]
+    );
+    assert_eq!(key(&loaded.document, happy).value, 0.7);
+    assert!(loaded.document.has_shared_motion_curves());
+    let (_, moved) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::MoveTracks {
+            ids: vec![other.clone()],
+            destination: idle.clone(),
+            before: None,
+            copy: false,
+        })
+    })
+    .unwrap();
+    session.publish(moved).unwrap();
+    let doc = session.snapshot().document();
+    assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert_eq!(
+        doc.motion(&idle).unwrap().tracks[1].segments[0].end.id,
+        local.id
+    );
+    session.undo(session.version()).unwrap();
+    let (_, delete) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::DeleteClip { clip: idle.clone() })
+    })
+    .unwrap();
+    session.publish(delete).unwrap();
+    let event_id = "81000000-0000-4000-8000-000000000004";
+    let insert = |text: &str| MotionEdit::SetEvent {
+        clip: happy.into(),
+        event: zipzi_core::document::MotionEvent {
+            id: event_id.into(),
+            time: 0.5,
+            value: text.into(),
+            extensions: Default::default(),
+            skeletal: None,
+        },
+    };
+    for command in [
+        insert("first"),
+        MotionEdit::DeleteEvents {
+            ids: vec![event_id.into()],
+        },
+        insert("second"),
+    ] {
+        let (_, change) = prepared(&session, |c| c.edit_motion(command)).unwrap();
+        session.publish(change).unwrap();
+        session.save(&io, || true).unwrap();
+    }
+    let loaded = io.load(&path, || true).unwrap();
+    assert_eq!(
+        loaded.document.motion_curve_users(&other).unwrap(),
+        [&other]
+    );
+    assert!(!loaded.document.has_shared_motion_curves());
+    assert_eq!(key(&loaded.document, happy).value, 0.7);
+    assert_eq!(
+        loaded.document.motion(happy).unwrap().events[0].value,
+        "second"
+    );
+    assert!(loaded
+        .document
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(&format!("motion/{idle}")));
+}
+
+#[path = "function_timeline.rs"]
+mod function_timeline;
+
+#[test]
+fn current_writer_preserves_history_and_original_across_copy_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let upgrade = io.clone().for_upgrade_copy();
+    let original = dir.path().join("original.zipzi");
+    let copy = dir.path().join("copy.zipzi");
+    let texture = dir.path().join("mesh.png");
+    png(&texture, 20);
+    let mut s = session(&texture);
+    s.save_as(&io, &original, None, || true).unwrap();
+    let before = fs::read(&original).unwrap();
+    let version = s.version();
+    let history = s.history_state();
+    assert!(s.save_as(&upgrade, &original, None, || true).is_err());
+    assert!(s.save_as(&upgrade, &copy, None, || false).is_err());
+    assert!(!copy.exists());
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    let receipt = s.save_as(&upgrade, &copy, None, || true).unwrap();
+    assert_eq!(receipt.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(s.version(), version);
+    assert_eq!(s.history_state(), history);
+    assert!(!s.is_dirty());
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    s.redo(s.version()).unwrap();
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    assert_eq!(
+        s.save(&io, || true).unwrap().document_version,
+        CURRENT_DOCUMENT_VERSION
+    );
+    let (loaded, _) = AuthoringSession::open(&io, &copy, || true).unwrap();
+    assert_eq!(loaded.save_document_version(), CURRENT_DOCUMENT_VERSION);
+    assert_eq!(fs::read(&original).unwrap(), before);
+    let (prior, _) = AuthoringSession::open(&io, &original, || true).unwrap();
+    s.replace(s.version(), prior.snapshot().clone()).unwrap();
+    assert_eq!(s.save_document_version(), CURRENT_DOCUMENT_VERSION);
+}
+#[path = "function_properties.rs"]
+mod function_properties;

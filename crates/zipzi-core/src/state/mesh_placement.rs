@@ -1,6 +1,6 @@
 use super::DocumentState;
-use crate::Status;
 use crate::skeleton::Slot;
+use crate::Status;
 use zipzi_contract::{authoring::ObjectKind, kernel_commands::ObjectAddress};
 
 impl DocumentState {
@@ -39,13 +39,25 @@ impl DocumentState {
         };
         model.authoring_unlocked(&slot.id)?;
         let rig = self.rig().expect("slot belongs to skeleton");
-        if member.sequence().is_some()
+        let slider_uses_mesh = rig.constraints.iter().any(|constraint| {
+            use crate::function::slider_instance;
+            if !matches!(
+                constraint.kind,
+                crate::skeleton::ConstraintKind::Slider { .. }
+            ) {
+                return false;
+            }
+            self.function_applications(&slider_instance(&constraint.id))
+                .any(|app| {
+                    matches!(app.target.selection(),Some(crate::function::StepTarget::Sequence{mesh:attachment}) if attachment == mesh)
+                })
+        });
+        if slider_uses_mesh
             || member.timeline_source().is_some()
             || rig.members().any(|m| m.timeline_source() == Some(mesh))
-            || self.skeletal_motions().any(|m| {
-                m.channels.source_deforms.contains_key(mesh)
-                    || m.channels.sequences.contains_key(mesh)
-            })
+            || self
+                .skeletal_motions()
+                .any(|m| m.channels.source_deforms.contains_key(mesh))
         {
             return Err(Status::error("MESH_ATTACHMENT_IN_USE", mesh));
         }

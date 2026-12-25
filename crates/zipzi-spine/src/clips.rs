@@ -7,8 +7,8 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::build_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, Channel, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarCurve, ScalarSegment,
-    ScalarTrack, SkeletalChannels, SkeletalMotion, Skeleton,
+    AttachmentTrack, BoundChannel, Channel, DeformKey, DrawOrderKey, LegacyInterval, NumericCurve,
+    PhysicsResetKey, SkeletalChannels, SkeletalMotion, Skeleton,
 };
 
 #[derive(Deserialize)]
@@ -32,6 +32,8 @@ struct Clip {
     slots: BTreeMap<String, Timelines<serde_json::Value>>,
     #[serde(default)]
     events: Vec<EventKey>,
+    #[serde(default)]
+    slider: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
     physics: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
@@ -200,7 +202,7 @@ fn numeric_curve(
     keys: &[NumericKey],
     channels: &[BoneChannel],
     axis: usize,
-) -> Result<ScalarCurve, Status> {
+) -> Result<NumericCurve, Status> {
     let point = |key: &NumericKey| {
         let value = if channels.len() == 1 {
             if key.x.is_some() || key.y.is_some() {
@@ -239,7 +241,7 @@ fn compile_points(
     keys: &[(MotionPoint, Option<&Curve>)],
     axes: usize,
     axis: usize,
-) -> Result<ScalarCurve, Status> {
+) -> Result<NumericCurve, Status> {
     let initial = keys
         .first()
         .ok_or_else(|| invalid(path, "empty timeline"))?
@@ -247,10 +249,11 @@ fn compile_points(
     let mut segments = Vec::new();
     for pair in keys.windows(2) {
         let end = pair[1].0;
-        let mut segment = ScalarSegment {
+        let mut segment = LegacyInterval {
             key_id: String::new(),
             end,
             stepped: false,
+            continuous: false,
             spine_bezier: None,
             interior: vec![],
         };
@@ -278,9 +281,9 @@ fn compile_points(
                 ]);
             }
         }
-        segments.push(segment);
+        segments.push(segment.try_into().map_err(|why| invalid(path, why))?);
     }
-    Ok(ScalarCurve {
+    Ok(NumericCurve {
         initial,
         segments: segments.into(),
     })
@@ -327,10 +330,15 @@ pub fn import_animation_with_region_visitor(
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let normalized = super::compat::normalize_data(data.as_ref())?;
     let json = normalized.as_ref();
-    let (mut draft, mut rig) =
-        build_normalized_setup(builder, &part_id, json, regions, &mut visit)?;
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
+    let definitions: BTreeMap<_, _> = source
+        .animations
+        .keys()
+        .map(|name| (name.clone(), uuid::Uuid::new_v4().to_string()))
+        .collect();
+    let (mut draft, mut rig) =
+        build_normalized_setup(builder, &part_id, json, regions, &definitions, &mut visit)?;
     let fps = source
         .skeleton
         .get("fps")
@@ -346,6 +354,16 @@ pub fn import_animation_with_region_visitor(
             return Err(unsupported(&format!("{path}.{key}")));
         }
         let mut tracks = SkeletalChannels::default();
+        for (name, groups) in clip.slider {
+            for (kind, keys) in groups {
+                constraint_tracks(
+                    &rig,
+                    &format!("slider.{kind}"),
+                    BTreeMap::from([(name.clone(), keys)]),
+                    &mut tracks,
+                )?;
+            }
+        }
         for (id, groups) in clip.physics {
             for (kind, keys) in groups {
                 let channel = if kind == "reset" {
@@ -397,7 +415,8 @@ pub fn import_animation_with_region_visitor(
                                 ))
                             })
                             .collect::<Result<Vec<_>, Status>>()?;
-                        tracks.scalars.push(ScalarTrack {
+                        tracks.scalars.push(BoundChannel {
+                            before_first: zipzi_contract::function::BeforeFirst::Inactive,
                             id: String::new(),
                             initial_key_id: String::new(),
                             target: c.id.clone(),
@@ -445,7 +464,8 @@ pub fn import_animation_with_region_visitor(
                 let path = format!("{path}.bones.{bone}.{kind}");
                 let targets = channels(&kind).ok_or_else(|| unsupported(&path))?;
                 for (axis, &channel) in targets.iter().enumerate() {
-                    tracks.scalars.push(ScalarTrack {
+                    tracks.scalars.push(BoundChannel {
+                        before_first: zipzi_contract::function::BeforeFirst::Inactive,
                         id: String::new(),
                         initial_key_id: String::new(),
                         target: rig.bones[index].id.clone(),
@@ -636,8 +656,8 @@ pub fn import_animation_with_region_visitor(
         }
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
         let source_duration = tracks.duration().max(event_duration);
-        let mut motion = zipzi_core::document::MotionClip {
-            id: uuid::Uuid::new_v4().to_string(),
+        let mut motion = zipzi_core::document::MotionClipView {
+            id: definitions[&name].clone(),
             name: name.clone(),
             duration: if source_duration == 0. {
                 1. / fps
@@ -649,6 +669,7 @@ pub fn import_animation_with_region_visitor(
             restricted_beziers: false,
             fade_in: Some(0.),
             fade_out: Some(0.),
+            execution_order: Vec::new(),
             track_order: vec![],
             tracks: Default::default(),
             events: events.into(),
@@ -670,9 +691,7 @@ pub fn import_animation_with_region_visitor(
         super::merge_slots::merge(&mut draft, &mut rig, &mut motions)?;
     }
     draft.admit_imported_skeleton(part_id, rig)?;
-    let mut definitions = BTreeMap::new();
     for motion in motions {
-        definitions.insert(motion.name.clone(), motion.id.clone());
         draft.create_authored_motion(motion)?;
     }
     let document = draft.preview()?;
@@ -690,7 +709,7 @@ fn color_tracks(
     id: &str,
     slot_has_dark: bool,
     keys: Vec<serde_json::Value>,
-) -> Result<Vec<ScalarTrack>, Status> {
+) -> Result<Vec<BoundChannel>, Status> {
     const RGBA: [Channel; 4] = [
         Channel::SlotRed,
         Channel::SlotGreen,
@@ -761,17 +780,9 @@ fn color_tracks(
                                 } else {
                                     "ffffff"
                                 };
-                                (
-                                    k.light.as_deref().unwrap_or(default),
-                                    axis,
-                                    2 * light_axes,
-                                )
+                                (k.light.as_deref().unwrap_or(default), axis, 2 * light_axes)
                             } else {
-                                (
-                                    k.dark.as_deref().unwrap_or("000000"),
-                                    axis - light_axes,
-                                    6,
-                                )
+                                (k.dark.as_deref().unwrap_or("000000"), axis - light_axes, 6)
                             }
                         } else {
                             let color = k
@@ -797,7 +808,8 @@ fn color_tracks(
                     ))
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
-            Ok(ScalarTrack {
+            Ok(BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: String::new(),
                 initial_key_id: String::new(),
                 target: id.to_owned(),
@@ -820,6 +832,8 @@ fn constraint_tracks(
         let c = super::constraints::find_named(rig, group, &name)
             .ok_or_else(|| invalid(kind, &name))?;
         let channels: &[(C, &str, f32)] = match kind {
+            "slider.time" => &[(C::Time, "value", 1.)],
+            "slider.mix" => &[(C::Mix, "value", 1.)],
             "path.position" => &[(C::Position, "value", 0.)],
             "path.spacing" => &[(C::Spacing, "value", 0.)],
             "path.mix" => &[
@@ -878,7 +892,8 @@ fn constraint_tracks(
                     ))
                 })
                 .collect::<Result<Vec<_>, Status>>()?;
-            out.scalars.push(ScalarTrack {
+            out.scalars.push(BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
                 id: String::new(),
                 initial_key_id: String::new(),
                 target: c.id.clone(),

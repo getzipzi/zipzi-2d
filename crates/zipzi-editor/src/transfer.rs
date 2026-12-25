@@ -9,9 +9,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use zipzi_editor_core::{
-    Command, CommandId, DocumentId, HostedExport, TransferFormat, TransferPublishOptions,
-};
+use zipzi_editor_core::{Command, CommandId, DocumentId, HostedExport, TransferFormat};
 
 #[derive(Default)]
 pub(super) struct SpinePreparation(Arc<AtomicBool>);
@@ -55,7 +53,13 @@ impl EditorView {
                 doc.capture_export()
             };
             match capture {
-                Ok(snapshot) => {
+                Ok(mut snapshot) => {
+                    snapshot.set_spine_version_label(
+                        cx.global::<crate::settings::Settings>()
+                            .spine_version_label
+                            .clone(),
+                    );
+                    snapshot.set_spine_baking(cx.global::<crate::settings::Settings>().bake_spine);
                     let preparation = SpinePreparation::default();
                     let cancel = preparation.0.clone();
                     let control = zipzi_sdk::ConversionControl::from_cancel_flag(cancel.clone());
@@ -99,7 +103,7 @@ impl EditorView {
         let format = match command.id {
             CommandId::ExportRuntime => TransferFormat::Runtime,
             CommandId::ExportPsd => TransferFormat::Psd,
-            _ => TransferFormat::Cubism,
+            _ => unreachable!("unexpected export command"),
         };
         let owner = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -126,14 +130,7 @@ impl EditorView {
         let reviewed = report.source;
         let stale = reviewed != self.editor.document().unwrap().view().source();
         if !checking && !stale && report.blocker_count == 0 {
-            self.pick_export(
-                document,
-                TransferFormat::Spine,
-                snapshot,
-                Default::default(),
-                window,
-                cx,
-            );
+            self.pick_export(document, TransferFormat::Spine, snapshot, window, cx);
             return;
         }
         let index = self.editor.document().unwrap().object_index();
@@ -314,7 +311,6 @@ impl EditorView {
         id: DocumentId,
         format: TransferFormat,
         snapshot: HostedExport,
-        publish_options: TransferPublishOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -368,7 +364,7 @@ impl EditorView {
             let output = destination.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { snapshot.publish(format, &destination, publish_options) })
+                .spawn(async move { snapshot.publish(format, &destination) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(activity) = activity {

@@ -322,6 +322,7 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
     let parameter = doc.parameters()[0].id.clone();
     let mut editor = Editor::from_document(doc);
     support::attach_viewports(&mut editor);
+    editor.open_character_axis(editor.active_id().unwrap(), &parameter)?;
     let original = editor.document().unwrap().property_values(&object)?;
     let base = editor
         .document()
@@ -331,7 +332,7 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
         .clone();
     assert!(matches!(
         editor.document().unwrap().property_scope(&object),
-        PropertyScope::MeshKeyform { .. }
+        PropertyScope::MeshCell { .. }
     ));
     for (spec, value) in [
         (fields::OPACITY, PropertyValue::Float(0.4)),
@@ -435,10 +436,14 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
             })
             .is_err()
     );
-    editor.execute(EditorCommand::SetObjectProperty {
+    editor.execute(EditorCommand::SetObjectProperties {
         object: object.clone(),
-        field: "appearance.opacity".into(),
-        value: json!(0.6),
+        patch: patch(
+            editor.document().unwrap(),
+            &object,
+            fields::OPACITY,
+            PropertyValue::Float(0.6),
+        ),
     })?;
     assert_eq!(
         editor.preview()?.scene.runtime_frame.drawables[0].opacity,
@@ -461,11 +466,13 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
             })
             .is_err()
     );
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectProperty {
         object: object.clone(),
         field: "name".into(),
         value: json!("Renamed between keys"),
     })?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetPreviewParameter {
         parameter_id: parameter,
         value: 0.,

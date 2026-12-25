@@ -1,4 +1,23 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
+use zipzi_core::function::PropertyKey as StateProperty;
+mod calls;
+mod tabs;
+pub use tabs::{DefinitionView, EditTarget, FunctionTab, SourceRoute};
+pub(crate) use tabs::{FunctionTabs, TargetMode};
+mod remap;
+pub use remap::*;
+mod editor;
+pub use editor::*;
+mod parameter_preview;
+mod parameter_properties;
+pub use parameter_preview::{ParameterGroup, ParameterPreview};
+mod shared;
+mod steps;
+pub use parameter_properties::*;
+pub use shared::{SampleAction, SampleState, SharedSampleRow};
+pub(crate) use steps::step_label;
+mod function_view;
+pub use function_view::*;
 mod projection;
 pub use projection::*;
 mod editing;
@@ -7,6 +26,7 @@ mod curve_settings;
 mod mesh_deform;
 pub use curve_settings::*;
 mod curve_geometry;
+pub use curve_geometry::curve_path;
 mod identity;
 pub(crate) use identity::TimelinePanels;
 pub use identity::*;
@@ -20,19 +40,9 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TimelineChannelId {
-    Parameter(String),
+    Property(StateProperty),
     Model(String),
-    PartOpacity(String),
-    Bone {
-        bone_id: String,
-        channel: zipzi_core::skeleton::BoneChannel,
-    },
-    Constraint {
-        id: String,
-        channel: zipzi_core::skeleton::ConstraintChannel,
-    },
     PhysicsReset(String),
-    MeshDeform(String),
     Skeletal(String),
     ObjectTrack {
         owner: crate::ObjectRef,
@@ -44,6 +54,12 @@ pub enum TimelineChannelId {
     },
 }
 
+impl From<zipzi_core::function::PropertyKey> for TimelineChannelId {
+    fn from(key: zipzi_core::function::PropertyKey) -> Self {
+        Self::Property(key)
+    }
+}
+
 impl TimelineChannelId {
     pub(crate) fn visible_in(&self, mode: TimelineDisplayMode) -> bool {
         mode == TimelineDisplayMode::Overview || self.has_scalar_value()
@@ -53,12 +69,32 @@ impl TimelineChannelId {
         use crate::ObjectKind as K;
         let (kind, id) = match self {
             Self::ObjectTrack { owner, .. } => return Some(owner.clone()),
-            Self::Bone { bone_id, .. } => (K::Bone, bone_id),
-            Self::Constraint { id, .. } | Self::PhysicsReset(id) => (K::RigConstraint, id),
-            Self::MeshDeform(id) => (K::Mesh, id),
-            Self::PartOpacity(id) => (K::Part, id),
-            Self::Parameter(id) => (K::Parameter, id),
-            _ => return None,
+            Self::Property(StateProperty::Selection { member: t }) => {
+                return Some(steps::object(t));
+            }
+            Self::Property(StateProperty::SlotColor { slot, .. }) => (K::Slot, slot),
+            Self::Property(StateProperty::Bone { bone: bone_id, .. }) => (K::Bone, bone_id),
+            Self::Property(StateProperty::Constraint { constraint: id, .. })
+            | Self::PhysicsReset(id) => (K::RigConstraint, id),
+            Self::Property(StateProperty::MeshOrder { mesh: id })
+            | Self::Property(StateProperty::MeshAppearance { mesh: id, .. })
+            | Self::Property(StateProperty::MeshGeometry { mesh: id }) => (K::Mesh, id),
+            Self::Property(
+                StateProperty::PartOrder { part: id } | StateProperty::PartOpacity { part: id },
+            ) => (K::Part, id),
+            Self::Property(StateProperty::GlueIntensity { glue }) => (K::Glue, glue),
+            Self::Property(
+                StateProperty::Rotation { deformer, .. }
+                | StateProperty::DeformerAppearance { deformer, .. }
+                | StateProperty::WarpPoints { deformer },
+            ) => (K::Deformer, deformer),
+            Self::Property(StateProperty::Parameter { parameter: id }) => (K::Parameter, id),
+            // Parameter projections also resolve their targets here. Keep
+            // this exhaustive so each new property has an explicit owner.
+            Self::Property(StateProperty::ModelOpacity)
+            | Self::Model(_)
+            | Self::Skeletal(_)
+            | Self::Unresolved { .. } => return None,
         };
         Some(crate::ObjectRef::new(kind, id))
     }
@@ -66,9 +102,11 @@ impl TimelineChannelId {
     pub fn has_scalar_value(&self) -> bool {
         !matches!(
             self,
-            Self::Skeletal(_)
+            Self::Property(StateProperty::Selection { .. })
+                | Self::Skeletal(_)
                 | Self::ObjectTrack { .. }
-                | Self::MeshDeform(_)
+                | Self::Property(StateProperty::WarpPoints { .. })
+                | Self::Property(StateProperty::MeshGeometry { .. })
                 | Self::PhysicsReset(_)
         )
     }
@@ -76,20 +114,15 @@ impl TimelineChannelId {
     pub fn target(&self) -> Option<zipzi_core::document::MotionTrackTarget> {
         use zipzi_core::document::MotionTrackTarget as T;
         Some(match self {
-            Self::Parameter(id) => T::Parameter {
-                parameter_id: id.clone(),
-            },
+            Self::Property(key) if key.motion_contribution().is_some() => {
+                T::Property { key: key.clone() }
+            }
             Self::Model(id) => T::Model {
                 runtime_id: id.clone(),
             },
-            Self::PartOpacity(id) => T::PartOpacity {
-                part_id: id.clone(),
-            },
-            Self::Bone { .. }
+            Self::Property(_)
             | Self::ObjectTrack { .. }
             | Self::Skeletal(_)
-            | Self::MeshDeform(_)
-            | Self::Constraint { .. }
             | Self::PhysicsReset(_) => return None,
             Self::Unresolved {
                 category,
@@ -107,9 +140,8 @@ impl TimelineChannelId {
                 category: "NeedsConfiguration".into(),
                 runtime_id: String::new(),
             },
-            T::Parameter { parameter_id } => Self::Parameter(parameter_id.clone()),
+            T::Property { key } => Self::Property(key.clone()),
             T::Model { runtime_id } => Self::Model(runtime_id.clone()),
-            T::PartOpacity { part_id } => Self::PartOpacity(part_id.clone()),
             T::Unresolved {
                 category,
                 runtime_id,
@@ -141,9 +173,19 @@ pub enum TimelineRowId {
     Events,
 }
 impl TimelineRowId {
+    pub fn property_group(target: &crate::ObjectRef) -> Self {
+        match target.kind {
+            crate::ObjectKind::Parameter => Self::Parameters,
+            crate::ObjectKind::Document => Self::Category(TimelineCategory::Model),
+            _ => Self::Object(target.clone()),
+        }
+    }
+
     fn for_object(object: &crate::ObjectRef) -> Self {
         if object.kind == crate::ObjectKind::Parameter {
-            Self::Channel(TimelineChannelId::Parameter(object.id.clone()))
+            Self::Channel(TimelineChannelId::Property(StateProperty::Parameter {
+                parameter: object.id.clone(),
+            }))
         } else {
             Self::Object(object.clone())
         }
@@ -184,6 +226,10 @@ pub struct TimelineViewState {
     pub collapsed: HashSet<TimelineRowId>,
     pub search: String,
     pub mode: TimelineDisplayMode,
+    /// Connection view, independent of the stored axis and selection.
+    pub connections: bool,
+    /// Disclosure in Connections is independent of track and key selection.
+    pub connection_branches: Option<HashSet<String>>,
     pub time_range: (f64, f64),
     pub scroll: f64,
     pub normalized: bool,
@@ -194,6 +240,9 @@ pub struct TimelineViewState {
     pub curve_focus: Option<TimelineChannelId>,
     selection_revision: u64,
     pub keys: BTreeSet<TimelineKeyRef>,
+    /// Call argument selected by name, including an unkeyed argument.
+    pub focused_call: Option<String>,
+    function_keys: Option<CallKeySelection>,
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
     pub(crate) mesh_deform_vertices: HashMap<String, zipzi_core::VertexId>,
@@ -206,6 +255,8 @@ impl Default for TimelineViewState {
             collapsed: HashSet::new(),
             search: String::new(),
             mode: TimelineDisplayMode::Overview,
+            connections: false,
+            connection_branches: None,
             time_range: (0., 2.),
             scroll: 0.,
             normalized: true,
@@ -215,10 +266,51 @@ impl Default for TimelineViewState {
             curve_focus: None,
             selection_revision: 0,
             keys: BTreeSet::new(),
+            focused_call: None,
+            function_keys: None,
             events: BTreeSet::new(),
             reveal_row: None,
             mesh_deform_vertices: HashMap::default(),
             mesh_deform_influences: HashMap::default(),
+        }
+    }
+}
+
+/// The same visibility rules govern row rendering, multi-row K and slider highlights.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ParameterRowFilter {
+    search: String,
+    collapsed: HashSet<TimelineRowId>,
+}
+
+impl ParameterRowFilter {
+    pub fn active(&self) -> bool {
+        !self.search.is_empty() || !self.collapsed.is_empty()
+    }
+
+    pub fn visible(&self, target: &crate::ObjectRef, name: &str) -> bool {
+        if self.search.is_empty() {
+            self.collapsed.is_empty()
+                || !self
+                    .collapsed
+                    .contains(&TimelineRowId::property_group(target))
+        } else {
+            name.to_lowercase().contains(&self.search)
+        }
+    }
+}
+
+impl TimelineViewState {
+    pub fn parameter_filter(&self) -> ParameterRowFilter {
+        let search = self.search.trim().to_lowercase();
+        // Search opens all matching groups without changing their saved folds.
+        ParameterRowFilter {
+            collapsed: if search.is_empty() {
+                self.collapsed.clone()
+            } else {
+                HashSet::new()
+            },
+            search,
         }
     }
 }
@@ -249,7 +341,7 @@ pub(crate) struct TimelineClipState {
     pub projection: Arc<TimelineProjection>,
     pub visible: Arc<[TimelineRow]>,
     timeline_input_id: Option<zipzi_core::state::ContentId>,
-    clip: Arc<zipzi_core::document::MotionClip>,
+    clip: Arc<zipzi_core::document::MotionClipView>,
     unkeyed_object: Option<(crate::ObjectRef, String)>,
 }
 impl TimelineClipState {
@@ -278,7 +370,9 @@ impl TimelineClipState {
         let expand_parameters = reveal
             && matches!(
                 id,
-                Some(TimelineRowId::Channel(TimelineChannelId::Parameter(_)))
+                Some(TimelineRowId::Channel(TimelineChannelId::Property(
+                    StateProperty::Parameter { .. }
+                )))
             )
             && self.view.search.trim().is_empty()
             && self.view.collapsed.remove(&TimelineRowId::Parameters);
@@ -349,6 +443,8 @@ impl TimelineClipState {
             ancestors.push(row);
         }
         self.view.selection_revision += 1;
+        self.view.focused_call = None;
+        self.view.function_keys = None;
         self.view.keys = keys.iter().cloned().collect();
         self.view.events.clear();
         self.view.channels = channels;
@@ -432,11 +528,12 @@ impl TimelineClipState {
                 && (visible_tracks.contains(&key.track_id)
                     || (self.view.search.trim().is_empty()
                         && self.view.collapsed.contains(&TimelineRowId::Parameters)
-                        && self
-                            .projection
-                            .tracks
-                            .get(&key.track_id)
-                            .is_some_and(|t| matches!(t.channel, TimelineChannelId::Parameter(_)))))
+                        && self.projection.tracks.get(&key.track_id).is_some_and(|t| {
+                            matches!(
+                                t.channel,
+                                TimelineChannelId::Property(StateProperty::Parameter { .. })
+                            )
+                        })))
         });
         self.view
             .events
@@ -465,10 +562,13 @@ impl TimelineClipState {
 
 #[derive(Default)]
 pub(crate) struct TimelineSession {
+    pub(crate) parents: Vec<calls::Parent>,
+    pub(crate) origin: Option<calls::ControlOrigin>,
     pub clips: HashMap<String, TimelineClipState>,
     pub active: Option<String>,
     pub edit: Option<TimelineEdit>,
     pub clipboard: Option<clipboard::TimelineClipboard>,
+    inputs: HashMap<(String, String), TimelineViewState>,
     pub next_edit: u64,
     pub binding_generation: u64,
 }
@@ -481,6 +581,15 @@ impl TimelineSession {
             let Some(clip) = committed.motion(id) else {
                 return false;
             };
+            if state
+                .view
+                .focused_call
+                .as_ref()
+                .is_some_and(|call| !committed.function_calls(id).any(|edge| &edge.id == call))
+            {
+                state.view.focused_call = None;
+                state.view.selection_revision += 1;
+            }
             state.view.loop_range = state
                 .view
                 .loop_range
@@ -494,6 +603,7 @@ impl TimelineSession {
             if let Some(state) = self.current_mut() {
                 state.set_located_object(None, false);
             }
+
             self.binding_generation += 1;
         }
         self.active = active;
@@ -533,6 +643,7 @@ impl TimelineSession {
             }
             state.refresh_visible();
         }
+        self.sync_path(committed);
     }
     pub fn current(&self) -> Option<&TimelineClipState> {
         self.clips.get(self.active.as_ref()?)

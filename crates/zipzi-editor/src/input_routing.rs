@@ -63,6 +63,18 @@ impl EditorView {
             cx.stop_propagation();
             return;
         }
+        // Escape dismisses the query both in the header input and after
+        // Enter moves focus to the results. It takes priority over canvas keys.
+        if event.keystroke.key == "escape"
+            && !window.has_active_dialog(cx)
+            && let Some(dock) = &self.dock
+            && dock.assets.read(cx).search_active(window, cx)
+        {
+            dock.assets
+                .update(cx, |panel, cx| panel.cancel_search(window, cx));
+            cx.stop_propagation();
+            return;
+        }
         let snapshot = self.collect_key_facts(event, window, cx);
         if self.constraint_draft().is_some()
             && !snapshot.facts.focus.blocked
@@ -91,6 +103,19 @@ impl EditorView {
             && snapshot.capture.is_none()
             && !event.prefer_character_input
         {
+            if self.editor.picking_weight_bones()
+                && !event.keystroke.modifiers.modified()
+                && matches!(event.keystroke.key.as_str(), "enter" | "escape")
+            {
+                if event.keystroke.key == "escape" {
+                    let result = self.editor.execute(EditorCommand::CancelBoneBinding);
+                    self.complete_edit(result, cx);
+                } else {
+                    self.confirm_binding(window, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
             let target = snapshot.facts.focused.or(snapshot.facts.hovered);
             if let Some(LocalTarget::Viewport(binding)) = target.map(|t| t.local) {
                 let modifiers = event.keystroke.modifiers;
@@ -100,8 +125,7 @@ impl EditorView {
                     && !self.editor.cursor_physics_active()
                     && !self.editor.manual_for_viewport(binding.viewport)
                 {
-                    let result = self.editor.execute(EditorCommand::ToggleWeightBinding);
-                    self.complete_edit(result, cx);
+                    self.confirm_binding(window, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -173,9 +197,7 @@ impl EditorView {
             target: Some(LocalTarget::Viewport(binding)),
         } = &decision
             && (binding.kind == zipzi_editor_core::ViewportKind::Modeling
-                || (*id == CommandId::BrushSelectTool
-                    && self.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
-                    && !self.editor.cursor_physics_active()))
+                || (*id == CommandId::BrushSelectTool && !self.editor.cursor_physics_active()))
         {
             if !event.keystroke.modifiers.modified() {
                 self.input_router.brush_size_key.set(Some(*binding));
@@ -215,7 +237,7 @@ impl EditorView {
                 cx.stop_propagation();
             }
             KeyDecision::Invoke { id, target: local } => {
-                let command = target::command_at(&self.editor, id, local);
+                let command = target::command_at(self, cx, id, local);
                 // Disabled local commands still consume their key.
                 cx.stop_propagation();
                 self.run_invocation(command, window, cx);

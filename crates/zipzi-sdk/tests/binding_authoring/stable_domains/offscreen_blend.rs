@@ -3,68 +3,60 @@ use super::*;
 #[test]
 fn offscreen_blend_colors_survive_insert_and_rebase() {
     let mut s = shared();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(2100),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(2101),
-                        part_id: id(2100),
-                        keyforms: vec![OffscreenKeyform {
-                            opacity: 0.7,
-                            multiply: Some([0.8; 3]),
-                            screen: Some([0.1; 3]),
-                        }],
-                        ..Default::default()
-                    },
-                )?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(2102),
-                        target_id: id(2101),
-                        target_kind: BlendShapeTargetKind::Offscreen,
-                        key_table_id: id(1701),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Offscreen(
-                            [-1., 0., 1.]
-                                .into_iter()
-                                .map(|v| DeltaOffscreenKeyform {
-                                    opacity: v * 0.1,
-                                    multiply: Some([1. + v * 0.2; 3]),
-                                    screen: Some([v * 0.05; 3]),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                        ),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("offscreen color fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("offscreen color fixture", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(2100),
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(2101),
+                part_id: id(2100),
+                keyforms: vec![OffscreenKeyform {
+                    opacity: 0.7,
+                    multiply: Some([0.8; 3]),
+                    screen: Some([0.1; 3]),
+                }],
+                ..Default::default()
+            },
+        )?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(2102),
+                target_id: id(2101),
+                target_kind: BlendShapeTargetKind::Offscreen,
+                key_table_id: id(1701),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Offscreen(
+                    [-1., 0., 1.]
+                        .into_iter()
+                        .map(|v| DeltaOffscreenKeyform {
+                            opacity: v * 0.1,
+                            multiply: Some([1. + v * 0.2; 3]),
+                            screen: Some([v * 0.05; 3]),
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     let expected: Vec<_> = (0..=20)
         .map(|i| frame(&s, 0.37, i as f32 / 10. - 1.).offscreens[0].clone())
@@ -129,59 +121,48 @@ fn offscreen_blend_colors_survive_insert_and_rebase() {
 #[test]
 fn offscreen_blend_edits_respect_owner_locks_and_retargeting() {
     let mut s = shared();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for n in [2110, 2111] {
-                    e.create_part({
-                        let mut value = Part {
-                            id: id(n),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                    crate::support::insert_offscreen(
-                        e,
-                        Offscreen {
-                            id: id(n + 2),
-                            part_id: id(n),
-                            runtime_id: format!("offscreen{n}"),
-                            ..Default::default()
-                        },
-                    )?;
-                }
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(2114),
-                        target_id: id(2112),
-                        target_kind: BlendShapeTargetKind::Offscreen,
-                        key_table_id: id(1701),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Offscreen(vec![
-                            DeltaOffscreenKeyform::default();
-                            3
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("offscreen targets")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("offscreen targets", |e| {
+        for n in [2110, 2111] {
+            crate::support::insert_fixture_part(
+                e,
+                Part {
+                    id: id(n),
+                    ..Default::default()
+                },
+            )?;
+            crate::support::insert_offscreen(
+                e,
+                Offscreen {
+                    id: id(n + 2),
+                    part_id: id(n),
+                    runtime_id: format!("offscreen{n}"),
+                    ..Default::default()
+                },
+            )?;
+        }
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: id(2114),
+                target_id: id(2112),
+                target_kind: BlendShapeTargetKind::Offscreen,
+                key_table_id: id(1701),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Offscreen(vec![DeltaOffscreenKeyform::default(); 3]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     let mut flags = s.snapshot().document().editor_state().clone();
     flags.objects.insert(
@@ -191,16 +172,8 @@ fn offscreen_blend_edits_respect_owner_locks_and_retargeting() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock owner")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock owner", |e| e.replace_editor_state(flags))
+        .unwrap();
     let version = s.version();
     let intent = E::Blend(B::CreateBinding {
         id: id(2115),
@@ -223,18 +196,10 @@ fn offscreen_blend_edits_respect_owner_locks_and_retargeting() {
         .clone();
     b.target_id = id(2113);
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_blend_binding(b))
-                .and_then(|value| {
-                    let prepared = draft.prepare("retarget")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("retarget", |e| e.replace_blend_binding(b))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     let mut offscreen = s
@@ -245,18 +210,11 @@ fn offscreen_blend_edits_respect_owner_locks_and_retargeting() {
         .clone();
     offscreen.enabled = false;
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_offscreen(offscreen))
-                .and_then(|value| {
-                    let prepared = draft.prepare("replace locked offscreen")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("replace locked offscreen", |e| e
+            .replace_offscreen(offscreen))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     assert_eq!(s.version(), version);

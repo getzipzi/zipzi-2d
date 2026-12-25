@@ -7,8 +7,7 @@ use zipzi_project::{ProjectIo, ResourceStore, ResourceView};
 
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame};
 use zipzi_core::types::{
-    BindingAxis, Canvas, Mesh, MeshBinding, MeshKeyform, Parameter, Part, RotationPose, Transform,
-    Vec2,
+    BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose, Transform, Vec2,
 };
 use zipzi_moc3::encode_moc3;
 
@@ -200,38 +199,40 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
             parameter_id: param_ids[0].clone(),
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        keyforms: vec![
-            MeshKeyform {
-                keys: vec![-1.0],
-                positions: vec![
+        columns: vec![
+            (
+                vec![
                     Vec2::new(-25.0, 20.0),
                     Vec2::new(-25.0, -20.0),
                     Vec2::new(15.0, -20.0),
                     Vec2::new(15.0, 20.0),
                 ],
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![0.0],
-                positions: vec![
+                Default::default(),
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(-20.0, 20.0),
                     Vec2::new(-20.0, -20.0),
                     Vec2::new(20.0, -20.0),
                     Vec2::new(20.0, 20.0),
                 ],
-                ..Default::default()
-            },
-            MeshKeyform {
-                keys: vec![1.0],
-                positions: vec![
+                Default::default(),
+                None,
+            ),
+            (
+                vec![
                     Vec2::new(-15.0, 20.0),
                     Vec2::new(-15.0, -20.0),
                     Vec2::new(25.0, -20.0),
                     Vec2::new(25.0, 20.0),
                 ],
-                ..Default::default()
-            },
-        ],
+                Default::default(),
+                None,
+            ),
+        ]
+        .into_iter()
+        .collect(),
     };
     doc = prepare(&doc, |builder| builder.create_binding(binding));
 
@@ -278,11 +279,21 @@ fn verify_invariants(doc: &DocumentState, resources: &ResourceView, label: &str)
         while let Some(reference) = parent {
             match reference {
                 zipzi_core::SpaceParentId::Transform(id) => {
-                    assert!(visited.insert(id), "Cycle in transform hierarchy at {label}");
-                    parent = doc.transform(id).expect("transform ancestor must exist").parent_id.as_ref();
+                    assert!(
+                        visited.insert(id),
+                        "Cycle in transform hierarchy at {label}"
+                    );
+                    parent = doc
+                        .transform(id)
+                        .expect("transform ancestor must exist")
+                        .parent_id
+                        .as_ref();
                 }
                 zipzi_core::SpaceParentId::Bone(id) => {
-                    assert!(doc.bone(id).is_some(), "Missing bone parent {id} at {label}");
+                    assert!(
+                        doc.bone(id).is_some(),
+                        "Missing bone parent {id} at {label}"
+                    );
                     break;
                 }
             }
@@ -349,13 +360,13 @@ fn verify_invariants(doc: &DocumentState, resources: &ResourceView, label: &str)
             }
         }
         assert_eq!(
-            b.keyforms.len(),
+            b.columns.len(),
             total_keys,
             "Binding {b_id} keyform count mismatch"
         );
-        for kf in &b.keyforms {
+        for points in b.columns.position_rows() {
             assert_eq!(
-                kf.positions.len(),
+                points.len(),
                 mesh.base_positions.len(),
                 "Keyform position count mismatch with mesh"
             );
@@ -653,11 +664,19 @@ fn test_random_operation_sequences_and_invariants() {
                     if !doc.binding_order().is_empty() {
                         let b_id = rng.choose(doc.binding_order()).cloned().unwrap();
                         let b = doc.binding(&b_id).unwrap();
-                        let mut form = b.keyforms[0].clone();
-                        for pt in &mut form.positions {
+                        let mut positions = b.columns.positions(0).unwrap().to_vec();
+                        for pt in &mut positions {
                             pt.x += rng.next_f32(-1.0, 1.0);
                         }
-                        let res = builder.set_mesh_keyform(&b_id, form);
+                        let res = builder.set_mesh_cell(
+                            &b_id,
+                            zipzi_contract::authoring::MeshCellEdit {
+                                samples: zipzi_core::function::GridLayout::new(&b.axes)
+                                    .sample_ids(0)
+                                    .unwrap(),
+                                value: zipzi_core::MeshCellValue::Positions { positions },
+                            },
+                        );
                         edit_result = Some(res);
                     }
                 }

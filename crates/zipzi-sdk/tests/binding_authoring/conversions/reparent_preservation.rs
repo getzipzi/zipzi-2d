@@ -30,85 +30,74 @@ fn add_blend(s: &mut AuthoringSession, target: &str, warp: bool) {
             .base_positions
             .len()
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: BLEND_PARAMETER.into(),
-                        kind: ParameterKind::BlendShape,
-                        minimum: 0.,
-                        maximum: 1.,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: "00000000-0000-4000-8000-000000000431".into(),
-                            parameter_id: BLEND_PARAMETER.into(),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: "00000000-0000-4000-8000-000000000432".into(),
-                        target_id: target.into(),
-                        target_kind: if warp {
-                            BlendShapeTargetKind::Warp
-                        } else {
-                            BlendShapeTargetKind::Mesh
-                        },
-                        key_table_id: "00000000-0000-4000-8000-000000000431".into(),
-                        constraint_ids: vec![],
-                        keyforms: if warp {
-                            DeltaKeyforms::Warp(
-                                [0., 1.]
-                                    .map(|v| DeltaWarpKeyform {
-                                        points: vec![Vec2::new(0.01 * v, -0.02 * v); count],
-                                        ..Default::default()
-                                    })
-                                    .into(),
-                            )
-                        } else {
-                            DeltaKeyforms::Mesh(
-                                [0., 1.]
-                                    .map(|v| DeltaMeshKeyform {
-                                        positions: vec![Vec2::new(0.01 * v, 0.02 * v); count],
-                                        ..Default::default()
-                                    })
-                                    .into(),
-                            )
-                        },
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("BlendShape")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("BlendShape", |e| {
+        e.create_parameter(Parameter {
+            id: BLEND_PARAMETER.into(),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: "00000000-0000-4000-8000-000000000431".into(),
+                    parameter_id: BLEND_PARAMETER.into(),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                constraint_mix: Default::default(),
+                id: "00000000-0000-4000-8000-000000000432".into(),
+                target_id: target.into(),
+                target_kind: if warp {
+                    BlendShapeTargetKind::Warp
+                } else {
+                    BlendShapeTargetKind::Mesh
+                },
+                key_table_id: "00000000-0000-4000-8000-000000000431".into(),
+                constraint_ids: vec![],
+                keyforms: if warp {
+                    DeltaKeyforms::Warp(
+                        [0., 1.]
+                            .map(|v| DeltaWarpKeyform {
+                                points: vec![Vec2::new(0.01 * v, -0.02 * v); count],
+                                ..Default::default()
+                            })
+                            .into(),
+                    )
+                } else {
+                    DeltaKeyforms::Mesh(
+                        [0., 1.]
+                            .map(|v| DeltaMeshKeyform {
+                                positions: vec![Vec2::new(0.01 * v, 0.02 * v); count],
+                                ..Default::default()
+                            })
+                            .into(),
+                    )
+                },
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
 }
 fn blended_frame(s: &AuthoringSession, p: f32, blend: f32) -> zipzi_core::DrawableFrame {
@@ -158,22 +147,14 @@ fn normalize_warp_child(s: &mut AuthoringSession) {
     for p in mesh
         .base_positions
         .iter_mut()
-        .chain(binding.keyforms.iter_mut().flat_map(|f| &mut f.positions))
+        .chain(binding.columns.position_rows_mut().flatten())
     {
         *p = Vec2::new(0.5 + p.x * 0.002, 0.5 + p.y * 0.002);
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_mesh(mesh)?;
-                e.replace_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("normalized Warp coordinates")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("normalized Warp coordinates", |e| {
+        e.replace_mesh(mesh)?;
+        e.replace_binding(binding)
+    })
     .unwrap();
 }
 
@@ -206,36 +187,28 @@ fn rounded_warp_fixture(into_warp: bool, end: f32, quad: bool) -> AuthoringSessi
             })
             .collect::<Vec<_>>()
     };
-    binding.keyforms[0].positions = positions(0.1);
-    binding.keyforms[1].positions = positions(end);
-    mesh.base_positions = binding.keyforms[0].positions.clone();
+    *binding.columns.positions_mut(0).unwrap() = positions(0.1);
+    *binding.columns.positions_mut(1).unwrap() = positions(end);
+    mesh.base_positions = binding.columns.positions(0).unwrap().to_vec();
     mesh.parent_id = zipzi_core::SpaceParentId::transform(if into_warp { "" } else { R });
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: R.into(),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 2,
-                            quad,
-                            points,
-                            bezier: None,
-                        }),
-                        ..Default::default()
-                    },
-                )?;
-                e.replace_mesh(mesh)?;
-                e.replace_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rounded affine lattice")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("rounded affine lattice", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: R.into(),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 2,
+                    quad,
+                    points,
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )?;
+        e.replace_mesh(mesh)?;
+        e.replace_binding(binding)
+    })
     .unwrap();
     s.take_events();
     s
@@ -330,16 +303,8 @@ fn rounded_warp_residual_includes_active_blendshape_coordinate_envelopes() {
     if let zipzi_core::DeltaKeyforms::Mesh(forms) = &mut blend.keyforms {
         forms[1].positions.fill(Vec2::new(0.4, 0.));
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(blend))
-            .and_then(|value| {
-                let prepared = draft.prepare("large blend delta")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("large blend delta", |e| e.replace_blend_binding(blend))
+        .unwrap();
     let before: Vec<_> = (0..=8)
         .map(|i| blended_frame(&s, 0., i as f32 / 8.))
         .collect();
@@ -382,51 +347,40 @@ fn rounded_warp_subtree_residual_accounts_for_descendant_extrapolation() {
         .binding_for_mesh(MESH_ID)
         .unwrap()
         .clone();
-    for p in &mut binding.keyforms[1].positions {
+    for p in binding.columns.positions_mut(1).unwrap() {
         p.x += 8.;
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        parent_id: Some(R.into()),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points: vec![
-                                Vec2::new(0.1, 0.),
-                                Vec2::new(0.5, 0.),
-                                Vec2::new(0.1, 1.),
-                                Vec2::new(0.5, 1.),
-                            ],
-                            bezier: None,
-                        }),
-                        ..Default::default()
-                    },
-                )?;
-                e.edit_scene(
-                    zipzi_core::document::SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(MESH_ID).to_string()],
-                            (T).to_string(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                e.replace_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("extrapolating subtree")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("extrapolating subtree", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: T.into(),
+                parent_id: Some(R.into()),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points: vec![
+                        Vec2::new(0.1, 0.),
+                        Vec2::new(0.5, 0.),
+                        Vec2::new(0.1, 1.),
+                        Vec2::new(0.5, 1.),
+                    ],
+                    bezier: None,
+                }),
+                ..Default::default()
+            },
+        )?;
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (T).to_string()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.replace_binding(binding)
+    })
     .unwrap();
     let before: Vec<_> = (0..=16).map(|i| frame(&s, i as f32 / 16., 0.)).collect();
     let mut edit = rounded_warp_edit(false);
@@ -466,43 +420,32 @@ fn rounded_warp_rotation_direction_requires_a_proof_for_domain_preservation() {
     let mut parent = s.snapshot().document().transform(R).unwrap().clone();
     // Different residuals on the two rows change the local probe direction.
     parent.warp_mut().unwrap().points[4].x -= 0.0036;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_transform(parent)?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        parent_id: Some(R.into()),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 0.,
-                            pose: RotationPose {
-                                origin: zipzi_core::PreciseVec2::new(0.1, 0.2),
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("rotation child", |e| {
+        e.replace_transform(parent)?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: T.into(),
+                parent_id: Some(R.into()),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: RotationPose {
+                        origin: zipzi_core::PreciseVec2::new(0.1, 0.2),
                         ..Default::default()
                     },
-                )?;
-                e.edit_scene(
-                    zipzi_core::document::SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(MESH_ID).to_string()],
-                            (T).to_string(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rotation child")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )?;
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (T).to_string()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     let mut edit = rounded_warp_edit(false);
     edit.sources = vec![T.into()];
@@ -526,35 +469,24 @@ fn rounded_warp_rotation_direction_requires_a_proof_for_domain_preservation() {
 #[test]
 fn created_rectangular_warp_deletion_preserves_world_geometry_with_default_tolerance() {
     let mut s = bound();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: R.into(),
-                        data: TransformData::Warp(regular_warp()),
-                        ..Default::default()
-                    },
-                )?;
-                e.edit_scene(
-                    zipzi_core::document::SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(MESH_ID).to_string()],
-                            (R).to_string(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("parent")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("parent", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: R.into(),
+                data: TransformData::Warp(regular_warp()),
+                ..Default::default()
+            },
+        )?;
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (R).to_string()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     normalize_warp_child(&mut s);
     let before: Vec<_> = (0..=8).map(|i| frame(&s, i as f32 / 8., 0.)).collect();
@@ -589,28 +521,17 @@ fn translated_rotation_deletion_preserves_geometry_with_default_tolerance() {
         origin: zipzi_core::PreciseVec2::new(81.04255676269531, -333.5),
         ..Default::default()
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_transform(rotation)?;
-                e.edit_scene(
-                    zipzi_core::document::SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(MESH_ID).to_string()],
-                            (R).to_string(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("large offset")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("large offset", |e| {
+        e.replace_transform(rotation)?;
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (R).to_string()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     let before = frame(&s, 0.5, 0.);
     let plan = crate::support::prepared(&s, |c| {
@@ -646,73 +567,62 @@ fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotati
         mesh.runtime_id = "rotation-child-mesh".into();
         mesh.parent_id = zipzi_core::SpaceParentId::transform(Q);
         let controller = warp.bezier.clone();
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
-                            id: T.into(),
-                            parent_id: Some(R.into()),
-                            data: TransformData::Warp(warp.clone()),
+        s.edit("subtree", |e| {
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: T.into(),
+                    parent_id: Some(R.into()),
+                    data: TransformData::Warp(warp.clone()),
+                    ..Default::default()
+                },
+            )?;
+            e.create_scene_binding(SceneBinding {
+                id: "00000000-0000-4000-8000-000000000421".into(),
+                axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+                track: SceneTrack::Warp {
+                    target_id: T.into(),
+                    keyforms: [0., 1.]
+                        .map(|key| WarpKeyform {
+                            keys: vec![key],
+                            positions: warp
+                                .points
+                                .iter()
+                                .map(|p| Vec2::new(p.x + key * 10., p.y - key * 4.))
+                                .collect(),
+                            bezier: controller.clone(),
+                            ..Default::default()
+                        })
+                        .into(),
+                },
+            })?;
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: Q.into(),
+                    parent_id: Some(T.into()),
+                    data: TransformData::Rotation(RotationTransform {
+                        base_angle: 0.,
+                        pose: RotationPose {
+                            origin: zipzi_core::PreciseVec2::new(0.4, 0.6),
+                            scale: 0.7,
+                            angle: 20.,
                             ..Default::default()
                         },
-                    )?;
-                    e.create_scene_binding(SceneBinding {
-                        id: "00000000-0000-4000-8000-000000000421".into(),
-                        axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                        track: SceneTrack::Warp {
-                            target_id: T.into(),
-                            keyforms: [0., 1.]
-                                .map(|key| WarpKeyform {
-                                    keys: vec![key],
-                                    positions: warp
-                                        .points
-                                        .iter()
-                                        .map(|p| Vec2::new(p.x + key * 10., p.y - key * 4.))
-                                        .collect(),
-                                    bezier: controller.clone(),
-                                    ..Default::default()
-                                })
-                                .into(),
-                        },
-                    })?;
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
-                            id: Q.into(),
-                            parent_id: Some(T.into()),
-                            data: TransformData::Rotation(RotationTransform {
-                                base_angle: 0.,
-                                pose: RotationPose {
-                                    origin: zipzi_core::PreciseVec2::new(0.4, 0.6),
-                                    scale: 0.7,
-                                    angle: 20.,
-                                    ..Default::default()
-                                },
-                            }),
-                            ..Default::default()
-                        },
-                    )?;
-                    e.create_mesh(mesh)?;
-                    e.edit_scene(
-                        zipzi_core::document::SceneEdit::Reparent {
-                            edit: ReparentEdit::keep_local(
-                                vec![(MESH_ID).to_string()],
-                                (T).to_string(),
-                            ),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )
-                    .map(|_| ())
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("subtree")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+                    }),
+                    ..Default::default()
+                },
+            )?;
+            e.create_mesh(mesh)?;
+            e.edit_scene(
+                zipzi_core::document::SceneEdit::Reparent {
+                    edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (T).to_string()),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        })
         .unwrap();
         normalize_warp_child(&mut s);
         let before: Vec<_> = (0..=8).map(|i| frame(&s, i as f32 / 8., 0.)).collect();
@@ -773,35 +683,24 @@ fn nonlinear_mesh_baking_requires_explicit_edit_state_and_retains_binding_identi
     let mut s = bound();
     let mut warp = regular_warp();
     warp.points[14].x += 120.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: R.into(),
-                        data: TransformData::Warp(warp),
-                        ..Default::default()
-                    },
-                )?;
-                e.edit_scene(
-                    zipzi_core::document::SceneEdit::Reparent {
-                        edit: ReparentEdit::keep_local(
-                            vec![(MESH_ID).to_string()],
-                            (R).to_string(),
-                        ),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("nonlinear parent")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("nonlinear parent", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: R.into(),
+                data: TransformData::Warp(warp),
+                ..Default::default()
+            },
+        )?;
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (R).to_string()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     normalize_warp_child(&mut s);
     let before = frame(&s, 0.5, 0.);
@@ -862,98 +761,90 @@ fn nonlinear_subtrees_bake_current_pose_without_flattening_on_delete_and_reparen
                 })
             };
             let binding_id = "00000000-0000-4000-8000-000000000422";
-            {
-                let mut draft = s.begin_draft();
-                draft
-                    .batch(draft.source(), |e| {
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
-                                id: Q.into(),
-                                data: TransformData::Rotation(RotationTransform {
-                                    base_angle: 0.,
-                                    pose: RotationPose {
-                                        scale: 2.,
-                                        ..Default::default()
-                                    },
-                                }),
+            s.edit("nonlinear subtree", |e| {
+                crate::support::insert_transform(
+                    e,
+                    Transform {
+                        id: Q.into(),
+                        data: TransformData::Rotation(RotationTransform {
+                            base_angle: 0.,
+                            pose: RotationPose {
+                                scale: 2.,
                                 ..Default::default()
                             },
-                        )?;
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
-                                id: R.into(),
-                                parent_id: Some(Q.into()),
-                                data: TransformData::Warp(outer),
+                        }),
+                        ..Default::default()
+                    },
+                )?;
+                crate::support::insert_transform(
+                    e,
+                    Transform {
+                        id: R.into(),
+                        parent_id: Some(Q.into()),
+                        data: TransformData::Warp(outer),
+                        ..Default::default()
+                    },
+                )?;
+                crate::support::insert_transform(
+                    e,
+                    Transform {
+                        id: T.into(),
+                        parent_id: Some(R.into()),
+                        data: data.clone(),
+                        ..Default::default()
+                    },
+                )?;
+                let track = if warp_child {
+                    SceneTrack::Warp {
+                        target_id: T.into(),
+                        keyforms: [0., 1.]
+                            .map(|key| WarpKeyform {
+                                keys: vec![key],
+                                positions: points
+                                    .iter()
+                                    .map(|p| Vec2::new(p.x + key * 0.04, p.y))
+                                    .collect(),
                                 ..Default::default()
-                            },
-                        )?;
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
-                                id: T.into(),
-                                parent_id: Some(R.into()),
-                                data: data.clone(),
+                            })
+                            .into(),
+                    }
+                } else {
+                    SceneTrack::Rotation {
+                        target_id: T.into(),
+                        keyforms: [0., 1.]
+                            .map(|key| zipzi_core::RotationKeyform {
+                                keys: vec![key],
+                                rotation: RotationPose {
+                                    origin: zipzi_core::PreciseVec2::new(
+                                        0.4 + f64::from(key) * 0.1,
+                                        0.6,
+                                    ),
+                                    angle: 20. + key * 5.,
+                                    scale: 0.7 + key * 0.1,
+                                    ..Default::default()
+                                },
                                 ..Default::default()
-                            },
-                        )?;
-                        let track = if warp_child {
-                            SceneTrack::Warp {
-                                target_id: T.into(),
-                                keyforms: [0., 1.]
-                                    .map(|key| WarpKeyform {
-                                        keys: vec![key],
-                                        positions: points
-                                            .iter()
-                                            .map(|p| Vec2::new(p.x + key * 0.04, p.y))
-                                            .collect(),
-                                        ..Default::default()
-                                    })
-                                    .into(),
-                            }
-                        } else {
-                            SceneTrack::Rotation {
-                                target_id: T.into(),
-                                keyforms: [0., 1.]
-                                    .map(|key| zipzi_core::RotationKeyform {
-                                        keys: vec![key],
-                                        rotation: RotationPose {
-                                            origin: zipzi_core::PreciseVec2::new(
-                                                0.4 + f64::from(key) * 0.1,
-                                                0.6,
-                                            ),
-                                            angle: 20. + key * 5.,
-                                            scale: 0.7 + key * 0.1,
-                                            ..Default::default()
-                                        },
-                                        ..Default::default()
-                                    })
-                                    .into(),
-                            }
-                        };
-                        e.create_scene_binding(SceneBinding {
-                            id: binding_id.into(),
-                            axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                            track,
-                        })?;
-                        e.edit_scene(
-                            zipzi_core::document::SceneEdit::Reparent {
-                                edit: ReparentEdit::keep_local(
-                                    vec![(MESH_ID).to_string()],
-                                    (T).to_string(),
-                                ),
-                            },
-                            Default::default(),
-                            &Default::default(),
-                        )
-                        .map(|_| ())
-                    })
-                    .and_then(|value| {
-                        let prepared = draft.prepare("nonlinear subtree")?;
-                        s.publish(prepared).map(|receipt| (value, receipt))
-                    })
-            }
+                            })
+                            .into(),
+                    }
+                };
+                e.create_scene_binding(SceneBinding {
+                    id: binding_id.into(),
+                    axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+                    track,
+                })?;
+                e.edit_scene(
+                    zipzi_core::document::SceneEdit::Reparent {
+                        edit: ReparentEdit::keep_local(
+                            vec![(MESH_ID).to_string()],
+                            (T).to_string(),
+                        ),
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )
+                .map(|_| ())
+            })
             .unwrap();
             if warp_child {
                 normalize_warp_child(&mut s);
@@ -1014,57 +905,49 @@ fn ordinary_interpolation_and_active_blendshapes_survive_affine_conversion_and_c
         if nonlinear {
             outer.points[14].x += 120.;
         }
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
-                            id: R.into(),
-                            data: TransformData::Warp(outer),
-                            ..Default::default()
-                        },
-                    )?;
-                    if warp_child {
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
-                                id: T.into(),
-                                parent_id: Some(R.into()),
-                                data: TransformData::Warp(WarpTransform {
-                                    rows: 1,
-                                    columns: 1,
-                                    quad: true,
-                                    points: vec![
-                                        Vec2::new(0.2, 0.2),
-                                        Vec2::new(0.8, 0.2),
-                                        Vec2::new(0.2, 0.8),
-                                        Vec2::new(0.8, 0.8),
-                                    ],
-                                    bezier: None,
-                                }),
-                                ..Default::default()
-                            },
-                        )?;
-                    }
-                    e.edit_scene(
-                        zipzi_core::document::SceneEdit::Reparent {
-                            edit: ReparentEdit::keep_local(
-                                vec![(MESH_ID).to_string()],
-                                (if warp_child { T } else { R }).to_string(),
-                            ),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )
-                    .map(|_| ())
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("parent and child")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("parent and child", |e| {
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: R.into(),
+                    data: TransformData::Warp(outer),
+                    ..Default::default()
+                },
+            )?;
+            if warp_child {
+                crate::support::insert_transform(
+                    e,
+                    Transform {
+                        id: T.into(),
+                        parent_id: Some(R.into()),
+                        data: TransformData::Warp(WarpTransform {
+                            rows: 1,
+                            columns: 1,
+                            quad: true,
+                            points: vec![
+                                Vec2::new(0.2, 0.2),
+                                Vec2::new(0.8, 0.2),
+                                Vec2::new(0.2, 0.8),
+                                Vec2::new(0.8, 0.8),
+                            ],
+                            bezier: None,
+                        }),
+                        ..Default::default()
+                    },
+                )?;
+            }
+            e.edit_scene(
+                zipzi_core::document::SceneEdit::Reparent {
+                    edit: ReparentEdit::keep_local(
+                        vec![(MESH_ID).to_string()],
+                        (if warp_child { T } else { R }).to_string(),
+                    ),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        })
         .unwrap();
         normalize_warp_child(&mut s);
         let source = if warp_child { T } else { MESH_ID };

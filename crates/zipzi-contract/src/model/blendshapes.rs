@@ -288,6 +288,26 @@ impl DeltaKeyforms {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
+/// Determines how a single delta call combines its ordered constraint factors.
+#[serde(rename_all = "snake_case")]
+#[derive(Copy, Eq, Hash, Default)]
+pub enum BlendConstraintMix {
+    /// Start at one and take the smallest interpolated factor.
+    #[default]
+    Minimum,
+    /// Multiply raw interpolated factors in connection order and saturate once.
+    Multiply,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 /// Binds a target to a BlendShape key table and optional constraints using typed delta shapes.
 pub struct BlendShapeBinding {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
@@ -300,6 +320,9 @@ pub struct BlendShapeBinding {
     pub key_table_id: String,
     /// Ordered IDs of BlendShape constraints applied to this binding.
     pub constraint_ids: Vec<String>,
+    /// Combine constraint factors for this binding only. Defaults to minimum.
+    #[serde(default)]
+    pub constraint_mix: BlendConstraintMix,
     /// Shape samples for this binding; coordinate/sample identities must match its axes or key
     /// table.
     pub keyforms: DeltaKeyforms,

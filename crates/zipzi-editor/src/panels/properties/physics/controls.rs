@@ -18,6 +18,7 @@ pub(super) struct NumberControl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SelectField {
     Reuse,
+    SharedRig,
 }
 pub(super) struct SelectControl {
     state: Entity<SelectState<SearchableVec<Choice>>>,
@@ -70,11 +71,10 @@ impl PhysicsInspectorView {
     pub(super) fn physics_manual_input(
         &mut self,
         parameter: &zipzi_editor_core::ParameterValue,
-        value: f32,
-        disabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let value = parameter.value;
         let label = t!("physics.test_input").into_owned();
         let id = &parameter.id;
         let decimal = |value: f32| value.to_string().parse::<f64>().unwrap_or(value as f64);
@@ -84,7 +84,7 @@ impl PhysicsInspectorView {
             max: decimal(parameter.maximum.max(value)),
             step: 0.1,
             drag_distance: Some(400.),
-            disabled,
+            disabled: !self.physics_preview_allowed(self.physics.epoch, window, cx),
         };
         if !self.physics.numbers.contains_key(id) {
             let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
@@ -96,7 +96,7 @@ impl PhysicsInspectorView {
                 &input,
                 window,
                 move |this, source, event: &InputEvent, window, cx| {
-                    if !this.physics_allowed(epoch, window, cx) {
+                    if !this.physics_preview_allowed(epoch, window, cx) {
                         return;
                     }
                     let change = matches!(event, InputEvent::Change)
@@ -128,7 +128,7 @@ impl PhysicsInspectorView {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberGesture, window, cx| {
-                    if !this.physics_allowed(epoch, window, cx) {
+                    if !this.physics_preview_allowed(epoch, window, cx) {
                         this.physics_cancel(cx);
                         return;
                     }
@@ -147,7 +147,7 @@ impl PhysicsInspectorView {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
-                    if this.physics_allowed(epoch, window, cx) {
+                    if this.physics_preview_allowed(epoch, window, cx) {
                         this.set_manual_physics_input(&key, event.0 as f32, cx);
                     }
                 },
@@ -292,7 +292,10 @@ impl PhysicsInspectorView {
             .gap(compact::rem(2.))
             .child(
                 div()
-                    .id("physics-reuse-label")
+                    .id(match key {
+                        SelectField::Reuse => "physics-reuse-label",
+                        SelectField::SharedRig => "physics-share-label",
+                    })
                     .test_support()
                     .text_color(cx.theme().muted_foreground)
                     .child(label),
@@ -301,7 +304,10 @@ impl PhysicsInspectorView {
             .into_any_element()
     }
     fn physics_select_change(&mut self, key: SelectField, value: String, cx: &mut Context<Self>) {
-        if key != SelectField::Reuse {
+        if key == SelectField::SharedRig {
+            if !value.is_empty() {
+                self.change_physics_sharing(Some(value), cx);
+            }
             return;
         }
         self.physics_cancel(cx);

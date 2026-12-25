@@ -1,5 +1,6 @@
 use super::*;
 use crate::evaluation::EvaluationModel;
+use crate::function::{Column, FunctionDef, PropertyKey, CHARACTER_INSTANCE};
 use crate::model_validation::mesh_topology::MeshTopologyChanges;
 use crate::{BlendShapeTargetKind, VertexId};
 use std::collections::HashSet;
@@ -13,11 +14,23 @@ pub struct MeshTransferSource<'a> {
     pub blends: Vec<&'a BlendShapeBinding>,
     pub glues: Vec<&'a Glue>,
     pub skeletal: bool,
+    pub sampled_geometry: bool,
     pub non_affine_parent: bool,
     pub dependency_bytes: usize,
 }
 
+fn targets_geometry(app: &crate::function::Application, id: &str) -> bool {
+    matches!(app.target.property_key(), Some(PropertyKey::MeshGeometry { mesh }) if mesh == id)
+}
+
 impl Content {
+    fn sampled_geometry(&self, id: &str) -> bool {
+        self.function_wiring
+            .roots
+            .get(CHARACTER_INSTANCE)
+            .is_some_and(|root| root.applications.values().any(|a| targets_geometry(a, id)))
+    }
+
     fn mesh_transfer_source(&self, id: &str) -> Result<MeshTransferSource<'_>, Status> {
         let mesh = self.meshes.get(id).ok_or_else(|| {
             Status::error("MISSING_MESH", format!("Mesh no longer exists [{id}]"))
@@ -34,18 +47,25 @@ impl Content {
         }
         Ok(MeshTransferSource {
             mesh,
-            binding: self.bindings.ordered().find(|b| b.mesh_id == id),
+            binding: self
+                .bindings
+                .ordered()
+                .find(|b| b.mesh_id == id)
+                .map(std::ops::Deref::deref),
             blends: self
                 .blend_bindings
                 .ordered()
                 .filter(|b| b.target_id == id)
+                .map(std::ops::Deref::deref)
                 .collect(),
             glues: self
                 .glues
                 .ordered()
                 .filter(|g| g.mesh_a_id == id || g.mesh_b_id == id)
+                .map(std::ops::Deref::deref)
                 .collect(),
             skeletal: self.mesh_has_skeletal_topology(id),
+            sampled_geometry: self.sampled_geometry(id),
             non_affine_parent,
             dependency_bytes: scene_payload(&self.model(), &HashSet::from([id.to_owned()])),
         })
@@ -205,7 +225,7 @@ impl DocumentBuilder {
             let changes = model
                 .plan_mesh_topology(previous, mesh, &transfer, false, limits, &mut cost, control)?;
             this.install_mesh_topology(changes)?;
-            if let Some(mut binding) = binding {
+            if let Some(mut binding) = binding.filter(|b| changed_dependencies.contains(&b.id)) {
                 this.canonicalize_binding(&mut binding)?;
                 this.replace_binding(binding)?;
             }
@@ -228,14 +248,69 @@ impl DocumentBuilder {
         changes: MeshTopologyChanges,
     ) -> Result<(), Status> {
         let id = changes.mesh.id.clone();
+        if let Some((transfer, remove)) = changes.transfer {
+            if self.content.sampled_geometry(&id) {
+                let snapshot = self.preview()?;
+                let program = snapshot.function_program().unwrap();
+                let readers = program.output_readers();
+                let mut ports = Vec::new();
+                for app in snapshot
+                    .function_applications(CHARACTER_INSTANCE)
+                    .filter(|a| targets_geometry(a, &id))
+                {
+                    let (definition, port) =
+                        program.output_leaf(CHARACTER_INSTANCE, &app.output_id)?;
+                    if snapshot.mesh_shape_for_target(&id).is_some_and(|s| {
+                        s.call.function_id == definition
+                            && s.ports
+                                .0
+                                .get(crate::function::POSITIONS)
+                                .is_some_and(|p| p == port)
+                    }) {
+                        continue;
+                    }
+                    if !readers.private_to(definition, port, CHARACTER_INSTANCE, &app.id) {
+                        return Err(Status::error("SHARED_FUNCTION_SOURCE", &app.id));
+                    }
+                    ports.push((definition, port, &app.id));
+                }
+                self.edit_functions(|graph, _| {
+                    for (definition, port, app) in ports {
+                        let Some(FunctionDef::Table(t)) = graph.functions.get_mut(definition)
+                        else {
+                            return Err(Status::error("MISSING_FUNCTION", definition));
+                        };
+                        match t.outputs.get_mut(port) {
+                            Some(Column::Positions { vertex_ids, values }) => {
+                                crate::model_validation::mesh_topology::transfer_positions(
+                                    snapshot.mesh(&id).unwrap(),
+                                    &changes.mesh,
+                                    &transfer,
+                                    Arc::make_mut(values).as_mut_slice(),
+                                )?;
+                                *vertex_ids = Arc::new(changes.mesh.vertex_ids.clone());
+                            }
+                            Some(Column::VertexOffsets { values }) => {
+                                for cell in Arc::make_mut(values) {
+                                    *cell = Arc::new(
+                                        crate::model_validation::mesh_topology::transfer_offsets(
+                                            app, cell, &transfer, remove,
+                                        )?,
+                                    );
+                                }
+                            }
+                            _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", app)),
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+        }
         self.replace_mesh(changes.mesh)?;
         self.remapped_mesh_layouts
             .insert(id.clone(), self.content.meshes.shared_map()[&id].clone());
         for motion in changes.motions {
             self.replace_motion(motion)?;
-        }
-        if let Some((attachment, sequence)) = changes.sequence {
-            self.replace_member_sequence(&attachment, sequence)?;
         }
         Ok(())
     }
@@ -245,37 +320,37 @@ impl DocumentBuilder {
     /// this draft so a later raw Mesh write cannot bypass that requirement.
     pub(super) fn validate_attachment_layouts(&self) -> Result<(), Status> {
         let model = self.content.model();
-        if let Some(rig) = model.rig() {
-            for (id, member) in rig.members().filter_map(|m| Some((m.mesh_id()?, m))) {
-                let Some((old, new)) = self
-                    .remapped_mesh_layouts
-                    .get(id)
-                    .map(Arc::as_ref)
-                    .or_else(|| self.base.mesh(id))
-                    .zip(self.mesh(id))
-                else {
-                    continue;
-                };
-                if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
-                    continue;
-                }
-                let packed = model.member_has_animated_positions(member);
-                let sequence = member.sequence().is_some();
-                if (packed || sequence) && old.vertex_ids != new.vertex_ids {
-                    return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
-                }
-                if packed && old.skinning != new.skinning {
-                    if old
+        for id in self.mesh_order() {
+            let Some((old, new)) = self
+                .remapped_mesh_layouts
+                .get(id)
+                .map(Arc::as_ref)
+                .or_else(|| self.base.mesh(id))
+                .zip(self.mesh(id))
+            else {
+                continue;
+            };
+            if old.vertex_ids == new.vertex_ids && old.skinning == new.skinning {
+                continue;
+            }
+            let packed = self
+                .slot_member(id)
+                .is_some_and(|(_, member)| model.member_has_animated_positions(member));
+            let sequence = new.sequence.is_some();
+            if (packed || sequence) && old.vertex_ids != new.vertex_ids {
+                return Err(Status::error("ATTACHMENT_TOPOLOGY_IN_USE", id));
+            }
+            if packed && old.skinning != new.skinning {
+                if old
+                    .skinning
+                    .as_deref()
+                    .map(crate::skeleton::MeshSkinning::packed_layout)
+                    != new
                         .skinning
                         .as_deref()
                         .map(crate::skeleton::MeshSkinning::packed_layout)
-                        != new
-                            .skinning
-                            .as_deref()
-                            .map(crate::skeleton::MeshSkinning::packed_layout)
-                    {
-                        return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
-                    }
+                {
+                    return Err(Status::error("ATTACHMENT_INFLUENCE_LAYOUT_IN_USE", id));
                 }
             }
         }

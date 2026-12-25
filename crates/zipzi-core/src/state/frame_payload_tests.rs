@@ -1,4 +1,24 @@
 use super::*;
+use zipzi_contract::authoring::MeshCellEdit;
+fn cell(binding: &MeshBinding, slot: usize, value: MeshCellValue) -> MeshCellEdit {
+    MeshCellEdit {
+        samples: crate::function::GridLayout::new(&binding.axes)
+            .sample_ids(slot)
+            .unwrap(),
+        value,
+    }
+}
+fn opacity(value: f32) -> MeshCellValue {
+    MeshCellValue::Scalar {
+        channel: crate::document::MeshAppearanceChannel::Opacity,
+        value,
+    }
+}
+fn changed(binding: &MeshBinding, slot: usize, edit: impl FnOnce(&mut Vec<Vec2>)) -> MeshCellEdit {
+    let mut positions = binding.columns.positions(slot).unwrap().to_vec();
+    edit(&mut positions);
+    cell(binding, slot, MeshCellValue::Positions { positions })
+}
 use crate::evaluation::{DrawableFrame, FrameEvaluator, PreviewValues};
 
 fn id(n: u32) -> String {
@@ -72,13 +92,16 @@ fn fixture(bound: bool) -> DocumentState {
             id: id(7),
             mesh_id: id(6),
             axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-            keyforms: [0., 1.]
-                .map(|key| MeshKeyform {
-                    keys: vec![key],
-                    positions: input.meshes[0].base_positions.clone(),
-                    ..Default::default()
+            columns: [0., 1.]
+                .map(|_| {
+                    (
+                        input.meshes[0].base_positions.clone(),
+                        Default::default(),
+                        None,
+                    )
                 })
-                .into(),
+                .into_iter()
+                .collect(),
         });
         input.scene_bindings = vec![
             SceneBinding {
@@ -361,7 +384,6 @@ fn cached_binding_validation_is_invalidated_by_domains_targets_and_ownership() {
             binding.axes[0].id = id(41);
             for (index, sample) in binding.axes[0].samples.iter_mut().enumerate() {
                 sample.id = id(42 + index as u32);
-                binding.keyforms[index].samples = vec![sample.id.clone()];
             }
             b.create_binding(binding)
         },
@@ -420,7 +442,12 @@ fn mesh_draw_order_updates_bounds_and_reuses_layout_for_base_and_keyforms() {
         let mut builder = base.builder();
         let keyform = bound.then(|| {
             let binding = base.binding_for_mesh(&mesh_id).unwrap();
-            (binding.id.clone(), binding.keyforms[1].samples.clone())
+            (
+                binding.id.clone(),
+                crate::function::GridLayout::new(&binding.axes)
+                    .sample_ids(1)
+                    .unwrap(),
+            )
         });
         builder
             .patch_property(PropertyPatch::Mesh {
@@ -435,11 +462,9 @@ fn mesh_draw_order_updates_bounds_and_reuses_layout_for_base_and_keyforms() {
         assert_eq!(fast.evaluation_layout_id(), base.evaluation_layout_id());
         assert_eq!(fast.canvas_topology_id(), base.canvas_topology_id());
         assert_ne!(fast.frame_input_id(), base.frame_input_id());
-        assert!(
-            crate::draw_order::resolved_groups(&fast)
-                .iter()
-                .any(|g| g.min_order == -420)
-        );
+        assert!(crate::draw_order::resolved_groups(&fast)
+            .iter()
+            .any(|g| g.min_order == -420));
         let mut evaluator = FrameEvaluator::default();
         for value in [0., 0.5, 1.] {
             assert_eq!(
@@ -500,9 +525,15 @@ fn draw_order_preparation_survives_a_keyform_edit_across_batch_boundaries() {
 
         for boundary in ["same candidate", "published snapshot", "preview"] {
             let mut b = base.builder();
-            let mut form = b.binding(&id(7)).unwrap().keyforms[1].clone();
-            form.draw_order = Some(420.);
-            b.set_mesh_keyform(&id(7), form).unwrap();
+            b.set_mesh_cell(
+                &id(7),
+                cell(
+                    b.binding(&id(7)).unwrap(),
+                    1,
+                    MeshCellValue::Order { value: Some(420.) },
+                ),
+            )
+            .unwrap();
             b.validate_candidate().unwrap();
             assert!(matches!(
                 b.validation,
@@ -516,9 +547,11 @@ fn draw_order_preparation_survives_a_keyform_edit_across_batch_boundaries() {
                 ),
                 _ => {}
             }
-            let mut form = b.binding(&id(7)).unwrap().keyforms[1].clone();
-            form.positions[0].x += 0.125;
-            b.set_mesh_keyform(&id(7), form).unwrap();
+            b.set_mesh_cell(
+                &id(7),
+                changed(b.binding(&id(7)).unwrap(), 1, |p| p[0].x += 0.125),
+            )
+            .unwrap();
             let expected = freeze_full(b.clone()).unwrap();
             let actual = b.freeze().unwrap().state;
             assert_eq!(
@@ -581,6 +614,8 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
                         ..Default::default()
                     },
                     length: 1.,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Default::default(),
                 }],
                 ..Default::default()
@@ -593,6 +628,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
     // Author order of bind records differs from geometry order. Each vertex
     // also has two distinct influences from the same bone.
     mesh.skinning = Some(Arc::new(MeshSkinning {
+        reference: None,
         vertices: mesh
             .vertex_ids
             .iter()
@@ -723,6 +759,8 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         name: format!("bone{n}"),
         parent_id: parent,
         length: 5.,
+        surface_anchor: None,
+        motion_space: None,
         inherit: Inherit::Normal,
         setup: BoneLocal {
             x,
@@ -877,6 +915,8 @@ fn bone_setup_preview_rejects_non_finite_worlds_from_finite_locals() {
                     name: format!("bone{n}"),
                     parent_id: (n > 31).then(|| id(n - 1)),
                     length: 1.,
+                    surface_anchor: None,
+                    motion_space: None,
                     inherit: Inherit::Normal,
                     setup: BoneLocal {
                         scale_x: if n < 39 { 1e35 } else { 1. },
@@ -906,16 +946,13 @@ fn admitted_keyform_drags_match_full_validation_and_retain_old_snapshots() {
     let mut builder = base.builder();
     builder.validate_candidate().unwrap();
     for step in 0..12 {
-        let mut form = builder.binding(&id(7)).unwrap().keyforms[step % 2].clone();
-        form.positions[0].x = step as f32 * 0.2;
-        form.appearance.opacity = 0.3 + step as f32 * 0.05;
-        // Numeric and stable-sample addressing both preserve the admitted grid.
-        if step % 2 == 0 {
-            form.samples.clear();
-        } else {
-            form.keys.clear();
-        }
-        builder.set_mesh_keyform(&id(7), form).unwrap();
+        let b = base.binding(&id(7)).unwrap();
+        builder
+            .set_mesh_cell(&id(7), changed(b, step % 2, |p| p[0].x = step as f32 * 0.2))
+            .unwrap();
+        builder
+            .set_mesh_cell(&id(7), cell(b, step % 2, opacity(0.3 + step as f32 * 0.05)))
+            .unwrap();
         assert!(matches!(
             builder.validation,
             CandidateValidation::Validated(EvaluationReuse::Base)
@@ -1032,23 +1069,28 @@ fn admitted_deformer_keyform_edits_preserve_errors_and_recheck_dependencies() {
 
 #[test]
 fn admitted_keyform_drag_rejects_bad_payload_and_poisoned_candidates() {
-    for (edit, code) in [
+    let base = fixture(true);
+    let b = base.binding(&id(7)).unwrap();
+    for (form, code) in [
         (
-            (|f: &mut MeshKeyform| {
-                f.positions.pop();
-            }) as fn(&mut MeshKeyform),
+            changed(b, 0, |p| {
+                p.pop();
+            }),
             "INVALID_LENGTH",
         ),
-        (|f| f.positions[0].x = f32::NAN, "NON_FINITE"),
-        (|f| f.appearance.opacity = f32::NAN, "INVALID_OPACITY"),
-        (|f| f.keys[0] = 0.5, "STALE_SAMPLE_VALUES"),
+        (changed(b, 0, |p| p[0].x = f32::NAN), "NON_FINITE"),
+        (cell(b, 0, opacity(f32::NAN)), "INVALID_OPACITY"),
+        (
+            MeshCellEdit {
+                samples: vec![id(99)],
+                value: opacity(1.),
+            },
+            "INVALID_KEY_COMBINATION",
+        ),
     ] {
-        let base = fixture(true);
         let mut builder = base.builder();
         builder.validate_candidate().unwrap();
-        let mut form = builder.binding(&id(7)).unwrap().keyforms[0].clone();
-        edit(&mut form);
-        let error = builder.set_mesh_keyform(&id(7), form).unwrap_err();
+        let error = builder.set_mesh_cell(&id(7), form).unwrap_err();
         assert_eq!(error.code, code);
         assert_eq!(builder.freeze().unwrap_err().code, code);
     }
@@ -1062,17 +1104,20 @@ fn keyform_drag_revalidates_after_dependency_or_draw_order_changes() {
     let mut parameter = builder.parameter(&id(3)).unwrap().clone();
     parameter.maximum = 0.5;
     builder.replace_parameter(parameter).unwrap();
-    let form = builder.binding(&id(7)).unwrap().keyforms[0].clone();
+    let form = cell(base.binding(&id(7)).unwrap(), 0, opacity(0.2));
     assert_eq!(
-        builder.set_mesh_keyform(&id(7), form).unwrap_err().code,
+        builder.set_mesh_cell(&id(7), form).unwrap_err().code,
         "INVALID_KEYS"
     );
 
     let mut builder = base.builder();
     builder.validate_candidate().unwrap();
-    let mut form = builder.binding(&id(7)).unwrap().keyforms[0].clone();
-    form.draw_order = Some(750.);
-    builder.set_mesh_keyform(&id(7), form).unwrap();
+    let form = cell(
+        base.binding(&id(7)).unwrap(),
+        0,
+        MeshCellValue::Order { value: Some(750.) },
+    );
+    builder.set_mesh_cell(&id(7), form).unwrap();
     assert!(matches!(
         builder.validation,
         CandidateValidation::NeedsValidation
@@ -1099,9 +1144,8 @@ fn admitted_keyform_drag_keeps_prior_structural_changes_and_new_layout() {
         builder.validation,
         CandidateValidation::Validated(EvaluationReuse::Rebuild)
     ));
-    let mut form = builder.binding(&id(7)).unwrap().keyforms[1].clone();
-    form.positions[0].x += 2.;
-    builder.set_mesh_keyform(&id(7), form).unwrap();
+    let form = changed(base.binding(&id(7)).unwrap(), 1, |p| p[0].x += 2.);
+    builder.set_mesh_cell(&id(7), form).unwrap();
     assert!(matches!(
         builder.validation,
         CandidateValidation::Validated(EvaluationReuse::Rebuild)
@@ -1229,8 +1273,8 @@ fn mesh_and_scene_keyforms_match_full_validation_through_snapshot_restoration() 
     for edit in [
         (|b: &mut DocumentBuilder| {
             let mut binding = b.binding(&id(7)).unwrap().clone();
-            binding.keyforms[1].positions[0].x += 0.2;
-            binding.keyforms[1].appearance.opacity = 0.4;
+            binding.columns.positions_mut(1).unwrap()[0].x += 0.2;
+            Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[1] = 0.4;
             b.replace_binding(binding)
         }) as fn(&mut DocumentBuilder) -> Result<(), Status>,
         |b| {
@@ -1364,6 +1408,8 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
                         name: "RootBone".into(),
                         parent_id: None,
                         length: 10.,
+                        surface_anchor: None,
+                        motion_space: None,
                         inherit: crate::skeleton::Inherit::Normal,
                         setup: crate::skeleton::BoneLocal::default(),
                     }],
@@ -1512,5 +1558,297 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
         .unwrap_err()
         .code,
         "INVALID_BONE_KEYFORM"
+    );
+}
+
+#[test]
+fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows() {
+    let base = fixture(true);
+    let grid = base.mesh_shape_for_target(&id(6)).unwrap();
+    let crate::function::Column::Positions { vertex_ids, values } =
+        &grid.definition.outputs["positions"]
+    else {
+        unreachable!()
+    };
+    assert_eq!(vertex_ids.as_slice(), [0, 1, 2]);
+    assert_eq!(
+        grid.call.arguments[&grid.definition.axes[0].id]
+            .input()
+            .unwrap(),
+        id(3)
+    );
+    assert_eq!(grid.definition.outputs.len(), 9);
+    let FunctionRecord::Published { view, .. } = base.content.bindings.get(&id(7)).unwrap() else {
+        panic!("missing mesh function");
+    };
+    base.prepared_evaluation().unwrap();
+    let mut frame = crate::DrawableFrame::default();
+    assert!(crate::evaluate_frame(&base, &Default::default(), &mut frame).is_ok());
+    assert!(view.get().is_none());
+
+    let mut changed = base.mesh(&id(6)).unwrap().clone();
+    changed.vertex_ids = vec![10, 11, 12];
+    changed.triangles = vec![[10, 11, 12]];
+    let mut builder = base.builder();
+    builder.replace_mesh(changed).unwrap();
+    let result = builder.freeze().unwrap();
+    let new = result.state.mesh_shape(&id(7)).unwrap();
+    assert_eq!(new.call, grid.call);
+    let crate::function::Column::Positions {
+        vertex_ids: next,
+        values: rows,
+    } = &new.definition.outputs["positions"]
+    else {
+        unreachable!()
+    };
+    assert!(Arc::ptr_eq(rows, values));
+    assert_eq!(next.as_slice(), [10, 11, 12]);
+    assert_eq!(vertex_ids.as_slice(), [0, 1, 2]);
+    assert!(result
+        .writes
+        .records()
+        .iter()
+        .any(|w| w.domain == RecordDomain::Binding && w.id == id(7)));
+    assert!(std::ptr::eq(
+        base.scene_function(&id(9)).unwrap(),
+        result.state.scene_function(&id(9)).unwrap()
+    ));
+}
+
+#[test]
+fn grid_writes_normalize_only_the_source_before_resolving_slots() {
+    let base = fixture(true);
+    let mut builder = base.builder();
+    let mesh = base.binding(&id(7)).unwrap();
+    let form = cell(mesh, 0, opacity(0.25));
+    let mut scene = base.scene_binding(&id(8)).unwrap().clone();
+    let SceneTrack::Rotation { keyforms, .. } = &mut scene.track else {
+        unreachable!()
+    };
+    let mut rotation = keyforms[1].clone();
+    rotation.rotation.angle = 45.;
+    keyforms.swap(0, 1);
+    builder.replace_scene_binding(scene).unwrap();
+    builder.set_mesh_cell(&id(7), form.clone()).unwrap();
+    builder
+        .set_scene_keyform(&id(8), SceneKeyform::Rotation(rotation.clone()))
+        .unwrap();
+    let edited = builder.freeze().unwrap().state;
+    let actual = edited.binding(&id(7)).unwrap();
+    let mut expected = mesh.clone();
+    Arc::make_mut(expected.columns.components[0].as_mut().unwrap())[0] = 0.25;
+    assert_eq!(actual, &expected);
+    let SceneTrack::Rotation { keyforms, .. } = &edited.scene_binding(&id(8)).unwrap().track else {
+        unreachable!()
+    };
+    assert_eq!(keyforms[1], rotation);
+    assert_eq!(keyforms[0].rotation.angle, 0.);
+}
+
+#[test]
+fn grid_conversion_normalizes_numeric_input_and_rejects_inconsistent_coordinates() {
+    use crate::document::{AxisReduction, BindingGridEdit, GridOperation};
+    let base = fixture(true);
+    let mut binding = base.binding(&id(7)).unwrap().clone();
+    Arc::make_mut(binding.columns.components[0].as_mut().unwrap())[1] = 0.25;
+    let reduce = BindingGridEdit::Edit {
+        owner: id(7),
+        operation: GridOperation::RemoveAxis {
+            axis_id: binding.axes[0].id.clone(),
+            reduction: Some(AxisReduction::Slice(1.)),
+            keep_pending: false,
+        },
+    };
+    let mut invalid = base.builder();
+    let mut conflicting = binding.clone();
+    conflicting.axes[0].keys[0] = 0.1;
+    invalid.replace_binding(conflicting).unwrap();
+    assert_eq!(
+        invalid
+            .edit_binding_grid(reduce.clone(), Default::default(), &Default::default())
+            .unwrap_err()
+            .code
+            .as_str(),
+        "STALE_SAMPLE_VALUES"
+    );
+    assert!(invalid.freeze().is_err());
+
+    binding.axes[0].samples.clear();
+    let mut builder = base.builder();
+    builder.replace_binding(binding).unwrap();
+    builder
+        .edit_binding_grid(reduce, Default::default(), &Default::default())
+        .unwrap();
+    let edited = builder.freeze().unwrap().state;
+    assert_eq!(edited.mesh(&id(6)).unwrap().appearance.opacity, 0.25);
+    assert!(edited.binding(&id(7)).unwrap().columns.is_empty());
+}
+
+#[test]
+fn mesh_frame_rechecks_positions_and_falls_back_for_changed_uvs() {
+    let base = fixture(false);
+    for i in 0..4 {
+        let mut m = base.mesh(&id(6)).unwrap().clone();
+        match i {
+            0 => m.base_positions[1].x = f32::NAN,
+            1 => m.base_positions.clear(),
+            2 => m.uvs[0].x = f32::INFINITY,
+            _ => m.triangles[0][1] = 9,
+        }
+        let mut b = base.builder();
+        b.replace_mesh(m).unwrap();
+        let expected = freeze_full(b.clone()).unwrap_err();
+        assert_eq!(b.preview().unwrap_err().code, expected.code);
+        assert_eq!(b.freeze().unwrap_err().code, expected.code);
+    }
+}
+
+fn deformation_clip() -> MotionClipView {
+    let clip: MotionClipView = serde_json::from_value(serde_json::json!({
+        "id": id(100), "name":"Motion", "duration":1., "fps":30., "looping":false,
+        "restricted_beziers":false, "track_order":[], "tracks":[], "events":[],
+        "extensions":{}, "meta_extensions":{}
+    }))
+    .unwrap();
+    clip
+}
+
+fn with_offset(clip: &MotionClipView, vertex: u32, key_id: String, x: f32) -> MotionClipView {
+    use crate::skeleton::{
+        DeformKey, MeshVertexOffset, SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
+    };
+    let mut edited = clip.clone();
+    let key = DeformKey {
+        id: key_id,
+        time: 0.3,
+        offset: 0,
+        values: Default::default(),
+        interpolation: None,
+        vertex_offsets: Some(
+            vec![MeshVertexOffset {
+                vertex_id: vertex,
+                offset: Vec2::new(x, 1.),
+            }]
+            .into(),
+        ),
+        influence_offsets: None,
+    };
+    edited.skeletal = Some(SkeletalMotion {
+        binding_name: "test".into(),
+        channels: Arc::new(SkeletalChannels {
+            deforms: [(
+                id(6),
+                SkeletalKeyTrack {
+                    id: id(101),
+                    keys: vec![key].into(),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        }),
+    });
+    edited
+}
+
+#[test]
+fn scoped_mesh_keys_match_full_validation_and_reject_bad_references() {
+    let mut builder = fixture(false).builder();
+    let clip = deformation_clip();
+    builder.create_motion(clip.clone()).unwrap();
+    let base = builder.freeze().unwrap().state;
+    for (vertex, key_id, valid) in [(0, id(102), true), (99, id(102), false), (0, id(6), false)] {
+        let edited = with_offset(&clip, vertex, key_id, 2.);
+        let mut b = base.builder();
+        b.replace_motion(edited).unwrap();
+        let full = freeze_full(b.clone());
+        if valid {
+            let candidate = b.preview().unwrap();
+            assert_eq!(candidate.motion(&id(100)), full.unwrap().motion(&id(100)));
+            assert_eq!(
+                candidate.evaluation_layout_id(),
+                base.evaluation_layout_id()
+            );
+        } else {
+            assert_eq!(b.preview().unwrap_err().code, full.unwrap_err().code);
+        }
+    }
+}
+
+#[test]
+fn gesture_reuses_private_deform_schedule_only_for_compatible_previews() {
+    use crate::function::{Composite, FunctionDef};
+    let clip = deformation_clip();
+    let mut b = fixture(false).builder();
+    b.create_motion(clip.clone()).unwrap();
+    b.edit_functions(|graph, _| {
+        graph
+            .functions
+            .insert("other".into(), FunctionDef::Composite(Composite::default()));
+        Ok(())
+    })
+    .unwrap();
+    let base = b.freeze().unwrap().state;
+    let sample = |doc: &DocumentState, vertex, value| {
+        let mut b = doc.builder();
+        b.replace_motion(with_offset(&clip, vertex, id(102), value))
+            .unwrap();
+        b
+    };
+    let (first, hint) = sample(&base, 0, 2.).preview_with_writes(None).unwrap();
+    let next = sample(&base, 0, 9.);
+    let (second, writes) = next.preview_with_writes(Some(&hint)).unwrap();
+    let expected = next.freeze().unwrap();
+    let first_program = first.function_program().unwrap();
+    let second_program = second.function_program().unwrap();
+    assert!(std::ptr::eq(
+        first_program.instances(),
+        second_program.instances()
+    ));
+    assert_ne!(first_program.graph(), second_program.graph());
+    assert_eq!(
+        second_program.graph(),
+        expected.state.function_program().unwrap().graph()
+    );
+    assert_eq!(
+        second_program.graph(),
+        &second.function_data().unwrap().function_graph
+    );
+    assert_eq!(writes.into_writes(), expected.writes);
+    assert!(sample(&base, 99, 3.)
+        .preview_with_writes(Some(&hint))
+        .is_err());
+
+    let (third, _) = sample(&second, 0, 4.).preview_with_writes(None).unwrap();
+    assert!(std::ptr::eq(
+        second_program.instances(),
+        third.function_program().unwrap().instances()
+    ));
+    assert_eq!(
+        third.function_program().unwrap().graph(),
+        &third.function_data().unwrap().function_graph
+    );
+
+    let mut other = base.builder();
+    other
+        .edit_functions(|graph, _| {
+            graph.functions.insert(
+                "unrelated".into(),
+                FunctionDef::Composite(Composite::default()),
+            );
+            Ok(())
+        })
+        .unwrap();
+    let other = other.freeze().unwrap().state;
+    let (foreign, _) = sample(&other, 0, 5.)
+        .preview_with_writes(Some(&hint))
+        .unwrap();
+    assert!(foreign
+        .function_program()
+        .unwrap()
+        .definition("unrelated")
+        .is_some());
+    assert_eq!(
+        foreign.function_program().unwrap().graph(),
+        &foreign.function_data().unwrap().function_graph
     );
 }
