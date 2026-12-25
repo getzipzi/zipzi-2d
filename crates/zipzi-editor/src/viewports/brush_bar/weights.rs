@@ -204,48 +204,25 @@ impl BrushSelectionBar {
             } else {
                 t!("editor.weight_picked_bones", count = count).into_owned()
             };
-            if editor.can_preview_skin_binding() {
-                let angle = editor.binding_trial_angle();
-                let trial_button = |id: &'static str, label: String, value: Option<i8>| {
+            if !skinned && editor.can_preview_skin_binding() {
+                let previewing = editor.previewing_skin_binding();
+                let (id, label) = if previewing {
+                    ("binding-back", t!("editor.binding_back"))
+                } else {
+                    ("binding-preview", t!("editor.binding_preview"))
+                };
+                row = row.child(
                     compact::button(Button::new(id))
                         .xsmall()
-                        .label(label)
-                        .disabled(disabled || angle == value)
+                        .label(label.into_owned())
+                        .disabled(disabled)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.weight_command(EditorCommand::PreviewSkinBinding(value), cx)
-                        }))
-                };
-                if let Some(degrees) = angle {
-                    let bone = editor
-                        .picked_binding_bones()
-                        .last()
-                        .and_then(|id| {
-                            editor
-                                .document()?
-                                .skeletal_document()
-                                .bone(id)
-                                .map(|b| b.name.clone())
-                        })
-                        .unwrap_or_default();
-                    row = row
-                        .child(
-                            t!("editor.binding_swing", name = bone, angle = degrees).into_owned(),
-                        )
-                        .child(trial_button("binding-left", "−15°".into(), Some(-15)))
-                        .child(trial_button("binding-rest", "0°".into(), Some(0)))
-                        .child(trial_button("binding-right", "+15°".into(), Some(15)))
-                        .child(trial_button(
-                            "binding-back",
-                            t!("editor.binding_back").into_owned(),
-                            None,
-                        ));
-                } else if !skinned {
-                    row = row.child(trial_button(
-                        "binding-preview",
-                        t!("editor.binding_preview").into_owned(),
-                        Some(0),
-                    ));
-                }
+                            this.weight_command(
+                                EditorCommand::SetSkinBindingPreview(!previewing),
+                                cx,
+                            )
+                        })),
+                );
             }
             let cancel = compact::button(Button::new("binding-cancel"))
                 .xsmall()

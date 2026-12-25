@@ -12,21 +12,15 @@ pub(crate) enum WeightBindingEdit {
 }
 
 impl Document {
-    /// Evaluate a disposable draft. The posed bone and the binding never enter
+    /// Evaluate a disposable draft. The binding never enters
     /// the document edit lifecycle, history, save path or export frame.
-    pub(crate) fn binding_trial(
+    pub(crate) fn binding_preview(
         &mut self,
         base: &CanvasScene,
         id: &str,
         bones: Vec<String>,
-        angle: i8,
     ) -> Result<(zipzi_core::state::DocumentState, Arc<CanvasScene>)> {
         self.ensure_authoring_idle()?;
-        let mut bone = self
-            .model()
-            .bone(bones.last().ok_or_else(|| anyhow!("Select a bone"))?)
-            .cloned()
-            .ok_or_else(|| anyhow!("Missing bone"))?;
         let mut draft = self
             .session
             .begin_draft("Preview skin binding", Some(self.session.version()))?;
@@ -37,12 +31,7 @@ impl Document {
                 base.parameter_values(),
                 Default::default(),
                 &Default::default(),
-            )?;
-            if angle != 0 {
-                bone.setup.rotation += f32::from(angle);
-                c.set_bone_definition(bone)?;
-            }
-            Ok(())
+            )
         })?;
         let view = self.view_of(draft.read_snapshot()?);
         let model = view.model();

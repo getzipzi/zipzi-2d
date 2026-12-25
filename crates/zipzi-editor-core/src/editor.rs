@@ -59,7 +59,7 @@ pub enum EditorCommand {
     SetBrushMode(crate::BrushMode),
     SetBoneBrushSettings(crate::BrushSelectionSettings),
     SetWeightBone(String),
-    PreviewSkinBinding(Option<i8>),
+    SetSkinBindingPreview(bool),
     StartBoneFollow,
     CancelBoneBinding,
     ToggleWeightBinding,
@@ -268,7 +268,7 @@ impl EditorCommand {
                 ..ACTIVE
             },
             SetObjectProperty { .. }
-            | PreviewSkinBinding(_)
+            | SetSkinBindingPreview(_)
             | StartBoneFollow
             | CancelBoneBinding
             | ToggleWeightBinding

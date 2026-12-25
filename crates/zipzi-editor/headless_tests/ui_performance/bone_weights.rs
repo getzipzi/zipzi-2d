@@ -1,3 +1,5 @@
+mod binding;
+
 use super::super::{
     canvas::common::present_canvas,
     document_fixture, setup_with_document,
@@ -3173,7 +3175,7 @@ fn binding_child_warns_about_shared_parent_bone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn skin_trial_poses_only_the_preview_and_commits_at_rest(cx: &mut TestAppContext) {
+fn skin_preview_can_return_to_picking_and_commit_the_displayed_weights(cx: &mut TestAppContext) {
     let (h, mesh, _, bones) = enter_with_mesh(true, cx);
     let initial = h
         .view
@@ -3182,23 +3184,15 @@ fn skin_trial_poses_only_the_preview_and_commits_at_rest(cx: &mut TestAppContext
         w.click("weight-bind", cx);
         w.render_frame(cx);
         w.click("binding-preview", cx);
-        assert_eq!(
-            h.editor(cx).binding_trial_angle(),
-            Some(0),
-            "{:?}",
-            h.view.read(cx).feedback.error
-        );
+        assert!(h.editor(cx).previewing_skin_binding());
     });
     present_canvas(&h, cx);
     let rest = h.in_window(cx, |w, cx| {
         let rest = h.editor(cx).overlay().weight_pies[0].position;
-        w.click("binding-right", cx);
-        assert_eq!(h.editor(cx).binding_trial_angle(), Some(15));
-        rest
-    });
-    present_canvas(&h, cx);
-    h.in_window(cx, |w, cx| {
-        assert_ne!(h.editor(cx).overlay().weight_pies[0].position, rest);
+        assert!(w.find("binding-back").visible());
+        for id in ["binding-left", "binding-rest", "binding-right"] {
+            assert!(w.try_find(id).is_none());
+        }
         assert_eq!(h.document(cx).history_lengths(), (0, 0));
         assert_eq!(
             h.document(cx).skeletal_document().mesh(&mesh.id),
@@ -3206,13 +3200,12 @@ fn skin_trial_poses_only_the_preview_and_commits_at_rest(cx: &mut TestAppContext
         );
         w.click("binding-back", cx);
         w.render_frame(cx);
-        assert_eq!(h.editor(cx).binding_trial_angle(), None);
+        assert!(!h.editor(cx).previewing_skin_binding());
         assert_eq!(h.editor(cx).weight_binding_count(), Some(1));
         w.click("binding-preview", cx);
         w.render_frame(cx);
-        w.click("binding-left", cx);
-        w.render_frame(cx);
         w.click("weight-bind", cx);
+        rest
     });
     present_canvas(&h, cx);
     h.in_window(cx, |_, cx| {
@@ -3225,7 +3218,7 @@ fn skin_trial_poses_only_the_preview_and_commits_at_rest(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn warp_trial_escape_drops_preview_without_history(cx: &mut TestAppContext) {
+fn warp_binding_preview_escape_drops_preview_without_history(cx: &mut TestAppContext) {
     let (h, id) = enter_skinned_warp(cx);
     h.in_window(cx, |w, cx| {
         let bone = h.editor(cx).bone_weight_controls().unwrap().active;
@@ -3246,14 +3239,13 @@ fn warp_trial_escape_drops_preview_without_history(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click("binding-preview", cx);
         w.render_frame(cx);
-        w.click("binding-left", cx);
     });
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
         assert_eq!(h.editor(cx).overlay().weight_pies.len(), 4);
-        assert_eq!(h.editor(cx).binding_trial_angle(), Some(-15));
+        assert!(h.editor(cx).previewing_skin_binding());
         w.press("escape", cx);
-        assert_eq!(h.editor(cx).binding_trial_angle(), None);
+        assert!(!h.editor(cx).previewing_skin_binding());
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         assert!(
             h.document(cx)
@@ -3269,18 +3261,17 @@ fn warp_trial_escape_drops_preview_without_history(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn switching_tools_discards_the_posed_binding_frame(cx: &mut TestAppContext) {
+fn switching_tools_discards_the_binding_preview(cx: &mut TestAppContext) {
     let (h, mesh, ..) = enter_with_mesh(true, cx);
     h.in_window(cx, |w, cx| {
         w.click("weight-bind", cx);
         w.render_frame(cx);
         w.click("binding-preview", cx);
         w.render_frame(cx);
-        w.click("binding-right", cx);
     });
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
-        assert_eq!(h.editor(cx).binding_trial_angle(), Some(15));
+        assert!(h.editor(cx).previewing_skin_binding());
         w.click("tool_select", cx);
         assert!(!h.editor(cx).picking_weight_bones());
     });

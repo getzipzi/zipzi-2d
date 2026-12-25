@@ -13,7 +13,9 @@ use zipzi_core::skeleton::{
 use zipzi_sdk::skin_weights::{mixed_weight_rgba, weight_bone_color};
 
 impl crate::EditorCommand {
-    pub(crate) fn is_weight_command(&self) -> bool {
+    /// Commands shared with a paused motion. Structural changes such as
+    /// removing skinning go through the regular Setup-only authoring gate.
+    pub(crate) fn supports_setup_weights(&self) -> bool {
         matches!(
             self,
             Self::SetBoneBrushSettings(_)
@@ -22,7 +24,6 @@ impl crate::EditorCommand {
                 | Self::CancelBoneBinding
                 | Self::ToggleWeightBinding
                 | Self::StartWeightIslandBinding
-                | Self::UnbindSkinning
                 | Self::UpdateWeightBindings
                 | Self::AutoBoneWeights
                 | Self::PruneBoneWeights { .. }
@@ -64,7 +65,7 @@ impl crate::DocumentSession {
             tools.active == ToolId::BoneWeights,
             "Select the weight tool"
         );
-        if let PreviewSkinBinding(angle) = command {
+        if let SetSkinBindingPreview(enabled) = command {
             let pick = tools
                 .bone_weights
                 .binding
@@ -79,15 +80,13 @@ impl crate::DocumentSession {
                     && pick.current(&self.document, tools.weight_mesh(&self.document)),
                 "Choose bones for an initial skin binding"
             );
-            let id = pick.mesh.clone();
-            let bones = pick.chosen.clone();
-            let trial = if let Some(angle) = angle {
-                ensure!((-45..=45).contains(&angle), "Invalid trial angle");
+            let preview = if enabled {
+                let id = pick.mesh.clone();
+                let bones = pick.chosen.clone();
                 let base = self.scene()?.1;
-                let (model, scene) = self.document.binding_trial(&base, &id, bones, angle)?;
-                Some(BindingTrial {
+                let (model, scene) = self.document.binding_preview(&base, &id, bones)?;
+                Some(BindingPreview {
                     preview_revision: self.document.preview_revision(),
-                    angle,
                     model,
                     scene,
                 })
@@ -100,7 +99,7 @@ impl crate::DocumentSession {
                 .binding
                 .as_mut()
                 .unwrap()
-                .trial = trial;
+                .preview = preview;
             return Ok(());
         }
         let edit = match command {
@@ -230,14 +229,20 @@ enum BindingMode {
     Islands,
 }
 
-pub(crate) struct BindingTrial {
+pub(crate) struct BindingPreview {
     preview_revision: u64,
-    pub angle: i8,
     pub scene: Arc<CanvasScene>,
     pub model: zipzi_core::state::DocumentState,
 }
+
+impl BoneWeightTool {
+    pub(crate) fn preview(&self) -> Option<&BindingPreview> {
+        self.binding.as_ref()?.preview.as_ref()
+    }
+}
+
 pub(crate) struct BindSelection {
-    pub trial: Option<BindingTrial>,
+    pub preview: Option<BindingPreview>,
     pub follow: bool,
     pub mesh: String,
     pub chosen: Vec<String>,
@@ -298,7 +303,7 @@ impl BindSelection {
     pub(super) fn current(&self, document: &Document, target: Option<&ObjectRef>) -> bool {
         self.version == document.session.version()
             && self
-                .trial
+                .preview
                 .as_ref()
                 .is_none_or(|t| t.preview_revision == document.preview_revision())
             && target.is_some_and(|m| m.id == self.mesh)
@@ -429,6 +434,42 @@ fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
             }))
 }
 
+impl Document {
+    fn follow_bones<'a>(
+        &self,
+        model: &'a zipzi_core::state::DocumentState,
+        source: &ObjectRef,
+    ) -> impl Iterator<Item = &'a String> {
+        let states = self.object_state_index();
+        let warp = model.transform(&source.id);
+        model.bone_order().iter().filter(move |id| {
+            !states
+                .state(&ObjectRef::new(ObjectKind::Bone, *id))
+                .locked()
+                && warp.is_none_or(|warp| {
+                    model
+                        .rig()
+                        .and_then(|r| r.bone_parts.get(id.as_str()))
+                        .is_some_and(|part| part.as_str() == warp.part())
+                })
+        })
+    }
+
+    pub fn can_start_bone_follow(&self, source: &ObjectRef) -> bool {
+        if self.object_state(source).locked() || !self.supports_bone_parent(source) {
+            return false;
+        }
+        let model = self.model();
+        let parent = model
+            .mesh(&source.id)
+            .map(|m| m.parent())
+            .or_else(|| model.transform(&source.id).map(|t| t.parent()));
+        // The current parent can still be picked to back out of a proposed change.
+        self.follow_bones(&model, source)
+            .any(|id| Some(id.as_str()) != parent)
+    }
+}
+
 impl crate::Editor {
     pub fn can_preview_skin_binding(&self) -> bool {
         self.edit_target() == crate::EditTarget::Setup
@@ -443,16 +484,9 @@ impl crate::Editor {
                         && !pick.chosen.is_empty()
                 })
     }
-    pub fn binding_trial_angle(&self) -> Option<i8> {
-        Some(
-            self.weight_tools()?
-                .bone_weights
-                .binding
-                .as_ref()?
-                .trial
-                .as_ref()?
-                .angle,
-        )
+    pub fn previewing_skin_binding(&self) -> bool {
+        self.weight_tools()
+            .is_some_and(|t| t.bone_weights.preview().is_some())
     }
     pub fn adding_binding_bones(&self) -> bool {
         self.weight_tools()
@@ -609,36 +643,22 @@ impl ToolController {
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
         ensure!(
-            if follow {
-                document.supports_bone_parent(object)
-            } else {
-                can_bind_mesh(document, object)
-            },
-            "Select a Mesh or a Warp in a Part"
-        );
-        ensure!(
             !islands || object.kind == ObjectKind::Mesh,
             "A Warp has one continuous grid. Use Auto."
         );
-        let states = document.object_state_index();
-        let available: HashSet<_> = model
-            .bone_order()
-            .iter()
-            .filter(|id| {
-                !follow
-                    || (!states
-                        .state(&ObjectRef::new(ObjectKind::Bone, *id))
-                        .locked()
-                        && model.transform(&object.id).is_none_or(|warp| {
-                            model
-                                .rig()
-                                .and_then(|r| r.bone_parts.get(id.as_str()))
-                                .is_some_and(|part| part.as_str() == warp.part())
-                        }))
-            })
-            .cloned()
-            .collect();
-        ensure!(!available.is_empty(), "No eligible bones for this object");
+        let available: HashSet<_> = if follow {
+            ensure!(
+                document.can_start_bone_follow(object),
+                "No eligible bones for this object"
+            );
+            document.follow_bones(&model, object).cloned().collect()
+        } else {
+            ensure!(
+                can_bind_mesh(document, object),
+                "Select a Mesh or a Warp in a Part"
+            );
+            model.bone_order().iter().cloned().collect()
+        };
         let island_seeds = if islands {
             let ids: Vec<_> = self
                 .components
@@ -666,7 +686,7 @@ impl ToolController {
             .map(|id| id.as_str().to_owned())
             .collect();
         self.bone_weights.binding = Some(BindSelection {
-            trial: None,
+            preview: None,
             follow,
             mesh: object.id.clone(),
             available,
@@ -775,7 +795,7 @@ impl ToolController {
             return false;
         };
         if let Some(pick) = &mut self.bone_weights.binding {
-            if pick.trial.is_none() && pick.can_pick(id) {
+            if pick.preview.is_none() && pick.can_pick(id) {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
                 } else {

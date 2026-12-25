@@ -287,12 +287,14 @@ impl CanvasScene {
         )
     }
     /// Change control geometry only; the artwork and Glue preview keep the final pose.
-    pub(crate) fn with_original_points(&self, document: &Document) -> anyhow::Result<Self> {
+    pub(crate) fn with_original_points(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+        selection: &[ObjectRef],
+    ) -> anyhow::Result<Self> {
         self.with_pre_glue_points(
-            document,
-            document
-                .context()
-                .selections
+            model,
+            selection
                 .iter()
                 .filter(|o| o.kind == K::Mesh)
                 .map(|o| o.id.as_str()),
@@ -310,7 +312,7 @@ impl CanvasScene {
             .iter()
             .flat_map(|op| [op.mesh_a.as_str(), op.mesh_b.as_str()])
             .collect();
-        let mut scene = self.with_pre_glue_points(document, affected.iter().copied())?;
+        let mut scene = self.with_pre_glue_points(&document.model(), affected.iter().copied())?;
         {
             let frame = Arc::make_mut(&mut scene.source.viewport_frame);
             for drawable in &mut frame.drawables {
@@ -337,12 +339,11 @@ impl CanvasScene {
 
     fn with_pre_glue_points<'a>(
         &self,
-        document: &Document,
+        doc: &zipzi_core::state::DocumentState,
         meshes_to_restore: impl Iterator<Item = &'a str>,
     ) -> anyhow::Result<Self> {
         let mut scene = self.clone();
         let values = self.parameter_values();
-        let doc = document.model();
         let skeletal = doc.rig().and_then(|rig| {
             let prepared = doc.prepared_rig().ok().flatten()?;
             let worlds = rig
@@ -370,8 +371,8 @@ impl CanvasScene {
                 continue;
             };
             let mesh = doc.mesh(id).unwrap();
-            let space = crate::control_edit::ControlSpace::new(document, self, mesh.parent())?;
-            let mut local = zipzi_core::evaluation::authoring_mesh_positions(&*doc, id, values)
+            let space = crate::control_edit::ControlSpace::for_model(doc, self, mesh.parent())?;
+            let mut local = zipzi_core::evaluation::authoring_mesh_positions(doc, id, values)
                 .map_err(|e| anyhow::anyhow!("{}", e.message))?;
             if let Some((rig, worlds, slots)) = &skeletal {
                 rig.evaluate_mesh_geometry(slots[id], mesh, worlds, &mut local, None)?;

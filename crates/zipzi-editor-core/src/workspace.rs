@@ -496,7 +496,7 @@ impl Editor {
                 .selection = settings.validate()?;
             return Ok(());
         }
-        if command.is_weight_command() {
+        if command.supports_setup_weights() {
             ensure!(
                 matches!(target, T::Setup | T::SetupWeights),
                 "Enter Setup to edit weights"
@@ -538,7 +538,7 @@ impl Editor {
             );
         }
         if self.entry(id)?.context == crate::EditingContext::Animation
-            && command.is_weight_command()
+            && command.supports_setup_weights()
         {
             self.ensure_animation_target(id)?;
             ensure!(

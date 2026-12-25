@@ -630,9 +630,8 @@ impl ToolController {
         Ok(())
     }
     pub fn enter_manual(&mut self, document: &mut Document, targets: Vec<crate::ManualMeshTarget>) {
-        self.cancel(document);
+        self.set_tool(ToolId::Select, document);
         self.clear_selection();
-        self.active = ToolId::Select;
         let colors = targets
             .iter()
             .map(|target| {

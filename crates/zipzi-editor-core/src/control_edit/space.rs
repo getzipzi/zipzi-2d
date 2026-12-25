@@ -13,8 +13,14 @@ pub(crate) struct ControlSpace {
 
 impl ControlSpace {
     pub fn new(document: &Document, scene: &CanvasScene, parent_id: &str) -> Result<Self> {
-        let parent_shape = document
-            .model()
+        Self::for_model(&document.model(), scene, parent_id)
+    }
+    pub(crate) fn for_model(
+        model: &zipzi_core::state::DocumentState,
+        scene: &CanvasScene,
+        parent_id: &str,
+    ) -> Result<Self> {
+        let parent_shape = model
             .transform(parent_id)
             .and_then(|t| t.warp())
             .map(|w| (w.rows as usize, w.columns as usize, w.quad));

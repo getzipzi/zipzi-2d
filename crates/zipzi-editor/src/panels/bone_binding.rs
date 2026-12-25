@@ -60,13 +60,14 @@ fn controls(e: &Editor, o: &ObjectRef) -> Option<Controls> {
     let mut actions = Vec::new();
     let setup = e.edit_target() == EditTarget::Setup
         && e.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling);
-    let mut add = |target: &ObjectRef, id, label: String, command, enabled| {
+    let mut add = |target: &ObjectRef, id, label: String, command, enabled: bool| {
         actions.push(Action {
             object: target.clone(),
             context,
             label,
             id,
             hint: match command {
+                Intent::Follow if !enabled => t!("editor.bone_follow_unavailable").into_owned(),
                 Intent::Follow => t!("editor.bone_follow_hint").into_owned(),
                 Intent::Skin if mesh => t!("editor.bone_mesh_hint").into_owned(),
                 Intent::Skin => t!("editor.bone_group_hint").into_owned(),
@@ -139,7 +140,7 @@ fn controls(e: &Editor, o: &ObjectRef) -> Option<Controls> {
             })
             .into_owned(),
             Intent::Follow,
-            doc.supports_bone_parent(o),
+            doc.can_start_bone_follow(o),
         );
         if !mesh && follow {
             parts.push(t!("editor.bone_follow_first").into_owned())
@@ -187,6 +188,13 @@ impl Action {
                 return;
             }
             let e = &mut view.editor;
+            if matches!(self.command, Intent::Follow)
+                && !e
+                    .document()
+                    .is_some_and(|doc| doc.can_start_bone_follow(&self.object))
+            {
+                return;
+            }
             let result = (|| {
                 if e.workspace_selection() != std::slice::from_ref(&self.object) {
                     e.execute(C::SelectObject(self.object.clone()))?;

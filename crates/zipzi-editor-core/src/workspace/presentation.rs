@@ -292,15 +292,9 @@ impl Editor {
         let session = self.active_session_mut().unwrap();
         session.fit_default_view(binding.viewport, metrics)?;
         let (mut scene, geometry) = if artwork.is_none()
-            && let Some(trial) = session
-                .modeling
-                .tools
-                .bone_weights
-                .binding
-                .as_ref()
-                .and_then(|p| p.trial.as_ref())
+            && let Some(preview) = session.modeling.tools.bone_weights.preview()
         {
-            (trial.scene.source.clone(), trial.scene.clone())
+            (preview.scene.source.clone(), preview.scene.clone())
         } else {
             session.scene()?
         };
@@ -355,7 +349,18 @@ impl Editor {
             scene = geometry.source.clone();
         } else if !session.modeling.tools.manual_active() && session.modeling.tools.original_points
         {
-            geometry = Arc::new(geometry.with_original_points(&session.document)?);
+            // Restore pre-Glue points from the same binding that produced this frame.
+            let model = session.document.model();
+            let source = session
+                .modeling
+                .tools
+                .bone_weights
+                .preview()
+                .filter(|p| Arc::ptr_eq(&p.scene, &geometry))
+                .map_or(&*model, |p| &p.model);
+            geometry = Arc::new(
+                geometry.with_original_points(source, &session.document.context().selections)?,
+            );
         }
         let display = self.viewport_isolation_display(binding);
         let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();

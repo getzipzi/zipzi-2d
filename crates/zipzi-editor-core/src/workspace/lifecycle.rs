@@ -224,13 +224,15 @@ impl Editor {
                     session.cancel_timeline_edit();
                     session.execute(EditorCommand::FinishEdit)?;
                     session.modeling.tools.exit_manual(&mut session.document);
+                    // A paused motion owns its own picker, even while editing setup weights.
+                    session.animation.tools.bone_weights.binding = None;
                     if session
                         .modeling
                         .tools
                         .bone_weights
                         .binding
                         .take()
-                        .is_some_and(|pick| pick.trial.is_some())
+                        .is_some_and(|pick| pick.preview.is_some())
                     {
                         session.invalidate_scene();
                     }
