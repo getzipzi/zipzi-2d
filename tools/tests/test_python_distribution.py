@@ -79,6 +79,38 @@ distribution=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(distr
 from _support import publish_executable
 
 class Distribution(unittest.TestCase):
+    def test_client_sdist_reencodes_gnu_as_pax_without_changing_contents(self):
+        spec = importlib.util.spec_from_file_location('zipzi_client_build_backend',
+            ROOT/'crates/zipzi-python/client/build_backend.py')
+        backend = importlib.util.module_from_spec(spec)
+        filename = 'fixture-0.1.0.tar.gz'
+        name = 'fixture-0.1.0/' + '長い名前' * 24 + '.py'
+        payload = b'print(42)\n'
+        def build_sdist(folder, config_settings):
+            with tarfile.open(Path(folder)/filename, 'w:gz', format=tarfile.GNU_FORMAT) as archive:
+                info = tarfile.TarInfo(name)
+                info.size, info.mode, info.mtime = len(payload), 0o644, 0
+                archive.addfile(info, io.BytesIO(payload))
+            return filename
+        fake = types.ModuleType('uv_build')
+        fake.build_sdist = build_sdist
+        with patch.dict(sys.modules, uv_build=fake):
+            spec.loader.exec_module(backend)
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder)/filename
+            build_sdist(folder, None)
+            with self.assertRaisesRegex(RuntimeError, 'non-POSIX PAX'):
+                distribution.verify_pax_headers(archive)
+            self.assertEqual(backend.build_sdist(folder), filename)
+            distribution.verify_pax_headers(archive)
+            first = archive.read_bytes()
+            with tarfile.open(archive, 'r:gz') as source:
+                self.assertEqual(source.getnames(), [name])
+                self.assertEqual(source.extractfile(name).read(), payload)
+                self.assertEqual(source.getmember(name).mode, 0o644)
+            backend.build_sdist(folder)
+            self.assertEqual(archive.read_bytes(), first)
+
     def test_source_examples_build_separate_exporter_and_archived_host(self):
         with tempfile.TemporaryDirectory(prefix='source examples 中文 ') as folder:
             root = Path(folder)
