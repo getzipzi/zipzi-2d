@@ -120,7 +120,8 @@ def main():
             venv=output/(mode+'-venv')
             run(mode+'-venv',['uv','venv','--python','3.14',venv])
             python=venv_python(venv)
-            run(mode+'-install',['uv','pip','install','--python',python,pure,*([extension] if mode=='local' else [])])
+            # Values exercises PNG conversion in both modes, even without a GPU.
+            run(mode+'-install',['uv','pip','install','--python',python,f'{pure}[inspection]',*([extension] if mode=='local' else [])])
             lifecycle = 'ConnectedLifecycle' if mode == 'connected' else 'LocalLifecycle'
             tests = ['Values', f'{lifecycle}.test_async_mutation_save_open_and_captured_pixels']
             if args.observation:

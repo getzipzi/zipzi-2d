@@ -11,7 +11,7 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
-zipzi-api-derive = { version = "=0.9.0-alpha.2", path = "../zipzi-api-derive" }
+zipzi-api-derive = { version = "=0.10.0-alpha.1", path = "../zipzi-api-derive" }
 
 [[bin]]
 name = "authoring-schema"
