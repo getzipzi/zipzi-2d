@@ -438,7 +438,7 @@ impl DocumentSession {
                 invalidate = had_pending || self.document.model_generation() != model_generation;
                 result
             }
-            EditorCommand::UnbindWarp
+            EditorCommand::UnbindSkinning
             | EditorCommand::UpdateWeightBindings
             | EditorCommand::AutoBoneWeights
             | EditorCommand::PruneBoneWeights { .. } => self.execute_weight_command(command, false),

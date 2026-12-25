@@ -1463,6 +1463,8 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
         w.click("weight-auto", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
     });
     let automatic = read_mesh(cx);
     assert!(
@@ -1557,6 +1559,8 @@ fn update_bindings_holds_the_pose_while_reweighting_selected_vertices(cx: &mut T
     let painted = skin(cx);
     h.in_window(cx, |w, cx| {
         w.click("weight-auto", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
     });
     let auto = skin(cx);
     for (i, (a, b)) in painted
@@ -2714,7 +2718,9 @@ fn skinned_warp_parent_choices_require_unbinding(cx: &mut TestAppContext) {
         assert_eq!(locked.len(), 1);
         assert!(locked[0].value.is_empty());
         assert!(!h.document(cx).supports_bone_parent(&warp));
-        w.click("weight-unbind-warp", cx);
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
         w.render_frame(cx);
         assert!(h.document(cx).supports_bone_parent(&warp));
         assert!(
@@ -2740,7 +2746,9 @@ fn skinned_warp_bone_tree_previews_and_selects_the_lattice(cx: &mut TestAppConte
         });
         w.render_frame(cx);
         assert!(w.find(alias.clone()).visible());
-        w.click("weight-unbind-warp", cx);
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
         w.render_frame(cx);
         assert!(
             h.document(cx)
@@ -2749,6 +2757,11 @@ fn skinned_warp_bone_tree_previews_and_selects_the_lattice(cx: &mut TestAppConte
                 .is_none()
         );
         assert!(w.try_find(alias.clone()).is_none());
+        (alias, group, bone)
+    });
+    // Let popup dismissal and focus restoration complete before the next key.
+    cx.run_until_parked();
+    let (alias, group, bone) = h.in_window(cx, |w, cx| {
         w.press("secondary-z", cx);
         w.render_frame(cx);
         assert!(
@@ -2874,7 +2887,9 @@ fn skinned_warp_weight_drag_retains_lattice_and_undo(cx: &mut TestAppContext) {
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);
-        w.click("weight-unbind-warp", cx);
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
         assert!(
             h.document(cx)
                 .skeletal_document()
@@ -2980,7 +2995,9 @@ fn warp_follow_reviews_before_publish_and_undo(cx: &mut TestAppContext) {
                 .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
         });
         w.render_frame(cx);
-        w.click("weight-unbind-warp", cx);
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
         w.render_frame(cx);
         w.click("binding-follow", cx);
         w.render_frame(cx);
@@ -3053,5 +3070,104 @@ fn inherited_binding_opens_parent_weights_without_skinning_child(cx: &mut TestAp
                 .geometry_skinning(child)
                 .is_none()
         );
+    });
+}
+
+#[gpui_kit::test]
+fn mesh_unbind_requires_confirmation_and_preserves_parent_on_undo(cx: &mut TestAppContext) {
+    let (h, mesh, ..) = enter_with_mesh(false, cx);
+    let original = h.in_window(cx, |w, cx| {
+        let before = h.document(cx).skeletal_document();
+        let original = before.mesh(&mesh.id).unwrap();
+        assert!(original.skinning.is_some());
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx).skeletal_document().mesh(&mesh.id),
+            Some(original)
+        );
+        w.within("popup-menu").click(0, cx);
+        w.render_frame(cx);
+        let mut expected = original.clone();
+        expected.skinning = None;
+        assert_eq!(
+            h.document(cx).skeletal_document().mesh(&mesh.id),
+            Some(&expected)
+        );
+        assert!(w.find("weight-bind").visible());
+        original.clone()
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.press("secondary-z", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx).skeletal_document().mesh(&mesh.id),
+            Some(&original)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn binding_child_warns_about_shared_parent_bone(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    let (child, other) = h.in_window(cx, |w, cx| {
+        let bone = h.editor(cx).bone_weight_controls().unwrap().active;
+        let model = h.document(cx).skeletal_document();
+        let child = model
+            .mesh_order()
+            .iter()
+            .find(|m| model.mesh(m).unwrap().parent() == id)
+            .unwrap();
+        w.click(format!("parts-item-Mesh:{child}"), cx);
+        w.render_frame(cx);
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("binding-overlap").is_none());
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{bone}"), cx);
+        w.render_frame(cx);
+        assert!(w.find("binding-overlap").visible());
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("binding-overlap").is_none());
+        let other = model.bone_order().iter().find(|id| **id != bone).unwrap();
+        w.click(format!("bone-item-Skeletal(Bone):{other}"), cx);
+        w.render_frame(cx);
+        assert!(w.find("binding-overlap").visible());
+        assert!(
+            !h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&child)
+                .unwrap()
+                .references_bone(&other)
+        );
+        (child.clone(), other.clone())
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.click("weight-add", cx);
+        w.render_frame(cx);
+        let p = h.editor(cx).overlay().weight_pies[0].position;
+        let at = w.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+        press(w, at, cx);
+        let end = at + point(px(8.), px(0.));
+        slide(w, end, false, cx);
+        release(w, end, cx);
+        w.render_frame(cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&child)
+                .unwrap()
+                .references_bone(&other)
+        );
+        assert!(w.try_find("binding-overlap").is_none());
     });
 }

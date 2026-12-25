@@ -53,6 +53,14 @@ impl BrushSelectionBar {
                 .child(hint)
                 .into_any_element();
         }
+        if let Some((bone, other)) = editor.overlapping_binding_bone() {
+            row = row.child(
+                div()
+                    .id("binding-overlap")
+                    .test_support()
+                    .child(t!("editor.weight_overlap", bone = bone, other = other).into_owned()),
+            );
+        }
         let follow = editor.picking_bone_follow();
         if picking
             && let [object] = editor.workspace_selection()
@@ -66,7 +74,12 @@ impl BrushSelectionBar {
             } else {
                 return row.into_any_element();
             };
-            let action = t!(if follow {
+            if editor.adding_binding_bones() {
+                row = row.child(t!("editor.weight_zero").into_owned());
+            }
+            let action = t!(if editor.adding_binding_bones() {
+                "editor.weight_append"
+            } else if follow {
                 "editor.bone_follow"
             } else {
                 "editor.bone_skin"
@@ -134,10 +147,17 @@ impl BrushSelectionBar {
         if let Some(actions) = actions {
             return row.child(actions).into_any_element();
         }
+        let skinned = editor.weight_edit_target().is_some_and(|(id, _)| {
+            editor
+                .document()
+                .is_some_and(|doc| doc.skeletal_document().geometry_skinning(id).is_some())
+        });
         let label = t!(if follow {
             "editor.bone_review"
         } else if picking {
             "editor.weight_bind_done"
+        } else if skinned {
+            "editor.weight_append"
         } else {
             "editor.weight_bind"
         })
@@ -199,6 +219,7 @@ impl BrushSelectionBar {
                 .into_any_element();
         };
 
+        let selected_ids = std::sync::Arc::new(controls.selected_ids().clone());
         let active = controls.active.clone();
         let active_color = controls.colors[&active];
         let owner = self.owner.clone();
@@ -339,7 +360,77 @@ impl BrushSelectionBar {
                 .on_click(cx.listener(move |this, _, _, cx| this.weight_command(command(), cx)));
             secondary_icon_button(button, cx)
         };
-        let clean_label = t!("editor.weight_clean").into_owned();
+        let Some(document) = editor.document() else {
+            return row.into_any_element();
+        };
+        let [object] = editor.workspace_selection() else {
+            return row.into_any_element();
+        };
+        let index = document.object_index();
+        let name = index.name(object);
+        let scope = if controls.selected == 0 {
+            t!("editor.weight_all_points").into_owned()
+        } else {
+            t!("editor.weight_some_points", count = controls.selected).into_owned()
+        };
+        let review = |id: &'static str, key: &str, icon, message: String, remove: bool| {
+            let bar = cx.weak_entity();
+            let target = object.clone();
+            let context = crate::authoring::AuthoringContext::capture(editor);
+            let selected = selected_ids.clone();
+            let label = t!(key).into_owned();
+            compact::button(Button::new(id))
+                .icon(icon)
+                .accessibility_label(label.clone())
+                .tooltip(label)
+                .disabled(
+                    disabled
+                        || (remove && editor.edit_target() != zipzi_editor_core::EditTarget::Setup),
+                )
+                .map(|b| secondary_icon_button(b, cx))
+                .dropdown_menu(move |menu, _, _| {
+                    let bar = bar.clone();
+                    let target = target.clone();
+                    let selected = selected.clone();
+                    menu.item(
+                        PopupMenuItem::new(message.clone()).on_click(move |_, window, cx| {
+                            let _ = bar.update(cx, |this, cx| {
+                                let Some(owner) = this.owner.upgrade() else {
+                                    return;
+                                };
+                                let e = &owner.read(cx).editor;
+                                if context.is_none()
+                                    || crate::authoring::AuthoringContext::capture(e) != context
+                                    || e.workspace_selection() != std::slice::from_ref(&target)
+                                    || e.picking_weight_bones()
+                                    || (!remove
+                                        && e.bone_weight_controls()
+                                            .is_none_or(|c| c.selected_ids() != selected.as_ref()))
+                                {
+                                    return;
+                                }
+                                // Restore the invoking canvas after the popup closes so Undo
+                                // targets the same viewport even if the toolbar changes.
+                                if let Some(canvas) =
+                                    owner.read(cx).viewport_surface(this.viewport, cx)
+                                {
+                                    let focus = canvas.read(cx).focus.clone();
+                                    window.defer(cx, move |window, cx| window.focus(&focus, cx));
+                                }
+                                this.weight_command(
+                                    if remove {
+                                        EditorCommand::UnbindSkinning
+                                    } else {
+                                        EditorCommand::AutoBoneWeights
+                                    },
+                                    cx,
+                                )
+                            });
+                        }),
+                    )
+                })
+        };
+        let clean_label = format!("{} · {}", t!("editor.weight_clean"), scope);
         let this = cx.weak_entity();
         let clean = compact::button(Button::new("weight-clean"))
             .icon(IconName::ListFilter)
@@ -384,22 +475,24 @@ impl BrushSelectionBar {
             .gap(compact::rem(1.))
             .content(bind)
             .content(if grid.is_some() {
-                action(
-                    "weight-unbind-warp",
-                    "editor.weight_unbind_warp",
-                    IconName::X,
-                    || EditorCommand::UnbindWarp,
-                )
-                .into_any_element()
+                div().into_any_element()
             } else {
                 secondary_icon_button(island, cx).into_any_element()
             })
             .content(clean)
-            .content(action(
+            .content(review(
                 "weight-auto",
-                "editor.weight_auto",
+                "editor.weight_recompute",
                 IconName::WandSparkles,
-                || EditorCommand::AutoBoneWeights,
+                t!("editor.weight_auto_confirm", name = name, scope = scope).into_owned(),
+                false,
+            ))
+            .content(review(
+                "weight-unbind",
+                "editor.weight_unbind",
+                IconName::X,
+                t!("editor.weight_delete_confirm", name = name).into_owned(),
+                true,
             ))
             .content(action(
                 "weight-update",

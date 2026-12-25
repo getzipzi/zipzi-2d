@@ -7,7 +7,7 @@ pub(crate) enum WeightBindingEdit {
     Islands(Vec<zipzi_core::VertexId>, Vec<String>),
     Prune(Option<usize>, f32),
     Update,
-    UnbindWarp,
+    UnbindSkinning,
     Auto,
 }
 
@@ -23,16 +23,14 @@ impl Document {
         self.ensure_editable(std::slice::from_ref(object))?;
         let before = self.model();
         let (label, operation) = match edit {
-            WeightBindingEdit::UnbindWarp => {
+            WeightBindingEdit::UnbindSkinning => {
                 ensure!(
-                    before
-                        .transform(&object.id)
-                        .is_some_and(|t| t.warp_skinning.is_some()),
-                    "Select a bound Warp"
+                    before.geometry_skinning(&object.id).is_some(),
+                    "Select a skinned mesh or Warp"
                 );
                 let mut draft = self
                     .session
-                    .begin_draft("Unbind Warp", Some(self.session.version()))?;
+                    .begin_draft("Unbind skinning", Some(self.session.version()))?;
                 draft.batch(|c| c.set_geometry_weights(&object.id, None, None))?;
                 let receipt = draft.commit_to(&mut self.session)?;
                 self.consume_authoring_receipt(&receipt, Some(&before));

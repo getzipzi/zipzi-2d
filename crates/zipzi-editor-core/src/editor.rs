@@ -67,7 +67,7 @@ pub enum EditorCommand {
         max_influences: Option<usize>,
         threshold: f32,
     },
-    UnbindWarp,
+    UnbindSkinning,
     UpdateWeightBindings,
     AutoBoneWeights,
     SetBoneWeightMode(crate::BoneWeightMode),
@@ -272,7 +272,7 @@ impl EditorCommand {
             | ToggleWeightBinding
             | StartWeightIslandBinding
             | PruneBoneWeights { .. }
-            | UnbindWarp
+            | UnbindSkinning
             | UpdateWeightBindings
             | AutoBoneWeights
             | AdjustDeformer { .. }

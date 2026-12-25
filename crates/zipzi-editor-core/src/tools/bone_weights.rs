@@ -22,7 +22,7 @@ impl crate::EditorCommand {
                 | Self::CancelBoneBinding
                 | Self::ToggleWeightBinding
                 | Self::StartWeightIslandBinding
-                | Self::UnbindWarp
+                | Self::UnbindSkinning
                 | Self::UpdateWeightBindings
                 | Self::AutoBoneWeights
                 | Self::PruneBoneWeights { .. }
@@ -112,7 +112,7 @@ impl crate::DocumentSession {
                     "Finish choosing bones first"
                 );
                 match command {
-                    UnbindWarp => WeightBindingEdit::UnbindWarp,
+                    UnbindSkinning => WeightBindingEdit::UnbindSkinning,
                     UpdateWeightBindings => WeightBindingEdit::Update,
                     PruneBoneWeights {
                         max_influences,
@@ -177,6 +177,12 @@ pub struct BoneWeightControls {
     pub selected: usize,
     pub uniform: Option<f32>,
     selected_ids: HashSet<zipzi_core::VertexId>,
+}
+
+impl BoneWeightControls {
+    pub fn selected_ids(&self) -> &HashSet<zipzi_core::VertexId> {
+        &self.selected_ids
+    }
 }
 
 enum BindingMode {
@@ -374,6 +380,53 @@ fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
 }
 
 impl crate::Editor {
+    pub fn adding_binding_bones(&self) -> bool {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .is_some_and(|p| !p.bound.is_empty())
+    }
+
+    /// Report one shared influence on the same deformation path. Siblings may
+    /// share bones freely, even when they belong to the same Part.
+    pub fn overlapping_binding_bone(&self) -> Option<(String, String)> {
+        let doc = self.document()?;
+        let tools = self.weight_tools()?;
+        let weights = &tools.bone_weights;
+        let mesh = &tools.weight_mesh(doc)?.id;
+        let model = doc.skeletal_document();
+        let chosen = match &weights.binding {
+            Some(pick) if !pick.follow && !pick.chosen.is_empty() => pick.chosen.as_slice(),
+            None if weights.pending_mesh.as_ref() == Some(mesh) => {
+                let active = weights.active_bone.as_ref()?;
+                if model.geometry_skinning(mesh)?.references_bone(active) {
+                    return None;
+                }
+                std::slice::from_ref(active)
+            }
+            _ => return None,
+        };
+        let index = doc.object_index();
+        let below = |child: &str, parent: &str| {
+            let mut current = model.scene_deformer_parent(child);
+            while let Some(id) = current.filter(|id| !id.is_empty()) {
+                if id == parent {
+                    return true;
+                }
+                current = model.scene_deformer_parent(id);
+            }
+            false
+        };
+        for id in chosen {
+            let bone = ObjectRef::new(ObjectKind::Bone, id);
+            for other in index.skinning_targets(&bone) {
+                if &other.id != mesh && (below(&other.id, mesh) || below(mesh, &other.id)) {
+                    return Some((index.name(&bone).to_owned(), index.name(other).to_owned()));
+                }
+            }
+        }
+        None
+    }
+
     pub fn picking_bone_follow(&self) -> bool {
         self.weight_tools()
             .and_then(|t| t.bone_weights.binding.as_ref())

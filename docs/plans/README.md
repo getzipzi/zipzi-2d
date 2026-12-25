@@ -1,6 +1,6 @@
 # 计划索引
 
-- **[跟随骨骼与骨骼蒙皮](bone-binding-interaction.md)**（[第一阶段已接入](bone-binding-interaction.md#第一阶段实际入口)）。选中网格或弯曲变形器决定影响范围，骨骼绑定工具提供两种动作。涵盖选骨、父级变化、权重编辑、解除和动画工作区。
+- **[跟随骨骼与骨骼蒙皮](bone-binding-interaction.md)**（[绑定入口](bone-binding-interaction.md#第一阶段实际入口) · [权重与解除](bone-binding-interaction.md#第二阶段实际入口)）。选中网格或弯曲变形器决定影响范围，骨骼绑定工具提供两种动作。涵盖选骨、父级变化、权重编辑、解除和动画工作区。
 - **[统一数值曲线的编辑与求值](unified-numeric-curves.md)**（[已实施](unified-numeric-curves.md#落地与复验)）。移除轨道级 `Standard / Spine` 分类，让参数和骨骼共用原生 Bézier。首键前行为、区间插值和目标应用各自独立。[数据模型](unified-numeric-curves.md#数据模型) · [格式边界](unified-numeric-curves.md#格式边界) · [实施顺序与验收](unified-numeric-curves.md#实施顺序与验收)
 - **[Motion 轨道存储与编辑重构](motion-track-authoring.md)**（已实施）。在未发布的 v53 内统一数值曲线存储、轨道集合和批量编辑，保留各类曲线的采样规则。[存储设计](motion-track-authoring.md#数据模型) · [文件兼容与样例](motion-track-authoring.md#文件兼容与样例) · [重构前后对比](motion-track-authoring.md#重构前后对比)
 - **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**（第一阶段已有[实现与实测](post-skin-warp-review.md)，第二阶段已有[晶格蒙皮实测与复现步骤](skinned-warp-review.md)，第三阶段使用[大肥鱼双链基准](fish-rig-regression.md)）。让蒙皮 Mesh 保留父变形器，也能直接给 Warp 晶格配权。用同一组头发对照转头、惯性、图层同步与发梢控制。[逐项审阅样例与交付要求](warp-skinning-examples.md)
