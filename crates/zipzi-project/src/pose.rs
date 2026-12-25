@@ -189,6 +189,21 @@ pub(crate) fn opaque_export_problems(
     problems
 }
 
+pub(crate) fn pose_runtime_id(
+    document: &DocumentState,
+    target: &PosePartRef,
+    path: String,
+) -> Result<String, PoseProjectError> {
+    match target {
+        PosePartRef::Unspecified => Err(error("UNCONFIGURED_PART", path, "Choose a Part")),
+        PosePartRef::Resolved { part_id } => document
+            .part(part_id)
+            .map(|part| part.runtime_id.clone())
+            .ok_or_else(|| error("MISSING_PART", path, part_id)),
+        PosePartRef::Unresolved { runtime_id } => Err(error("UNRESOLVED_PART", path, runtime_id)),
+    }
+}
+
 fn export_pose(
     document: &DocumentState,
     available: bool,
@@ -203,18 +218,6 @@ fn export_pose(
             "Imported opaque fields no longer match their provenance",
         ));
     }
-    let runtime_id = |target: &PosePartRef, path: String| -> Result<String, PoseProjectError> {
-        match target {
-            PosePartRef::Unspecified => Err(error("UNCONFIGURED_PART", path, "Choose a Part")),
-            PosePartRef::Resolved { part_id } => document
-                .part(part_id)
-                .map(|part| part.runtime_id.clone())
-                .ok_or_else(|| error("MISSING_PART", path, part_id)),
-            PosePartRef::Unresolved { runtime_id } => {
-                Err(error("UNRESOLVED_PART", path, runtime_id))
-            }
-        }
-    };
     let projection = document
         .pose_projection()
         .map_err(|s| error(s.code, "$", s.message))?
@@ -242,7 +245,7 @@ fn export_pose(
                 .map(|(index, entry)| {
                     let path = format!("$.Groups[{group_index}][{index}]");
                     Ok(Pose3Part {
-                        id: runtime_id(&entry.part, format!("{path}.Id"))?,
+                        id: pose_runtime_id(document, &entry.part, format!("{path}.Id"))?,
                         links: entry
                             .links
                             .as_ref()
@@ -251,7 +254,8 @@ fn export_pose(
                                     .iter()
                                     .enumerate()
                                     .map(|(link_index, target)| {
-                                        runtime_id(
+                                        pose_runtime_id(
+                                            document,
                                             &target.target,
                                             format!("{path}.Link[{link_index}]"),
                                         )

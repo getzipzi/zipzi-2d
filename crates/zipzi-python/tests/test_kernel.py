@@ -472,6 +472,17 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
 
     factory = staticmethod(zipzi.local)
 
+    def test_runtime_preflight_checks_cubism_without_writing(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.preflight_export(v.ExportFormat.RUNTIME) as job:
+                report = job.wait(timeout=10)
+            self.assertEqual((report.format, report.source), (v.ExportFormat.RUNTIME, session.source))
+            self.assertEqual(report.decision, "blocked")
+            self.assertEqual([issue.code for issue in report.issues], ["EMPTY_MODEL"])
+            with self.assertRaises(ValueError):
+                session.preflight_export(v.ExportFormat.RUNTIME, bake=True)
+
     def test_spine_preflight_reads_published_and_draft_without_writing(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()

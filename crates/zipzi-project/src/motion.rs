@@ -557,7 +557,7 @@ pub fn preflight_motion_exports(
     failures.map_or(Ok(total), Err)
 }
 
-fn resolved_target<'a>(
+pub(crate) fn resolved_target<'a>(
     document: &'a DocumentState,
     track: &'a MotionTrack,
 ) -> Result<(MotionTarget, &'a str), MotionProjectError> {

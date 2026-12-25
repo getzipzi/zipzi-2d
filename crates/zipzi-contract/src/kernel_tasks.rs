@@ -121,7 +121,7 @@ pub enum ExportFormat {
     Spine,
 }
 
-/// Compatibility of an exact frozen source with the editable Spine exporter.
+/// Compatibility of an exact frozen source with the selected exporter.
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 pub struct ExportPreflightReport {
     pub schema_version: u32,

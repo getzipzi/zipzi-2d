@@ -285,20 +285,147 @@ pub(crate) fn check_runtime_export(doc: &DocumentState) -> Result<usize, Status>
     Ok(estimate)
 }
 
+pub(super) fn checked_moc3(doc: &DocumentState) -> Result<zipzi_moc3::Moc3Artifact, Status> {
+    let artifact = encode_moc3(doc)?;
+    zipzi_moc3::inspect_moc3_safety(&artifact.bytes)?;
+    Ok(artifact)
+}
+
+pub(super) fn validate_registration(
+    entry: &zipzi_core::document::MotionRegistration,
+) -> Result<(), Status> {
+    for key in entry.extensions.keys() {
+        if matches!(
+            key.as_str(),
+            "File" | "FadeInTime" | "FadeOutTime" | "Sound"
+        ) {
+            return Err(Status::error(
+                "EXTENSION_KEY_COLLISION",
+                format!("motion registration {key}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+// Missing references are handled by the availability check before publication.
+pub(super) fn attachment_content_errors(
+    doc: &DocumentState,
+) -> impl Iterator<Item = (&str, Status)> {
+    doc.model3_settings()
+        .runtime_attachment_refs()
+        .filter_map(|(kind, reference)| {
+            let zipzi_core::document::AttachmentRef::Resolved { attachment_id } = reference else {
+                return None;
+            };
+            let attachment = doc.attachment(attachment_id)?;
+            let bytes = attachment.bytes.as_deref()?;
+            let result = match kind {
+                "UserData" => crate::model3::validate_user_data(doc, bytes),
+                "MotionSync" => crate::model3::validate_motion_sync(bytes, &attachment.path),
+                _ => unreachable!("known model3 attachment"),
+            };
+            result.err().map(|e| (attachment_id.as_str(), e))
+        })
+}
+
+pub(super) struct PackagePaths<'a> {
+    pub(super) referenced: HashSet<&'a str>,
+    expressions: BTreeMap<String, String>,
+    motions: BTreeMap<String, String>,
+    texture_count: usize,
+}
+
+impl<'a> PackagePaths<'a> {
+    pub(super) fn new(doc: &'a DocumentState) -> Self {
+        let mut used_paths: HashSet<String> = doc
+            .package_attachments()
+            .iter()
+            .map(|item| item.path.to_lowercase())
+            .collect();
+        let expressions = doc
+            .expression_order()
+            .iter()
+            .map(|id| {
+                let name = &doc.expression(id).unwrap().name;
+                (
+                    id.clone(),
+                    asset_filename("expressions", name, id, "exp3.json", &mut used_paths),
+                )
+            })
+            .collect();
+        let motions = doc
+            .motion_order()
+            .iter()
+            .map(|id| {
+                let name = &doc.motion(id).unwrap().name;
+                (
+                    id.clone(),
+                    asset_filename("motions", name, id, "motion3.json", &mut used_paths),
+                )
+            })
+            .collect();
+        let sounds = doc
+            .motion_groups()
+            .iter()
+            .flat_map(|g| &g.entries)
+            .filter_map(|e| e.sound.as_ref());
+        let referenced = doc
+            .model3_settings()
+            .runtime_attachment_refs()
+            .map(|(_, r)| r)
+            .chain(sounds)
+            .filter_map(|r| doc.attachment_path(r))
+            .collect();
+        Self {
+            referenced,
+            expressions,
+            motions,
+            texture_count: doc.asset_order().len(),
+        }
+    }
+
+    pub(super) fn unreferenced<'b>(
+        &'b self,
+        doc: &'b DocumentState,
+    ) -> impl Iterator<Item = &'b zipzi_core::document::PackageAttachment> {
+        doc.package_attachments()
+            .iter()
+            .filter(|a| !self.referenced.contains(a.path.as_str()))
+    }
+
+    pub(super) fn validate(&self) -> Result<(), Status> {
+        let mut reserved = std::collections::HashSet::from([
+            "model.moc3".to_string(),
+            "model.model3.json".to_string(),
+            "model.cdi3.json".to_string(),
+            "model.pose3.json".to_string(),
+            "model.physics3.json".to_string(),
+            "export-report.json".to_string(),
+        ]);
+        reserved.extend((0..self.texture_count).map(zipzi_moc3::encoder::texture_path));
+        validate_package_paths(
+            reserved
+                .iter()
+                .chain(self.expressions.values())
+                .chain(self.motions.values())
+                .map(String::as_str)
+                .chain(self.referenced.iter().copied()),
+        )?;
+        Ok(())
+    }
+}
+
 pub fn build_export_plan_with(
     doc: &DocumentState,
     protected_paths: &[PathBuf],
     read: &dyn Fn(&zipzi_core::state::AssetRecord) -> Result<crate::AssetData, Status>,
 ) -> Result<ExportPlan, Status> {
     check_runtime_export(doc)?;
-    let artifact = encode_moc3(doc)?;
+    let artifact = checked_moc3(doc)?;
     let cdi_json = export_cdi3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
-    let mut used_paths: HashSet<String> = doc
-        .package_attachments()
-        .iter()
-        .map(|item| item.path.to_lowercase())
-        .collect();
+    let paths = PackagePaths::new(doc);
     let mut expressions = Vec::new();
     for id in doc.expression_order() {
         let asset = doc.expression(id).expect("ordered expression exists");
@@ -308,14 +435,10 @@ pub fn build_export_plan_with(
             crate::expression::ExpressionExport::RuntimePackage,
         )
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
-        expressions.push((
-            asset_filename("expressions", &asset.name, id, "exp3.json", &mut used_paths),
-            asset.name.clone(),
-            content,
-        ));
+        expressions.push((paths.expressions[id].clone(), asset.name.clone(), content));
     }
     let mut motions = Vec::new();
-    let mut motion_paths = BTreeMap::new();
+    let motion_paths = &paths.motions;
     let mut motion_summaries = BTreeMap::new();
     let mut motion_total = crate::MotionExportSummary::default();
     for id in doc.motion_order() {
@@ -329,8 +452,7 @@ pub fn build_export_plan_with(
         motion_total.output_segments += exported.summary.output_segments;
         motion_total.boundary_segments += exported.summary.boundary_segments;
         motion_summaries.insert(id.clone(), exported.summary);
-        let path = asset_filename("motions", &clip.name, id, "motion3.json", &mut used_paths);
-        motion_paths.insert(id.clone(), path.clone());
+        let path = motion_paths[id].clone();
         motions.push((path, clip.name.clone(), exported.json));
     }
     // Keep the job receipt bounded independently of clip count and user names.
@@ -383,20 +505,8 @@ pub fn build_export_plan_with(
                 if let Some(fade) = entry.fade_out {
                     value.insert("FadeOutTime".into(), serde_json::json!(fade));
                 }
-                for (key, extension) in &entry.extensions {
-                    if value.contains_key(key)
-                        || matches!(
-                            key.as_str(),
-                            "File" | "FadeInTime" | "FadeOutTime" | "Sound"
-                        )
-                    {
-                        return Err(Status::error(
-                            "EXTENSION_KEY_COLLISION",
-                            format!("motion registration {key}"),
-                        ));
-                    }
-                    value.insert(key.clone(), extension.clone());
-                }
+                validate_registration(entry)?;
+                value.extend(entry.extensions.clone());
                 entries.push(Value::Object(value));
                 registered.insert(entry.clip_id.as_str());
             }
@@ -420,75 +530,27 @@ pub fn build_export_plan_with(
     for (key, value) in crate::model3::export_settings(doc)? {
         model3[key] = value;
     }
-    let mut referenced = std::collections::HashSet::new();
     for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
         let path = doc
             .attachment_path(reference)
             .expect("checked attachment reference");
         model3["FileReferences"][kind] = Value::String(path.to_owned());
-        referenced.insert(path);
-    }
-    for group in doc.motion_groups() {
-        for entry in &group.entries {
-            if let Some(path) = &entry.sound {
-                referenced.insert(doc.attachment_path(path).unwrap());
-            }
-        }
     }
     let managed: std::collections::HashMap<_, _> = doc
         .package_attachments()
         .iter()
         .map(|attachment| (attachment.path.as_str(), attachment))
         .collect();
-    if let Some(path) = managed.keys().find(|path| !referenced.contains(**path)) {
-        return Err(Status::error("UNREFERENCED_ATTACHMENT", *path));
+    if let Some(attachment) = paths.unreferenced(doc).next() {
+        return Err(Status::error("UNREFERENCED_ATTACHMENT", &attachment.path));
     }
-    let mut reserved = std::collections::HashSet::from([
-        "model.moc3".to_string(),
-        "model.model3.json".to_string(),
-        "model.cdi3.json".to_string(),
-        "model.pose3.json".to_string(),
-        "model.physics3.json".to_string(),
-        "export-report.json".to_string(),
-    ]);
-    reserved.extend(
-        artifact
-            .textures
-            .iter()
-            .map(|item| item.package_path.clone()),
-    );
-    reserved.extend(expressions.iter().map(|(path, _, _)| path.clone()));
-    reserved.extend(motions.iter().map(|(path, _, _)| path.clone()));
-    validate_package_paths(
-        reserved
-            .iter()
-            .map(String::as_str)
-            .chain(referenced.iter().copied()),
-    )?;
-    for path in &referenced {
-        if !zipzi_core::document::valid_attachment_path(path) || reserved.contains(*path) {
-            return Err(Status::error("ATTACHMENT_PATH_COLLISION", *path));
-        }
+    paths.validate()?;
+    if let Some((_, error)) = attachment_content_errors(doc).next() {
+        return Err(error);
     }
-    for (kind, reference) in doc.model3_settings().runtime_attachment_refs() {
-        let path = doc
-            .attachment_path(reference)
-            .expect("checked attachment reference");
-        let bytes = managed
-            .get(path)
-            .and_then(|attachment| attachment.bytes.as_deref())
-            .ok_or_else(|| Status::error("MISSING_PACKAGE_ATTACHMENT", path))?;
-        match kind {
-            "UserData" => crate::model3::validate_user_data(doc, bytes)?,
-            "MotionSync" => crate::model3::validate_motion_sync(bytes, path)?,
-            _ => unreachable!("known model3 attachment"),
-        }
-    }
+    let referenced = paths.referenced;
     let model3_json = serde_json::to_string_pretty(&model3)
         .map_err(|error| Status::error("INVALID_MODEL3_JSON", error.to_string()))?;
-    // Structural validity is an invariant of publication, not something a
-    // caller-supplied validator may accidentally omit or mislabel.
-    zipzi_moc3::inspect_moc3_safety(&artifact.bytes)?;
     // Verify even unused project assets before encoding the captured package.
     // The bytes checked here are the exact bytes written below; never reopen after validation.
     let mut verified = std::collections::HashMap::new();

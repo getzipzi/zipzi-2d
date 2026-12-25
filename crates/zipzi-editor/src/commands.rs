@@ -239,6 +239,7 @@ impl EditorView {
                 CommandId::ImportSpine => self.import(ImportKind::Spine, window, cx),
                 CommandId::ImportPsd => self.import(ImportKind::Psd, window, cx),
                 CommandId::ExportRuntime
+                | CommandId::PreflightRuntime
                 | CommandId::PreflightSpine
                 | CommandId::ExportSpine
                 | CommandId::ExportPsd => self.open_export(command, window, cx),

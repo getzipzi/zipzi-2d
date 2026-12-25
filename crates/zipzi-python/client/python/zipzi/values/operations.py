@@ -126,7 +126,7 @@ class ExportPreflightIssue(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ExportPreflightReport(Value):
-    """Compatibility of an exact frozen source with the editable Spine exporter.
+    """Compatibility of an exact frozen source with the selected exporter.
     """
     _type = 'ExportPreflightReport'
     schema_version: int

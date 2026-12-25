@@ -348,7 +348,7 @@ ExportPreflightIssue contract value.
 class ExportPreflightReport(Value)
 ```
 
-Compatibility of an exact frozen source with the editable Spine exporter.
+Compatibility of an exact frozen source with the selected exporter.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

@@ -9,126 +9,139 @@ use super::Moc3ExportVersion;
 
 /// Inspect native model dependencies without evaluating the model or reading images.
 pub fn check_native_model(doc: &DocumentState) -> Result<(), Status> {
-    let mut messages: Vec<_> = zipzi_core::cubism::model_blockers(doc)
-        .iter()
-        .map(|i| format!("MOC3 {}: {}", i.object, i.detail))
-        .collect();
-    let code = if messages.is_empty() {
-        "TEXTURE_SAMPLING_NOT_REPRESENTABLE"
-    } else {
-        "SKELETAL_MODEL_NOT_REPRESENTABLE"
+    let issues = model_issues(doc);
+    let Some(first) = issues.first() else {
+        return Ok(());
     };
-    messages.extend(
-        doc.mesh_order()
-            .iter()
-            .filter(|id| doc.mesh(id).unwrap().texture_repeat.is_some())
-            .map(|id| format!("MOC3 cannot store the texture addressing override on mesh {id}")),
-    );
-    if !messages.is_empty() {
-        return Err(Status::error(code, messages.join("\n")));
+    let code = if first.native {
+        "SKELETAL_MODEL_NOT_REPRESENTABLE"
+    } else {
+        first.code
+    };
+    let messages = issues
+        .iter()
+        .take_while(|i| i.native || i.code == "TEXTURE_SAMPLING_NOT_REPRESENTABLE")
+        .map(|i| i.message.as_str())
+        .collect::<Vec<_>>();
+    Err(Status::error(
+        code,
+        if messages.is_empty() {
+            first.message.clone()
+        } else {
+            messages.join("\n")
+        },
+    ))
+}
+
+pub struct ModelIssue {
+    pub object: String,
+    pub code: &'static str,
+    pub message: String,
+    pub related: Vec<String>,
+    native: bool,
+}
+
+pub fn model_issues(doc: &DocumentState) -> Vec<ModelIssue> {
+    let mut issues: Vec<_> = zipzi_core::cubism::model_blockers(doc)
+        .into_iter()
+        .map(|i| ModelIssue {
+            object: i.object.into(),
+            code: i.code,
+            message: format!("MOC3 {}: {}", i.object, i.detail),
+            related: vec![],
+            native: true,
+        })
+        .collect();
+    let mut add = |id: &str, code, message, related| {
+        issues.push(ModelIssue {
+            object: id.into(),
+            code,
+            message,
+            related,
+            native: false,
+        })
+    };
+    for id in doc.mesh_order() {
+        if doc.mesh(id).unwrap().texture_repeat.is_some() {
+            add(
+                id,
+                "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
+                format!("MOC3 cannot store the texture addressing override on mesh {id}"),
+                vec![],
+            );
+        }
     }
-    if let Some(omission) = doc.scene_export_omissions().first() {
-        return Err(Status::error(
+    for o in doc.scene_export_omissions() {
+        add(
+            &o.id,
             "SCENE_NEEDS_CONFIGURATION",
-            format!(
-                "{}: {:?}; {:?}",
-                omission.id, omission.reason, omission.chain
-            ),
-        ));
+            format!("{}: {:?}; {:?}", o.id, o.reason, o.chain),
+            o.chain,
+        );
     }
-    if let Some(omission) = doc.binding_export_omissions().first() {
-        return Err(Status::error(
-            if omission.code == "ZERO_AXIS_BINDING" {
+    for o in doc.binding_export_omissions() {
+        add(
+            &o.object_id,
+            if o.code == "ZERO_AXIS_BINDING" {
                 "ZERO_AXIS_BINDING_NOT_REPRESENTABLE"
             } else {
                 "NEEDS_CONFIGURATION"
             },
-            format!("{}: {}", omission.object_id, omission.code),
-        ));
+            format!("{}: {}", o.object_id, o.code),
+            o.dependency.into_iter().collect(),
+        );
     }
     if doc.mesh_order().is_empty() {
-        return Err(Status::error(
+        add(
+            "model",
             "EMPTY_MODEL",
-            "At least one mesh is required",
-        ));
+            "At least one mesh is required".into(),
+            vec![],
+        );
     }
     for id in doc.mesh_order() {
-        let mesh = doc.mesh(id).unwrap();
-        if !is_representable(&mesh.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{id}.runtime_id: requires 1..63 printable ASCII bytes"),
-            ));
-        }
-        if mesh.vertex_ids.len() > 65536 {
-            return Err(Status::error(
+        if doc.mesh(id).unwrap().vertex_ids.len() > 65536 {
+            add(
+                id,
                 "CAPACITY",
                 format!("{id}.vertex_ids: at most 65536 vertices"),
-            ));
+                vec![],
+            );
         }
+    }
+    let mut check = |id: &str, runtime_id: &str| {
+        if !is_representable(runtime_id) {
+            add(
+                id,
+                "UNREPRESENTABLE_ID",
+                format!("{id}.runtime_id: requires 1..63 printable ASCII bytes"),
+                vec![],
+            );
+        }
+    };
+    for id in doc.mesh_order() {
+        check(id, &doc.mesh(id).unwrap().runtime_id);
     }
     for id in doc.parameter_order() {
-        let p = doc.parameter(id).unwrap();
-        if !is_representable(&p.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{}.runtime_id: requires 1..63 printable ASCII bytes", id),
-            ));
-        }
+        check(id, &doc.parameter(id).unwrap().runtime_id);
     }
-
-    let parts = doc.sorted_parts();
-    let transforms = doc.sorted_transforms();
-
-    for id in &parts {
-        let p = doc.part(id).unwrap();
-        if !is_representable(&p.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{}.runtime_id: requires 1..63 printable ASCII bytes", id),
-            ));
-        }
+    for id in doc.part_order() {
+        check(id, &doc.part(id).unwrap().runtime_id);
     }
-
-    for id in &transforms {
-        let t = doc.transform(id).unwrap();
-        if !is_representable(&t.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{}.runtime_id: requires 1..63 printable ASCII bytes", id),
-            ));
-        }
+    for id in doc.transform_order() {
+        check(id, &doc.transform(id).unwrap().runtime_id);
     }
-
     for id in doc.glue_order() {
-        let g = doc.glue(id).unwrap();
-        if !is_representable(&g.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{}.runtime_id: requires 1..63 printable ASCII bytes", id),
-            ));
-        }
+        check(id, &doc.glue(id).unwrap().runtime_id);
     }
-
     for id in doc.offscreen_order() {
-        let os = doc.offscreen(id).unwrap();
-        if !is_representable(&os.runtime_id) {
-            return Err(Status::error(
-                "UNREPRESENTABLE_ID",
-                format!("{}.runtime_id: requires 1..63 printable ASCII bytes", id),
-            ));
-        }
+        check(id, &doc.offscreen(id).unwrap().runtime_id);
     }
-
-    Ok(())
+    issues
 }
 
-pub(super) fn validate_preflight(
-    doc: &DocumentState,
-    target_version: Moc3ExportVersion,
-) -> Result<(u8, DrawableFrame), Status> {
-    check_native_model(doc)?;
-    let has_v53_features = doc.offscreen_order().len() > 0
+pub fn requires_v53(doc: &DocumentState) -> bool {
+    doc.offscreen_order().len() > 0
         || doc
             .mesh_order()
             .iter()
@@ -137,8 +150,15 @@ pub(super) fn validate_preflight(
             doc.blend_binding(id)
                 .map(|b| b.target_kind == BlendShapeTargetKind::Offscreen)
                 .unwrap_or(false)
-        });
+        })
+}
 
+pub(super) fn validate_preflight(
+    doc: &DocumentState,
+    target_version: Moc3ExportVersion,
+) -> Result<(u8, DrawableFrame), Status> {
+    check_native_model(doc)?;
+    let has_v53_features = requires_v53(doc);
     let export_version = match target_version {
         Moc3ExportVersion::V50 => {
             if has_v53_features {

@@ -745,43 +745,62 @@ impl Runtime {
         format: ExportFormat,
         bake: bool,
     ) -> Result<JobId> {
-        if !matches!(format, ExportFormat::Spine) {
+        if bake && !matches!(format, ExportFormat::Spine) {
             return Err(error(
-                "UNSUPPORTED_FORMAT",
-                "Preflight is available for Spine exports",
+                "INVALID_ARGUMENT",
+                "Baking is only available for Spine export",
             ));
         }
         let snapshot = self.capture(client, source)?;
         use zipzi_project::spine::export;
-        let estimate = export::inspection_workspace(snapshot.snapshot.document());
-        let limit = self.limits.result_bytes.min(estimate);
+        let doc = snapshot.snapshot.document();
+        let estimate = match format {
+            ExportFormat::Runtime => zipzi_project::package::runtime_inspection_workspace(doc),
+            ExportFormat::Spine => export::inspection_workspace(doc),
+        };
+        let limit = self.limits.result_bytes;
         let leases = self.admit_job(TaskBudget {
             workspace_bytes: estimate,
-            result_bytes: limit,
+            result_bytes: 0,
         })?;
+        let result = leases.1.clone();
         let workspace = leases.0.clone();
         let run: Read = Box::new(move |snapshot, cancel| {
             let doc = snapshot.snapshot.document();
-            let plan = export::plan_with_baking(
-                doc,
-                bake,
-                || !cancel.is_cancelled(),
-                || {
-                    workspace.ensure_at_least(
-                        export::encoding_workspace(doc, bake).saturating_add(1 << 20),
-                    )
-                },
-            )?;
             cancel.check()?;
-            let report = zipzi_project::spine::export::report(
-                doc,
-                source,
-                plan.as_ref().err().map_or(&[], Vec::as_slice),
-            );
-            let mut out = Bytes {
-                data: Vec::new(),
-                limit,
+            let report = match format {
+                ExportFormat::Runtime => {
+                    zipzi_project::package::runtime_report(doc, source, || !cancel.is_cancelled())?
+                }
+                ExportFormat::Spine => {
+                    let plan = export::plan_with_baking(
+                        doc,
+                        bake,
+                        || !cancel.is_cancelled(),
+                        || {
+                            workspace.ensure_at_least(
+                                export::encoding_workspace(doc, bake).saturating_add(1 << 20),
+                            )
+                        },
+                    )?;
+                    cancel.check()?;
+                    zipzi_project::spine::export::report(
+                        doc,
+                        source,
+                        plan.as_ref().err().map_or(&[], Vec::as_slice),
+                    )
+                }
             };
+            cancel.check()?;
+            // The workspace estimate is not a bound on the serialized diagnostics.
+            let size = crate::query::bounded_json_size(&report, limit)
+                .map_err(|_| error("RESULT_LIMIT", "Preflight report exceeds host result limit"))?;
+            cancel.check()?;
+            result.ensure_at_least(size)?;
+            let mut out = Bytes::new(size);
+            out.data
+                .try_reserve_exact(size)
+                .map_err(|e| error("RESOURCE_LIMIT", &e.to_string()))?;
             out.json(&report)?;
             Ok(out.data)
         });

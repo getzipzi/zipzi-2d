@@ -222,7 +222,7 @@ impl<'a> Moc3EncoderContext<'a> {
             let zipzi_core::state::AssetContent::Image { width, height, .. } = asset.content else {
                 return Err(Status::error("MISSING_IMAGE_CONTENT", id));
             };
-            let path = format!("textures/{}.png", result.textures.len());
+            let path = super::texture_path(result.textures.len());
             if !result.textures.is_empty() {
                 result.model3_json.push(',');
             }

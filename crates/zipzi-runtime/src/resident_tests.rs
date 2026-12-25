@@ -2244,6 +2244,107 @@ fn observation_worker_returns_png_and_exact_frozen_source() {
 }
 
 #[test]
+fn runtime_preflight_sizes_the_complete_report_and_respects_the_host_limit() {
+    use zipzi_contract::kernel_tasks::{ExportFormat, ExportPreflightReport};
+    use zipzi_core::document::{Model3Settings, ModelHitArea, ModelTargetRef};
+    let (mut rt, c, s) = setup();
+    let d = draft(&mut rt, c, s);
+    let (d, ()) = rt
+        .batch(c, d, |cmd| {
+            cmd.replace_model3_settings(Model3Settings {
+                hit_areas: Some(
+                    (2..5002)
+                        .map(|n| ModelHitArea {
+                            id: id(n),
+                            name: format!("hit {n}"),
+                            mesh: ModelTargetRef::Unspecified,
+                            extensions: Default::default(),
+                        })
+                        .collect(),
+                ),
+                ..Default::default()
+            })
+        })
+        .unwrap();
+    let source = QuerySource::Draft(d);
+    let baseline = rt.task_bytes();
+    let run = |rt: &mut Runtime| {
+        let job = rt
+            .request_preflight_export(c, source, ExportFormat::Runtime, false)
+            .unwrap();
+        let work = rt.take_work(job).unwrap();
+        rt.complete(work.run()).unwrap();
+        job
+    };
+    let job = run(&mut rt);
+    let JobValue::Read(blob) = result(&rt, c, job).as_ref().unwrap() else {
+        panic!()
+    };
+    let size = blob.bytes().len();
+    assert!(size > 1 << 20);
+    let report: ExportPreflightReport = serde_json::from_slice(blob.bytes()).unwrap();
+    assert_eq!(report.issues.len(), 5001);
+    assert!(!report.truncated);
+    assert_eq!(rt.task_bytes(), baseline + size);
+    rt.release_job(c, job).unwrap();
+    assert_eq!(rt.task_bytes(), baseline);
+    rt.limits.result_bytes = size - 1;
+    let job = run(&mut rt);
+    assert_eq!(
+        result(&rt, c, job).as_ref().unwrap_err().code,
+        "RESULT_LIMIT"
+    );
+    rt.release_job(c, job).unwrap();
+    assert_eq!(rt.task_bytes(), baseline);
+}
+
+#[test]
+fn runtime_preflight_collects_invalid_parameters_even_without_a_mesh() {
+    use zipzi_contract::kernel_tasks::{ExportFormat, ExportPreflightReport};
+    let (mut rt, c, s) = setup();
+    let d = draft(&mut rt, c, s);
+    let (d, ()) = rt
+        .batch(c, d, |cmd| {
+            for n in [2, 3] {
+                cmd.create_parameter(Parameter {
+                    runtime_id: format!("参数{n}"),
+                    ..parameter(n)
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let source = QuerySource::Draft(d);
+    assert_eq!(
+        code(rt.request_preflight_export(c, source, ExportFormat::Runtime, true)),
+        "INVALID_ARGUMENT"
+    );
+    let job = rt
+        .request_preflight_export(c, source, ExportFormat::Runtime, false)
+        .unwrap();
+    let work = rt.take_work(job).unwrap();
+    rt.complete(work.run()).unwrap();
+    let JobValue::Read(blob) = result(&rt, c, job).as_ref().unwrap() else {
+        panic!("expected report")
+    };
+    let report: ExportPreflightReport = serde_json::from_slice(blob.bytes()).unwrap();
+    assert!(matches!(report.format, ExportFormat::Runtime));
+    assert_eq!(report.source, source);
+    assert_eq!(report.blocker_count, 3);
+    assert_eq!(report.issues[0].code, "EMPTY_MODEL");
+    assert_eq!(
+        report
+            .issues
+            .iter()
+            .filter(|i| i.code == "UNREPRESENTABLE_ID")
+            .map(|i| i.object_id.clone())
+            .collect::<Vec<_>>(),
+        [id(2), id(3)]
+    );
+    rt.release_job(c, job).unwrap();
+}
+
+#[test]
 fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
     use zipzi_contract::kernel_tasks::{ExportFormat, ExportPreflightReport};
     let (mut rt, client, session) = setup();

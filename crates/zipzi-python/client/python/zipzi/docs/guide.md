@@ -148,6 +148,18 @@ uses ten straight edges, keeps no preset tag and can be exported directly.
 This works with either value of `restricted_beziers`. Restricting a continuous
 Bézier only locks its time handles. Strict Spine export still flags the interval.
 
+To check a Cubism runtime package without writing files, use the same
+published or draft source for the check and the export. The report includes
+model and companion file issues. Use related IDs to find the owning clip or
+binding when the issue refers to a nested object.
+
+```python
+with session.preflight_export(v.ExportFormat.RUNTIME, source=source) as job:
+    report = job.wait()
+for issue in report.issues:
+    print(issue.stage, issue.code, issue.object_id, issue.related_ids, issue.message)
+```
+
 To sample continuous cubics on export, pass `bake=True` to both
 `session.preflight_export(v.ExportFormat.SPINE, source=source, bake=True)`
 and `session.export(path, v.ExportFormat.SPINE, source=source, bake=True)`

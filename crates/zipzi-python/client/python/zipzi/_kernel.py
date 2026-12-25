@@ -759,7 +759,7 @@ class Session:
     def preflight_export(
         self, format: v.ExportFormat, *, source: v.QuerySource | None = None, bake: bool = False,
     ) -> Job[v.ExportPreflightReport]:
-        """Check a frozen published or Draft source for editable Spine export.
+        """Check a frozen published or Draft source for Cubism runtime or Spine export.
 
         wait() returns all staged diagnostics, including blockers. No destination or
         GPU is required. The full report is also available via job.blob().
@@ -767,8 +767,9 @@ class Session:
         """
         self._check_spine_baking(format, bake)
         info = self.runtime._backend.connection_info
-        if info is not None and "spine_export_preflight_v1" not in info.get("capabilities", ()):
-            raise SdkFailure("UNSUPPORTED_OPERATION", "This host does not advertise spine_export_preflight_v1")
+        capability = "runtime_export_preflight_v1" if format == v.ExportFormat.RUNTIME else "spine_export_preflight_v1"
+        if info is not None and capability not in info.get("capabilities", ()):
+            raise SdkFailure("UNSUPPORTED_OPERATION", f"This host does not advertise {capability}")
         return self.runtime._call(
             v.OperationPreflightExport(source=source or self.source, format=format, bake=bake),
             lambda id: _PreflightJob(self.runtime, id, _identity),

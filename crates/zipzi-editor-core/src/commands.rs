@@ -416,7 +416,7 @@ impl Editor {
             ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs | SaveUpgradeCopy => target && !self.is_busy(),
-            ExportRuntime | PreflightSpine | ExportSpine | ExportPsd => {
+            ExportRuntime | PreflightRuntime | PreflightSpine | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
             ExportAnimation => {
@@ -885,6 +885,7 @@ impl Editor {
             | ImportPsd
             | ExportRuntime
             | ExportAnimation
+            | PreflightRuntime
             | PreflightSpine
             | ExportSpine
             | ExportPsd

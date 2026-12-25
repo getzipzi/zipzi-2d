@@ -8948,7 +8948,7 @@
       "tuple": false
     },
     "ExportPreflightReport": {
-      "doc": "Compatibility of an exact frozen source with the editable Spine exporter.",
+      "doc": "Compatibility of an exact frozen source with the selected exporter.",
       "fields": [
         {
           "doc": "",

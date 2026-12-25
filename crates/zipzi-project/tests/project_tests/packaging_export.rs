@@ -3,6 +3,143 @@ use std::{fs, path::Path};
 use zipzi_core::state::*;
 use zipzi_project::*;
 
+fn assert_runtime_blocker(
+    doc: &DocumentState,
+    stage: &str,
+    code: &str,
+) -> zipzi_contract::kernel_tasks::ExportPreflightIssue {
+    use zipzi_contract::kernel::{QuerySource, Version};
+    let source = QuerySource::Published(Version {
+        session: Default::default(),
+        generation: 1,
+        revision: 0,
+    });
+    let report = package::runtime_report(doc, source, || true).unwrap();
+    assert_eq!(report.decision, "blocked");
+    assert_eq!(
+        build_export_plan(doc, &fixture_resources())
+            .unwrap_err()
+            .code,
+        code
+    );
+    report
+        .issues
+        .into_iter()
+        .find(|i| i.stage == stage && i.code == code)
+        .expect("same error as publication")
+}
+
+#[test]
+fn runtime_preflight_checks_attachment_paths_and_preserves_identity() {
+    use zipzi_core::document::{AttachmentRef, PackageAttachment};
+    let doc = fixture_doc();
+    for path in [
+        "MODEL.MOC3",
+        "textures/0.png",
+        "textures",
+        "model.cdi3.json/data",
+        "data.json",
+    ] {
+        let state = prepare(&doc, |b| {
+            b.set_package_attachments(vec![PackageAttachment {
+                id: id(30),
+                path: path.into(),
+                bytes: Some(br#"{"UserData":[]}"#.to_vec().into()),
+            }])?;
+            if path != "data.json" {
+                let mut settings = doc.model3_settings().clone();
+                settings.user_data = Some(AttachmentRef::Resolved {
+                    attachment_id: id(30),
+                });
+                b.set_model3_settings(settings)?;
+            }
+            Ok(())
+        });
+        let code = if path == "data.json" {
+            "UNREFERENCED_ATTACHMENT"
+        } else {
+            "ATTACHMENT_PATH_COLLISION"
+        };
+        let issue = assert_runtime_blocker(&state, "model3", code);
+        if path == "data.json" {
+            assert_eq!(issue.object_id, id(30));
+        }
+    }
+}
+
+#[test]
+fn runtime_preflight_checks_registration_keys_and_cropped_motion() {
+    use zipzi_core::document::{MotionGroup, MotionRegistration, MotionSourceRange};
+    let wire = r#"{"Version":3,"Meta":{"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":false,"CurveCount":1,"TotalSegmentCount":1,"TotalPointCount":4,"UserDataCount":0,"TotalUserDataSize":0},"Curves":[{"Target":"Parameter","Id":"ParamAngle","Segments":[0,0,1,-0.5,0.8,0.5,0.1,1,1]}]}"#;
+    let doc = import_motion3(&fixture_doc(), &id(30), "Idle", wire)
+        .unwrap()
+        .candidate;
+    build_export_plan(&doc, &fixture_resources()).unwrap();
+    let grouped = prepare(&doc, |b| {
+        b.set_motion_roots(vec![])?;
+        b.set_motion_groups(vec![MotionGroup {
+            id: id(31),
+            name: "Idle".into(),
+            entries: vec![MotionRegistration {
+                id: id(32),
+                clip_id: id(30),
+                fade_in: None,
+                fade_out: None,
+                sound: None,
+                extensions: [("File".into(), "override".into())].into(),
+            }],
+        }])
+    });
+    assert_eq!(
+        assert_runtime_blocker(&grouped, "model3", "EXTENSION_KEY_COLLISION").object_id,
+        id(32)
+    );
+    let mut clip = doc.motion(&id(30)).unwrap().clone();
+    clip.duration = 0.5;
+    clip.set_source_key_range(MotionSourceRange { start: 0., end: 1. });
+    let cropped = prepare(&doc, |b| b.replace_authored_motion(clip));
+    assert_eq!(
+        assert_runtime_blocker(&cropped, "motion3", "NON_MONOTONIC_MOTION_BEZIER").clip_id,
+        Some(id(30))
+    );
+}
+
+#[test]
+fn runtime_preflight_checks_moc_coordinate_and_canvas_overflow() {
+    let doc = fixture_doc();
+    let mut small = doc.setup();
+    small.export.pixels_per_unit = f32::MIN_POSITIVE;
+    let mut wide = doc.setup();
+    wide.export.bounds = Some([-f32::MAX, 0., f32::MAX, 300.]);
+    for setup in [small, wide] {
+        let state = prepare(&doc, |b| b.set_setup(setup));
+        assert_runtime_blocker(&state, "moc3", "NON_FINITE");
+    }
+}
+
+#[test]
+fn runtime_preflight_matches_a_publishable_package_and_can_be_cancelled() {
+    use zipzi_contract::kernel::{QuerySource, Version};
+    let tmp = TestDirectory::new();
+    let (doc, resources) = tmp.fixture();
+    let source = QuerySource::Published(Version {
+        session: Default::default(),
+        generation: 1,
+        revision: 0,
+    });
+    let report = package::runtime_report(&doc, source, || true).unwrap();
+    assert_eq!(report.decision, "ready", "{:?}", report.issues);
+    assert_eq!(report.content, doc.content_id());
+    assert!(report.stages.iter().all(|s| s.status == "passed"));
+    assert_eq!(
+        package::runtime_report(&doc, source, || false)
+            .unwrap_err()
+            .code,
+        "CANCELLED"
+    );
+    build_export_plan(&doc, &resources).unwrap();
+}
+
 #[test]
 fn runtime_package_roundtrips_cursor_preview_companion_and_reports_sdk_limit() {
     use zipzi_core::document::{CursorPreviewAxis, CursorPreviewBinding};

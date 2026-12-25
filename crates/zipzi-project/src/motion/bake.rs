@@ -5,7 +5,9 @@ use zipzi_animation::{
     motion_bezier_parameter, motion_bezier_time_is_monotonic, motion_frame_step_boundary,
     sample_motion_curve, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
-use zipzi_core::document::{MotionClipView, MotionCurve, MotionFrameStep, MotionPoint, MotionTrack};
+use zipzi_core::document::{
+    MotionClipView, MotionCurve, MotionFrameStep, MotionPoint, MotionTrack,
+};
 
 const MAX_GRID_INDEX: u64 = (1 << 53) - 1;
 const FIXED_WORKSPACE: usize = 16 << 10;
@@ -111,6 +113,23 @@ fn playback_range(crop: Option<f32>, start: f32, end: f32) -> (f32, f32) {
     crop.map_or((start, end), |limit| (start.max(0.), end.min(limit)))
 }
 
+fn check_crop_time(
+    start: f32,
+    c1: f32,
+    c2: f32,
+    end: f32,
+    restricted: bool,
+) -> Result<(), MotionProjectError> {
+    if !restricted && !motion_bezier_time_is_monotonic(start, c1, c2, end) {
+        return Err(error(
+            "NON_MONOTONIC_MOTION_BEZIER",
+            "$.Curves",
+            "Clipping this imported Bezier cannot preserve its inverse-time branch",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn estimate(
     clip: &MotionClipView,
     limits: &MotionExportLimits,
@@ -142,16 +161,32 @@ pub(super) fn estimate(
     for track in &clip.tracks {
         let mut count = 0;
         let mut start = track.initial.time;
-        for segment in track.segments.iter() {
+        for (index, segment) in track.segments.iter().enumerate() {
             let end = segment.end.time;
             if matches!(segment.curve, MotionCurve::AutoSmooth {}) {
                 summary.auto_smooth_segments += 1;
             }
             let (left, right) = playback_range(crop, start, end);
-            if left < right {
-                let output = if let Some(frames) =
-                    stepped_frames(segment.frame_step, &segment.curve)
+            let step = stepped_frames(segment.frame_step, &segment.curve);
+            // Cropping also samples the first branch when all keys follow playback.
+            let clipped = left < right && (left != start || right != end);
+            let after_playback = index == 0 && crop.is_some_and(|limit| start >= limit);
+            if step.is_none() && (clipped || after_playback) {
+                if let MotionCurve::Bezier {
+                    control1, control2, ..
+                } = &segment.curve
                 {
+                    check_crop_time(
+                        start,
+                        control1.time,
+                        control2.time,
+                        end,
+                        clip.restricted_beziers,
+                    )?;
+                }
+            }
+            if left < right {
+                let output = if let Some(frames) = step {
                     summary.frame_step_intervals += 1;
                     let grid = ticks(start, left, right, clip.fps, frames)?;
                     let size = usize::try_from(grid.end - grid.start)
@@ -272,20 +307,13 @@ fn clip_segment(
         CompiledSegment::Bezier {
             control1, control2, ..
         } => {
-            if !restricted
-                && !motion_bezier_time_is_monotonic(
-                    start.time,
-                    control1.time,
-                    control2.time,
-                    end.time,
-                )
-            {
-                return Err(error(
-                    "NON_MONOTONIC_MOTION_BEZIER",
-                    "$.Curves",
-                    "Clipping this imported Bezier cannot preserve its inverse-time branch",
-                ));
-            }
+            check_crop_time(
+                start.time,
+                control1.time,
+                control2.time,
+                end.time,
+                restricted,
+            )?;
             let mut p = [start, control1, control2, end];
             if restricted {
                 let third = (f64::from(end.time) - f64::from(start.time)) / 3.;
@@ -421,30 +449,6 @@ pub(super) fn track(
 ) -> Result<(MotionPoint, Vec<CompiledSegment>), MotionProjectError> {
     let source = CompiledCurve::from_track(track, clip.fps);
     let crop = crop_end(clip);
-    if crop.is_some_and(|end| source.initial.time >= end) {
-        if let Some(CompiledSegment::Bezier {
-            control1,
-            control2,
-            end,
-        }) = source.segments.first()
-        {
-            if stepped_frames(track.segments[0].frame_step, &track.segments[0].curve).is_none()
-                && !clip.restricted_beziers
-                && !motion_bezier_time_is_monotonic(
-                    source.initial.time,
-                    control1.time,
-                    control2.time,
-                    end.time,
-                )
-            {
-                return Err(error(
-                    "NON_MONOTONIC_MOTION_BEZIER",
-                    "$.Curves",
-                    "Cannot crop a non-monotonic Bezier time branch",
-                ));
-            }
-        }
-    }
     let mut initial = if crop.is_some() {
         MotionPoint {
             time: 0.,

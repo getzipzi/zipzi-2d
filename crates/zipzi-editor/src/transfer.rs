@@ -12,9 +12,9 @@ use std::{
 use zipzi_editor_core::{Command, CommandId, DocumentId, HostedExport, TransferFormat};
 
 #[derive(Default)]
-pub(super) struct SpinePreparation(Arc<AtomicBool>);
+pub(super) struct ExportPreparation(Arc<AtomicBool>);
 
-impl Drop for SpinePreparation {
+impl Drop for ExportPreparation {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
     }
@@ -28,7 +28,11 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let Some(id) = command.document() else { return };
-        if command.id != CommandId::PreflightSpine {
+        let checking = matches!(
+            command.id,
+            CommandId::PreflightSpine | CommandId::PreflightRuntime
+        );
+        if !checking {
             if !self.prepare_property_inputs(id, window, cx) {
                 return;
             }
@@ -41,33 +45,42 @@ impl EditorView {
             }
             self.presentation.animation_anchor = None;
         }
-        self.spine_preparation = None;
+        self.export_preparation = None;
         if matches!(
             command.id,
-            CommandId::ExportSpine | CommandId::PreflightSpine
+            CommandId::ExportSpine | CommandId::PreflightSpine | CommandId::PreflightRuntime
         ) {
             let doc = self.editor.document().unwrap();
-            let capture = if command.id == CommandId::PreflightSpine {
+            let capture = if checking {
                 doc.capture_preflight()
             } else {
                 doc.capture_export()
             };
             match capture {
                 Ok(mut snapshot) => {
-                    snapshot.set_spine_version_label(
-                        cx.global::<crate::settings::Settings>()
-                            .spine_version_label
-                            .clone(),
-                    );
-                    snapshot.set_spine_baking(cx.global::<crate::settings::Settings>().bake_spine);
-                    let preparation = SpinePreparation::default();
+                    let runtime = command.id == CommandId::PreflightRuntime;
+                    if !runtime {
+                        snapshot.set_spine_version_label(
+                            cx.global::<crate::settings::Settings>()
+                                .spine_version_label
+                                .clone(),
+                        );
+                        snapshot
+                            .set_spine_baking(cx.global::<crate::settings::Settings>().bake_spine);
+                    }
+                    let preparation = ExportPreparation::default();
                     let cancel = preparation.0.clone();
                     let control = zipzi_sdk::ConversionControl::from_cancel_flag(cancel.clone());
-                    self.spine_preparation = Some(preparation);
+                    self.export_preparation = Some(preparation);
                     cx.spawn_in(window, async move |this, cx| {
                         let prepared = cx
                             .background_executor()
                             .spawn(async move {
+                                if runtime {
+                                    return snapshot
+                                        .runtime_report(&control)
+                                        .map(|report| (snapshot, report));
+                                }
                                 snapshot.prepare_spine(&control).map(|s| {
                                     let report = s.spine_report();
                                     (s, report)
@@ -76,17 +89,18 @@ impl EditorView {
                             .await;
                         let _ = this.update_in(cx, |view, window, cx| {
                             if !view
-                                .spine_preparation
+                                .export_preparation
                                 .as_ref()
                                 .is_some_and(|current| Arc::ptr_eq(&current.0, &cancel))
                             {
                                 return;
                             }
-                            view.spine_preparation = None;
+                            view.export_preparation = None;
                             if view.editor.active_id() == Some(id) {
                                 match prepared {
-                                    Ok((snapshot, report)) => view
-                                        .review_spine_export(command, snapshot, report, window, cx),
+                                    Ok((snapshot, report)) => {
+                                        view.review_export(command, snapshot, report, window, cx)
+                                    }
                                     Err(error) => {
                                         view.set_operation_error(Some(id), error.to_string(), cx)
                                     }
@@ -116,7 +130,7 @@ impl EditorView {
             }
         });
     }
-    fn review_spine_export(
+    fn review_export(
         &mut self,
         command: Command,
         snapshot: HostedExport,
@@ -126,7 +140,13 @@ impl EditorView {
     ) {
         use gpui_kit::component::input::{Input, InputEvent, InputState};
         let document = command.document().unwrap();
-        let checking = command.id == CommandId::PreflightSpine;
+        let runtime = command.id == CommandId::PreflightRuntime;
+        let checking = runtime || command.id == CommandId::PreflightSpine;
+        let title = if runtime {
+            t!("menu.preflight_runtime")
+        } else {
+            t!("menu.preflight_spine")
+        };
         let reviewed = report.source;
         let stale = reviewed != self.editor.document().unwrap().view().source();
         if !checking && !stale && report.blocker_count == 0 {
@@ -143,7 +163,12 @@ impl EditorView {
             .issues
             .iter()
             .map(|issue| {
-                let object = by_id.get(issue.object_id.as_str());
+                let object = by_id.get(issue.object_id.as_str()).or_else(|| {
+                    issue
+                        .related_ids
+                        .iter()
+                        .find_map(|id| by_id.get(id.as_str()))
+                });
                 let label = issue
                     .object_name
                     .as_deref()
@@ -180,7 +205,8 @@ impl EditorView {
             zipzi_sdk::QuerySource::Draft(d) => format!("{}+{}", d.base.revision, d.sequence),
         };
         let summary = t!(
-            "transfer.spine_summary",
+            "transfer.preflight_summary",
+            format = if runtime { "MOC3" } else { "Spine" },
             version = report.target_version,
             revision = revision,
             meshes = report.mesh_count,
@@ -196,7 +222,7 @@ impl EditorView {
             .collect::<Vec<_>>()
             .join(", ");
         let filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("transfer.spine_filter")));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("transfer.preflight_filter")));
         let subscription =
             cx.subscribe_in(&filter, window, |_, _, event: &InputEvent, window, _| {
                 if matches!(event, InputEvent::Change) {
@@ -213,7 +239,7 @@ impl EditorView {
                         .is_some_and(|doc| doc.view().source() == reviewed)
             });
             let mut list = div()
-                .id("spine-export-issues")
+                .id("export-issues")
                 .test_support()
                 .overflow_y_scroll()
                 .max_h(crate::ui::compact::scaled(420., cx))
@@ -223,21 +249,22 @@ impl EditorView {
             let _subscription = &subscription;
             let query = filter.read(cx).value().trim().to_lowercase();
             if !skipped.is_empty() {
-                list = list
-                    .child(t!("transfer.spine_skipped", stages = skipped.as_str()).into_owned());
+                list = list.child(
+                    t!("transfer.preflight_skipped", stages = skipped.as_str()).into_owned(),
+                );
             }
             if !issues.is_empty() {
-                list = list.child(Input::new(&filter).id("spine-preflight-filter"));
+                list = list.child(Input::new(&filter).id("preflight-filter"));
             }
             if !current {
                 let owner = owner.clone();
                 let label = if checking || !issues.is_empty() {
-                    t!("menu.preflight_spine")
+                    title.clone()
                 } else {
                     t!("menu.export_spine")
                 };
-                list = list.child(t!("transfer.spine_stale")).child(
-                    gpui_kit::component::button::Button::new("spine-recheck")
+                list = list.child(t!("transfer.preflight_stale")).child(
+                    gpui_kit::component::button::Button::new("recheck")
                         .label(label)
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
@@ -256,9 +283,7 @@ impl EditorView {
                     continue;
                 }
                 let row = div()
-                    .id(gpui_kit::SharedString::from(format!(
-                        "spine-export-issue-{i}"
-                    )))
+                    .id(gpui_kit::SharedString::from(format!("export-issue-{i}")))
                     .test_support()
                     .flex()
                     .flex_col()
@@ -291,13 +316,13 @@ impl EditorView {
             }
             dialog
                 .title(if checking || issues.is_empty() {
-                    t!("menu.preflight_spine")
+                    title.clone()
                 } else {
                     t!("transfer.spine_issues")
                 })
                 .child(
                     div()
-                        .id("spine-preflight-summary")
+                        .id("preflight-summary")
                         .test_support()
                         .child(summary.clone()),
                 )

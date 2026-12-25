@@ -199,6 +199,42 @@ pub fn export_physics3(document: &DocumentState) -> Result<Option<String>, Physi
     export_physics_with_omissions(document).map(|(json, _)| json)
 }
 
+pub(crate) fn inspect_channels(
+    asset: &PhysicsAsset,
+    unassigned: &mut Vec<String>,
+) -> Vec<PhysicsProjectError> {
+    let mut issues = Vec::new();
+    for g in asset.data.enabled_settings() {
+        for (id, target) in g
+            .inputs
+            .iter()
+            .map(|v| (&v.id, &v.source))
+            .chain(g.outputs.iter().map(|v| (&v.id, &v.destination)))
+        {
+            if matches!(target, zipzi_core::document::PhysicsTarget::Unresolved { runtime_id } if runtime_id.is_empty())
+            {
+                // Only imported outputs may carry an empty runtime ID. Draft
+                // (Unspecified) channels and named dangling inputs/outputs still fail.
+                unassigned.push(id.clone());
+                continue;
+            }
+            if let Some(reason) = target.disabled_reason() {
+                issues.push(error(
+                    match reason {
+                        zipzi_core::state::PhysicsDisabledReason::NeedsConfiguration => {
+                            "NEEDS_CONFIGURATION"
+                        }
+                        _ => "UNRESOLVED_PARAMETER",
+                    },
+                    id,
+                    format!("{reason:?}"),
+                ));
+            }
+        }
+    }
+    issues
+}
+
 pub(crate) fn export_physics_with_omissions(
     document: &DocumentState,
 ) -> Result<(Option<String>, Vec<String>), PhysicsProjectError> {
@@ -219,33 +255,8 @@ pub(crate) fn export_physics_with_omissions(
             "Imported opaque fields no longer match their provenance",
         ));
     }
-    for g in asset.data.enabled_settings() {
-        for (id, target) in g
-            .inputs
-            .iter()
-            .map(|v| (&v.id, &v.source))
-            .chain(g.outputs.iter().map(|v| (&v.id, &v.destination)))
-        {
-            if matches!(target, zipzi_core::document::PhysicsTarget::Unresolved { runtime_id } if runtime_id.is_empty())
-            {
-                // Only imported outputs may carry an empty runtime ID. Draft
-                // (Unspecified) channels and named dangling inputs/outputs still fail.
-                unassigned.push(id.clone());
-                continue;
-            }
-            if let Some(reason) = target.disabled_reason() {
-                return Err(error(
-                    match reason {
-                        zipzi_core::state::PhysicsDisabledReason::NeedsConfiguration => {
-                            "NEEDS_CONFIGURATION"
-                        }
-                        _ => "UNRESOLVED_PARAMETER",
-                    },
-                    id,
-                    format!("{reason:?}"),
-                ));
-            }
-        }
+    if let Some(issue) = inspect_channels(asset, &mut unassigned).into_iter().next() {
+        return Err(issue);
     }
     if !unassigned.is_empty() {
         let json = export_available_physics3(document)?;

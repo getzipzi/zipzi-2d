@@ -902,10 +902,18 @@ impl DocumentState {
 
 impl DocumentState {
     pub fn check_physics_export(&self) -> Result<(), Status> {
-        if let Some((id, owner)) = self.physics_links().into_iter().next() {
-            return Err(Status::error("FUNCTION_EXPORT_UNSUPPORTED",format!("physics/{id} → rig/{owner}: physics3 expands shared configuration. Detach the call in a copy to export independently.")));
-        }
-        Ok(())
+        self.physics_export_conflicts()
+            .next()
+            .map_or(Ok(()), |(_, m)| {
+                Err(Status::error("FUNCTION_EXPORT_UNSUPPORTED", m))
+            })
+    }
+
+    fn physics_export_conflicts(&self) -> impl Iterator<Item = (String, String)> {
+        self.physics_links().into_iter().map(|(id,owner)|{
+            let message=format!("physics/{id} → rig/{owner}: physics3 expands shared configuration. Detach the call in a copy to export independently.");
+            (id,message)
+        })
     }
 
     /// Native archives preserve calls. Track-only exports must reject calls
@@ -918,19 +926,43 @@ impl DocumentState {
         motion: Option<&str>,
         bake_motion_scalars: bool,
     ) -> Result<(), Status> {
+        let conflicts = self.track_export_conflicts(motion, bake_motion_scalars)?;
+        if conflicts.is_empty() {
+            Ok(())
+        } else {
+            Err(Status::error(
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                conflicts
+                    .into_iter()
+                    .map(|(_, m)| m)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ))
+        }
+    }
+
+    pub fn track_export_conflicts(
+        &self,
+        motion: Option<&str>,
+        bake_motion_scalars: bool,
+    ) -> Result<Vec<(String, String)>, Status> {
+        let mut conflicts = Vec::new();
         if motion.is_none() {
-            self.check_physics_export()?;
+            conflicts.extend(self.physics_export_conflicts());
             for id in self.expression_order() {
-                self.check_expression_export(id)?;
+                conflicts.extend(
+                    self.expression_export_conflicts(id)
+                        .into_iter()
+                        .map(|m| (id.clone(), m)),
+                );
             }
         }
-        let mut conflicts = Vec::new();
         if motion.is_none() || motion == Some(CHARACTER_INSTANCE) {
             for step in self.content.skeletal_constraints.ordered() {
                 if matches!(step.kind, crate::skeleton::ConstraintKind::Function { .. }) {
-                    conflicts.push(format!(
-                        "{} → {} (ordered local rotation)",
-                        step.id, step.target
+                    conflicts.push((
+                        step.id.clone(),
+                        format!("{} → {} (ordered local rotation)", step.id, step.target),
                     ));
                 }
             }
@@ -939,9 +971,12 @@ impl DocumentState {
                     .blend_binding(id)
                     .filter(|b| b.constraint_mix == crate::BlendConstraintMix::Multiply)
                 {
-                    conflicts.push(format!(
-                        "delta/{id} → {} (multiply constraints {:?} would be lost)",
-                        binding.target_id, binding.constraint_ids
+                    conflicts.push((
+                        binding.target_id.clone(),
+                        format!(
+                            "delta/{id} → {} (multiply constraints {:?} would be lost)",
+                            binding.target_id, binding.constraint_ids
+                        ),
                     ));
                 }
             }
@@ -951,8 +986,11 @@ impl DocumentState {
                 if let Some(mode @ (MixMode::Additive | MixMode::Multiply)) =
                     self.function_mix(PropertyHost::Motion(id))
                 {
-                    conflicts.push(format!(
+                    conflicts.push((
+                        id.clone(),
+                        format!(
                         "{id} (Function mix {mode:?} cannot be represented by flat motion tracks)"
+                    ),
                     ));
                 }
             }
@@ -988,22 +1026,15 @@ impl DocumentState {
                 let weight = app
                     .weight()
                     .map_or_else(String::new, |w| format!(", weight {w:?}"));
-                conflicts.push(format!(
+                conflicts.push((target_id(&app.target).unwrap_or(id).to_owned(),format!(
                     "{id} / {}{source} → {:?} (application {}{blend}{weight}, sampled output would be lost)",
                     path.join(" / "),
                     app.target,
                     app.id
-                ));
+                )));
             }
         }
-        if conflicts.is_empty() {
-            Ok(())
-        } else {
-            Err(Status::error(
-                "FUNCTION_EXPORT_UNSUPPORTED",
-                conflicts.join("\n"),
-            ))
-        }
+        Ok(conflicts)
     }
 }
 

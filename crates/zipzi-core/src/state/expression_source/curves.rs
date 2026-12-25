@@ -79,28 +79,31 @@ impl DocumentState {
     }
 
     pub fn check_expression_export(&self, id: &str) -> Result<(), Status> {
-        if let Some(link) = self.expression_calls(id).next() {
-            return Err(Status::error(
-                "FUNCTION_EXPORT_UNSUPPORTED",
-                format!(
-                    "expression/{id}/{} → {}: exp3 cannot represent a shared call",
-                    link.id, link.function
-                ),
+        self.expression_export_conflicts(id)
+            .into_iter()
+            .next()
+            .map_or(Ok(()), |m| {
+                Err(Status::error("FUNCTION_EXPORT_UNSUPPORTED", m))
+            })
+    }
+
+    pub(in crate::state) fn expression_export_conflicts(&self, id: &str) -> Vec<String> {
+        let mut issues = Vec::new();
+        for link in self.expression_calls(id) {
+            issues.push(format!(
+                "expression/{id}/{} → {}: exp3 cannot represent a shared call",
+                link.id, link.function
             ));
         }
-        if let Some(item) = self
-            .expression_function(id)
-            .and_then(|s| s.calls.iter().find(|c| c.curve().is_some()))
-        {
-            return Err(Status::error(
-                "FUNCTION_EXPORT_UNSUPPORTED",
-                format!(
+        if let Some(source) = self.expression_function(id) {
+            for item in source.calls.iter().filter(|c| c.curve().is_some()) {
+                issues.push(format!(
                     "{} → {:?}: exp3 cannot represent an animated contribution",
                     item.call.function_id, item.application.target
-                ),
-            ));
+                ));
+            }
         }
-        Ok(())
+        issues
     }
 
     pub(in crate::state) fn restore_contribution_curves(

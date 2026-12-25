@@ -272,6 +272,70 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
 }
 
 #[gpui_kit::test]
+fn runtime_preflight_locates_unreferenced_attachment(cx: &mut TestAppContext) {
+    let (mut d, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let plan = d
+        .plan_attachment_authoring(zipzi_core::document::AttachmentEdit::Create {
+            id: id.clone(),
+            path: "unused.bin".into(),
+        })
+        .unwrap();
+    d.execute_attachment_authoring(&plan).unwrap();
+    let before = d.history_lengths();
+    let h = super::setup_with_document(cx, d, assets);
+    open(&h, CommandId::PreflightRuntime, cx);
+    h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        window.click("export-issue-0", cx);
+    });
+    settle(cx);
+    h.view.read_with(cx, |view, _| {
+        let d = view.editor.document().unwrap();
+        let inspected = d.context().inspected.as_ref().unwrap();
+        assert_eq!(inspected.id, id);
+        assert_eq!(inspected.kind, zipzi_editor_core::ObjectKind::Attachment);
+        assert_eq!(d.history_lengths(), before);
+    });
+}
+
+#[gpui_kit::test]
+fn runtime_preflight_lists_multiple_objects_and_locates_a_parameter(cx: &mut TestAppContext) {
+    let (mut d, assets) = super::document_fixture::sample_document_with_two_layers().unwrap();
+    let [first, _] = ["参数甲", "参数乙"].map(|name| {
+        d.create_parameter(zipzi_editor_core::ParameterDraft {
+            name: name.into(),
+            runtime_id: name.into(),
+            ..Default::default()
+        })
+        .unwrap()
+    });
+    let before = d.history_lengths();
+    let h = super::setup_with_document(cx, d, assets);
+    open(&h, CommandId::PreflightRuntime, cx);
+    h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("preflight-summary").visible());
+        assert!(window.find("export-issue-1").visible());
+        window.click("preflight-filter", cx);
+        window.input("参数甲", cx);
+    });
+    settle(cx);
+    h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("export-issue-1").is_none());
+        window.click("export-issue-0", cx);
+    });
+    settle(cx);
+    assert!(!cx.did_prompt_for_new_path());
+    h.view.read_with(cx, |view, _| {
+        let d = view.editor.document().unwrap();
+        assert_eq!(d.context().inspected.as_ref().unwrap().id, first);
+        assert_eq!(d.history_lengths(), before);
+    });
+}
+
+#[gpui_kit::test]
 fn spine_preflight_uses_review_without_requesting_a_destination(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let before = harness
@@ -280,7 +344,7 @@ fn spine_preflight_uses_review_without_requesting_a_destination(cx: &mut TestApp
     open(&harness, CommandId::PreflightSpine, cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.find("spine-preflight-summary").visible());
+        assert!(window.find("preflight-summary").visible());
         assert_eq!(harness.document(cx).history_lengths(), before);
     });
     assert!(!cx.did_prompt_for_new_path());
@@ -324,17 +388,17 @@ fn spine_preflight_rechecks_after_the_blocking_mesh_is_deleted(cx: &mut TestAppC
     settle(cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.find("spine-export-issue-0").visible());
-        window.click("spine-export-issue-0", cx);
+        assert!(window.find("export-issue-0").visible());
+        window.click("export-issue-0", cx);
         assert!(window.has_active_dialog(cx));
-        window.click("spine-recheck", cx);
+        window.click("recheck", cx);
     });
     settle(cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.find("spine-preflight-summary").visible());
-        assert!(window.try_find("spine-recheck").is_none());
-        assert!(window.try_find("spine-export-issue-0").is_none());
+        assert!(window.find("preflight-summary").visible());
+        assert!(window.try_find("recheck").is_none());
+        assert!(window.try_find("export-issue-0").is_none());
     });
     assert!(!cx.did_prompt_for_new_path());
 }
@@ -373,9 +437,9 @@ fn stale_spine_export_without_blockers_reexports_from_recheck_button(cx: &mut Te
     assert!(!cx.did_prompt_for_new_path());
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.find("spine-preflight-summary").visible());
-        assert!(window.find("spine-recheck").visible());
-        window.click("spine-recheck", cx);
+        assert!(window.find("preflight-summary").visible());
+        assert!(window.find("recheck").visible());
+        window.click("recheck", cx);
     });
     settle(cx);
     assert!(cx.did_prompt_for_new_path());
@@ -397,9 +461,9 @@ fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppCo
     open(&harness, CommandId::ExportSpine, cx);
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert!(window.find("spine-export-issues").visible());
+        assert!(window.find("export-issues").visible());
         window.click(
-            gpui_kit::SharedString::from(format!("spine-export-issue-{row}")),
+            gpui_kit::SharedString::from(format!("export-issue-{row}")),
             cx,
         );
     });

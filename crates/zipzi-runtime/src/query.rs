@@ -21,7 +21,7 @@ trait Record {
     fn id(&self) -> &str;
     fn value(&self, remaining: &mut usize) -> Result<Value, Status>;
 }
-pub(crate) fn bounded(value: &impl Serialize, remaining: &mut usize) -> Result<Value, Status> {
+pub(crate) fn bounded_json_size(value: &impl Serialize, limit: usize) -> std::io::Result<usize> {
     struct Count(usize, usize);
     impl std::io::Write for Count {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -36,10 +36,14 @@ pub(crate) fn bounded(value: &impl Serialize, remaining: &mut usize) -> Result<V
             Ok(())
         }
     }
-    let mut count = Count(0, *remaining);
-    serde_json::to_writer(&mut count, value)
+    let mut count = Count(0, limit);
+    serde_json::to_writer(&mut count, value).map_err(std::io::Error::other)?;
+    Ok(count.0)
+}
+
+pub(crate) fn bounded(value: &impl Serialize, remaining: &mut usize) -> Result<Value, Status> {
+    *remaining -= bounded_json_size(value, *remaining)
         .map_err(|_| error("RESOURCE_LIMIT", "Response exceeds its result bound"))?;
-    *remaining -= count.0;
     serde_json::to_value(value).map_err(|e| Status::error("QUERY_ENCODING", e.to_string()))
 }
 macro_rules! record {

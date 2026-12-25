@@ -219,6 +219,7 @@ impl Protocol {
             "slot_attachment_keys",
             "project_export",
             "spine_export_preflight_v1",
+            "runtime_export_preflight_v1",
             "spine_export_baking_v1",
         ];
         if cfg!(feature = "gpu-observation") {

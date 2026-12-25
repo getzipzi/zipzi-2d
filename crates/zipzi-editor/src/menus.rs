@@ -489,6 +489,7 @@ impl EditorView {
                 item(CommandId::SaveUpgradeCopy),
                 MenuItem::submenu(Menu::new(t!("menu.export")).items([
                     item(CommandId::ExportAnimation),
+                    item(CommandId::PreflightRuntime),
                     item(CommandId::ExportRuntime),
                     item(CommandId::PreflightSpine),
                     item(CommandId::ExportSpine),

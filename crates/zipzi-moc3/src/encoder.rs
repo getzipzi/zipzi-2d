@@ -14,7 +14,7 @@ mod parameters;
 mod parts;
 mod transforms;
 mod validation;
-pub use validation::check_native_model;
+pub use validation::{check_native_model, model_issues, requires_v53, ModelIssue};
 
 use context::Moc3EncoderContext;
 
@@ -24,6 +24,10 @@ pub enum Moc3ExportVersion {
     Auto,
     V50,
     V53,
+}
+
+pub fn texture_path(slot: usize) -> String {
+    format!("textures/{slot}.png")
 }
 
 pub fn encode_moc3(doc: &DocumentState) -> Result<Moc3Artifact, Status> {

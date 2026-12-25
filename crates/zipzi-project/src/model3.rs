@@ -236,6 +236,27 @@ pub fn validate_settings_namespace(
     Ok(())
 }
 
+pub(crate) fn model_runtime_id(
+    document: &DocumentState,
+    target: &ModelTargetRef,
+    parameter: bool,
+) -> Result<String, Status> {
+    if let ModelTargetRef::Resolved { object_id } = target {
+        let id = if parameter {
+            document.parameter(object_id).map(|p| &p.runtime_id)
+        } else {
+            document.mesh(object_id).map(|m| &m.runtime_id)
+        };
+        if let Some(id) = id {
+            return Ok(id.clone());
+        }
+    }
+    Err(Status::error(
+        "UNRESOLVED_MODEL3_TARGET",
+        format!("{target:?}"),
+    ))
+}
+
 pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, Status> {
     let settings = document.model3_settings();
     let opaque = has_opaque_fields(settings);
@@ -248,22 +269,6 @@ pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, S
             "Unmodeled model3 fields require explicit resolution",
         ));
     }
-    let runtime_id = |target: &ModelTargetRef, parameter: bool| -> Result<String, Status> {
-        if let ModelTargetRef::Resolved { object_id } = target {
-            let id = if parameter {
-                document.parameter(object_id).map(|p| &p.runtime_id)
-            } else {
-                document.mesh(object_id).map(|m| &m.runtime_id)
-            };
-            if let Some(id) = id {
-                return Ok(id.clone());
-            }
-        }
-        Err(Status::error(
-            "UNRESOLVED_MODEL3_TARGET",
-            format!("{target:?}"),
-        ))
-    };
     let mut output = Map::new();
     if let Some(name) = settings.extensions.get("Name") {
         output.insert("Name".into(), name.clone());
@@ -276,7 +281,7 @@ pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, S
                     .parameters
                     .iter()
                     .map(|target| {
-                        runtime_id(&target.target, true).map_err(|s| {
+                        model_runtime_id(document, &target.target, true).map_err(|s| {
                             Status::error(
                                 s.code,
                                 format!("group {} member {}: {}", group.id, target.id, s.message),
@@ -300,7 +305,7 @@ pub fn export_settings(document: &DocumentState) -> Result<Map<String, Value>, S
         let wire = areas
             .iter()
             .map(|area| {
-                Ok(serde_json::json!({"Name": area.name, "Id": runtime_id(&area.mesh, false).map_err(|s|Status::error(s.code,format!("hit area {}: {}",area.id,s.message)))?}))
+                Ok(serde_json::json!({"Name": area.name, "Id": model_runtime_id(document,&area.mesh, false).map_err(|s|Status::error(s.code,format!("hit area {}: {}",area.id,s.message)))?}))
             })
             .collect::<Result<Vec<Value>, Status>>()?;
         output.insert("HitAreas".into(), Value::Array(wire));

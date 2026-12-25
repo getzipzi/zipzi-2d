@@ -55,11 +55,13 @@ pub struct PackageOptions {
 
 mod managed;
 mod plan;
+mod preflight;
 pub(crate) use plan::check_runtime_export;
 pub use plan::{
     build_export_plan, build_export_plan_with, ExportFile, ExportFileKind, ExportPlan,
     PackageReference,
 };
+pub use preflight::{runtime_inspection_workspace, runtime_report};
 
 pub fn publish_package(
     doc: &DocumentState,

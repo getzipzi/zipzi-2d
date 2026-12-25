@@ -606,7 +606,7 @@ def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | No
     ...
 ```
 
-Check a frozen published or Draft source for editable Spine export.
+Check a frozen published or Draft source for Cubism runtime or Spine export.
 
 wait() returns all staged diagnostics, including blockers. No destination or
 GPU is required. The full report is also available via job.blob().
