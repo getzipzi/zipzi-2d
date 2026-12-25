@@ -5,6 +5,13 @@ Subsequent Alpha releases use one workflow for the macOS and Windows Editors
 and the Python packages. Rust crates.io publication remains separate. SDK CI
 and Editor CI remain manual-only.
 
+## Alpha versioning
+
+Use `0.X.0-alpha.N`. Keep the patch number at zero.
+
+- New features or breaking changes, even with fixes: increment X and reset N to 1.
+- Only fixes or minor improvements: increment N.
+
 ## Version identity
 
 `[workspace.package].version` in the root `Cargo.toml` is the release source of
