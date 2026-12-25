@@ -192,8 +192,8 @@ fn sample(texture: &DecodedImage, u: f32, v: f32) -> [f32; 4] {
     }
     let x = (u.clamp(0.0, 1.0) * texture.width as f32 - 0.5).clamp(0.0, (texture.width - 1) as f32);
     // Texture UVs and PNG rows share the top-left origin.
-    let y = (v.clamp(0.0, 1.0) * texture.height as f32 - 0.5)
-        .clamp(0.0, (texture.height - 1) as f32);
+    let y =
+        (v.clamp(0.0, 1.0) * texture.height as f32 - 0.5).clamp(0.0, (texture.height - 1) as f32);
     let (x0, y0) = (x.floor() as u32, y.floor() as u32);
     let (x1, y1) = (
         (x0 + 1).min(texture.width - 1),
@@ -220,7 +220,7 @@ fn sample(texture: &DecodedImage, u: f32, v: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::{rasterize, sample};
-    use crate::psd;
+    use crate::export::psd;
     use ag_psd::psd::ReadOptions;
     use ag_psd::read_psd;
     use std::sync::Arc;

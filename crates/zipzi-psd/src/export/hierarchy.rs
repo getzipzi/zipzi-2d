@@ -1,5 +1,5 @@
 //! Preserve Part paths without changing the evaluated mesh stacking order.
-use crate::Error;
+use crate::export::Error;
 use ag_psd::psd::{BlendMode, Layer, LayerAdditionalInfo};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::Part;

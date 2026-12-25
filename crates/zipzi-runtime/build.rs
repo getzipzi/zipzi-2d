@@ -41,7 +41,6 @@ fn main() {
         "zipzi-animation",
         "zipzi-live2d",
         "zipzi-moc3",
-        "zipzi-moc3-psd",
         "zipzi-psd",
     ] {
         let path = root.join("crates").join(name);

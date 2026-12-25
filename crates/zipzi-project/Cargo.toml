@@ -12,7 +12,6 @@ bench-instrumentation = []
 
 [dependencies]
 zipzi-spine.workspace = true
-zipzi-moc3-psd = { version = "=0.10.0-alpha.1", path = "../zipzi-moc3-psd" }
 zipzi-contract.workspace = true
 zipzi-animation.workspace = true
 zipzi-project-preview.workspace = true

@@ -13,7 +13,6 @@ members = [
     "crates/zipzi-render-wgpu",
     "crates/zipzi-render-metal",
     "crates/zipzi-moc3",
-    "crates/zipzi-moc3-psd",
     "crates/zipzi-psd",
     "crates/zipzi-spine",
     "crates/zipzi-project",

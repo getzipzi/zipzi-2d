@@ -1,5 +1,5 @@
 //! Freeze raw ArtMesh clipping into editable PSD user-mask pixels.
-use crate::{raster, Error, Layer};
+use crate::export::{raster, Error, Layer};
 use std::collections::{HashMap, HashSet};
 use zipzi_core::{
     evaluation::{Drawable, DrawableFrame},
@@ -220,7 +220,7 @@ mod tests {
         )
         .unwrap();
         layer.mask = Some(vec![0, 128, 255, 64]);
-        let bytes = crate::psd::encode(4, 4, vec![layer]).unwrap();
+        let bytes = crate::export::psd::encode(4, 4, vec![layer]).unwrap();
         let parsed = read_psd(
             &bytes,
             &ReadOptions {

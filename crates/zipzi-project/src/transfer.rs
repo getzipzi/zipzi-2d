@@ -258,12 +258,12 @@ impl TransferSnapshot {
             }
             TransferFormat::Psd => {
                 let psd_error =
-                    |e: zipzi_moc3_psd::Error| Status::error("PSD_EXPORT", e.to_string());
-                let (bytes, report) = zipzi_moc3_psd::from_document(&self.document, &|asset| {
+                    |e: zipzi_psd::export::Error| Status::error("PSD_EXPORT", e.to_string());
+                let (bytes, report) = zipzi_psd::export::from_document(&self.document, &|asset| {
                     let image = self
                         .resources
                         .read_texture(asset)
-                        .map_err(|s| zipzi_moc3_psd::Error::InvalidInput(s.message))?;
+                        .map_err(|s| zipzi_psd::export::Error::InvalidInput(s.message))?;
                     Ok(zipzi_core::image::DecodedImage {
                         width: image.width,
                         height: image.height,

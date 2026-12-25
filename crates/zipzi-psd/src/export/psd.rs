@@ -1,4 +1,4 @@
-use crate::{Error, Layer};
+use crate::export::{Error, Layer};
 use ag_psd::psd::{BlendMode as PsdBlendMode, Layer as PsdLayer, LayerMaskData, Psd, WriteOptions};
 use ag_psd::{write_psd, PixelData};
 use zipzi_core::types::BlendMode;
@@ -81,7 +81,7 @@ pub(crate) fn encode_with_parts(
         };
         entries.push((part_id, encoded));
     }
-    let children = crate::hierarchy::organize(entries, parts, warnings)?;
+    let children = crate::export::hierarchy::organize(entries, parts, warnings)?;
 
     let psd = Psd {
         width: f64::from(width),

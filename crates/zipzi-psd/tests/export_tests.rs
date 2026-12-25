@@ -1,27 +1,49 @@
 use ag_psd::psd::ReadOptions;
 use ag_psd::read_psd;
-use std::collections::HashMap;
-use std::path::PathBuf;
-use zipzi_moc3_psd::{from_moc3_file, from_model3_file};
-
-fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures")
-        .join(name)
-}
-
 fn u32be(bytes: &[u8], pos: usize) -> u32 {
     u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap())
 }
 
 #[test]
-fn exports_real_model_with_layers_and_composite() {
-    let (psd, report) = from_model3_file(&fixture("gpu/gpu-package/model.model3.json")).unwrap();
-    assert_eq!((report.width, report.height, report.layers), (640, 480, 19));
-    assert!(!report.warnings.iter().any(|w| w.contains("masks")));
+fn exports_document_with_layers_and_composite() {
+    let layer = |name: &str, hidden| {
+        let mut layer = ag_psd::psd::Layer::default();
+        layer.additional_info.name = Some(name.into());
+        layer.hidden = Some(hidden);
+        layer.image_data = Some(ag_psd::PixelData {
+            width: 64,
+            height: 64,
+            data: [20, 50, 90, 255].repeat(64 * 64),
+        });
+        layer
+    };
+    let source = ag_psd::psd::Psd {
+        width: 64.,
+        height: 64.,
+        color_mode: Some(ag_psd::psd::ColorMode::Rgb),
+        bits_per_channel: Some(8.),
+        children: Some(vec![layer("face", false), layer("眼", true)]),
+        ..Default::default()
+    };
+    let input = ag_psd::write_psd(&source, &Default::default());
+    let draft = zipzi_psd::import_psd_pixels(&input).unwrap();
+    let (psd, report) = zipzi_psd::export::from_document(&draft.document, &|asset| {
+        let pixels = draft.assets.iter().find(|p| p.id == asset.id).unwrap();
+        Ok(zipzi_core::image::DecodedImage {
+            width: pixels.width,
+            height: pixels.height,
+            rgba: pixels.rgba.clone(),
+        })
+    })
+    .unwrap();
+    assert_eq!((report.width, report.height, report.layers), (256, 256, 2));
+    let bundle = zipzi_psd::import_psd(&psd).unwrap();
+    assert_eq!(bundle.report.raster_layers, report.layers);
+    assert_eq!(bundle.assets.len(), report.layers);
+    assert!(bundle.document.builder().freeze().is_ok());
     assert_eq!(&psd[..4], b"8BPS");
-    assert_eq!(u32be(&psd, 14), 480);
-    assert_eq!(u32be(&psd, 18), 640);
+    assert_eq!(u32be(&psd, 14), report.height);
+    assert_eq!(u32be(&psd, 18), report.width);
     let layer_section = 26 + 4 + 4;
     let layer_info = layer_section + 4;
     assert!(u32be(&psd, layer_section) > 0);
@@ -77,16 +99,11 @@ fn exports_real_model_with_layers_and_composite() {
         })
         .sum();
     assert!(psd.len() < raw_bytes / 2, "PSD layers should be compressed");
-    assert!(children.iter().any(|layer| layer
-        .additional_info
-        .mask
-        .as_ref()
-        .is_some_and(|mask| mask.image_data.is_some())));
     let hidden: Vec<_> = children
         .iter()
         .filter(|layer| layer.hidden == Some(true))
         .collect();
-    assert_eq!(hidden.len(), 9);
+    assert_eq!(hidden.len(), 1);
     assert!(hidden.iter().all(|layer| layer
         .image_data
         .as_ref()
@@ -100,15 +117,4 @@ fn exports_real_model_with_layers_and_composite() {
     let composite = layer_section + 4 + u32be(&psd, layer_section) as usize;
     assert_eq!(&psd[composite..composite + 2], &[0, 1]);
     assert!(psd[composite + 2..].iter().any(|&value| value != 0));
-}
-
-#[test]
-fn bare_moc3_needs_explicit_textures() {
-    let moc3 = fixture("external_v50/model.moc3");
-    let error = from_moc3_file(&moc3, &HashMap::new()).unwrap_err();
-    assert!(error.to_string().contains("texture"));
-    let texture = fixture("external_v50/texture_00.png");
-    let (psd, report) = from_moc3_file(&moc3, &HashMap::from([(0, texture)])).unwrap();
-    assert_eq!((report.width, report.height, report.layers), (400, 400, 1));
-    assert_eq!(&psd[..4], b"8BPS");
 }

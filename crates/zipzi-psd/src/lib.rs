@@ -1,8 +1,10 @@
-//! Convert layered PSD artwork into a Zipzi document and PNG or RGBA assets.
+//! Import layered PSD artwork and [export] Zipzi documents to PSD.
 //!
-//! This crate does no filesystem writes. For [`import_psd`], the caller must
+//! Import functions do no filesystem writes. For [`import_psd`], the caller must
 //! publish every [`PngAsset::source`] with its bytes. [`import_psd_pixels`] leaves
 //! PNG encoding and publication to the project store.
+
+pub mod export;
 
 mod bitmap_mask;
 mod mask_preflight;

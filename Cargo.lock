@@ -10843,15 +10843,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zipzi-moc3-psd"
-version = "0.10.0-alpha.1"
-dependencies = [
- "ag-psd",
- "zipzi-core",
- "zipzi-moc3",
-]
-
-[[package]]
 name = "zipzi-observe"
 version = "0.10.0-alpha.1"
 dependencies = [
@@ -10902,7 +10893,6 @@ dependencies = [
  "zipzi-core",
  "zipzi-live2d",
  "zipzi-moc3",
- "zipzi-moc3-psd",
  "zipzi-project-preview",
  "zipzi-psd",
  "zipzi-spine",
@@ -10928,7 +10918,6 @@ dependencies = [
  "png 0.17.16",
  "sha2 0.11.0",
  "zipzi-core",
- "zipzi-moc3-psd",
  "zipzi-render",
  "zipzi-render-metal",
 ]

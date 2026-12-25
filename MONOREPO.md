@@ -17,9 +17,8 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-project` | Project persistence, resources and package publication |
 | `zipzi-project-preview` | Bounded embedded-image reader and C ABI for native Shell previews |
 | `zipzi-moc3` | MOC3 import/export and safety validation |
-| `zipzi-psd` | PSD import |
+| `zipzi-psd` | Layered PSD import, plus PSD export from documents |
 | `zipzi-spine` | Spine JSON, binary skeleton and atlas import |
-| `zipzi-moc3-psd` | MOC3-to-PSD export |
 | `zipzi-render` | Backend-independent render planning |
 | [`zipzi-render-shaders`](crates/zipzi-render-shaders/README.md) | Shared blend math and platform shader sources |
 | `zipzi-render-wgpu` | WGPU rendering |

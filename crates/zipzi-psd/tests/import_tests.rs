@@ -335,17 +335,6 @@ fn truncated_psd_does_not_panic() {
     }
 }
 
-#[test]
-fn imports_psd_created_by_the_existing_moc3_exporter() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/gpu/gpu-package/model.model3.json");
-    let (bytes, exported) = zipzi_moc3_psd::from_model3_file(&fixture).unwrap();
-    let bundle = import_psd(&bytes).unwrap();
-    assert_eq!(bundle.report.raster_layers, exported.layers);
-    assert_eq!(bundle.assets.len(), exported.layers);
-    assert!(bundle.document.builder().freeze().is_ok());
-}
-
 // Standalone import returns unresolved descriptors plus captured PNGs; attach
 // those pixels before asking evaluation for the visible drawing plan.
 fn resolved_document(bundle: &zipzi_psd::ImportBundle) -> zipzi_core::state::DocumentState {
