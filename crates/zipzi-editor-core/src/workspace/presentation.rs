@@ -291,7 +291,19 @@ impl Editor {
         let metrics = self.viewport_metrics(binding.viewport).unwrap();
         let session = self.active_session_mut().unwrap();
         session.fit_default_view(binding.viewport, metrics)?;
-        let (mut scene, geometry) = session.scene()?;
+        let (mut scene, geometry) = if artwork.is_none()
+            && let Some(trial) = session
+                .modeling
+                .tools
+                .bone_weights
+                .binding
+                .as_ref()
+                .and_then(|p| p.trial.as_ref())
+        {
+            (trial.scene.source.clone(), trial.scene.clone())
+        } else {
+            session.scene()?
+        };
         if let Some(frame) = &artwork {
             scene.viewport_frame = session.document().viewport_frame(frame);
             scene.runtime_frame = frame.clone();

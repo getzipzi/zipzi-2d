@@ -3171,3 +3171,128 @@ fn binding_child_warns_about_shared_parent_bone(cx: &mut TestAppContext) {
         assert!(w.try_find("binding-overlap").is_none());
     });
 }
+
+#[gpui_kit::test]
+fn skin_trial_poses_only_the_preview_and_commits_at_rest(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter_with_mesh(true, cx);
+    let initial = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().skeletal_document());
+    h.in_window(cx, |w, cx| {
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        w.click("binding-preview", cx);
+        assert_eq!(
+            h.editor(cx).binding_trial_angle(),
+            Some(0),
+            "{:?}",
+            h.view.read(cx).feedback.error
+        );
+    });
+    present_canvas(&h, cx);
+    let rest = h.in_window(cx, |w, cx| {
+        let rest = h.editor(cx).overlay().weight_pies[0].position;
+        w.click("binding-right", cx);
+        assert_eq!(h.editor(cx).binding_trial_angle(), Some(15));
+        rest
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        assert_ne!(h.editor(cx).overlay().weight_pies[0].position, rest);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+        assert_eq!(
+            h.document(cx).skeletal_document().mesh(&mesh.id),
+            initial.mesh(&mesh.id)
+        );
+        w.click("binding-back", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).binding_trial_angle(), None);
+        assert_eq!(h.editor(cx).weight_binding_count(), Some(1));
+        w.click("binding-preview", cx);
+        w.render_frame(cx);
+        w.click("binding-left", cx);
+        w.render_frame(cx);
+        w.click("weight-bind", cx);
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |_, cx| {
+        let model = h.document(cx).skeletal_document();
+        assert_eq!(model.bone(&bones[2]), initial.bone(&bones[2]));
+        assert!(model.geometry_skinning(&mesh.id).is_some());
+        assert_eq!(h.editor(cx).overlay().weight_pies[0].position, rest);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn warp_trial_escape_drops_preview_without_history(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    h.in_window(cx, |w, cx| {
+        let bone = h.editor(cx).bone_weight_controls().unwrap().active;
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx)
+        });
+        w.render_frame(cx);
+        w.click("weight-unbind", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
+        w.render_frame(cx);
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{bone}"), cx);
+        w.render_frame(cx);
+        w.click("binding-preview", cx);
+        w.render_frame(cx);
+        w.click("binding-left", cx);
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        assert_eq!(h.editor(cx).overlay().weight_pies.len(), 4);
+        assert_eq!(h.editor(cx).binding_trial_angle(), Some(-15));
+        w.press("escape", cx);
+        assert_eq!(h.editor(cx).binding_trial_angle(), None);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&id)
+                .is_none()
+        );
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |_, cx| {
+        assert!(h.editor(cx).overlay().weight_pies.is_empty())
+    });
+}
+
+#[gpui_kit::test]
+fn switching_tools_discards_the_posed_binding_frame(cx: &mut TestAppContext) {
+    let (h, mesh, ..) = enter_with_mesh(true, cx);
+    h.in_window(cx, |w, cx| {
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        w.click("binding-preview", cx);
+        w.render_frame(cx);
+        w.click("binding-right", cx);
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        assert_eq!(h.editor(cx).binding_trial_angle(), Some(15));
+        w.click("tool_select", cx);
+        assert!(!h.editor(cx).picking_weight_bones());
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |_, cx| {
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&mesh.id)
+                .is_none()
+        );
+        assert!(h.editor(cx).overlay().weight_pies.is_empty());
+    });
+}

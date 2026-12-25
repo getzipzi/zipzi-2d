@@ -64,6 +64,45 @@ impl crate::DocumentSession {
             tools.active == ToolId::BoneWeights,
             "Select the weight tool"
         );
+        if let PreviewSkinBinding(angle) = command {
+            let pick = tools
+                .bone_weights
+                .binding
+                .as_ref()
+                .ok_or_else(|| anyhow!("Choose bones first"))?;
+            ensure!(
+                !animation
+                    && !pick.follow
+                    && pick.bound.is_empty()
+                    && pick.island_seeds.is_none()
+                    && !pick.chosen.is_empty()
+                    && pick.current(&self.document, tools.weight_mesh(&self.document)),
+                "Choose bones for an initial skin binding"
+            );
+            let id = pick.mesh.clone();
+            let bones = pick.chosen.clone();
+            let trial = if let Some(angle) = angle {
+                ensure!((-45..=45).contains(&angle), "Invalid trial angle");
+                let base = self.scene()?.1;
+                let (model, scene) = self.document.binding_trial(&base, &id, bones, angle)?;
+                Some(BindingTrial {
+                    preview_revision: self.document.preview_revision(),
+                    angle,
+                    model,
+                    scene,
+                })
+            } else {
+                None
+            };
+            self.modeling
+                .tools
+                .bone_weights
+                .binding
+                .as_mut()
+                .unwrap()
+                .trial = trial;
+            return Ok(());
+        }
         let edit = match command {
             CancelBoneBinding => {
                 if let Some(pick) = tools.bone_weights.binding.take()
@@ -191,8 +230,14 @@ enum BindingMode {
     Islands,
 }
 
-#[derive(Debug)]
+pub(crate) struct BindingTrial {
+    preview_revision: u64,
+    pub angle: i8,
+    pub scene: Arc<CanvasScene>,
+    pub model: zipzi_core::state::DocumentState,
+}
 pub(crate) struct BindSelection {
+    pub trial: Option<BindingTrial>,
     pub follow: bool,
     pub mesh: String,
     pub chosen: Vec<String>,
@@ -251,7 +296,12 @@ impl BindSelection {
     }
 
     pub(super) fn current(&self, document: &Document, target: Option<&ObjectRef>) -> bool {
-        self.version == document.session.version() && target.is_some_and(|m| m.id == self.mesh)
+        self.version == document.session.version()
+            && self
+                .trial
+                .as_ref()
+                .is_none_or(|t| t.preview_revision == document.preview_revision())
+            && target.is_some_and(|m| m.id == self.mesh)
     }
 }
 
@@ -380,6 +430,30 @@ fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
 }
 
 impl crate::Editor {
+    pub fn can_preview_skin_binding(&self) -> bool {
+        self.edit_target() == crate::EditTarget::Setup
+            && self.editing_context() == Some(crate::EditingContext::Modeling)
+            && self
+                .weight_tools()
+                .and_then(|t| t.bone_weights.binding.as_ref())
+                .is_some_and(|pick| {
+                    !pick.follow
+                        && pick.bound.is_empty()
+                        && pick.island_seeds.is_none()
+                        && !pick.chosen.is_empty()
+                })
+    }
+    pub fn binding_trial_angle(&self) -> Option<i8> {
+        Some(
+            self.weight_tools()?
+                .bone_weights
+                .binding
+                .as_ref()?
+                .trial
+                .as_ref()?
+                .angle,
+        )
+    }
     pub fn adding_binding_bones(&self) -> bool {
         self.weight_tools()
             .and_then(|t| t.bone_weights.binding.as_ref())
@@ -592,6 +666,7 @@ impl ToolController {
             .map(|id| id.as_str().to_owned())
             .collect();
         self.bone_weights.binding = Some(BindSelection {
+            trial: None,
             follow,
             mesh: object.id.clone(),
             available,
@@ -700,7 +775,7 @@ impl ToolController {
             return false;
         };
         if let Some(pick) = &mut self.bone_weights.binding {
-            if pick.can_pick(id) {
+            if pick.trial.is_none() && pick.can_pick(id) {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
                 } else {

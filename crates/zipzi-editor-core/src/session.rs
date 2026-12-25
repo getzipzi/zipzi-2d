@@ -351,8 +351,19 @@ impl DocumentSession {
             // An idle brush mode switch reuses the current pointer for immediate cursor feedback.
             self.cancel_gesture();
         }
+        let was_trial = self
+            .modeling
+            .tools
+            .bone_weights
+            .binding
+            .as_ref()
+            .is_some_and(|p| p.trial.is_some());
         if effect == E::Tool {
-            return self.execute_modeling_tool(command);
+            let result = self.execute_modeling_tool(command);
+            if was_trial && self.modeling.tools.bone_weights.binding.is_none() {
+                self.invalidate_scene();
+            }
+            return result;
         }
 
         let had_pending = self.document.has_pending_edit();
@@ -428,6 +439,7 @@ impl DocumentSession {
                 id,
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
+            EditorCommand::PreviewSkinBinding(_) => self.execute_weight_command(command, false),
             EditorCommand::StartBoneFollow
             | EditorCommand::CancelBoneBinding
             | EditorCommand::ToggleWeightBinding
@@ -435,7 +447,9 @@ impl DocumentSession {
                 let result = self.execute_weight_command(command, false);
                 // Opening the bone picker changes only the overlay. Keep the displayed
                 // frame valid for the first click until a binding actually changes.
-                invalidate = had_pending || self.document.model_generation() != model_generation;
+                invalidate = was_trial
+                    || had_pending
+                    || self.document.model_generation() != model_generation;
                 result
             }
             EditorCommand::UnbindSkinning
@@ -677,6 +691,9 @@ impl DocumentSession {
                 .retain_history_selection(&self.document, &before, &after);
         }
         self.modeling.tools.reconcile(&mut self.document);
+        if was_trial && self.modeling.tools.bone_weights.binding.is_none() {
+            invalidate = true;
+        }
         if invalidate
             && !display_only
             && (!(is_lock || lock_history)

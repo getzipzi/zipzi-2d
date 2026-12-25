@@ -60,8 +60,14 @@ impl ToolController {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("overlay.total");
 
+        let trial = self
+            .bone_weights
+            .binding
+            .as_ref()
+            .and_then(|p| p.trial.as_ref());
+        let model = trial.map_or(model, |trial| &trial.model);
         let weight_controls = (self.active == tools::ToolId::BoneWeights
-            && self.bone_weights.binding.is_none())
+            && (self.bone_weights.binding.is_none() || trial.is_some()))
         .then(|| self.weight_controls_for(model, self.weight_mesh(document)?))
         .flatten();
         let deformer_handles = !matches!(

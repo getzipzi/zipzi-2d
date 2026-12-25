@@ -224,6 +224,16 @@ impl Editor {
                     session.cancel_timeline_edit();
                     session.execute(EditorCommand::FinishEdit)?;
                     session.modeling.tools.exit_manual(&mut session.document);
+                    if session
+                        .modeling
+                        .tools
+                        .bone_weights
+                        .binding
+                        .take()
+                        .is_some_and(|pick| pick.trial.is_some())
+                    {
+                        session.invalidate_scene();
+                    }
                 }
             }
         } else {
