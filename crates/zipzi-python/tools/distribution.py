@@ -5,6 +5,7 @@ All acceptance runs use isolated interpreters and the archived production host.
 No import or wheel installation invokes the authoring generator.
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -22,7 +23,23 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / 'crates/zipzi-python'
 
 
+def verify_pax_headers(archive):
+    # tarfile accepts GNU archives on read, but PyPI requires POSIX PAX.
+    # Inspect raw headers (including extended headers) before extracting.
+    with gzip.open(archive, 'rb') as source:
+        while True:
+            header = source.read(tarfile.BLOCKSIZE)
+            if header == bytes(tarfile.BLOCKSIZE):
+                break
+            member = tarfile.TarInfo.frombuf(header, 'utf-8', 'surrogateescape')
+            if header[257:265] != tarfile.POSIX_MAGIC or member.type in (
+                    tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.GNUTYPE_SPARSE):
+                raise RuntimeError(f'{archive.name}: non-POSIX PAX header for {member.name}')
+            source.seek((member.size + tarfile.BLOCKSIZE - 1) // tarfile.BLOCKSIZE * tarfile.BLOCKSIZE, os.SEEK_CUR)
+
+
 def extract(archive, target):
+    verify_pax_headers(archive)
     with tarfile.open(archive) as source:
         source.extractall(target, filter='data')
     root=target / archive.name.removesuffix('.tar.gz')
