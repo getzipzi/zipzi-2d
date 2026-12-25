@@ -136,7 +136,7 @@ class Acceptance:
         baseline = self.outputs()
         path.write_text(original.replace(before, after, 1))
         try:
-            self.generate(label + '-drift', '--check', failure='Generated v4 drift:')
+            self.generate(label + '-drift', '--check', failure='Generated v5 drift:')
             assert self.outputs() == baseline, '--check wrote generated files'
             self.generate(label + '-generate')
             assert self.outputs() != baseline, label

@@ -33,7 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-only", action="store_true", help="Print the isolated interpreter for Editor acceptance")
     parser.add_argument("--editor-host", type=Path, help="Also run real desktop cold-start acceptance")
-    parser.add_argument("tests", nargs="*", help="Optional v4 unittest names (ConnectedLifecycle or Recovery)")
+    parser.add_argument("tests", nargs="*", help="Optional v5 unittest names (ConnectedLifecycle or Recovery)")
     args = parser.parse_args()
     if args.editor_host and not args.editor_host.is_absolute():
         parser.error('--editor-host must be absolute')

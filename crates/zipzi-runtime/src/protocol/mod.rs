@@ -1,4 +1,4 @@
-//! Authenticated v4 requests and exactly-once recovery on the host owner thread.
+//! Authenticated v5 requests and exactly-once recovery on the host owner thread.
 mod project_queue;
 pub use project_queue::ProjectOpenQueue;
 mod binary;
@@ -121,7 +121,7 @@ impl Protocol {
     pub fn hello(&mut self, runtime: &mut Runtime, value: Value, now: Instant) -> Value {
         self.expire(runtime, now);
         if value["protocol"] != CONTRACT {
-            return failure("PROTOCOL_MISMATCH", "Incompatible authoring wire major");
+            return protocol_mismatch(value["protocol"].as_str());
         }
         let hello: Hello = match serde_json::from_value(value) {
             Ok(v) => v,
@@ -313,7 +313,7 @@ impl Protocol {
         self.binary_output = None;
         self.expire(runtime, now);
         if request.protocol != CONTRACT {
-            return failure("PROTOCOL_MISMATCH", "Incompatible authoring wire major");
+            return protocol_mismatch(Some(&request.protocol));
         }
         if request.runtime != runtime.instance_id() {
             return failure("HOST_RESTARTED", "Original Runtime unavailable");
@@ -697,6 +697,25 @@ impl Protocol {
 pub fn success(value: Value) -> Value {
     json!({"ok":value})
 }
+fn protocol_mismatch(client: Option<&str>) -> Value {
+    let client = client
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .unwrap_or("unknown");
+    failure(
+        "PROTOCOL_MISMATCH",
+        &format!(
+            "Host requires {CONTRACT}. Client protocol: {client}. \
+             Open Python SDK Setup or run zipzi-editor --sdk-info. \
+             Run the matching Connected install command for zipzi in your Python environment, \
+             then restart Python."
+        ),
+    )
+}
+
 pub fn failure(code: &str, message: &str) -> Value {
     json!({"error":{"category":"runtime","code":code,"message":message}})
 }

@@ -1,4 +1,4 @@
-//! Mechanical v4 bridge. Python inputs become owned contract values before the
+//! Mechanical v5 bridge. Python inputs become owned contract values before the
 //! GIL is released; only the owner-thread Runtime executes authoring commands.
 use pyo3::{
     prelude::*,

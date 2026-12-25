@@ -1,4 +1,4 @@
-"""V4 Local/Connected parity and recovery against a real Runtime process."""
+"""V5 Local/Connected parity and recovery against a real Runtime process."""
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, replace
 import math
@@ -31,7 +31,7 @@ FIXTURE = ROOT / 'target/debug/examples' / ('local_host_fixture.exe' if os.name 
 
 @contextmanager
 def connected(drop='', **settings):
-    with tempfile.TemporaryDirectory(prefix='zipzi-v4-', dir=None if os.name == 'nt' else '/tmp') as directory:
+    with tempfile.TemporaryDirectory(prefix='zipzi-v5-', dir=None if os.name == 'nt' else '/tmp') as directory:
         profile = 'test'
         env = dict(os.environ, ZIPZI_RUNTIME_DIR=directory, ZIPZI_RUNTIME_PROFILE=profile,
                    ZIPZI_TEST_DROP_RESPONSE=drop, **settings)

@@ -1,4 +1,4 @@
-"""Explicit Session, Draft and Job ownership over the shared v4 contract."""
+"""Explicit Session, Draft and Job ownership over the shared v5 contract."""
 
 from __future__ import annotations
 from collections.abc import Callable, Generator, Mapping

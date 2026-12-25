@@ -321,7 +321,7 @@ pub struct DocumentSummary<'a> {
     pub assets: usize,
 }
 
-/// Success value shape for every v4 query. The generator checks coverage against Query.
+/// Success value shape for every v5 query. The generator checks coverage against Query.
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case", tag = "shape", content = "name")]
 pub enum QueryResultType {

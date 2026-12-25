@@ -325,7 +325,7 @@ immutable. `results` declares their read-only keys for IDEs and type checkers.
 its documents without saving. `with zipzi.connect() as runtime:` connects to a
 running Editor. `endpoint=Path(...)` selects a private endpoint explicitly;
 `start=True, host=Path(...)` permits starting an Editor executable when needed.
-The client and host must support wire major v4. Check `runtime.capabilities()`
+The client and host must support wire major v5. Check `runtime.capabilities()`
 and `runtime.limits()` before selecting optional services.
 
 List documents before editing an existing one:

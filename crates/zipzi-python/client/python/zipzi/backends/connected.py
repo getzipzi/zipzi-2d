@@ -66,8 +66,23 @@ class ConnectedBackend:
         self._disconnect(); stream=create_stream(); stream.settimeout(self._timeout if timeout is None else timeout)
         try:
             stream.connect(str(self._endpoint))
-            hello=unwrap(_exchange(stream,_body(dict(protocol=CONTRACT,runtime=self._runtime,client=self._client,secret=self._secret,sdk_build=self._sdk_build))))
-            if hello['protocol']!=CONTRACT: raise SdkFailure('PROTOCOL_MISMATCH','Host uses another wire major')
+            response = _exchange(stream, _body(dict(
+                protocol=CONTRACT, runtime=self._runtime, client=self._client,
+                secret=self._secret, sdk_build=self._sdk_build,
+            )))
+            guidance = (
+                f"Python requires {CONTRACT}. Save your work, update and restart the Editor, "
+                "then run zipzi-editor --sdk-info and use the matching Connected install "
+                "command for zipzi. Restart Python."
+            )
+            try:
+                hello = unwrap(response)
+            except SdkFailure as error:
+                if error.code != "PROTOCOL_MISMATCH":
+                    raise
+                raise SdkFailure(error.code, f"{error.args[0]} {guidance}", **error.details) from error
+            if hello["protocol"] != CONTRACT:
+                raise SdkFailure("PROTOCOL_MISMATCH", f"Host uses {hello['protocol']}. {guidance}")
             if self._sdk_build is not None and hello['sdk_build']!=self._sdk_build: raise SdkFailure('BUILD_MISMATCH','Host uses another build')
         except BaseException:
             stream.close(); raise

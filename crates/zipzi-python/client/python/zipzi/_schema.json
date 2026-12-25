@@ -37135,7 +37135,7 @@
       "kind": "ref",
       "name": "Operation"
     },
-    "protocol": "zipzi-runtime-v4",
+    "protocol": "zipzi-runtime-v5",
     "query": {
       "kind": "ref",
       "name": "Query"

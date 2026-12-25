@@ -243,12 +243,22 @@ fn incompatible_protocol_and_explicit_build_pin_never_register_clients() {
     let mut p = Protocol::default();
     let now = Instant::now();
     for protocol in [
+        "zipzi-runtime-v4",
         "zipzi-runtime-v3",
         "zipzi-runtime-r8-quality-topology-1",
         "",
     ] {
         let response = p.hello(&mut rt, json!({"protocol": protocol}), now);
         assert_eq!(response["error"]["code"], "PROTOCOL_MISMATCH");
+        let message = response["error"]["message"].as_str().unwrap();
+        assert!(message.contains(CONTRACT));
+        assert!(message.contains("zipzi-editor --sdk-info"));
+        let client = if protocol.is_empty() {
+            "unknown"
+        } else {
+            protocol
+        };
+        assert!(message.contains(client));
         assert!(!p.has_connected_clients());
     }
     let response = p.hello(

@@ -48,7 +48,7 @@ from .scene_content import *
 from . import scene_edit as scene_edit
 from .scene_edit import *
 
-CONTRACT = 'zipzi-runtime-v4'
+CONTRACT = 'zipzi-runtime-v5'
 
 _register(globals())
 

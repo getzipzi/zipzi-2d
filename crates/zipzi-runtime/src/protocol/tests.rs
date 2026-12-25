@@ -192,13 +192,13 @@ fn native_and_protocol_draft_failures_report_the_same_lifecycle() {
 }
 
 #[test]
-fn v4_rejects_old_protocol_before_registration_and_checks_resume_ownership() {
+fn v5_rejects_old_protocol_before_registration_and_checks_resume_ownership() {
     let mut rt = Runtime::default();
     let mut p = Protocol::default();
     assert_eq!(
         p.hello(
             &mut rt,
-            json!({"protocol":"zipzi-runtime-v3"}),
+            json!({"protocol":"zipzi-runtime-v4"}),
             Instant::now()
         )["error"]["code"],
         "PROTOCOL_MISMATCH"

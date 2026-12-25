@@ -1,4 +1,4 @@
-"""Local and Connected transports execute the same v4 contract."""
+"""Local and Connected transports execute the same v5 contract."""
 from collections.abc import Mapping
 from typing import Any, Protocol
 

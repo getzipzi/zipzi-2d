@@ -1,6 +1,6 @@
 # Python SDK capabilities
 
-Local and Connected use the same generated v4 operations. Check host support
+Local and Connected use the same generated v5 operations. Check host support
 with `runtime.capabilities()` and admission limits with `runtime.limits()`.
 The installed package includes the typed `zipzi.values` module, a guide and
 executable recipes. `zipzi.describe(path)` provides paginated offline help;

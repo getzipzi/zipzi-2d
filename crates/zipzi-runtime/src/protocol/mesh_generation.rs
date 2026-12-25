@@ -1,4 +1,4 @@
-//! Bounded detached mesh generation for the v4 protocol.
+//! Bounded detached mesh generation for the v5 protocol.
 use serde::Deserialize;
 use serde_json::Value;
 use zipzi_contract::authoring::MeshGeometry;

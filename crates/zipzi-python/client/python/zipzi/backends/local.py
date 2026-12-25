@@ -14,8 +14,14 @@ class LocalBackend:
             )
         except ImportError as e: raise SdkFailure('LOCAL_BACKEND_MISSING','Install matching zipzi-native') from e
         if self._native.contract != CONTRACT:
+            native_protocol = self._native.contract
             self._native.close()
-            raise SdkFailure('PROTOCOL_MISMATCH','Native adapter uses another authoring contract')
+            raise SdkFailure(
+                "PROTOCOL_MISMATCH",
+                f"Python requires {CONTRACT}. zipzi-native uses {native_protocol}. "
+                "Install the matching pair with python -m pip install --upgrade --pre zipzi-native "
+                "and restart Python.",
+            )
     def request(self, operation: dict[str, Any]) -> Any: return unwrap(self._native.request(operation))
     def binary_request(self, operation: dict[str, Any], payload: bytes = b'') -> tuple[Any, bytes]:
         value, data = self._native.binary_request(operation, payload)

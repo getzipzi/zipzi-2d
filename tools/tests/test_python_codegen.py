@@ -1,4 +1,4 @@
-"""V4 generated values: compiled-source drift, reproducibility and file ownership."""
+"""V5 generated values: compiled-source drift, reproducibility and file ownership."""
 import ast
 from copy import deepcopy
 import importlib.util
@@ -17,7 +17,7 @@ SPEC.loader.exec_module(gen)
 
 
 def fixture():
-    return {'protocol': 'zipzi-runtime-v4', 'record': {
+    return {'protocol': 'zipzi-runtime-v5', 'record': {
         'kind': 'serde_record', 'name': 'TestValue', 'fields': [
             {'name': 'name', 'shape': {'kind': 'string'}},
             {'name': 'points', 'shape': {'kind': 'sequence', 'item': {'kind': 'tuple', 'items': [{'kind': 'f32'}, {'kind': 'f32'}]}}, 'default': []},
@@ -34,7 +34,7 @@ class PythonCodegen(unittest.TestCase):
         self.assertEqual(gen.write_outputs(gen.render(self.contract), check=True), [])
         self.assertEqual(gen.sync_query_overloads(self.contract, PACKAGE, check=True), [])
         schema = json.loads((PACKAGE / 'client/python/zipzi/_schema.json').read_text())
-        self.assertEqual(schema['roots']['protocol'], 'zipzi-runtime-v4')
+        self.assertEqual(schema['roots']['protocol'], 'zipzi-runtime-v5')
         operations = schema['definitions']['Operation']['variants']
         names = {v['name'] for v in operations}
         self.assertTrue({'batch', 'preview', 'publish', 'query', 'undo', 'redo'} <= names)
@@ -272,7 +272,7 @@ class PythonCodegen(unittest.TestCase):
 
     def test_export_replay_rejects_duplicate_keys_and_unresolved_references(self):
         with self.assertRaisesRegex(ValueError, 'Duplicate schema key'):
-            gen.read_export('{"protocol":"zipzi-runtime-v4","protocol":"zipzi-runtime-v3"}')
+            gen.read_export('{"protocol":"zipzi-runtime-v5","protocol":"zipzi-runtime-v3"}')
         contract = fixture()
         contract['record']['fields'][0]['shape'] = {'kind':'ref', 'name':'Missing'}
         with self.assertRaisesRegex(ValueError, 'Unresolved public type'):

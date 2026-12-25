@@ -42,7 +42,7 @@ def connect(*, endpoint: Path | None=None, start: bool=False, host: Path | None=
     ...
 ```
 
-Connect to an Editor's private v4 endpoint; use as a context manager.
+Connect to an Editor's private v5 endpoint; use as a context manager.
 
 endpoint selects a host explicitly. Without it, discover the running host.
 start=True allows launching host (an absolute Editor executable path) with

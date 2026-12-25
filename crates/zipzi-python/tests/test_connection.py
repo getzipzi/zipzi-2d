@@ -118,12 +118,25 @@ with connect(endpoint=Path(sys.argv[1]),start=True,host=Path(sys.argv[2])) as r:
             self.assertEqual(len(self.pids()), 2)
             self.assertEqual(runtime.sessions.list(), ())
 
+    def test_local_protocol_mismatch(self):
+        with patch("zipzi.backends.local.import_module") as load:
+            native = load.return_value._Runtime.return_value
+            native.contract = "zipzi-runtime-v4"
+            with self.assertRaises(zipzi.SdkFailure) as failure:
+                zipzi.local()
+            native.close.assert_called_once_with()
+        self.assertEqual(failure.exception.code, "PROTOCOL_MISMATCH")
+        for hint in (native.contract, v.CONTRACT, "pip install --upgrade --pre zipzi-native"):
+            self.assertIn(hint, str(failure.exception))
+
     def test_protocol_refusal_keeps_existing_host(self):
         with self.connect() as first:
-            with patch('zipzi.backends.connected.CONTRACT', 'deliberately-incompatible'):
+            with patch('zipzi.backends.connected.CONTRACT', 'zipzi-runtime-v4'):
                 with self.assertRaises(zipzi.SdkFailure) as failure:
                     self.connect()
             self.assertEqual(failure.exception.code, 'PROTOCOL_MISMATCH')
+            for hint in ("zipzi-runtime-v4", v.CONTRACT, "zipzi-editor --sdk-info"):
+                self.assertIn(hint, str(failure.exception))
             with self.connect() as second:
                 self.assertEqual(first.connection['runtime'], second.connection['runtime'])
             self.assertEqual(len(self.pids()), 1)
@@ -145,7 +158,7 @@ with connect(endpoint=Path(sys.argv[1]),start=True,host=Path(sys.argv[2])) as r:
 
                 with patch.object(connected, "_exchange", side_effect=extended_host):
                     with self.connect() as runtime:
-                        self.assertEqual(runtime.connection['protocol'], "zipzi-runtime-v4")
+                        self.assertEqual(runtime.connection['protocol'], "zipzi-runtime-v5")
                         self.assertEqual(runtime.connection['sdk_build'], "99.0+different-sources")
                         self.assertEqual(runtime.connection['capabilities'], tuple(capabilities))
                         session = runtime.sessions.create()
@@ -160,13 +173,15 @@ with connect(endpoint=Path(sys.argv[1]),start=True,host=Path(sys.argv[2])) as r:
         exchange = connected._exchange
         def incompatible_host(stream, body):
             response = exchange(stream, body)
-            response["ok"]["protocol"] = "zipzi-runtime-v2"
+            response["ok"]["protocol"] = "zipzi-runtime-v4"
             return response
 
         with patch.object(connected, "_exchange", side_effect=incompatible_host):
             with self.assertRaises(zipzi.SdkFailure) as failure:
                 self.connect()
         self.assertEqual(failure.exception.code, "PROTOCOL_MISMATCH")
+        for hint in ("zipzi-runtime-v4", v.CONTRACT, "zipzi-editor --sdk-info"):
+            self.assertIn(hint, str(failure.exception))
         with self.connect() as runtime:
             self.assertEqual(runtime.sessions.list(), ())
         self.assertEqual(len(self.pids()), 1)
@@ -330,6 +345,8 @@ with connect(endpoint=Path(sys.argv[1]),start=True,host=Path(sys.argv[2])) as r:
                         with self.assertRaises(zipzi.SdkFailure) as error:
                             self.connect()
                         self.assertEqual(error.exception.code, "PROTOCOL_MISMATCH")
+                        for hint in ("different contract", v.CONTRACT, "zipzi-editor --sdk-info"):
+                            self.assertIn(hint, str(error.exception))
                     else:
                         started = time.monotonic()
                         with self.assertRaises(TimeoutError):

@@ -2,7 +2,7 @@
 
 This guide uses only the installed packages and their bundled documentation.
 Requires CPython 3.14. The Python client and the host must support the same
-`zipzi-runtime-v4` contract.
+`zipzi-runtime-v5` contract.
 
 ## Choose Local or Connected
 
@@ -202,7 +202,7 @@ follow the [read/edit/verify workflow](guide.md#read-edit-and-verify).
 | `ModuleNotFoundError: zipzi` | Use the same environment for `python -m pip` and your script |
 | `LOCAL_BACKEND_MISSING` | Install a matching native wheel into that environment, or use Connected |
 | No compatible host can be discovered | Start the Editor, or supply its explicit private endpoint |
-| `PROTOCOL_MISMATCH` | Use a compatible client/host pair from the supplied distribution |
+| `PROTOCOL_MISMATCH` | Run `zipzi-editor --sdk-info` for matching packages or install matching `zipzi` and `zipzi-native` versions for Local |
 | `PROJECT_EXISTS` on the Local example | Choose a new output file; this example intentionally creates a new project |
 | `PROJECT_BUSY` when opening a file | Its resident owner must close before another Session on that host can open it; detaching alone retains ownership |
 

@@ -1,4 +1,4 @@
-//! Export the shared v4 authoring contract without SDK/Runtime dependencies.
+//! Export the shared v5 authoring contract without SDK/Runtime dependencies.
 use zipzi_contract::api_shape::ApiShape;
 fn main() {
     println!(
