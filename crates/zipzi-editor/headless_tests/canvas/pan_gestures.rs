@@ -985,6 +985,16 @@ fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestA
         w.render_frame(cx);
         assert_eq!(h.editor(cx).active_tool(), ToolId::BrushSelect);
     });
+    cx.simulate_window_resize(h.window, gpui_kit::size(px(760.), px(600.)));
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        let header = w.find("canvas-zoom-toolbar").bounds();
+        assert!(w.try_find("viewport-options-toggle").is_none());
+        assert!(header.contains(&w.find("btn_warp_deformers").bounds().center()));
+        assert!(w.find("viewport-header-drag").bounds().size.width >= px(14.));
+        assert!(w.find("canvas-zoom-controls").bounds().right() <= header.right());
+    });
     cx.simulate_window_resize(h.window, gpui_kit::size(px(640.), px(600.)));
     h.in_window(cx, |w, cx| {
         w.render_frame(cx);

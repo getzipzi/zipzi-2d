@@ -258,7 +258,7 @@ impl RenderOnce for CanvasZoomBar {
         let state = self.owner.read(cx);
         let header = self::state(state, self.canvas.read(cx), self.modal);
         let width = self.width.as_f32() / compact::scale(cx);
-        let overflow = width > 0. && width < if header.preview.is_some() { 450. } else { 380. };
+        let overflow = width > 0. && width < if header.preview.is_some() { 330. } else { 250. };
         let mut bar = div()
             .id("canvas-zoom-toolbar")
             .test_support()
@@ -268,7 +268,7 @@ impl RenderOnce for CanvasZoomBar {
             .flex()
             .items_center()
             .gap(compact::rem(compact::GAP));
-        let zoom_inside = width > 0. && width < 265.;
+        let zoom_inside = width > 0. && width < 150.;
         let zoom = (!zoom_inside).then(|| self.zoom(&header));
         bar = if overflow {
             let modal = self.modal;
