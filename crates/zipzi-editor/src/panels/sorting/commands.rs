@@ -237,6 +237,7 @@ pub(in super::super) fn move_menu(
         return menu;
     }
     let context = AuthoringContext::capture(&state.editor);
+    let menu = crate::panels::bone_binding::menu(menu, &entity, &object, cx);
     if object.kind == ObjectKind::Bone {
         let dissolve_owner = owner.clone();
         let bone = object.id.clone();

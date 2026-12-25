@@ -39,7 +39,12 @@ impl BrushSelectionBar {
             .gap_x(compact::rem(8.))
             .gap_y(compact::rem(4.))
             .text_size(compact::rem(11.));
-        if !can_bind {
+        let actions = if picking {
+            None
+        } else {
+            crate::panels::bone_binding::toolbar(&owner, disabled, cx)
+        };
+        if !can_bind && !picking && actions.is_none() {
             let hint = t!("editor.weight_select_mesh").into_owned();
             return row
                 .id("weight-select-mesh")
@@ -47,6 +52,57 @@ impl BrushSelectionBar {
                 .aria_label(hint.clone())
                 .child(hint)
                 .into_any_element();
+        }
+        let follow = editor.picking_bone_follow();
+        if picking
+            && let [object] = editor.workspace_selection()
+            && let Some(doc) = editor.document()
+        {
+            let model = doc.skeletal_document();
+            let (name, parent) = if let Some(mesh) = model.mesh(&object.id) {
+                (&mesh.name, &mesh.parent_id)
+            } else if let Some(warp) = model.transform(&object.id) {
+                (&warp.name, &warp.parent_id)
+            } else {
+                return row.into_any_element();
+            };
+            let action = t!(if follow {
+                "editor.bone_follow"
+            } else {
+                "editor.bone_skin"
+            });
+            row = row.child(
+                t!(
+                    "editor.bone_bind_target",
+                    name = name.clone(),
+                    action = action
+                )
+                .into_owned(),
+            );
+            if follow
+                && let Some(zipzi_core::SpaceParentId::Transform(id)) = parent
+                && let Some(p) = model.transform(id)
+            {
+                row = row.child(t!("editor.bone_replace", name = p.name.clone()).into_owned());
+            } else if !follow && matches!(parent, Some(zipzi_core::SpaceParentId::Bone(_))) {
+                row = row.child(t!("editor.bone_replace_follow").into_owned());
+            } else if !follow
+                && let Some(zipzi_core::SpaceParentId::Transform(id)) = parent
+                && let Some(p) = model.transform(id)
+            {
+                row = row.child(t!("editor.bone_keep", name = p.name.clone()).into_owned());
+            }
+            let names = editor
+                .picked_binding_bones()
+                .iter()
+                .filter_map(|id| model.bone(id))
+                .take(3)
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            if !names.is_empty() {
+                row = row.child(div().max_w(compact::rem(170.)).truncate().child(names));
+            }
         }
         let grid = editor.weight_grid();
         if let Some((cols, rows, meshes)) = &grid {
@@ -75,7 +131,12 @@ impl BrushSelectionBar {
                     .child(label),
             );
         }
-        let label = t!(if picking {
+        if let Some(actions) = actions {
+            return row.child(actions).into_any_element();
+        }
+        let label = t!(if follow {
+            "editor.bone_review"
+        } else if picking {
             "editor.weight_bind_done"
         } else {
             "editor.weight_bind"
@@ -89,21 +150,53 @@ impl BrushSelectionBar {
             })
             .accessibility_label(label.clone())
             .tooltip(label)
-            .disabled(disabled || binding_count == Some(0))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.weight_command(EditorCommand::ToggleWeightBinding, cx)
+            .disabled(
+                disabled
+                    || binding_count == Some(0)
+                    || (follow && editor.bone_follow_move().is_none()),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if picking {
+                    if let Some(owner) = this.owner.upgrade() {
+                        owner.update(cx, |view, cx| {
+                            if view.editor.viewport_binding(this.viewport) == this.binding
+                                && !view.editor.gesture_active()
+                            {
+                                view.confirm_binding(window, cx);
+                            }
+                        });
+                    }
+                } else {
+                    this.weight_command(EditorCommand::ToggleWeightBinding, cx)
+                }
             }));
         let bind = secondary_icon_button(bind, cx);
         if let Some(count) = binding_count {
-            let hint = if count == 0 {
+            let hint = if follow {
+                t!(if count == 0 {
+                    "editor.bone_pick_one"
+                } else {
+                    "editor.bone_review"
+                })
+                .into_owned()
+            } else if count == 0 {
                 t!("editor.weight_pick_bones").into_owned()
             } else {
                 t!("editor.weight_picked_bones", count = count).into_owned()
             };
-            return row.child(hint).child(bind).into_any_element();
+            let cancel = compact::button(Button::new("binding-cancel"))
+                .xsmall()
+                .label(t!("editor.bone_cancel"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.weight_command(EditorCommand::CancelBoneBinding, cx)
+                }));
+            return row.child(hint).child(bind).child(cancel).into_any_element();
         }
         let Some(controls) = editor.bone_weight_controls() else {
-            return row.child(bind).into_any_element();
+            return row
+                .child(t!("editor.bone_skin").into_owned())
+                .child(bind)
+                .into_any_element();
         };
 
         let active = controls.active.clone();

@@ -1397,7 +1397,7 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
                 count
             );
         }
-        w.press("escape", cx);
+        w.press("enter", cx);
         assert!(
             h.view.read(cx).feedback.error.is_none(),
             "{:?}",
@@ -2901,5 +2901,157 @@ fn skinned_warp_select_all_covers_every_point_and_allows_auto(cx: &mut TestAppCo
             assert_eq!(selected, 4, "Auto returned {result:?}");
             result.unwrap();
         });
+    });
+}
+
+#[gpui_kit::test]
+fn weight_toolbar_follow_is_single_choice_and_skin_is_multiple(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter_with_mesh(true, cx);
+    h.in_window(cx, |w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click("binding-follow", cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).picking_bone_follow());
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[2]), cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).bone_follow_move().is_none());
+        assert_eq!(w.find("weight-bind").disabled(), Some(true));
+        for bone in &bones[..2] {
+            w.click(format!("bone-item-Skeletal(Bone):{bone}"), cx);
+            w.render_frame(cx);
+            assert_eq!(
+                h.editor(cx).picked_binding_bones(),
+                std::slice::from_ref(bone)
+            );
+        }
+        let request = h.editor(cx).bone_follow_move().unwrap();
+        assert_eq!(request.sources[0].id, mesh.id);
+        assert_eq!(request.target.unwrap().id, bones[1]);
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(!h.editor(cx).picking_weight_bones());
+        assert_eq!(
+            h.document(cx)
+                .skeletal_document()
+                .mesh(&mesh.id)
+                .unwrap()
+                .parent(),
+            bones[2]
+        );
+        assert!(w.try_find("binding-follow").is_none());
+        w.click("tool_bone_weights", cx);
+        w.render_frame(cx);
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).weight_binding_count(), Some(1));
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[0]), cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).weight_binding_count(), Some(2));
+        w.click("weight-bind", cx);
+        w.render_frame(cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(&mesh.id)
+                .is_some()
+        );
+        assert!(w.find("weight-bone").visible());
+    });
+}
+
+#[gpui_kit::test]
+fn warp_follow_reviews_before_publish_and_undo(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    let bone = h
+        .view
+        .read_with(cx, |v, _| v.editor.bone_weight_controls().unwrap().active);
+    h.in_window(cx, |w, cx| {
+        assert!(w.find("weight-bone").visible());
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click("weight-unbind-warp", cx);
+        w.render_frame(cx);
+        w.click("binding-follow", cx);
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{bone}"), cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).weight_binding_count(), Some(1));
+        w.click("weight-bind", cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .transform(&id)
+                .unwrap()
+                .parent_id
+                .is_none()
+        );
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("reparent-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.document(cx)
+                .skeletal_document()
+                .transform(&id)
+                .unwrap()
+                .parent(),
+            bone
+        );
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .transform(&id)
+                .unwrap()
+                .parent_id
+                .is_none()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn inherited_binding_opens_parent_weights_without_skinning_child(cx: &mut TestAppContext) {
+    let (h, id) = enter_skinned_warp(cx);
+    h.in_window(cx, |w, cx| {
+        let model = h.document(cx).skeletal_document();
+        let child = model
+            .mesh_order()
+            .iter()
+            .find(|m| model.mesh(m).unwrap().parent() == id)
+            .unwrap();
+        w.click("tool_select", cx);
+        w.render_frame(cx);
+        w.click(format!("parts-item-Mesh:{child}"), cx);
+        w.render_frame(cx);
+        assert!(w.try_find("binding-parent").is_none());
+        w.click("tool_bone_weights", cx);
+        w.render_frame(cx);
+        assert!(w.find("weight-bind").visible());
+        w.click("binding-parent", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).weight_edit_target().unwrap().0, id);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .geometry_skinning(child)
+                .is_none()
+        );
     });
 }

@@ -986,11 +986,13 @@ impl Render for PropertiesPanel {
                 .children(self.cursor_mapping.clone())
                 .into_any_element();
         }
+        let binding = super::bone_binding::inspector(&owner, &target.object, cx);
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();
         let panel = cx.entity();
         let summary = self.summary(cx);
         root.child(summary)
+            .children(binding)
             .child(
                 div()
                     .id("object-properties")

@@ -656,7 +656,7 @@ fn effect_message(message: &str) -> String {
     message.to_owned()
 }
 
-pub(super) fn open(
+pub(in crate::panels) fn open(
     owner: WeakEntity<EditorView>,
     document: DocumentId,
     context: AuthoringContext,

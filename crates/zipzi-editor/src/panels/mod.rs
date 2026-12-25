@@ -1,3 +1,4 @@
+pub(crate) mod bone_binding;
 mod group_header;
 mod hierarchy_tree;
 pub(crate) use hierarchy_tree::RevealKind;

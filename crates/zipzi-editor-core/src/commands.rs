@@ -869,7 +869,7 @@ impl Editor {
                 }
                 self.cancel_gesture_for(binding);
                 if self.picking_weight_bones() {
-                    self.execute(EditorCommand::ToggleWeightBinding)?;
+                    self.execute(EditorCommand::CancelBoneBinding)?;
                 }
                 if exit_manual {
                     self.exit_manual_mesh();

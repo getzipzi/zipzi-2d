@@ -103,6 +103,19 @@ impl EditorView {
             && snapshot.capture.is_none()
             && !event.prefer_character_input
         {
+            if self.editor.picking_weight_bones()
+                && !event.keystroke.modifiers.modified()
+                && matches!(event.keystroke.key.as_str(), "enter" | "escape")
+            {
+                if event.keystroke.key == "escape" {
+                    let result = self.editor.execute(EditorCommand::CancelBoneBinding);
+                    self.complete_edit(result, cx);
+                } else {
+                    self.confirm_binding(window, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
             let target = snapshot.facts.focused.or(snapshot.facts.hovered);
             if let Some(LocalTarget::Viewport(binding)) = target.map(|t| t.local) {
                 let modifiers = event.keystroke.modifiers;
@@ -112,8 +125,7 @@ impl EditorView {
                     && !self.editor.cursor_physics_active()
                     && !self.editor.manual_for_viewport(binding.viewport)
                 {
-                    let result = self.editor.execute(EditorCommand::ToggleWeightBinding);
-                    self.complete_edit(result, cx);
+                    self.confirm_binding(window, cx);
                     cx.stop_propagation();
                     return;
                 }

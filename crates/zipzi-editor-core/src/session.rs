@@ -428,7 +428,10 @@ impl DocumentSession {
                 id,
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
-            EditorCommand::ToggleWeightBinding | EditorCommand::StartWeightIslandBinding => {
+            EditorCommand::StartBoneFollow
+            | EditorCommand::CancelBoneBinding
+            | EditorCommand::ToggleWeightBinding
+            | EditorCommand::StartWeightIslandBinding => {
                 let result = self.execute_weight_command(command, false);
                 // Opening the bone picker changes only the overlay. Keep the displayed
                 // frame valid for the first click until a binding actually changes.

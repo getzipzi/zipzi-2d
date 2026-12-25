@@ -8,7 +8,7 @@ pub(super) use commands::move_menu;
 pub(crate) use commands::open_resource_destination;
 use scroll::ScrollTarget;
 pub(super) use scroll::scroll_area;
-mod reparent;
+pub(super) mod reparent;
 use gpui_kit::component::{ActiveTheme, WindowExt};
 use gpui_kit::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Duration};

@@ -19,6 +19,7 @@ impl crate::EditorCommand {
             Self::SetBoneBrushSettings(_)
                 | Self::SetWeightBone(_)
                 | Self::SetBoneWeightMode(_)
+                | Self::CancelBoneBinding
                 | Self::ToggleWeightBinding
                 | Self::StartWeightIslandBinding
                 | Self::UnbindWarp
@@ -64,13 +65,33 @@ impl crate::DocumentSession {
             "Select the weight tool"
         );
         let edit = match command {
+            CancelBoneBinding => {
+                if let Some(pick) = tools.bone_weights.binding.take()
+                    && pick.follow
+                {
+                    tools.set_tool(ToolId::Select, &mut self.document);
+                }
+                return Ok(());
+            }
+            StartBoneFollow => {
+                ensure!(
+                    !animation && tools.bone_weights.binding.is_none(),
+                    "Finish choosing bones first"
+                );
+                return tools.start_binding(&self.document, BindingMode::Follow);
+            }
             ToggleWeightBinding | StartWeightIslandBinding => {
                 let Some(pick) = &tools.bone_weights.binding else {
                     return tools.start_binding(
                         &self.document,
-                        matches!(command, StartWeightIslandBinding),
+                        if matches!(command, StartWeightIslandBinding) {
+                            BindingMode::Islands
+                        } else {
+                            BindingMode::Skin
+                        },
                     );
                 };
+                ensure!(!pick.follow, "Review the bone parent before moving");
                 if pick.chosen.is_empty() {
                     tools.bone_weights.binding = None;
                     return Ok(());
@@ -113,8 +134,17 @@ impl crate::DocumentSession {
         } else {
             &mut self.modeling.tools
         };
+        let last = tools
+            .bone_weights
+            .binding
+            .as_ref()
+            .and_then(|pick| pick.chosen.last().cloned());
         self.document
             .edit_weight_bindings(&scene, &object, edit, &tools.components)?;
+        if last.is_some() {
+            tools.bone_weights.active_bone = last;
+            tools.bone_weights.pending_mesh = None;
+        }
         tools.bone_weights.binding = None;
         Ok(())
     }
@@ -149,8 +179,15 @@ pub struct BoneWeightControls {
     selected_ids: HashSet<zipzi_core::VertexId>,
 }
 
+enum BindingMode {
+    Follow,
+    Skin,
+    Islands,
+}
+
 #[derive(Debug)]
 pub(crate) struct BindSelection {
+    pub follow: bool,
     pub mesh: String,
     pub chosen: Vec<String>,
     pub available: HashSet<String>,
@@ -337,6 +374,43 @@ fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
 }
 
 impl crate::Editor {
+    pub fn picking_bone_follow(&self) -> bool {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .is_some_and(|p| p.follow)
+    }
+    pub fn picked_binding_bones(&self) -> &[String] {
+        self.weight_tools()
+            .and_then(|t| t.bone_weights.binding.as_ref())
+            .map_or(&[], |p| p.chosen.as_slice())
+    }
+    pub fn bone_follow_move(&self) -> Option<crate::PaletteMove> {
+        let tools = self.weight_tools()?;
+        let doc = self.document()?;
+        let pick = tools.bone_weights.binding.as_ref()?;
+        let source = tools.weight_mesh(doc)?;
+        let [bone] = pick.chosen.as_slice() else {
+            return None;
+        };
+        if !pick.follow || !pick.current(doc, Some(source)) || !pick.can_pick(bone) {
+            return None;
+        }
+        let model = doc.model();
+        let parent = match source.kind {
+            ObjectKind::Mesh => model.mesh(&source.id)?.parent_id.as_ref(),
+            ObjectKind::Deformer => model.transform(&source.id)?.parent_id.as_ref(),
+            _ => return None,
+        };
+        if matches!(parent,Some(zipzi_core::SpaceParentId::Bone(id)) if id==bone) {
+            return None;
+        }
+        Some(crate::PaletteMove {
+            projection: crate::PaletteProjection::Deformation,
+            sources: vec![source.clone()],
+            target: Some(ObjectRef::new(ObjectKind::Bone, bone)),
+            position: crate::PalettePosition::Inside,
+        })
+    }
     pub fn weight_grid(&self) -> Option<(u32, u32, Vec<String>)> {
         let target = selected_mesh(self.workspace_selection())?;
         let doc = self.document()?.skeletal_document();
@@ -399,22 +473,45 @@ impl ToolController {
         )
     }
 
-    pub(crate) fn start_binding(&mut self, document: &Document, islands: bool) -> Result<()> {
+    fn start_binding(&mut self, document: &Document, mode: BindingMode) -> Result<()> {
+        let follow = matches!(mode, BindingMode::Follow);
+        let islands = matches!(mode, BindingMode::Islands);
         let object = self
             .weight_mesh(document)
             .ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
         ensure!(
-            can_bind_mesh(document, object),
+            if follow {
+                document.supports_bone_parent(object)
+            } else {
+                can_bind_mesh(document, object)
+            },
             "Select a Mesh or a Warp in a Part"
         );
         ensure!(
             !islands || object.kind == ObjectKind::Mesh,
             "A Warp has one continuous grid. Use Auto."
         );
-        let available: HashSet<_> = model.bone_order().iter().cloned().collect();
-        ensure!(!available.is_empty(), "The model has no bones");
+        let states = document.object_state_index();
+        let available: HashSet<_> = model
+            .bone_order()
+            .iter()
+            .filter(|id| {
+                !follow
+                    || (!states
+                        .state(&ObjectRef::new(ObjectKind::Bone, *id))
+                        .locked()
+                        && model.transform(&object.id).is_none_or(|warp| {
+                            model
+                                .rig()
+                                .and_then(|r| r.bone_parts.get(id.as_str()))
+                                .is_some_and(|part| part.as_str() == warp.part())
+                        }))
+            })
+            .cloned()
+            .collect();
+        ensure!(!available.is_empty(), "No eligible bones for this object");
         let island_seeds = if islands {
             let ids: Vec<_> = self
                 .components
@@ -437,11 +534,12 @@ impl ToolController {
             .mesh(&object.id)
             .and_then(|m| m.parent_id.as_ref())
             .into_iter()
-            .filter(|_| !islands)
+            .filter(|_| !islands && !follow)
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
         self.bone_weights.binding = Some(BindSelection {
+            follow,
             mesh: object.id.clone(),
             available,
             bound,
@@ -553,6 +651,9 @@ impl ToolController {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
                 } else {
+                    if pick.follow {
+                        pick.chosen.clear();
+                    }
                     pick.chosen.push(id.to_owned());
                 }
             }
