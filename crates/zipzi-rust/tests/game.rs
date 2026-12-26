@@ -355,3 +355,41 @@ fn attachment_holds_until_the_f64_key() {
     clock.advance_to(end.next_up()).unwrap();
     assert!(clock.layers().is_empty());
 }
+
+#[test]
+fn reach_replay_only_delivers_new_crossings() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut timeline = model.timeline();
+    let id = timeline
+        .schedule(
+            0.,
+            Activation::immediate(model.motion_by_name("reach").unwrap()),
+        )
+        .unwrap();
+    let mut first = None;
+    for (at, count) in [(0.6, 1), (0.6, 0), (0.2, 0), (0.6, 1)] {
+        timeline.advance_to(at).unwrap();
+        assert_eq!(timeline.events().count(), count);
+        for record in timeline.events() {
+            let key = record.event;
+            let payload = key.skeletal.as_ref().unwrap();
+            assert_eq!((record.activation, record.cycle), (id, 0));
+            assert_eq!(
+                (
+                    key.time,
+                    key.value.as_str(),
+                    payload.int,
+                    payload.string.as_str()
+                ),
+                (0.5, "tap", -3, "override")
+            );
+        }
+        if at == 0.6 {
+            let pose = (
+                timeline.worlds().to_vec(),
+                timeline.frame().positions().to_vec(),
+            );
+            assert_eq!(first.get_or_insert_with(|| pose.clone()), &pose);
+        }
+    }
+}

@@ -180,6 +180,7 @@ fn sdk_snapshot_shares_resources_and_preserves_the_native_loop_tail() {
 }
 
 #[test]
+#[cfg(feature = "sdk")]
 fn physics_timeline_restores_skin_layers_and_pending_delivery_after_cancellation() {
     use zipzi_core::skeleton::BoneChannel;
     use zipzi_rust::{Activation, Timeline};
@@ -1781,4 +1782,59 @@ fn mixed_intervals_and_restricted_time_survive_loading_without_the_source() {
             "at {time}: {actual} vs {expected}"
         );
     }
+}
+
+#[test]
+fn weighted_local_raw_and_scheduled_zero_boundaries() {
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    let motion = input
+        .motions
+        .iter_mut()
+        .find(|m| m.name == "motion")
+        .unwrap();
+    motion.looping = true;
+    motion.fps = 30.;
+    let model = input.prepare().unwrap();
+    let h = model.motion_by_name("motion").unwrap();
+    let clip = model.plan(h).unwrap();
+    assert_eq!(
+        (clip.duration(), clip.playback_period()),
+        (1., 1. + 1. / 30.)
+    );
+    let mut raw = model.instance();
+    raw.select(h).unwrap();
+    raw.advance(0.).unwrap();
+    assert_eq!(raw.events().map(|(_, e)| e.time).collect::<Vec<_>>(), [0.]);
+    raw.sample(0.5).unwrap();
+    assert_eq!(raw.events().count(), 0);
+
+    let mut scheduled = model.interactive_timeline(17);
+    scheduled
+        .schedule(0., zipzi_rust::Activation::immediate(h))
+        .unwrap();
+    scheduled.advance(0.).unwrap();
+    assert_eq!(scheduled.events().count(), 0);
+    let mut restored = scheduled.fork().unwrap();
+    for timeline in [&mut scheduled, &mut restored] {
+        timeline.advance(2.6).unwrap();
+        assert_eq!(
+            timeline
+                .events()
+                .map(|e| (e.cycle, e.event.skeletal.as_ref().unwrap().int))
+                .collect::<Vec<_>>(),
+            [
+                (0, 1),
+                (0, 2),
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (2, 0),
+                (2, 1),
+                (2, 2)
+            ]
+        );
+    }
+    assert_eq!(scheduled.worlds(), restored.worlds());
+    assert_eq!(scheduled.frame().positions(), restored.frame().positions());
 }
