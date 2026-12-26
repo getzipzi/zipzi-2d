@@ -434,7 +434,14 @@ fn unavailable_image_sources_are_preserved_without_fabricated_dimensions() {
         let result =
             import_from_bare_moc3(&artifact.bytes, &HashMap::from([(0, path.clone())])).unwrap();
         assert!(!result.textures_complete);
-        assert!(result.diagnostics.iter().any(|d| d.code == code));
+        let diagnostic = result.diagnostics.iter().find(|d| d.code == code).unwrap();
+        if code == "MISSING_TEXTURE" {
+            let error = std::fs::read(&path).unwrap_err();
+            assert_eq!(
+                diagnostic.message,
+                format!("Read texture slot 0 {}: {error}", path.display())
+            );
+        }
         let asset = result
             .document
             .asset(&result.document.asset_order()[0])

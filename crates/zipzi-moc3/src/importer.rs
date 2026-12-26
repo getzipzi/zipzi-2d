@@ -182,11 +182,7 @@ pub fn import_from_model3_json(
                     diagnostics.push(ImportDiagnostic {
                         severity: DiagnosticSeverity::Warning,
                         code: "MISSING_TEXTURE".to_string(),
-                        message: format!(
-                            "Texture slot {slot} missing at {}: {}",
-                            full_path.display(),
-                            e
-                        ),
+                        message: format!("Read texture slot {slot} {}: {}", full_path.display(), e),
                     });
                     textures_complete = false;
                     textures.push(TextureSlotInfo {
@@ -344,11 +340,7 @@ pub fn import_from_bare_moc3(
                 diagnostics.push(ImportDiagnostic {
                     severity: DiagnosticSeverity::Warning,
                     code: "MISSING_TEXTURE".to_string(),
-                    message: format!(
-                        "Texture slot {slot} cannot be read at {}: {}",
-                        path.display(),
-                        e
-                    ),
+                    message: format!("Read texture slot {slot} {}: {}", full_path.display(), e),
                 });
                 textures_complete = false;
                 textures.push(TextureSlotInfo {

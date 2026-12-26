@@ -466,8 +466,12 @@ impl<'a> ModelAnimationBatch<'a> {
         file: &DiscoveredAnimation,
         diagnostics: &mut Vec<ResourceDiagnostic>,
     ) -> Result<(), Status> {
-        let text = fs::read_to_string(&file.path)
-            .map_err(|error| Status::error("ATTACHMENT_IO_ERROR", error.to_string()))?;
+        let text = fs::read_to_string(&file.path).map_err(|error| {
+            Status::error(
+                "ATTACHMENT_IO_ERROR",
+                format!("Read animation {}: {error}", file.path.display()),
+            )
+        })?;
         match file.kind {
             AnimationSidecar::Expression => {
                 let id = self.stable_id(&[b"expression:", file.relative.as_bytes()]);

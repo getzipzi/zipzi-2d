@@ -589,3 +589,38 @@ fn runtime_package_retains_virtual_expression_motion_and_display_ids() {
         path = out.join("model.model3.json");
     }
 }
+
+#[test]
+fn moc3_entry_reports_unreadable_json_only_when_no_match_exists() {
+    use std::fs;
+    use zipzi_project::resolve_model3_entry;
+
+    let dir = tempfile::tempdir().unwrap();
+    let moc = dir.path().join("actor.moc3");
+    let config = dir.path().join("actor.model3.json");
+    fs::write(&moc, []).unwrap();
+    // A directory fails a file read even under elevated test runners.
+    fs::create_dir(&config).unwrap();
+    let error = resolve_model3_entry(&moc).unwrap_err();
+    assert_eq!(error.code, "MODEL3_IO");
+    assert!(error
+        .message
+        .starts_with(&format!("Read model3 JSON {}: ", config.display())));
+
+    let other = dir.path().join("other.model3.json");
+    fs::write(&other, r#"{"FileReferences":{"Moc":"actor.moc3"}}"#).unwrap();
+    assert_eq!(resolve_model3_entry(&moc).unwrap(), other);
+}
+
+#[test]
+fn model3_read_error_includes_operation_path_and_os_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing.model3.json");
+    let error = std::fs::read_to_string(&path).unwrap_err();
+    let (result, _, _) = ProjectImporter::default().import_model3(&path);
+    assert_eq!(result.status.code, "PROJECT_IO");
+    assert_eq!(
+        result.status.message,
+        format!("Read model3 JSON {}: {error}", path.display())
+    );
+}

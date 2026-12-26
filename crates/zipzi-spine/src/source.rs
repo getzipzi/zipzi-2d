@@ -8,6 +8,10 @@ use std::{
 };
 use zipzi_core::Status;
 
+fn source_error(action: &str, path: &Path, error: std::io::Error) -> Status {
+    Status::error("SPINE_IO", format!("{action} {}: {error}", path.display()))
+}
+
 /// Recognize Spine binary exports, including Unity's compound extension.
 pub fn binary_skeleton_stem(path: &Path) -> Option<&OsStr> {
     let path = if path.extension()?.eq_ignore_ascii_case("bytes") {
@@ -43,12 +47,14 @@ impl SpineSource {
         source: &Path,
         unmarked_alpha: UnmarkedAtlasAlpha,
     ) -> Result<Self, Status> {
-        let io = |e: std::io::Error| Status::error("SPINE_IO", e.to_string());
-        let source = source.canonicalize().map_err(io)?;
+        let source = source
+            .canonicalize()
+            .map_err(|e| source_error("Resolve skeleton", source, e))?;
         let parent = source
             .parent()
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing source directory"))?;
         // Reject Unity containers before scanning for atlases or loading a whole bundle.
+        let io = |e| source_error("Read skeleton", &source, e);
         let mut reader = BufReader::new(fs::File::open(&source).map_err(io)?);
         if reader.fill_buf().map_err(io)?.starts_with(b"UnityFS\0") {
             return Err(Status::error(
@@ -85,7 +91,7 @@ impl SpineSource {
             Some(path)
         } else {
             let mut candidates = fs::read_dir(parent)
-                .map_err(io)?
+                .map_err(|e| source_error("List atlas directory", parent, e))?
                 .filter_map(|v| v.ok().map(|e| e.path()))
                 .filter(|p| {
                     p.extension()
@@ -123,7 +129,8 @@ impl SpineSource {
                 premultiplied_pages: HashSet::new(),
             });
         };
-        let atlas = fs::read_to_string(&atlas_path).map_err(io)?;
+        let atlas = fs::read_to_string(&atlas_path)
+            .map_err(|e| source_error("Read atlas", &atlas_path, e))?;
         let mut names = HashSet::new();
         let mut pages = Vec::new();
         let mut premultiplied_pages = HashSet::new();
@@ -136,7 +143,10 @@ impl SpineSource {
             {
                 return Err(Status::error("INVALID_ATLAS_PAGE", line));
             }
-            let path = parent.join(relative).canonicalize().map_err(io)?;
+            let path = parent.join(relative);
+            let path = path
+                .canonicalize()
+                .map_err(|e| source_error("Resolve atlas page", &path, e))?;
             if !path.starts_with(parent) {
                 return Err(Status::error("INVALID_ATLAS_PAGE", line));
             }
@@ -162,6 +172,21 @@ impl SpineSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atlas_read_error_identifies_the_companion_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let skeleton = dir.path().join("actor.skel");
+        let atlas = dir.path().join("actor.atlas");
+        fs::write(&skeleton, []).unwrap();
+        fs::write(&atlas, [0xff]).unwrap();
+        let error = SpineSource::open(&skeleton).err().unwrap();
+        assert_eq!(error.code, "SPINE_IO");
+        assert!(error.message.starts_with("Read atlas "));
+        assert!(error
+            .message
+            .contains(&atlas.canonicalize().unwrap().display().to_string()));
+    }
 
     #[test]
     fn unity_skeletons_resolve_matching_text_atlas_before_unrelated_atlases() {

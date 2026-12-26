@@ -301,22 +301,33 @@ pub fn resolve_model3_entry(path: &Path) -> Result<PathBuf, Status> {
     {
         return Ok(path.to_path_buf());
     }
-    let selected = fs::canonicalize(path).map_err(|e| Status::error("MODEL3_IO", e.to_string()))?;
+    let io_error = |action: &str, file: &Path, error: std::io::Error| {
+        Status::error("MODEL3_IO", format!("{action} {}: {error}", file.display()))
+    };
+    let selected = fs::canonicalize(path).map_err(|e| io_error("Resolve MOC3", path, e))?;
     let parent = path
         .parent()
         .ok_or_else(|| Status::error("MODEL3_ENTRY", "Missing model directory"))?;
     let preferred = path.with_extension("model3.json");
     let mut named_matches = Vec::new();
     let mut unnamed_matches = Vec::new();
-    for entry in fs::read_dir(parent).map_err(|e| Status::error("MODEL3_IO", e.to_string()))? {
-        let entry = entry.map_err(|e| Status::error("MODEL3_IO", e.to_string()))?;
+    // An unreadable sibling must not prevent a valid match.
+    let mut lookup_error = None;
+    for entry in fs::read_dir(parent).map_err(|e| io_error("List model directory", parent, e))? {
+        let entry = entry.map_err(|e| io_error("Read model directory entry", parent, e))?;
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if !name.ends_with(".model3.json") {
             continue;
         }
         let candidate = entry.path();
-        let Ok(bytes) = fs::read(&candidate) else {
-            continue;
+        let bytes = match fs::read(&candidate) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                if lookup_error.is_none() || candidate == preferred {
+                    lookup_error = Some(io_error("Read model3 JSON", &candidate, e));
+                }
+                continue;
+            }
         };
         let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
             continue;
@@ -324,8 +335,16 @@ pub fn resolve_model3_entry(path: &Path) -> Result<PathBuf, Status> {
         let Some(reference) = json.pointer("/FileReferences/Moc").and_then(|v| v.as_str()) else {
             continue;
         };
-        if fs::canonicalize(parent.join(reference)).ok().as_ref() != Some(&selected) {
-            continue;
+        let referenced = parent.join(reference);
+        match fs::canonicalize(&referenced) {
+            Ok(resolved) if resolved == selected => {}
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                if lookup_error.is_none() || candidate == preferred {
+                    lookup_error = Some(io_error("Resolve referenced MOC3", &referenced, e));
+                }
+                continue;
+            }
+            _ => continue,
         }
         if candidate == preferred {
             return Ok(candidate);
@@ -343,6 +362,11 @@ pub fn resolve_model3_entry(path: &Path) -> Result<PathBuf, Status> {
     } else {
         named_matches
     };
+    if matches.is_empty() {
+        if let Some(error) = lookup_error {
+            return Err(error);
+        }
+    }
     if matches.len() != 1 {
         return Err(Status::error(
             "MODEL3_ENTRY",

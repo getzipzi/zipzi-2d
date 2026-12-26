@@ -24,7 +24,10 @@ impl ProjectImporter {
             Ok(c) => c,
             Err(e) => {
                 return (
-                    ProjectResult::failed("PROJECT_IO", &format!("{}: {}", path.display(), e)),
+                    ProjectResult::failed(
+                        "PROJECT_IO",
+                        &format!("Read model3 JSON {}: {}", path.display(), e),
+                    ),
                     None,
                     None,
                 );
@@ -87,7 +90,7 @@ impl ProjectImporter {
                     return (
                         ProjectResult::failed(
                             "CDI_IO_ERROR",
-                            &format!("{}: {error}", source.display()),
+                            &format!("Resolve DisplayInfo {}: {error}", source.display()),
                         ),
                         None,
                         None,
@@ -113,7 +116,7 @@ impl ProjectImporter {
                     return (
                         ProjectResult::failed(
                             "CDI_IO_ERROR",
-                            &format!("{}: {error}", source.display()),
+                            &format!("Read DisplayInfo {}: {error}", source.display()),
                         ),
                         None,
                         None,
@@ -462,7 +465,10 @@ impl ProjectImporter {
             Ok(b) => b,
             Err(e) => {
                 return (
-                    ProjectResult::failed("PROJECT_IO", &format!("{}: {}", moc3_path.display(), e)),
+                    ProjectResult::failed(
+                        "PROJECT_IO",
+                        &format!("Read MOC3 {}: {}", moc3_path.display(), e),
+                    ),
                     None,
                     None,
                 );
@@ -572,7 +578,7 @@ fn read_model_attachment(
     let source = source.canonicalize().map_err(|error| {
         Status::error(
             "ATTACHMENT_IO_ERROR",
-            format!("{}: {error}", source.display()),
+            format!("Resolve {kind} {}: {error}", source.display()),
         )
     })?;
     if !base_dir
@@ -587,7 +593,7 @@ fn read_model_attachment(
     let text = fs::read_to_string(&source).map_err(|error| {
         Status::error(
             "ATTACHMENT_IO_ERROR",
-            format!("{}: {error}", source.display()),
+            format!("Read {kind} {}: {error}", source.display()),
         )
     })?;
     Ok((source, text))
@@ -605,7 +611,7 @@ fn read_model_attachment_bytes(
     let source = source.canonicalize().map_err(|error| {
         Status::error(
             "ATTACHMENT_IO_ERROR",
-            format!("{}: {error}", source.display()),
+            format!("Resolve {kind} {}: {error}", source.display()),
         )
     })?;
     if !base_dir
@@ -620,7 +626,7 @@ fn read_model_attachment_bytes(
     fs::read(&source).map_err(|error| {
         Status::error(
             "ATTACHMENT_IO_ERROR",
-            format!("{}: {error}", source.display()),
+            format!("Read {kind} {}: {error}", source.display()),
         )
     })
 }
