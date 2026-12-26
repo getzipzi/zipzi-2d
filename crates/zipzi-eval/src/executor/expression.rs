@@ -143,12 +143,72 @@ impl Expressions {
 }
 
 #[derive(Clone, Default)]
-pub struct Weights(Vec<(usize, f32, f64)>);
+pub struct Weights(Vec<Weight>);
+#[derive(Clone)]
+struct Weight {
+    slot: usize,
+    value: f32,
+    at: f64,
+    fade_in: f32,
+    release: Option<(f64, f32)>,
+}
+impl Weight {
+    fn sample(&self, clock: f64) -> f32 {
+        let factor = |elapsed: f64, span: f32| {
+            if span > 0. {
+                ease(elapsed as f32 / span)
+            } else {
+                1.
+            }
+        };
+        let (through, out) = self.release.map_or((clock, 1.), |(at, span)| {
+            (at, 1. - factor(clock - at, span))
+        });
+        self.value * factor(through - self.at, self.fade_in) * out
+    }
+}
 impl Weights {
     pub fn set(&mut self, slot: usize, weight: Option<f32>, at: f64) {
-        self.0.retain(|x| x.0 != slot);
+        self.0.retain(|x| x.slot != slot);
         if let Some(w) = weight {
-            self.0.push((slot, w, at));
+            self.0.push(Weight {
+                slot,
+                value: w,
+                at,
+                fade_in: 0.,
+                release: None,
+            });
+        }
+    }
+    pub(crate) fn switch(
+        &mut self,
+        slot: Option<usize>,
+        at: f64,
+        transition: ExpressionTransition,
+        assets: &[zipzi_contract::document::ExpressionAsset],
+    ) {
+        let immediate = transition == ExpressionTransition::Immediate;
+        if immediate {
+            self.0.clear();
+        } else {
+            self.0.retain_mut(|old| {
+                old.release
+                    .get_or_insert((at, assets[old.slot].fade_out.unwrap_or(1.)));
+                old.sample(at) > 0.
+            });
+        }
+        if let Some(slot) = slot {
+            self.0.push(Weight {
+                slot,
+                value: 1.,
+                at,
+                fade_in: if immediate {
+                    0.
+                } else {
+                    assets[slot].fade_in.unwrap_or(1.)
+                },
+                release: None,
+            });
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -163,13 +223,17 @@ impl Weights {
         let layers = self
             .0
             .iter()
+            .filter(|entry| entry.release.is_none() || clock.is_some_and(|t| entry.sample(t) > 0.))
             .enumerate()
-            .map(|(activation, &(slot, weight, at))| ExpressionSample {
-                slot,
-                weight,
-                incoming: weight,
-                activation,
-                elapsed: clock.map_or(local, |t| (t - at).max(0.) as f32),
+            .map(|(activation, entry)| {
+                let weight = clock.map_or(entry.value, |t| entry.sample(t));
+                ExpressionSample {
+                    slot: entry.slot,
+                    weight,
+                    incoming: weight,
+                    activation,
+                    elapsed: clock.map_or(local, |t| (t - entry.at).max(0.) as f32),
+                }
             });
         mix(layers, apply).map(|(total, _)| total)
     }

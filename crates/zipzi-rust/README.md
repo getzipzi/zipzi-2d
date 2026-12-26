@@ -405,3 +405,26 @@ shapes. Neither implies a source canvas.
 
 Run `cargo run --locked -p zipzi-rust --example pose -- PACKAGE reach 0.6 0.6 0.2 0.6`
 to inspect events and poses with an immediate activation on the 60 Hz grid.
+
+## Queueing and mixing
+
+- `queue_after(id, overlap, next)` inherits the predecessor's lane. The
+  first update reaching its next period boundary minus overlap starts the
+  successor. Overlap uses predecessor-local seconds. A pause delays the
+  handoff. Replacing or cancelling a predecessor also cancels its waiting
+  successor. Relative commands run after absolute commands at the same step.
+- Set `range` to a start and end in source seconds. An explicit range has
+  no loop tail. Keys at its start use the scheduled zero-key rule. Set
+  `set_transition(from, to, Some(seconds))` before scheduling a successor
+  to replace the pair's fade spans. Each fade uses its own playback clock.
+  Immediate activations disable fades. By default a fading layer keeps
+  delivering keys through its last sample. A smaller `event_threshold`
+  suppresses keys on updates beyond that fade fraction. Discrete writes
+  require a positive weight at least `attachment_threshold` (default 0.5).
+- `switch_expression` accepts an expression binding or None for release.
+  Choose Immediate or Fade. The latter uses authored spans with a one-second
+  default. `set_expression` remains an explicit weight. `set_part_opacity`
+  applies a local override after pose automation. Release with None.
+  Motion mixing and eye/lip effects precede persistent parameter overrides,
+  then expressions, breath, character controls, parameter physics and pose.
+  Bone writes precede the ordered skeletal constraints and springs.

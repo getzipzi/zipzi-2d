@@ -664,3 +664,118 @@ fn weighted_polygon_and_ik_socket_follow_the_published_pose() {
     assert!(b.pose().unwrap().hits()[0].contains(Vec2::new(-1., 1.)));
     assert_eq!(initial.hits()[0].bounds.min.x, 0.);
 }
+
+#[test]
+fn relative_handoff_respects_range_speed_pause_fades_and_restore() {
+    use zipzi_rust::{LifecycleKind, LoopMode, PlaybackPhase};
+    let m = GameModel::from_bytes(WEIGHTED).unwrap().model;
+    let from = m.motion_by_name("motion").unwrap();
+    let to = m.motion_by_name("idle").unwrap();
+    for (threshold, count) in [(0.25, 0), (0.75, 2)] {
+        let mut t = m.timeline();
+        t.set_transition(from, to, Some(0.25)).unwrap();
+        let mut a = Activation::new(from);
+        a.range = Some((0.25, 0.75));
+        a.speed = 2.;
+        a.lane = 4;
+        a.looping = LoopMode::Loop;
+        a.fade_in = Some(0.);
+        a.event_threshold = threshold;
+        let parent = t.schedule(0., a).unwrap();
+        let mut next = Activation::new(to);
+        next.fade_out = Some(0.);
+        let child = t.queue_after(parent, 0.375, next).unwrap();
+        let cancelled = t.queue_after(child, 0., a).unwrap();
+        t.cancel(0.125, cancelled).unwrap();
+        t.pause(0., parent, true).unwrap();
+        t.pause(0.125, parent, false).unwrap();
+        t.advance(0.).unwrap();
+        assert_eq!(t.layers()[0].time, 0.25);
+        t.advance(0.125).unwrap();
+        assert_eq!(t.playback(child).unwrap().phase, PlaybackPhase::Queued);
+        assert_eq!(
+            t.playback(cancelled).unwrap().phase,
+            PlaybackPhase::Cancelled
+        );
+        assert_eq!(t.lifecycle().last().unwrap().kind, LifecycleKind::Cancelled);
+        t.advance(0.0625).unwrap();
+        assert_eq!(t.playback(child).unwrap().lane, 4);
+        assert_eq!(t.playback(child).unwrap().weight, 0.);
+        assert!(t
+            .lifecycle()
+            .iter()
+            .any(|e| e.activation == child && e.kind == LifecycleKind::Started));
+        let mut restored = t.fork().unwrap();
+        for c in [&mut t, &mut restored] {
+            c.advance(0.0625).unwrap();
+            assert_eq!(c.playback(parent).unwrap().fade_out, 0.5);
+            assert_eq!(c.events().count(), count);
+            assert_eq!(c.frame_events().count(), count);
+            assert!(c.playback(child).unwrap().weight > 0.);
+        }
+        assert_eq!(t.playback(parent), restored.playback(parent));
+        assert_eq!(
+            t.pose().unwrap().slots().next(),
+            restored.pose().unwrap().slots().next()
+        );
+        assert_eq!(t.frame().positions(), restored.frame().positions());
+    }
+}
+
+#[test]
+fn attachment_threshold_and_part_release_use_current_pose() {
+    use zipzi_rust::{Lookup, LoopMode, ObjectKind};
+    let m = GameModel::from_bytes(ASSET).unwrap().model;
+    let head = m
+        .bind(ObjectKind::Part, Lookup::Id(&m.parts()[0].id))
+        .unwrap();
+    for (threshold, visible) in [(0.25, false), (0.75, true)] {
+        let mut t = m.timeline();
+        let mut a = Activation::immediate(m.motion_by_name("reach").unwrap());
+        a.looping = LoopMode::Loop;
+        a.attachment_threshold = threshold;
+        a.weight = 0.5;
+        t.schedule(0., a).unwrap();
+        t.set_part_opacity(0.25, head, Some(0.125)).unwrap();
+        t.set_part_opacity(0.75, head, None).unwrap();
+        t.advance(0.).unwrap();
+        t.advance(0.5).unwrap();
+        assert_eq!(t.frame().draws().next().unwrap().appearance.opacity, 0.125);
+        assert_eq!(t.pose().unwrap().parts().next().unwrap().1, 0.125);
+        t.advance(0.25).unwrap();
+        assert_eq!(t.frame().draws().next().unwrap().appearance.opacity, 1.);
+        t.advance(0.25).unwrap();
+        assert_eq!(
+            t.pose().unwrap().slots().next().unwrap().1.is_some(),
+            visible
+        );
+    }
+}
+
+#[test]
+fn expression_switch_and_release_fade_against_the_current_input() {
+    use zipzi_rust::{ExpressionTransition::*, Lookup, ObjectKind};
+    let m = GameModel::from_bytes(CATALOG).unwrap().model;
+    let smile = m.bind(ObjectKind::Expression, Lookup::Id("first")).unwrap();
+    let other = m
+        .bind(ObjectKind::Expression, Lookup::Id("second"))
+        .unwrap();
+    let mut t = m.timeline();
+    t.switch_expression(0., Some(smile), Fade).unwrap();
+    t.switch_expression(0.5, Some(other), Immediate).unwrap();
+    t.switch_expression(1., None, Fade).unwrap();
+    for (at, expected) in [
+        (0., 0.25),
+        (0.125, 0.5),
+        (0.25, 0.75),
+        (0.5, 0.75),
+        (1., 0.75),
+        (1.25, 0.5),
+        (1.5, 0.25),
+        (0.125, 0.5),
+    ] {
+        t.advance_to(at).unwrap();
+        let actual = t.parameter("eye").unwrap();
+        assert!((actual - expected).abs() < 1e-6, "{at}: {actual}");
+    }
+}

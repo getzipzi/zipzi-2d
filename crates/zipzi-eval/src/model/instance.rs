@@ -207,6 +207,12 @@ impl Instance {
         self.state.inputs.expressions.set(i, weight, 0.);
         Ok(())
     }
+    /// Override the local opacity after automatic pose fades. None releases it.
+    pub fn set_part_opacity(&mut self, part: Binding, value: Option<f32>) -> Result<(), Status> {
+        let i = self.state.model.part_index(part, value)?;
+        self.state.inputs.part(i, value);
+        Ok(())
+    }
     pub fn set_effects(&mut self, blink: Option<f32>, lip: Option<f32>) -> Result<(), Status> {
         if [blink, lip].into_iter().flatten().any(|v| !v.is_finite()) {
             return Err(invalid("Invalid effect"));

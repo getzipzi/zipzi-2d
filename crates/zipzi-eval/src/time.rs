@@ -208,6 +208,9 @@ impl Lifetime {
         self.end = self.end.map(|end| key_time(end as f32));
         self
     }
+    pub(crate) fn fade_out(&mut self, seconds: f32) {
+        self.fades.1 = seconds;
+    }
     pub(crate) fn shift(&mut self, by: f64) {
         self.end = self.end.map(|end| game_advance(end, by));
     }
@@ -261,6 +264,7 @@ pub struct Interval {
     previous: Option<Position<f64>>,
     through: Position<f64>,
     period: f64,
+    start: f64,
 }
 
 impl Interval {
@@ -269,6 +273,18 @@ impl Interval {
             previous,
             through,
             period: key_time(period),
+            start: 0.,
+        }
+    }
+    pub(crate) fn window(&mut self, start: f32, end: f32) {
+        self.start = key_time(start);
+        self.period = key_time(end);
+        for p in self
+            .previous
+            .iter_mut()
+            .chain(std::iter::once(&mut self.through))
+        {
+            p.local = game_advance(self.start, p.local).min(self.period);
         }
     }
     pub fn cycles(self) -> u64 {
@@ -296,11 +312,14 @@ impl Interval {
         (start..=self.through.cycle).flat_map(move |cycle| {
             let (mut before, through) = self.bounds(cycle);
             if cycle == 0 && before.is_none() && origin == EventOrigin::Scheduled {
-                before = Some(0.);
+                before = Some(self.start);
             }
             events.iter().enumerate().filter_map(move |(index, e)| {
                 let at = key_time(e.time);
-                (e.fires_in_motion_preview() && before.is_none_or(|v| at > v) && at <= through)
+                (at >= self.start
+                    && e.fires_in_motion_preview()
+                    && before.is_none_or(|v| at > v)
+                    && at <= through)
                     .then_some((cycle, index))
             })
         })
@@ -312,7 +331,10 @@ impl Interval {
         let first = self.previous.map_or(0, |p| p.cycle);
         let crossed = |cycle| {
             let (before, through) = self.bounds(cycle);
-            let i = before.map_or(0, |t| keys.partition_point(|k| key_time(k.time) <= t));
+            let i = before.map_or_else(
+                || keys.partition_point(|k| key_time(k.time) < self.start),
+                |t| keys.partition_point(|k| key_time(k.time) <= t),
+            );
             keys.get(i).is_some_and(|k| key_time(k.time) <= through)
         };
         crossed(first) || (self.cycles() > 0 && crossed(first + 1))

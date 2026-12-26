@@ -59,6 +59,7 @@ impl Workspace {
         p: &Program,
         ordinal: usize,
         layer: Layer,
+        attachment_threshold: f32,
         discrete: &mut Discrete,
     ) -> Result<(), Status> {
         let plan = &p.motions[layer.motion.index];
@@ -102,7 +103,7 @@ impl Workspace {
                 }
             }
         }
-        if mix.discrete() {
+        if mix.weight >= attachment_threshold {
             let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
             for &i in &d.written {
                 discrete.choices[i] = d.choices[i];
@@ -205,7 +206,7 @@ impl Instance {
                 .inputs
                 .fades
                 .get(ordinal)
-                .map_or(motion.looping(), |f| f.1);
+                .map_or(motion.looping(), |f| f.looping);
             if !(0. ..=motion.period(looping)).contains(&layer.time)
                 || !(0. ..=1.).contains(&layer.weight)
             {
@@ -313,7 +314,13 @@ impl Instance {
             w.colors.clone_from(&p.topology.colors);
             w.mixed = Some(Default::default());
             for (ordinal, &layer) in layers.iter().enumerate() {
-                w.blend(p, ordinal, layer, &mut discrete)?;
+                let threshold = self
+                    .state
+                    .inputs
+                    .fades
+                    .get(ordinal)
+                    .map_or(0.5, |policy| policy.attachments);
+                w.blend(p, ordinal, layer, threshold, &mut discrete)?;
             }
             blended = discrete;
             (&p.rest, 0., &blended, 0)

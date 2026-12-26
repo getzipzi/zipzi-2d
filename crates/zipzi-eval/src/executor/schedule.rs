@@ -48,8 +48,12 @@ enum Control {
     Pause(u64, bool),
     Cancel(u64),
 }
+pub(crate) type Transitions = Arc<std::collections::HashMap<(usize, usize), f32>>;
 #[derive(Clone)]
 struct Command<T> {
+    motion: usize,
+    after: Option<(u64, f64)>,
+    transitions: Option<Transitions>,
     control: Option<Control>,
     at: f64,
     serial: u64,
@@ -73,6 +77,26 @@ impl<T> Queue<T> {
         T: Clone,
     {
         self.insert(at, lane, start, None)
+    }
+    pub(crate) fn schedule(
+        &mut self,
+        at: f64,
+        lane: u32,
+        entry: (T, Timing),
+        motion: usize,
+        after: Option<(u64, f64)>,
+        transitions: &Transitions,
+    ) -> u64
+    where
+        T: Clone,
+    {
+        let serial = self.push(at, lane, Some(entry));
+        let index = self.entries.partition_point(|c| c.at <= at) - 1;
+        let c = &mut Arc::make_mut(&mut self.entries)[index];
+        c.after = after;
+        c.motion = motion;
+        c.transitions = (!transitions.is_empty()).then(|| transitions.clone());
+        serial
     }
     pub(crate) fn pause(&mut self, at: f64, id: u64, paused: bool)
     where
@@ -113,6 +137,9 @@ impl<T> Queue<T> {
         entries.insert(
             index,
             Command {
+                motion: 0,
+                after: None,
+                transitions: None,
                 control,
                 at,
                 serial,
@@ -177,6 +204,7 @@ pub enum Interruption {
 
 #[derive(Clone, Default)]
 pub struct Scheduler {
+    waiting: Vec<usize>,
     cancelled: std::collections::HashSet<u64>,
     pub(crate) cancellations: Vec<u64>,
     next: usize,
@@ -211,13 +239,13 @@ pub fn due<'a, T>(
 }
 impl Scheduler {
     pub(crate) fn queued(&self, index: usize, serial: u64) -> bool {
-        index >= self.next && !self.cancelled.contains(&serial)
+        !self.consumed(index) && !self.cancelled.contains(&serial)
     }
     pub(crate) fn cancelled(&self, serial: u64) -> bool {
         self.cancelled.contains(&serial)
     }
     pub(crate) fn consumed(&self, index: usize) -> bool {
-        index < self.next
+        index < self.next && !self.waiting.contains(&index)
     }
     pub fn pending<T>(&self, queue: &Queue<T>, target: f64) -> bool {
         queue.entries.get(self.next).is_some_and(|c| c.at <= target)
@@ -243,6 +271,56 @@ impl Scheduler {
                 (interval.cycles() as f64 + 1.) * count(input) as f64
             })
             .sum()
+    }
+    fn start<T>(&mut self, queue: &Queue<T>, index: usize, clock: Clock) {
+        let now = clock.now();
+        let c = &queue.entries[index];
+        let mut incoming = None;
+        for old in &mut self.active {
+            let previous = &queue.entries[old.index];
+            if previous.lane != c.lane {
+                continue;
+            }
+            let m = &previous.start.as_ref().unwrap().1;
+            if old.interruption.is_none() {
+                if let Some(mix) = c
+                    .transitions
+                    .as_ref()
+                    .and_then(|pairs| pairs.get(&(previous.motion, c.motion)))
+                {
+                    old.lifetime.fade_out(*mix);
+                    incoming = Some(*mix);
+                }
+            }
+            old.pause(now, false);
+            old.interruption.get_or_insert(if c.start.is_some() {
+                Interruption::ReplacedBy(c.serial)
+            } else {
+                Interruption::Stopped
+            });
+            old.lifetime.interrupt(
+                old.clock(now, m.speed),
+                clock.enabled(m.enabled),
+                c.start.is_some(),
+            );
+            old.lifetime = clock.deadline(old.lifetime);
+        }
+        if let Some((_, m)) = &c.start {
+            self.active.push(Active {
+                paused: None,
+                interruption: None,
+                announced: false,
+                index,
+                start: now,
+                lifetime: clock.deadline(Lifetime::start(
+                    now,
+                    m.duration,
+                    m.looping,
+                    (incoming.unwrap_or(m.fades.0), m.fades.1),
+                )),
+                previous: None,
+            });
+        }
     }
     /// Sample before retiring. Commands may only be inserted after the
     /// consumed prefix, so the active indices remain valid after appends.
@@ -281,7 +359,9 @@ impl Scheduler {
                         }
                     }
                 } else if matches!(control, Control::Cancel(_))
-                    && queue.playback(id).is_some_and(|(i, ..)| i > base + n)
+                    && queue
+                        .playback(id)
+                        .is_some_and(|(i, ..)| i > base + n || self.waiting.contains(&i))
                     && self.cancelled.insert(id)
                 {
                     self.cancellations.push(id);
@@ -291,37 +371,50 @@ impl Scheduler {
             if self.cancelled.contains(&c.serial) {
                 continue;
             }
-            for old in &mut self.active {
-                let previous = &queue.entries[old.index];
-                if previous.lane != c.lane {
-                    continue;
-                }
-                let m = &previous.start.as_ref().unwrap().1;
-                old.pause(now, false);
-                old.interruption.get_or_insert(if c.start.is_some() {
-                    Interruption::ReplacedBy(c.serial)
-                } else {
-                    Interruption::Stopped
-                });
-                old.lifetime.interrupt(
-                    old.clock(now, m.speed),
-                    clock.enabled(m.enabled),
-                    c.start.is_some(),
-                );
-                old.lifetime = clock.deadline(old.lifetime);
-            }
-            if let Some((_, m)) = &c.start {
-                self.active.push(Active {
-                    paused: None,
-                    interruption: None,
-                    announced: false,
-                    index: base + n,
-                    start: now,
-                    lifetime: clock.deadline(Lifetime::start(now, m.duration, m.looping, m.fades)),
-                    previous: None,
-                });
+            let index = base + n;
+            if c.after.is_some() {
+                self.waiting.push(index);
+            } else {
+                self.start(queue, index, clock);
             }
         }
+        // Relative commands wait on the predecessor's local playback clock.
+        // The first eligible update samples both sides of the handoff.
+        let mut keep = 0;
+        for n in 0..self.waiting.len() {
+            let index = self.waiting[n];
+            let cmd = &queue.entries[index];
+            if self.cancelled.contains(&cmd.serial) {
+                continue;
+            }
+            let (id, overlap) = cmd.after.unwrap();
+            let state = self
+                .active
+                .iter()
+                .find(|a| queue.entries[a.index].serial == id);
+            let waiting = match state {
+                Some(parent) if parent.interruption.is_none() => {
+                    let m = &queue.entries[parent.index].start.as_ref().unwrap().1;
+                    let local = time::game_elapsed(parent.start, parent.clock(now, m.speed));
+                    let cycle = parent.previous.map_or(0, |p| p.cycle);
+                    let end = time::key_time(m.period) * (cycle + 1) as f64;
+                    if parent.paused.is_none() && local >= time::game_elapsed(overlap, end) {
+                        self.start(queue, index, clock);
+                        continue;
+                    }
+                    true
+                }
+                None => queue.playback(id).is_some_and(|(i, ..)| self.queued(i, id)),
+                _ => false,
+            };
+            if waiting {
+                self.waiting[keep] = index;
+                keep += 1;
+            } else if self.cancelled.insert(cmd.serial) {
+                self.cancellations.push(cmd.serial);
+            }
+        }
+        self.waiting.truncate(keep);
         let updated = !self.active.is_empty();
         for a in &mut self.active {
             let c = &queue.entries[a.index];

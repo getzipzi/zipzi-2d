@@ -89,11 +89,18 @@ pub(super) struct Curve {
     curve: CompiledCurve,
     target: Target<usize>,
 }
+#[derive(Clone, Copy)]
+pub(super) struct LayerPolicy {
+    pub fade: crate::mixing::Envelope,
+    pub looping: bool,
+    pub attachments: f32,
+}
 #[derive(Default, Clone)]
 pub(super) struct Inputs {
     pub interactive: Option<u32>,
-    pub fades: Vec<(crate::mixing::Envelope, bool)>,
+    pub fades: Vec<LayerPolicy>,
     pub overrides: Vec<(usize, f32)>,
+    pub parts: HashMap<usize, f32>,
     pub expressions: crate::executor::Weights,
     pub effects: [Option<f32>; 2],
 }
@@ -868,7 +875,9 @@ impl Values {
             ch.set(local, next);
         }
         for (i, value) in self.parts.iter_mut().enumerate() {
-            if let Some(v) = state
+            if let Some(v) = inputs.parts.get(&i) {
+                *value = *v;
+            } else if let Some(v) = state
                 .as_ref()
                 .and_then(|h| h.opacities.get(&c.input.parts[i].id))
             {
@@ -881,9 +890,14 @@ impl Values {
         }
         for (i, attr) in self.meshes.iter_mut().enumerate() {
             for &part in &c.part_chain[i] {
-                attr.opacity *= state
-                    .as_ref()
-                    .and_then(|h| h.opacities.get(&c.input.parts[part].id))
+                attr.opacity *= inputs
+                    .parts
+                    .get(&part)
+                    .or_else(|| {
+                        state
+                            .as_ref()
+                            .and_then(|h| h.opacities.get(&c.input.parts[part].id))
+                    })
                     .copied()
                     .unwrap_or(1.);
             }
@@ -1049,13 +1063,13 @@ impl Values {
                     let weight = inputs
                         .fades
                         .get(layer)
-                        .map_or(l.weight, |(fade, _)| fade.track(t, l.weight));
+                        .map_or(l.weight, |policy| policy.fade.track(t, l.weight));
                     (
                         sample_track(
                             t,
                             &b.curve,
                             l.time,
-                            inputs.fades.get(layer).map_or(m.looping, |f| f.1),
+                            inputs.fades.get(layer).map_or(m.looping, |f| f.looping),
                             m.duration,
                             m.fps,
                             m.restricted,
@@ -1293,5 +1307,23 @@ impl Values {
             }
         }
         Ok(())
+    }
+}
+
+impl CompiledModel {
+    pub(super) fn part_index(&self, part: Binding, value: Option<f32>) -> Result<usize, Status> {
+        if value.is_some_and(|v| !(0. ..=1.).contains(&v)) {
+            return Err(invalid("Invalid part opacity"));
+        }
+        self.binding_index(part, ObjectKind::Part)
+    }
+}
+impl Inputs {
+    pub(super) fn part(&mut self, i: usize, value: Option<f32>) {
+        if let Some(v) = value {
+            self.parts.insert(i, v);
+        } else {
+            self.parts.remove(&i);
+        }
     }
 }

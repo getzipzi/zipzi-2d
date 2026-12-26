@@ -86,7 +86,7 @@ impl Timeline {
         })
     }
 
-    fn check_control(&self, at: f64, id: u64) -> Result<(), Status> {
+    pub(super) fn check_control(&self, at: f64, id: u64) -> Result<(), Status> {
         self.validate_enqueue(at)?;
         let s = self
             .playback(id)

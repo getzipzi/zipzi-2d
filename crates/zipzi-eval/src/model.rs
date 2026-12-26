@@ -31,6 +31,7 @@ mod spatial;
 pub use scalars::ScalarPlan;
 pub use spatial::{Bounds, HitShape, PoseSnapshot, Socket};
 mod topology;
+pub use crate::executor::ExpressionTransition;
 pub use instance::{
     Activation, Interruption, Layer, LifecycleEvent, LifecycleKind, LoopMode, PlaybackEvent,
     PlaybackPhase, PlaybackState, Timeline, TimelineSnapshot,

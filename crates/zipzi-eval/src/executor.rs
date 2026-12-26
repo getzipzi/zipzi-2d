@@ -68,6 +68,7 @@ fn failed_append_keeps_the_original_catalogue_and_slots() {
 }
 
 mod schedule;
+pub(crate) use schedule::Transitions;
 pub use schedule::{due, Clock, Interruption, Queue, Sample, Scheduler, Timing};
 mod history;
 pub use history::{replay, CheckpointTime, SeekCache, SeekCacheStats};

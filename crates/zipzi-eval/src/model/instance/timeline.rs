@@ -10,6 +10,12 @@ pub use playback::*;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Activation {
+    /// Local clip seconds. A window loops over its exact length without an extra tail.
+    pub range: Option<(f32, f32)>,
+    /// Suppress keys beyond this fraction of an outgoing fade.
+    pub event_threshold: f32,
+    /// Minimum nonzero contribution for discrete attachment writes.
+    pub attachment_threshold: f32,
     pub looping: LoopMode,
     pub speed: f64,
     pub motion: MotionHandle,
@@ -25,6 +31,9 @@ impl Activation {
     pub fn new(motion: MotionHandle) -> Self {
         Self {
             motion,
+            range: None,
+            event_threshold: 1.,
+            attachment_threshold: 0.5,
             looping: LoopMode::Inherit,
             speed: 1.,
             lane: 0,
@@ -71,6 +80,7 @@ impl CompiledModel {
             state: TimelineSnapshot {
                 model: self.clone(),
                 queue: Queue::default(),
+                transitions: Default::default(),
                 seed: None,
                 skeletal_physics: enabled,
                 changes: vec![],
@@ -92,6 +102,8 @@ enum Change {
     ParameterInput(usize, Option<f32>),
     Parameter(usize, Option<f32>),
     Expression(usize, Option<f32>),
+    Switch(Option<usize>, ExpressionTransition),
+    Part(usize, Option<f32>),
     Bone(usize, BoneChannel, Option<f32>),
     Skins(Option<Vec<usize>>),
     Attachment(usize, Option<usize>),
@@ -109,7 +121,10 @@ impl Settings {
     fn install(&self, actor: &mut Instance) {
         // A rig-only plan consumes the resolved layer weights directly.
         // There are no parameter or property channels to read these inputs.
-        if actor.state.model.0.controls.is_some() {
+        if actor.state.model.0.controls.is_some()
+            || !self.inputs.fades.is_empty()
+            || !actor.state.inputs.fades.is_empty()
+        {
             actor.state.inputs.clone_from(&self.inputs);
         }
         actor.state.overrides.clone_from(&self.overrides);
@@ -140,6 +155,7 @@ struct Checkpoint {
 pub struct TimelineSnapshot {
     model: CompiledModel,
     queue: Queue<Activation>,
+    transitions: crate::executor::Transitions,
     seed: Option<u32>,
     skeletal_physics: bool,
     changes: Vec<(f64, Change)>,
@@ -319,6 +335,41 @@ impl Timeline {
         }
         self.change(at, Change::Expression(i, weight))
     }
+    pub fn switch_expression(
+        &mut self,
+        at: f64,
+        expression: Option<Binding>,
+        transition: ExpressionTransition,
+    ) -> Result<(), Status> {
+        let i = expression
+            .map(|b| self.state.model.binding_index(b, ObjectKind::Expression))
+            .transpose()?;
+        self.change(at, Change::Switch(i, transition))
+    }
+    pub fn set_part_opacity(
+        &mut self,
+        at: f64,
+        part: Binding,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        let i = self.state.model.part_index(part, value)?;
+        self.change(at, Change::Part(i, value))
+    }
+    pub fn set_bound_parameter(
+        &mut self,
+        at: f64,
+        parameter: Binding,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        let i = self
+            .state
+            .model
+            .binding_index(parameter, ObjectKind::Parameter)?;
+        if value.is_some_and(|v| !v.is_finite()) {
+            return Err(invalid("Invalid parameter"));
+        }
+        self.change(at, Change::Parameter(i, value))
+    }
     pub fn set_bone(
         &mut self,
         at: f64,
@@ -371,7 +422,60 @@ impl Timeline {
         self.change(at, Change::Clear)
     }
     pub fn schedule(&mut self, at: f64, input: Activation) -> Result<u64, Status> {
-        self.state.model.plan(input.motion)?;
+        self.start(at, input, None)
+    }
+    /// Start on the next boundary of this playback, optionally overlapping it by local seconds.
+    pub fn queue_after(
+        &mut self,
+        predecessor: u64,
+        overlap: f64,
+        mut input: Activation,
+    ) -> Result<u64, Status> {
+        self.check_control(self.time(), predecessor)?;
+        let (_, parent, timing) = self.state.queue.playback(predecessor).unwrap();
+        if !(0. ..=crate::time::key_time(timing.period)).contains(&overlap) {
+            return Err(invalid("Invalid queue overlap"));
+        }
+        input.lane = parent.lane;
+        self.start(self.time(), input, Some((predecessor, overlap)))
+    }
+    /// Applied to subsequently scheduled starts, including relative starts.
+    pub fn set_transition(
+        &mut self,
+        from: MotionHandle,
+        to: MotionHandle,
+        span: Option<f32>,
+    ) -> Result<(), Status> {
+        self.state.model.plan(from)?;
+        self.state.model.plan(to)?;
+        if span.is_some_and(|v| !v.is_finite() || v < 0.) {
+            return Err(invalid("Invalid transition duration"));
+        }
+        let table = Arc::make_mut(&mut self.state.transitions);
+        let pair = (from.index, to.index);
+        if let Some(value) = span {
+            table.insert(pair, value);
+        } else {
+            table.remove(&pair);
+        }
+        Ok(())
+    }
+    fn start(
+        &mut self,
+        at: f64,
+        input: Activation,
+        after: Option<(u64, f64)>,
+    ) -> Result<u64, Status> {
+        let motion = self.state.model.plan(input.motion)?;
+        if input
+            .range
+            .is_some_and(|(start, end)| !(0. <= start && start < end && end <= motion.duration()))
+            || ![input.event_threshold, input.attachment_threshold]
+                .into_iter()
+                .all(|v| (0. ..=1.).contains(&v))
+        {
+            return Err(invalid("Invalid playback range or mix threshold"));
+        }
         if !input.speed.is_finite() || input.speed <= 0. {
             return Err(Status::error(
                 "INVALID_SPEED",
@@ -386,10 +490,12 @@ impl Timeline {
         {
             return Err(invalid("Invalid weight or fade"));
         }
-        self.enqueue(at, input.lane, Some(input))
+        self.enqueue(at, input, after)
     }
     pub fn stop(&mut self, at: f64, lane: u32) -> Result<(), Status> {
-        self.enqueue(at, lane, None).map(drop)
+        self.validate_enqueue(at)?;
+        self.state.queue.push(at, lane, None);
+        Ok(())
     }
     fn validate_enqueue(&self, at: f64) -> Result<(), Status> {
         if !at.is_finite() || at < self.time() {
@@ -400,9 +506,14 @@ impl Timeline {
         }
         Ok(())
     }
-    fn enqueue(&mut self, at: f64, lane: u32, start: Option<Activation>) -> Result<u64, Status> {
+    fn enqueue(
+        &mut self,
+        at: f64,
+        input: Activation,
+        after: Option<(u64, f64)>,
+    ) -> Result<u64, Status> {
         self.validate_enqueue(at)?;
-        let start = start.map(|input| {
+        let start = {
             let m = &self.state.model.0.motions[input.motion.index];
             let looping = m.duration() > 0.
                 && match input.looping {
@@ -417,17 +528,26 @@ impl Timeline {
             (
                 input,
                 Timing {
-                    duration: m.duration(),
+                    duration: input.range.map_or(m.duration(), |(a, b)| b - a),
                     speed: input.speed,
-                    period: m.period(looping),
+                    period: input
+                        .range
+                        .map_or_else(|| m.period(looping), |(a, b)| b - a),
                     looping,
                     fades,
                     enabled: input.fades_enabled,
                     weight: input.weight,
                 },
             )
-        });
-        Ok(self.state.queue.push(at, lane, start))
+        };
+        Ok(self.state.queue.schedule(
+            at,
+            input.lane,
+            start,
+            input.motion.index,
+            after,
+            &self.state.transitions,
+        ))
     }
     pub fn snapshot(&self) -> TimelineSnapshot {
         self.state.clone()
@@ -552,7 +672,7 @@ impl Timeline {
                     delivered: &state.display,
                 };
                 for (at, change) in due(&state.changes, &mut cp.change, next, |c| c.0) {
-                    cp.apply(change, *at);
+                    cp.apply(change, *at, &state.model);
                 }
                 cp.settings.inputs.interactive = state.seed;
                 cp.step(p, &state.queue, next, delta, emitter)?;
@@ -624,7 +744,7 @@ fn append_event<T>(events: &mut Vec<T>, event: T) -> Result<(), Status> {
     Ok(())
 }
 impl Checkpoint {
-    fn apply(&mut self, change: &Change, at: f64) {
+    fn apply(&mut self, change: &Change, at: f64, model: &CompiledModel) {
         match *change {
             Change::ParameterInput(i, value) => {
                 // A scheduled input writes the baseline once. Keep it in the
@@ -635,6 +755,13 @@ impl Checkpoint {
                     .2
                     .pending_inputs
                     .push((i, value));
+            }
+            Change::Part(i, value) => self.settings.inputs.part(i, value),
+            Change::Switch(slot, transition) => {
+                self.settings
+                    .inputs
+                    .expressions
+                    .switch(slot, at, transition, model.expressions())
             }
             Change::Expression(i, value) => self.settings.inputs.expressions.set(i, value, at),
             Change::Parameter(i, value) => {
@@ -684,14 +811,24 @@ impl Checkpoint {
             commands,
             Clock::Host(time),
             std::convert::identity,
-            |input, sample| {
+            |input, mut sample| {
                 let i = input.motion.index;
                 let m = &p.motions[i];
+                if let Some((start, end)) = input.range {
+                    sample.interval.window(start, end);
+                    sample.position.local = crate::time::game_advance(
+                        crate::time::key_time(start),
+                        sample.position.local,
+                    )
+                    .min(crate::time::key_time(end));
+                    sample.period = end;
+                }
                 let interval = sample.interval;
                 let playing = PlaybackState::sample(input, &sample);
                 playing.report(&sample, &mut delivery)?;
                 self.playing.push(playing);
-                if !m.input.events.is_empty()
+                if playing.fade_out <= input.event_threshold
+                    && !m.input.events.is_empty()
                     && (delivery.pending.is_some() || delivery.frame.is_some())
                 {
                     let prior = delivery
@@ -728,12 +865,11 @@ impl Checkpoint {
                     weight: sample.envelope.contribution(),
                     time: sample.position.sample(sample.period),
                 });
-                if p.controls.is_some() {
-                    self.settings
-                        .inputs
-                        .fades
-                        .push((sample.envelope, sample.looping));
-                }
+                self.settings.inputs.fades.push(controls::LayerPolicy {
+                    fade: sample.envelope,
+                    looping: sample.looping && input.range.is_none(),
+                    attachments: input.attachment_threshold,
+                });
                 self.cursors.push((sample.serial, sample.position));
                 Ok(())
             },
