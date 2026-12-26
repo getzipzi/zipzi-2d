@@ -119,6 +119,17 @@ impl Components {
         value: f32,
         weight: f32,
     ) {
+        let desired = Self::target(base, blend, value);
+        if index == 0 {
+            *self = desired;
+        } else {
+            // Framework overwrites are refreshed from the pre-expression
+            // parameter on every entry.
+            self.overwrite = base;
+            self.interpolate(desired, weight);
+        }
+    }
+    pub(crate) fn target(base: f32, blend: Option<ExpressionBlend>, value: f32) -> Self {
         let mut desired = Self::new(base);
         match blend {
             Some(ExpressionBlend::Add) => desired.additive = value,
@@ -126,14 +137,12 @@ impl Components {
             Some(ExpressionBlend::Overwrite) => desired.overwrite = value,
             None => {}
         }
-        if index == 0 {
-            *self = desired;
-        } else {
-            self.additive = lerp(self.additive, desired.additive, weight);
-            self.multiply = lerp(self.multiply, desired.multiply, weight);
-            // Overwrites are refreshed from the pre-expression parameter on every entry.
-            self.overwrite = lerp(base, desired.overwrite, weight);
-        }
+        desired
+    }
+    pub(crate) fn interpolate(&mut self, desired: Self, weight: f32) {
+        self.additive = lerp(self.additive, desired.additive, weight);
+        self.multiply = lerp(self.multiply, desired.multiply, weight);
+        self.overwrite = lerp(self.overwrite, desired.overwrite, weight);
     }
     pub fn apply(&self, p: &zipzi_contract::model::Parameter, base: f32, weight: f32) -> f32 {
         let target = (self.overwrite + self.additive) * self.multiply;

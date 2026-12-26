@@ -378,14 +378,14 @@ fn expression_registrations(
     }
     let mut seen = vec![false; assets.len()];
     let mut records = Vec::new();
-    if let Some(names) = doc.source_expression_names() {
+    if let Some(ids) = doc.source_expression_ids() {
         let indices: std::collections::HashMap<_, _> = assets
             .iter()
             .enumerate()
-            .map(|(i, asset)| (asset.name.as_str(), i))
+            .map(|(i, asset)| (asset.id.as_str(), i))
             .collect();
-        for (ordinal, name) in names.iter().enumerate() {
-            let Some(&asset) = indices.get(name.as_str()) else {
+        for (ordinal, id) in ids.iter().enumerate() {
+            let Some(&asset) = indices.get(id.as_str()) else {
                 continue;
             };
             let id = if std::mem::replace(&mut seen[asset], true) {

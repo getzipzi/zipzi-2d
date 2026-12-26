@@ -62,6 +62,8 @@ mod effect_source;
 mod interactive_source;
 pub use effect_source::Effect;
 mod expression_source;
+mod package_ids;
+pub use package_ids::{model3_expression_id, stable_package_id};
 mod expressions;
 mod frame_payload;
 mod freeze;

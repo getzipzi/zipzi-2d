@@ -3,14 +3,13 @@ mod animations;
 use super::{ImportedProject, ProjectImporter, ProjectResult, ResourceDiagnostic};
 use crate::filesystem::{self as io};
 
-use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
 use zipzi_core::document::{valid_attachment_path, PackageAttachment};
-use zipzi_core::state::DocumentState;
+use zipzi_core::state::{stable_package_id, DocumentState};
 use zipzi_core::Status;
 use zipzi_moc3::{import_from_bare_moc3, import_from_model3_json, ImportReport};
 use zipzi_psd::{import_psd_with_masks, ImportReport as PsdImportReport};
@@ -629,39 +628,6 @@ fn read_model_attachment_bytes(
             format!("Read {kind} {}: {error}", source.display()),
         )
     })
-}
-
-fn stable_package_id(
-    document_id: &str,
-    parts: &[&[u8]],
-    contains_id: impl Fn(&str) -> bool,
-) -> String {
-    for salt in 0u64.. {
-        let mut digest = Sha256::new();
-        digest.update(document_id);
-        for part in parts {
-            digest.update(part);
-        }
-        digest.update(salt.to_le_bytes());
-        let mut bytes: [u8; 16] = digest.finalize()[..16]
-            .try_into()
-            .expect("SHA-256 has 16 bytes");
-        bytes[6] = (bytes[6] & 0x0f) | 0x80;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        let id = format!(
-            "{}-{}-{}-{}-{}",
-            &hex[..8],
-            &hex[8..12],
-            &hex[12..16],
-            &hex[16..20],
-            &hex[20..]
-        );
-        if !contains_id(&id) {
-            return id;
-        }
-    }
-    unreachable!("salt space exhausted")
 }
 
 fn stable_pose_id(document: &DocumentState) -> String {

@@ -38,7 +38,8 @@
 
 - 实验性 `model.zzr` 使用 v2，校验版本及记录签名。旧包需由匹配的旧运行时读取。使用 `zipzi-bake` 写入新目录，完整回读并验证纹理后再切换宿主。原生 `.zipzi` 的读写格式未改动。
 - `hit_areas()` 的 None 表示未提供，Some([]) 表示明确为空。保留未解析的目标和区域 ID，使用 `hit_issues()` 查询。格式错误、导入不支持和烘焙失败通过导入器或构建错误返回。控制附件和注册网格分开报告能力。
-- `expression_registrations()` 保留每次注册的 ID，`asset` 索引 `expressions()`。对于同名同文件的重复声明，导入时保留原 model3 来源信息，按当前资源名称匹配。来源记录缺失的旧工程无法还原已合并的次数。原生导入仍拒绝同名指向不同文件的冲突。
+- `expression_registrations()` 保留每次注册的 ID，`asset` 索引 `expressions()`。同名同文件的重复声明按首次声明的序号和原名还原导入时的资源 ID。重命名、另一资源复用旧名、保存重开和重新烘焙均保留原注册顺序。来源记录缺失的旧工程无法还原已合并的次数。原生导入仍拒绝同名指向不同文件的冲突。
+- `zipzi-bake` 在烘焙前将导入诊断写入标准错误。model3 引用的动作或物理文件缺失时，逐条输出诊断码与文件名，沿用导入器的非致命处理，继续导出已加载的资源。
 - 重新导入 Mao 两次，按 ParamEyeLOpen 重新绑定，均得到空名的 HitAreaHead、HitAreaBody。Spineboy 的 head-bb 初始为空，选择 head 并推进 walk 至 0.6 秒后得到六点多边形和事件。
 
 ### 首个宿主
@@ -110,13 +111,22 @@ Godot 4.7.2 Mono 在隔离副本中加载重建的原生桥接库，执行 `--he
 
 ## 复验命令
 
-[开发计划中的三条命令](zipzi-rust-playback.md#5-运行时验收)分别通过 21、33、110 项。各组有重合。完整构建包含由 sdk 开关控制的 `physics_timeline_restores_skin_layers_and_pending_delivery_after_cancellation`。默认忽略的 8 项里，下方两项本地测试另跑通过，其余 6 项是独立的鱼模型和锚点示例。另通过 Eval 23 项、Render 35 项、Project 38 项和 zipzi-rust 全部示例的编译检查。Project 含原生兼容性 18 项，覆盖 v22、v23、v24、v47、v48 和当前格式。
+评审修复后，[开发计划中的三条命令](zipzi-rust-playback.md#5-运行时验收)分别通过 28、36、120 项。各组有重合。完整构建包含由 sdk 开关控制的 `physics_timeline_restores_skin_layers_and_pending_delivery_after_cancellation`。默认忽略的 8 项里，下方两项本地测试另跑通过，其余 6 项是独立的鱼模型和锚点示例。
+
+新增的 7 个游戏运行时用例覆盖非整帧启动时的末键和中途事件、1.5 倍速边界及其相邻浮点值、第三圈衔接、交接前后同刻取消和排队期间暂停。新增的 3 个创作端用例覆盖表情重命名后复用原名、不同淡化时长的表情过渡连续性和缺失文件诊断。清单扫描排除 SDK 回放说明文件 `replay.json`，仓库的 10 个模型均完整导入，15 个动作中 11 个有绘制、4 个无绘制。
+
+另通过 Core 176 项、Eval 23 项、Animation 88 项、Render 35 项、Project 64 项、清单工具 3 项和 zipzi-rust 全部示例的编译检查。Project 含原生兼容性 18 项，覆盖 v22、v23、v24、v47、v48 和当前格式。另有 2 项依赖本地 Cubism 官方探针的对照测试默认跳过。
 
 ```sh
-cargo test --locked -p zipzi-project --test native_compatibility --test authoring_formats --test model3_tests
+cargo test --locked -p zipzi-core --lib
+cargo test --locked -p zipzi-project --test native_compatibility --test authoring_formats --test model3_tests --test expression_tests --test motion_tests
 cargo test --locked -p zipzi-eval --lib
+cargo test --locked -p zipzi-animation
 cargo test --locked -p zipzi-render --lib
 cargo check --locked -p zipzi-rust --all-features --examples
+uv run --locked python tools/test_tools.py -p test_playback_inventory.py
+cargo build --locked -p zipzi-rust --all-features --example inventory
+uv run --locked python crates/zipzi-rust/bench/inventory.py --probe target/debug/examples/inventory --output target/playback-inventory
 
 # 设置 ZIPZI_HOST_PACKAGES 指向上面三份模型目录的父目录
 cargo test --locked -p zipzi-rust --no-default-features --test game first_host -- --ignored

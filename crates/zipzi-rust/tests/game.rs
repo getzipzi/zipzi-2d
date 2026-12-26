@@ -961,3 +961,171 @@ fn playback_windows_preserve_exact_ticks_and_finish_on_the_last_key() {
         }
     }
 }
+
+mod handoffs {
+    use super::*;
+    use zipzi_rust::{
+        CompiledModel, Interruption,
+        LifecycleKind::*,
+        LoopMode,
+        PlaybackPhase::{self, FadingOut, Paused, Playing, Queued},
+    };
+
+    fn weighted() -> (CompiledModel, Activation, Activation) {
+        let m = GameModel::from_bytes(WEIGHTED).unwrap().model;
+        let mut a = Activation::immediate(m.motion_by_name("motion").unwrap());
+        a.range = Some((0., 0.5));
+        a.looping = LoopMode::Loop;
+        let b = Activation::immediate(m.motion_by_name("idle").unwrap());
+        (m, a, b)
+    }
+
+    #[test]
+    fn once_finishes_on_its_last_two_keys_after_off_grid_start() {
+        let (m, mut a, b) = weighted();
+        a.looping = LoopMode::Once;
+        let mut t = m.timeline();
+        let id = t.schedule(0.059, a).unwrap();
+        let next = t.queue_after(id, 0., b).unwrap();
+        t.advance(0.059).unwrap();
+        let mut before = t.fork().unwrap();
+        let prior = (0.059_f64 + 0.5).next_down();
+        before.advance(prior - before.time()).unwrap();
+        assert_eq!(before.time(), prior);
+        assert_eq!(before.events().count(), 0);
+        assert_eq!(before.playback(next).unwrap().phase, Queued);
+        t.advance(0.5).unwrap();
+        assert_eq!(t.playback(id).unwrap().local, 0.5);
+        assert_eq!(t.events().count(), 2);
+        assert_eq!(
+            t.lifecycle().iter().map(|e| e.kind).collect::<Vec<_>>(),
+            [
+                Interrupted(Interruption::ReplacedBy(next)),
+                Completed,
+                Ended,
+                Started
+            ]
+        );
+        assert_eq!(t.playback(next).unwrap().phase, Playing);
+    }
+
+    #[test]
+    fn off_grid_start_keeps_interior_keys_in_sync_with_overlap() {
+        let (m, mut a, b) = weighted();
+        a.range = Some((0., 0.75));
+        let mut t = m.timeline();
+        let id = t.schedule(0.059, a).unwrap();
+        let next = t.queue_after(id, 0.25, b).unwrap();
+        t.advance(0.059).unwrap();
+        t.advance(0.5).unwrap();
+        assert_eq!(t.events().count(), 2);
+        assert_eq!(t.playback(next).unwrap().phase, Playing);
+    }
+
+    #[test]
+    fn scaled_seam_and_its_neighbors_have_distinct_deliveries() {
+        let (m, mut a, _) = weighted();
+        a.range = Some((0., 0.3));
+        a.speed = 1.5;
+        let seam = 12. / 60_f64;
+        for dt in [seam.next_down(), seam, seam.next_up()] {
+            let mut t = m.timeline();
+            let id = t.schedule(0., a).unwrap();
+            t.advance(0.).unwrap();
+            t.advance(dt).unwrap();
+            let p = t.playback(id).unwrap();
+            assert_eq!(p.cycle, u64::from(dt > seam));
+            assert_eq!(p.local == 0.3, dt == seam);
+            assert_eq!(t.events().count(), usize::from(dt > seam));
+            assert_eq!(t.lifecycle().len(), usize::from(dt > seam));
+        }
+    }
+
+    #[test]
+    fn third_handoff_uses_the_same_boundary_as_the_final_key() {
+        let (m, mut a, b) = weighted();
+        a.range = Some((0.3, 0.5));
+        let mut t = m.timeline();
+        let id = t.schedule(0., a).unwrap();
+        t.advance(0.).unwrap();
+        t.advance(0.5).unwrap();
+        let next = t.queue_after(id, 0., b).unwrap();
+        t.advance(0.1).unwrap();
+        assert_eq!(t.events().count(), 2);
+        assert_eq!(t.playback(next).unwrap().phase, Playing);
+    }
+
+    #[test]
+    fn cancelling_before_the_handoff_leaves_the_parent_playing() {
+        let (m, a, b) = weighted();
+        let mut t = m.timeline();
+        let id = t.schedule(0., a).unwrap();
+        let next = t.queue_after(id, 0., b).unwrap();
+        let at = 31. / 60.;
+        t.cancel(at, next).unwrap();
+        t.advance_to(at).unwrap();
+        assert_eq!(t.playback(id).unwrap().phase, Playing);
+        assert_eq!(t.playback(next).unwrap().phase, PlaybackPhase::Cancelled);
+        assert_eq!(t.lifecycle().last().unwrap().kind, Cancelled);
+        assert!(!t
+            .lifecycle()
+            .iter()
+            .any(|e| e.activation == next && e.kind == Started));
+    }
+
+    #[test]
+    fn cancelling_a_published_successor_does_not_revive_the_parent() {
+        let (m, a, b) = weighted();
+        let mut t = m.timeline();
+        let id = t.schedule(0., a).unwrap();
+        let next = t.queue_after(id, 0., b).unwrap();
+        let at = 31. / 60.;
+        t.advance_to(at).unwrap();
+        assert!(t
+            .lifecycle()
+            .iter()
+            .any(|e| e.activation == next && e.kind == Started));
+        assert_eq!(t.playback(id).unwrap().phase, FadingOut);
+        let mut copy = t.fork().unwrap();
+        copy.advance(0.).unwrap();
+        for clock in [&mut t, &mut copy] {
+            clock.cancel(at, next).unwrap();
+            clock.advance_to(at).unwrap();
+            assert_eq!(clock.playback(id).unwrap().phase, FadingOut);
+            assert_eq!(
+                clock
+                    .lifecycle()
+                    .iter()
+                    .map(|e| (e.activation, e.kind))
+                    .collect::<Vec<_>>(),
+                [(next, Interrupted(Interruption::Cancelled)), (next, Ended)]
+            );
+            assert_eq!(clock.events().count(), 0);
+            clock.seek(at).unwrap();
+            assert_eq!(clock.playback(next).unwrap().phase, PlaybackPhase::Ended);
+            assert!(clock.lifecycle().is_empty());
+            clock.advance_to(0.6).unwrap();
+            assert_eq!(clock.active_motions().count(), 0);
+        }
+    }
+
+    #[test]
+    fn pause_waiting_successor_freezes_its_first_sample_until_resumed() {
+        let (m, a, b) = weighted();
+        let mut t = m.timeline();
+        let id = t.schedule(0., a).unwrap();
+        let next = t.queue_after(id, 0., b).unwrap();
+        t.pause(0.3, next, true).unwrap();
+        t.pause(0.7, next, false).unwrap();
+        t.advance_to(0.4).unwrap();
+        let mut copy = t.fork().unwrap();
+        for clock in [&mut t, &mut copy] {
+            clock.advance_to(0.6).unwrap();
+            let p = clock.playback(next).unwrap();
+            assert_eq!((p.phase, p.local), (Paused, 0.));
+            clock.advance_to(0.8).unwrap();
+            let p = clock.playback(next).unwrap();
+            assert_eq!((p.phase, p.local), (Playing, 0.1));
+        }
+    }
+}

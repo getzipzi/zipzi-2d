@@ -1958,37 +1958,84 @@ fn local_spatial_catalog_and_source_rebinding() {
         .any(|h| h.points.len() == 6));
 }
 
-#[test]
-fn model3_expression_registrations_survive_native_save_and_bake() {
-    use zipzi_rust::{ExpressionTransition, Lookup, ObjectKind};
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path();
+fn model3_fixture(root: &std::path::Path, mut references: serde_json::Value) -> PathBuf {
     let source = fixture().join("../external_v50");
     for name in ["model.moc3", "texture_00.png"] {
         fs::copy(source.join(name), root.join(name)).unwrap();
     }
+    references["Moc"] = "model.moc3".into();
+    references["Textures"] = serde_json::json!(["texture_00.png"]);
+    let path = root.join("model.model3.json");
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "Version":3, "HitAreas":[], "FileReferences": references
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    path
+}
+
+fn repeated_expressions(root: &std::path::Path) -> Model {
     fs::write(
         root.join("smile.exp3.json"),
         r#"{"Type":"Live2D Expression","Parameters":[{"Id":"ParamX","Value":0.5}]}"#,
     )
     .unwrap();
-    let path = root.join("model.model3.json");
-    fs::write(
-        &path,
-        serde_json::to_vec(&serde_json::json!({
-            "Version":3,
-            "HitAreas":[],
-            "FileReferences":{"Moc":"model.moc3","Textures":["texture_00.png"],
+    let path = model3_fixture(
+        root,
+        serde_json::json!({
             "Expressions":[
                 {"Name":"Smile","File":"smile.exp3.json"},
                 {"Name":"Grin","File":"smile.exp3.json"},
                 {"Name":"Smile","File":"smile.exp3.json"}
-            ]}
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let imported = Model::import_model3(&path).unwrap();
+            ]
+        }),
+    );
+    Model::import_model3(&path).unwrap()
+}
+
+#[test]
+fn model3_renaming_and_reusing_a_name_keeps_original_registration_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let imported = repeated_expressions(tmp.path());
+    let expected = imported.compile(&Default::default()).unwrap();
+    let doc = imported.document();
+    let mut builder = doc.builder();
+    for (i, name) in ["Renamed", "Smile"].into_iter().enumerate() {
+        let mut asset = doc.expression(&doc.expression_order()[i]).unwrap().clone();
+        asset.name = name.into();
+        builder.replace_expression(asset).unwrap();
+    }
+    let edited = builder.freeze().unwrap().state;
+    let native = tmp.path().join("edited.zipzi");
+    let work = tmp.path().join("assets");
+    ProjectIo::new(&work, ResourceStore::default())
+        .save(&edited, imported.resources(), &native, None, || true)
+        .unwrap();
+    let reopened = Model::open(&native, &work).unwrap();
+    let package = reopened.bake(&Default::default()).unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap().model;
+    assert_eq!(
+        game.expression_registrations(),
+        expected.expression_registrations()
+    );
+    assert_eq!(
+        game.expression_registrations()
+            .iter()
+            .map(|r| game.expressions()[r.asset].name.as_str())
+            .collect::<Vec<_>>(),
+        ["Renamed", "Smile", "Renamed"]
+    );
+}
+
+#[test]
+fn model3_expression_registrations_survive_native_save_and_bake() {
+    use zipzi_rust::{ExpressionTransition, Lookup, ObjectKind};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let imported = repeated_expressions(root);
     let native = root.join("test.zipzi");
     let work = root.join("assets");
     ProjectIo::new(&work, ResourceStore::default())
@@ -2038,5 +2085,86 @@ fn model3_expression_registrations_survive_native_save_and_bake() {
             .bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamX"))
             .unwrap();
         assert_eq!(clock.parameter(game.bound_id(param).unwrap()), Some(0.5));
+    }
+}
+
+#[test]
+fn model3_expression_crossfade_is_continuous_as_the_outgoing_layer_retires() {
+    use zipzi_rust::{ExpressionTransition, Lookup, ObjectKind};
+    for blend in ["Add", "Overwrite"] {
+        let tmp = tempfile::tempdir().unwrap();
+        for (file, value) in [("a.exp3.json", -0.5), ("b.exp3.json", 0.5)] {
+            fs::write(
+                tmp.path().join(file),
+                serde_json::json!({
+                    "Type":"Live2D Expression","FadeOutTime":0.5,"FadeInTime":1.,
+                    "Parameters":[{"Id":"ParamX","Value":value,"Blend":blend}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+        let path = model3_fixture(
+            tmp.path(),
+            serde_json::json!({
+                "Expressions":[{"Name":"A","File":"a.exp3.json"},{"Name":"B","File":"b.exp3.json"}]
+            }),
+        );
+        let model = Model::import_model3(&path).unwrap();
+        let package = model.bake(&Default::default()).unwrap();
+        let game = GameModel::from_bytes(&package.bytes).unwrap().model;
+        let binding = |name| {
+            game.bind(ObjectKind::Expression, Lookup::Name(name))
+                .unwrap()
+        };
+        let mut t = game.timeline();
+        t.switch_expression(0., Some(binding("A")), ExpressionTransition::Immediate)
+            .unwrap();
+        t.switch_expression(1., Some(binding("B")), ExpressionTransition::Fade)
+            .unwrap();
+        let eye = game
+            .bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamX"))
+            .unwrap();
+        let id = game.bound_id(eye).unwrap();
+        for at in [1., 1.25, 1.499, 1.5, 1.501, 2., 1.25] {
+            t.advance_to(at).unwrap();
+            let elapsed = at - 1.;
+            let ease = |t: f64| (1. - (t.min(1.) * std::f64::consts::PI).cos()) / 2.;
+            let expected = 0.5 * (ease(elapsed) - (1. - ease(elapsed * 2.)));
+            let actual = f64::from(t.parameter(id).unwrap());
+            assert!(
+                (actual - expected).abs() < 1e-5,
+                "{blend} {at}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn model3_bake_reports_each_missing_declared_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = model3_fixture(
+        tmp.path(),
+        serde_json::json!({
+            "Motions":{"Idle":[{"File":"missing.motion3.json"}]},
+            "Physics":"missing.physics3.json"
+        }),
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_zipzi-bake"))
+        .arg(path)
+        .arg(tmp.path().join("out"))
+        .output()
+        .unwrap();
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    for (code, file) in [
+        ("MISSING_MOTION_ATTACHMENT", "missing.motion3.json"),
+        ("MISSING_PHYSICS_ATTACHMENT", "missing.physics3.json"),
+    ] {
+        assert!(
+            log.lines()
+                .any(|line| line.contains(code) && line.contains(file)),
+            "{log}"
+        );
     }
 }

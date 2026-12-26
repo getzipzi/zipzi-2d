@@ -718,6 +718,7 @@ impl Timeline {
             cp.clone()
         };
         self.state.checkpoint = cp;
+        self.state.queue.published(t, &display.scheduler);
         self.state.display = display;
         self.state.before_display = before;
         self.state.time = Some(t);

@@ -54,7 +54,9 @@ pub(super) fn import_expressions(
             .map_err(ProjectResult::from_status)?;
         referenced_animations.insert(source);
         let origin = format!("Expressions[{index}] ({relative})");
-        let id = batch.stable_id(&[b"expression", &index.to_le_bytes(), name.as_bytes()]);
+        let id = zipzi_core::state::model3_expression_id(batch.document.id(), index, name, |id| {
+            batch.staged_ids.contains(id) || batch.document.contains_id(id)
+        });
         if let Err(status) = batch.add_expression(&id, name, &text, &mut expression_diagnostics) {
             return Err(ProjectResult::failed(
                 &status.code,

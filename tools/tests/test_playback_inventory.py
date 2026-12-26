@@ -1,6 +1,7 @@
 from collections import Counter
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +21,13 @@ def report(order, ids):
 
 
 class PlaybackInventoryTests(unittest.TestCase):
+    def test_playback_skeletons_exclude_the_sdk_replay_manifest(self):
+        with TemporaryDirectory() as temp:
+            fixtures = {name for _, name, _ in inventory.inputs(Path(temp), None, None)}
+        self.assertIn(Path("playback/weighted.json"), fixtures)
+        self.assertIn(Path("playback/spatial.json"), fixtures)
+        self.assertNotIn(Path("playback/replay.json"), fixtures)
+
     def test_comparison_preserves_the_original_slot_order_across_three_imports(self):
         first = report(["a", "b", "a"], ["x", "y"])
         second = report(["b", "a", "a"], ["y", "x"])

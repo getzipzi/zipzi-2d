@@ -32,6 +32,9 @@ pub struct ExpressionSample {
     pub activation: usize,
     pub elapsed: f32,
     pub weight: f32,
+    /// Relative contribution within a host crossfade. The whole mix is
+    /// applied to the pre-expression parameters once, at its total weight.
+    pub(crate) share: Option<f32>,
     incoming: f32,
 }
 
@@ -131,6 +134,7 @@ impl Expressions {
                 activation: p.activation,
                 elapsed: time - e.time,
                 weight: incoming * outgoing,
+                share: None,
                 incoming,
             }
         });
@@ -149,7 +153,8 @@ struct Weight {
     slot: usize,
     value: f32,
     at: f64,
-    fade_in: f32,
+    // Explicit weights keep the ordered expression manager's merge rules.
+    fade_in: Option<f32>,
     release: Option<(f64, f32)>,
 }
 impl Weight {
@@ -164,7 +169,7 @@ impl Weight {
         let (through, out) = self.release.map_or((clock, 1.), |(at, span)| {
             (at, 1. - factor(clock - at, span))
         });
-        self.value * factor(through - self.at, self.fade_in) * out
+        self.value * factor(through - self.at, self.fade_in.unwrap_or(0.)) * out
     }
 }
 impl Weights {
@@ -175,7 +180,7 @@ impl Weights {
                 slot,
                 value: w,
                 at,
-                fade_in: 0.,
+                fade_in: None,
                 release: None,
             });
         }
@@ -202,11 +207,11 @@ impl Weights {
                 slot,
                 value: 1.,
                 at,
-                fade_in: if immediate {
+                fade_in: Some(if immediate {
                     0.
                 } else {
                     assets[slot].fade_in.unwrap_or(1.)
-                },
+                }),
                 release: None,
             });
         }
@@ -220,16 +225,23 @@ impl Weights {
         local: f32,
         apply: impl FnMut(usize, ExpressionSample) -> Result<(), E>,
     ) -> Result<f32, E> {
+        let mut total = 0.;
         let layers = self
             .0
             .iter()
-            .filter(|entry| entry.release.is_none() || clock.is_some_and(|t| entry.sample(t) > 0.))
-            .enumerate()
-            .map(|(activation, entry)| {
+            .filter_map(|entry| {
                 let weight = clock.map_or(entry.value, |t| entry.sample(t));
+                (entry.release.is_none() || weight > 0.).then_some((entry, weight))
+            })
+            .enumerate()
+            .map(|(activation, (entry, weight))| {
+                total += weight;
                 ExpressionSample {
                     slot: entry.slot,
                     weight,
+                    share: entry
+                        .fade_in
+                        .map(|_| if total > 0. { weight / total } else { 0. }),
                     incoming: weight,
                     activation,
                     elapsed: clock.map_or(local, |t| (t - entry.at).max(0.) as f32),

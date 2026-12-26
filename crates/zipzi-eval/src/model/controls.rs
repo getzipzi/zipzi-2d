@@ -1193,13 +1193,14 @@ impl Values {
                                     };
                                     Some((row.1, value))
                                 });
-                        slot.merge(
-                            index,
-                            self.parameters[i],
-                            entry.map(|row| row.0),
-                            entry.map_or(0., |row| row.1),
-                            w,
-                        );
+                        let base = self.parameters[i];
+                        let blend = entry.map(|row| row.0);
+                        let value = entry.map_or(0., |row| row.1);
+                        if let Some(share) = sample.share {
+                            slot.interpolate(Components::target(base, blend, value), share);
+                        } else {
+                            slot.merge(index, base, blend, value, w);
+                        }
                     }
                     Ok::<_, Status>(())
                 },

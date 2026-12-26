@@ -9,6 +9,9 @@ without Core, Animation, Project, SDK, Editor or a graphics device.
 Use a new output directory with an existing parent. Spine JSON and binary
 exports need the matching atlas and images. Native projects retain document IDs.
 Spine uses logical source names under the input stem or an explicit namespace.
+Before baking, `zipzi-bake` prints import diagnostics to stderr with their
+codes and resource IDs. Missing model3 motion or physics files produce
+warnings and the export continues with the resources the importer loaded.
 An export fails as a whole if an included motion cannot be compiled.
 The command compares source counts with the decoded model for motions,
 registrations, skins, meshes and textures. It reports unused source assets
@@ -355,7 +358,9 @@ Read `parameters()`, `parts()`, `expressions()`, `motion_groups()`,
 `registrations()`, `slots()`, `skins()` and `meshes()` in model order.
 Each entry in `expression_registrations()` has its own ID for binding.
 Its `asset` indexes `expressions()`. Repeated model3 declarations share one
-asset and its fade settings. Native projects saved without declaration
+asset and its fade settings. Registrations follow the imported asset ID
+through renames, including reuse of the old name by another asset.
+Native projects saved without declaration
 provenance can only expose the assets they retained. Use
 `model.bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamEyeLOpen"))`
 and `actor.set_bound_parameter(eye, Some(0.5))`. A binding belongs to
@@ -413,9 +418,12 @@ to inspect events and poses with an immediate activation on the 60 Hz grid.
 
 - `queue_after(id, overlap, next)` inherits the predecessor's lane. The
   first update reaching its next period boundary minus overlap starts the
-  successor. Overlap uses predecessor-local seconds. A pause delays the
-  handoff. Replacing or cancelling a predecessor also cancels its waiting
-  successor. Relative commands run after absolute commands at the same step.
+  successor. Overlap uses predecessor-local seconds. Pausing the predecessor
+  delays the handoff. Pausing a waiting successor freezes it at its first
+  sample until resumed. Replacing or cancelling a predecessor also cancels
+  its waiting successor. Absolute commands scheduled in advance run before
+  relative starts at the same step. Commands added after a handoff has
+  been displayed run after that handoff, even at the same timestamp.
 - Set `range` to a start and end in source seconds. An explicit range has
   no loop tail. Keys at its start use the scheduled zero-key rule. Set
   `set_transition(from, to, Some(seconds))` before scheduling a successor
@@ -426,7 +434,9 @@ to inspect events and poses with an immediate activation on the 60 Hz grid.
   require a positive weight at least `attachment_threshold` (default 0.5).
 - `switch_expression` accepts an expression binding or None for release.
   Choose Immediate or Fade. The latter uses authored spans with a one-second
-  default. `set_expression` remains an explicit weight. `set_part_opacity`
+  default. A crossfade mixes the layers in proportion to their current
+  weights and applies their combined weight, capped at one, to the current
+  pose. `set_expression` remains an explicit weight. `set_part_opacity`
   applies a local override after pose automation. Release with None.
   Motion mixing and eye/lip effects precede persistent parameter overrides,
   then expressions, breath, character controls, parameter physics and pose.

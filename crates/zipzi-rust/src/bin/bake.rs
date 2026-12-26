@@ -26,6 +26,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Model::import_spine(&input)?
     };
+    for diagnostic in model.diagnostics() {
+        eprintln!(
+            "{} {}: {}",
+            diagnostic.code, diagnostic.asset_id, diagnostic.message
+        );
+    }
     let package = model.bake(&options)?;
     for issue in &package.report.hit_issues {
         eprintln!("{} {}", issue.code, issue.message);

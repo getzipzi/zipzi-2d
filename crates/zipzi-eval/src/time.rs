@@ -186,6 +186,59 @@ pub fn game_elapsed(start: f64, time: f64) -> f64 {
     }
 }
 
+/// Scale integral grid steps before converting to seconds. Adjacent host
+/// timestamps must not be rounded to the nearest tick.
+pub(crate) fn game_scale(seconds: f64, factor: f64) -> f64 {
+    if factor == 1. {
+        return seconds;
+    }
+    let tick = (seconds * 60.).round();
+    if tick / 60. == seconds {
+        let scaled = tick * factor;
+        if scaled.fract() == 0. {
+            return scaled / 60.;
+        }
+    }
+    seconds * factor
+}
+
+/// A host timestamp may have lost precision when the activation origin
+/// was added. Recover the exact boundary only at its representable deadline.
+pub(crate) fn activation_elapsed(start: f64, now: f64, speed: f64, period: f32) -> f64 {
+    if start == 0. && speed == 1. {
+        return now;
+    }
+    let elapsed = game_elapsed(start, now);
+    let local = game_scale(elapsed, speed);
+    if now == start || !local.is_finite() {
+        return local;
+    }
+    // Interior keys and queue overlaps can also land on a tick. For a
+    // fractional period, consider its nearest seam as well.
+    let tick = (local * 60.).round();
+    let mut boundary = tick / 60.;
+    let mut delta = (tick / speed) / 60.;
+    if period > 0. && canonical_tick(period).is_none() {
+        let span = f64::from(period);
+        let seam = (local / span).round() * span;
+        if (seam - local).abs() < (boundary - local).abs() {
+            boundary = seam;
+            delta = seam / speed;
+        }
+    }
+    if boundary == 0. {
+        return local;
+    }
+    let deadline = game_advance(start, delta);
+    if now == deadline {
+        boundary
+    } else if now < deadline {
+        local.min(boundary.next_down())
+    } else {
+        local.max(boundary.next_up())
+    }
+}
+
 /// The current update samples every due activation before retirement.
 /// Repeated interruption may only shorten an existing deadline.
 #[derive(Clone, Copy)]
@@ -210,9 +263,6 @@ impl Lifetime {
     }
     pub(crate) fn fade_out(&mut self, seconds: f32) {
         self.fades.1 = seconds;
-    }
-    pub(crate) fn shift(&mut self, by: f64) {
-        self.end = self.end.map(|end| game_advance(end, by));
     }
     pub fn interrupt(&mut self, now: f64, enabled: bool, replaced: bool) {
         let stop = if enabled {

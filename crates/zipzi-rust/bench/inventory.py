@@ -16,7 +16,10 @@ from compare import ROOT, TARGET, capture
 def inputs(temp, spine, local):
     fixtures = ROOT / "fixtures"
     dating = fixtures / "spine_compat/dating"
-    for src in [fixtures / "spine_compat/reach-4.2.json", *sorted((fixtures / "playback").glob("*.json"))]:
+    # The replay manifest drives SDK tests. Only skeleton fixtures need an atlas.
+    playback = fixtures / "playback"
+    skeletons = sorted(p for p in playback.glob("*.json") if p.name != "replay.json")
+    for src in [fixtures / "spine_compat/reach-4.2.json", *skeletons]:
         folder = temp / src.stem
         folder.mkdir()
         shutil.copy(dating / "dating.atlas", folder / f"{src.stem}.atlas")

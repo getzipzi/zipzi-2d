@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use zipzi_contract::document::ExpressionAsset as Payload;
 
 impl DocumentState {
-    /// The native library owns one asset per name. Preserve the order and
-    /// multiplicity of the original model3 declarations when available.
-    pub fn source_expression_names(&self) -> Option<Vec<String>> {
+    /// Resolve the original declarations by import identity, even after
+    /// a rename or reuse of an old display name by a different asset.
+    pub fn source_expression_ids(&self) -> Option<Vec<String>> {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "PascalCase")]
         struct Source {
@@ -32,12 +32,23 @@ impl DocumentState {
 
         let source: Source =
             serde_json::from_str(self.model3_settings().source_content.as_deref()?).ok()?;
+        let contains = self.identity_lookup();
+        let mut ids = HashMap::new();
         Some(
             source
                 .file_references
                 .expressions
                 .into_iter()
-                .map(|e| e.name)
+                .enumerate()
+                .map(|(index, e)| {
+                    ids.entry(e.name)
+                        .or_insert_with_key(|name| {
+                            model3_expression_id(self.id(), index, name, |id| {
+                                contains(id) && self.expression(id).is_none()
+                            })
+                        })
+                        .clone()
+                })
                 .collect(),
         )
     }
