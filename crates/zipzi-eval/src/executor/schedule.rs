@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub struct Timing {
+    pub speed: f64,
     pub duration: f32,
     pub period: f32,
     pub looping: bool,
@@ -43,7 +44,13 @@ impl Clock {
     }
 }
 #[derive(Clone)]
+enum Control {
+    Pause(u64, bool),
+    Cancel(u64),
+}
+#[derive(Clone)]
 struct Command<T> {
+    control: Option<Control>,
     at: f64,
     serial: u64,
     lane: u32,
@@ -65,12 +72,48 @@ impl<T> Queue<T> {
     where
         T: Clone,
     {
+        self.insert(at, lane, start, None)
+    }
+    pub(crate) fn pause(&mut self, at: f64, id: u64, paused: bool)
+    where
+        T: Clone,
+    {
+        self.insert(at, 0, None, Some(Control::Pause(id, paused)));
+    }
+    pub(crate) fn cancel(&mut self, at: f64, id: u64)
+    where
+        T: Clone,
+    {
+        self.insert(at, 0, None, Some(Control::Cancel(id)));
+    }
+    pub(crate) fn due_by(&self, index: usize, time: f64) -> bool {
+        self.entries[index].at <= time
+    }
+    pub(crate) fn playback(&self, id: u64) -> Option<(usize, &T, Timing)> {
+        let (index, cmd) = self
+            .entries
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.serial == id)?;
+        cmd.start.as_ref().map(|(a, m)| (index, a, *m))
+    }
+    fn insert(
+        &mut self,
+        at: f64,
+        lane: u32,
+        start: Option<(T, Timing)>,
+        control: Option<Control>,
+    ) -> u64
+    where
+        T: Clone,
+    {
         let entries = Arc::make_mut(&mut self.entries);
         let serial = entries.len() as u64;
         let index = entries.partition_point(|c| c.at <= at);
         entries.insert(
             index,
             Command {
+                control,
                 at,
                 serial,
                 lane,
@@ -97,17 +140,56 @@ impl<T> Queue<T> {
 
 #[derive(Clone)]
 struct Active {
+    paused: Option<f64>,
+    interruption: Option<Interruption>,
+    announced: bool,
     index: usize,
     start: f64,
     lifetime: Lifetime,
     previous: Option<Position<f64>>,
 }
+impl Active {
+    fn clock(&self, now: f64, speed: f64) -> f64 {
+        let host = self.paused.unwrap_or(now);
+        if speed == 1. {
+            host
+        } else {
+            time::game_advance(self.start, time::game_elapsed(self.start, host) * speed)
+        }
+    }
+    fn pause(&mut self, now: f64, paused: bool) {
+        if paused {
+            self.paused.get_or_insert(now);
+        } else if let Some(at) = self.paused.take() {
+            let delay = time::game_elapsed(at, now);
+            self.start = time::game_advance(self.start, delay);
+            self.lifetime.shift(delay);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interruption {
+    ReplacedBy(u64),
+    Stopped,
+    Cancelled,
+}
+
 #[derive(Clone, Default)]
 pub struct Scheduler {
+    cancelled: std::collections::HashSet<u64>,
+    pub(crate) cancellations: Vec<u64>,
     next: usize,
     active: Vec<Active>,
 }
 pub struct Sample {
+    pub(crate) started: bool,
+    pub(crate) paused: bool,
+    pub(crate) ended: bool,
+    pub(crate) interruption: Option<Interruption>,
+    pub(crate) interrupted: bool,
+    pub(crate) looping: bool,
+    pub(crate) period: f32,
     pub index: usize,
     pub serial: u64,
     pub position: Position<f64>,
@@ -128,6 +210,15 @@ pub fn due<'a, T>(
     &entries[first..*next]
 }
 impl Scheduler {
+    pub(crate) fn queued(&self, index: usize, serial: u64) -> bool {
+        index >= self.next && !self.cancelled.contains(&serial)
+    }
+    pub(crate) fn cancelled(&self, serial: u64) -> bool {
+        self.cancelled.contains(&serial)
+    }
+    pub(crate) fn consumed(&self, index: usize) -> bool {
+        index < self.next
+    }
     pub fn pending<T>(&self, queue: &Queue<T>, target: f64) -> bool {
         queue.entries.get(self.next).is_some_and(|c| c.at <= target)
     }
@@ -163,23 +254,67 @@ impl Scheduler {
         mut sample: impl FnMut(&T, Sample) -> Result<(), E>,
     ) -> Result<bool, E> {
         let now = clock.now();
+        self.cancellations.clear();
         let base = self.next;
         for (n, c) in due(&queue.entries, &mut self.next, now, |c| c.at)
             .iter()
             .enumerate()
         {
+            if let Some(control) = &c.control {
+                let id = match *control {
+                    Control::Pause(id, _) | Control::Cancel(id) => id,
+                };
+                if let Some(active) = self
+                    .active
+                    .iter_mut()
+                    .find(|a| queue.entries[a.index].serial == id)
+                {
+                    match *control {
+                        Control::Pause(_, paused) => active.pause(now, paused),
+                        Control::Cancel(_) => {
+                            active.pause(now, false);
+                            active.interruption.get_or_insert(Interruption::Cancelled);
+                            let speed = queue.entries[active.index].start.as_ref().unwrap().1.speed;
+                            active
+                                .lifetime
+                                .interrupt(active.clock(now, speed), false, false);
+                        }
+                    }
+                } else if matches!(control, Control::Cancel(_))
+                    && queue.playback(id).is_some_and(|(i, ..)| i > base + n)
+                    && self.cancelled.insert(id)
+                {
+                    self.cancellations.push(id);
+                }
+                continue;
+            }
+            if self.cancelled.contains(&c.serial) {
+                continue;
+            }
             for old in &mut self.active {
                 let previous = &queue.entries[old.index];
                 if previous.lane != c.lane {
                     continue;
                 }
                 let m = &previous.start.as_ref().unwrap().1;
-                old.lifetime
-                    .interrupt(now, clock.enabled(m.enabled), c.start.is_some());
+                old.pause(now, false);
+                old.interruption.get_or_insert(if c.start.is_some() {
+                    Interruption::ReplacedBy(c.serial)
+                } else {
+                    Interruption::Stopped
+                });
+                old.lifetime.interrupt(
+                    old.clock(now, m.speed),
+                    clock.enabled(m.enabled),
+                    c.start.is_some(),
+                );
                 old.lifetime = clock.deadline(old.lifetime);
             }
             if let Some((_, m)) = &c.start {
                 self.active.push(Active {
+                    paused: None,
+                    interruption: None,
+                    announced: false,
                     index: base + n,
                     start: now,
                     lifetime: clock.deadline(Lifetime::start(now, m.duration, m.looping, m.fades)),
@@ -191,7 +326,8 @@ impl Scheduler {
         for a in &mut self.active {
             let c = &queue.entries[a.index];
             let (input, m) = c.start.as_ref().unwrap();
-            let local = time::game_elapsed(a.start, now);
+            let current = a.clock(now, m.speed);
+            let local = time::game_elapsed(a.start, current);
             let pos = match clock {
                 Clock::Preview { time, .. } => {
                     time::preview_position(a.start as f32, time, m.period, m.looping)
@@ -203,11 +339,18 @@ impl Scheduler {
             let elapsed = local - a.previous.map_or(0., |p| p.origin);
             let envelope =
                 a.lifetime
-                    .envelope(now, elapsed as f32, clock.enabled(m.enabled), m.weight);
+                    .envelope(current, elapsed as f32, clock.enabled(m.enabled), m.weight);
             let interval = Interval::new(a.previous, pos, m.period);
             sample(
                 input,
                 Sample {
+                    started: a.previous.is_none(),
+                    paused: a.paused.is_some(),
+                    ended: !a.lifetime.continues(current),
+                    interruption: a.interruption,
+                    interrupted: a.interruption.is_some() && !a.announced,
+                    looping: m.looping,
+                    period: m.period,
                     index: a.index,
                     serial: c.serial,
                     position: Position {
@@ -218,9 +361,13 @@ impl Scheduler {
                     envelope,
                 },
             )?;
+            a.announced = a.interruption.is_some();
             a.previous = Some(pos);
         }
-        self.active.retain(|a| a.lifetime.continues(now));
+        self.active.retain(|a| {
+            a.lifetime
+                .continues(a.clock(now, queue.entries[a.index].start.as_ref().unwrap().1.speed))
+        });
         Ok(updated)
     }
 }
@@ -256,6 +403,7 @@ fn committed_command_indices_survive_earlier_future_appends_and_lane_stops() {
         Some((
             id,
             Timing {
+                speed: 1.,
                 duration: 1.,
                 period: 1.,
                 looping: false,

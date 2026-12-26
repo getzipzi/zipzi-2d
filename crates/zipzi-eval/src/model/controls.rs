@@ -92,7 +92,7 @@ pub(super) struct Curve {
 #[derive(Default, Clone)]
 pub(super) struct Inputs {
     pub interactive: Option<u32>,
-    pub fades: Vec<crate::mixing::Envelope>,
+    pub fades: Vec<(crate::mixing::Envelope, bool)>,
     pub overrides: Vec<(usize, f32)>,
     pub expressions: crate::executor::Weights,
     pub effects: [Option<f32>; 2],
@@ -1037,13 +1037,13 @@ impl Values {
                     let weight = inputs
                         .fades
                         .get(layer)
-                        .map_or(l.weight, |fade| fade.track(t, l.weight));
+                        .map_or(l.weight, |(fade, _)| fade.track(t, l.weight));
                     (
                         sample_track(
                             t,
                             &b.curve,
                             l.time,
-                            m.looping,
+                            inputs.fades.get(layer).map_or(m.looping, |f| f.1),
                             m.duration,
                             m.fps,
                             m.restricted,

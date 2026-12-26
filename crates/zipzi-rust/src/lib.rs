@@ -18,7 +18,8 @@ pub use zipzi_eval::{
     model::{
         advance_batch, Activation, Binding, Capabilities, CompiledModel, CompositeDraw, Draw,
         DrawBatch, EditingSession, FrameBuffers, HitRegistration, Instance, InstanceSnapshot,
-        Layer, Lookup, Material, MixMode, MotionHandle, MotionPlan, ObjectKind, PlaybackEvent,
+        Interruption, Layer, LifecycleEvent, LifecycleKind, Lookup, LoopMode, Material, MixMode,
+        MotionHandle, MotionPlan, ObjectKind, PlaybackEvent, PlaybackPhase, PlaybackState,
         RenderFrameView, RetainedFrame, SkinHandle, Timeline, TimelineSnapshot,
     },
     BoneWorld,

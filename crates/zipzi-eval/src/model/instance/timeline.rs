@@ -1,13 +1,17 @@
 //! Scheduled playback. A checkpoint only contains committed integration steps.
 //! Fractional display samples have a separate event delivery boundary.
 use super::*;
+mod playback;
 use crate::{
     executor::{due, Clock, Queue, Scheduler, Timing},
     time::Position,
 };
+pub use playback::*;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Activation {
+    pub looping: LoopMode,
+    pub speed: f64,
     pub motion: MotionHandle,
     pub lane: u32,
     pub mode: MixMode,
@@ -21,6 +25,8 @@ impl Activation {
     pub fn new(motion: MotionHandle) -> Self {
         Self {
             motion,
+            looping: LoopMode::Inherit,
+            speed: 1.,
             lane: 0,
             mode: motion.mode,
             fades_enabled: true,
@@ -76,6 +82,7 @@ impl CompiledModel {
                 absolute: false,
             },
             events: vec![],
+            lifecycle: vec![],
             current: false,
         }
     }
@@ -119,6 +126,7 @@ impl Settings {
 }
 #[derive(Clone, Default)]
 struct Checkpoint {
+    playing: Vec<PlaybackState>,
     change: usize,
     settings: Settings,
     cursors: Vec<(u64, Position<f64>)>,
@@ -164,10 +172,12 @@ pub struct Timeline {
     actor: Instance,
     state: TimelineSnapshot,
     events: Vec<EventIndex>,
+    lifecycle: Vec<LifecycleEvent>,
     current: bool,
 }
-type EventIndex = (u64, usize, u64, usize);
+type EventIndex = (u64, u32, usize, u64, usize);
 pub struct PlaybackEvent<'a> {
+    pub lane: u32,
     pub activation: u64,
     pub motion: MotionHandle,
     pub cycle: u64,
@@ -232,7 +242,8 @@ impl Timeline {
         let p = &self.state.model.0;
         events
             .iter()
-            .map(|&(activation, index, cycle, i)| PlaybackEvent {
+            .map(|&(activation, lane, index, cycle, i)| PlaybackEvent {
+                lane,
                 activation,
                 cycle,
                 motion: self.state.model.motion_handle(index),
@@ -357,6 +368,12 @@ impl Timeline {
     }
     pub fn schedule(&mut self, at: f64, input: Activation) -> Result<u64, Status> {
         self.state.model.plan(input.motion)?;
+        if !input.speed.is_finite() || input.speed <= 0. {
+            return Err(Status::error(
+                "INVALID_SPEED",
+                "Expected a positive finite speed",
+            ));
+        }
         if !(0. ..=1.).contains(&input.weight)
             || [input.fade_in, input.fade_out]
                 .into_iter()
@@ -370,15 +387,25 @@ impl Timeline {
     pub fn stop(&mut self, at: f64, lane: u32) -> Result<(), Status> {
         self.enqueue(at, lane, None).map(drop)
     }
-    fn enqueue(&mut self, at: f64, lane: u32, start: Option<Activation>) -> Result<u64, Status> {
+    fn validate_enqueue(&self, at: f64) -> Result<(), Status> {
         if !at.is_finite() || at < self.time() {
             return Err(Status::error("INVALID_TIME", "Cannot enqueue in the past"));
         }
         if self.state.queue.len() >= 100_000 {
             return Err(invalid("Queue limit exceeded"));
         }
+        Ok(())
+    }
+    fn enqueue(&mut self, at: f64, lane: u32, start: Option<Activation>) -> Result<u64, Status> {
+        self.validate_enqueue(at)?;
         let start = start.map(|input| {
             let m = &self.state.model.0.motions[input.motion.index];
+            let looping = m.duration() > 0.
+                && match input.looping {
+                    LoopMode::Inherit => m.looping(),
+                    LoopMode::Once => false,
+                    LoopMode::Loop => true,
+                };
             let fades = crate::mixing::fades(
                 (input.fade_in, input.fade_out),
                 (m.input.fade_in, m.input.fade_out),
@@ -387,8 +414,9 @@ impl Timeline {
                 input,
                 Timing {
                     duration: m.duration(),
-                    period: m.playback_period(),
-                    looping: m.looping(),
+                    speed: input.speed,
+                    period: m.period(looping),
+                    looping,
                     fades,
                     enabled: input.fades_enabled,
                     weight: input.weight,
@@ -412,6 +440,7 @@ impl Timeline {
         self.actor = next;
         self.state = snapshot.clone();
         self.current = snapshot.time.is_some();
+        self.lifecycle.clear();
         self.events.clear();
         Ok(())
     }
@@ -475,6 +504,7 @@ impl Timeline {
                 state.render_into(&mut self.actor)?;
                 self.current = true;
             }
+            self.lifecycle.clear();
             self.events.clear();
             return Ok(self.frame());
         }
@@ -499,6 +529,7 @@ impl Timeline {
             }));
         }
         let mut pending = vec![];
+        let mut lifecycle = vec![];
         let mut frame_events = vec![];
         let mut before = None;
         let mut step =
@@ -507,6 +538,8 @@ impl Timeline {
                     return Err(Status::error("PLAYBACK_CANCELLED", "Cancelled playback"));
                 }
                 let emitter = Delivery {
+                    lifecycle: (!seek && state.time.is_none_or(|through| next >= through))
+                        .then_some(&mut lifecycle),
                     // Replaying old ticks can revisit activations no longer in display.cursors.
                     // Only newly crossed ticks may produce host side effects.
                     pending: (!seek && state.time.is_none_or(|through| next > through))
@@ -568,16 +601,18 @@ impl Timeline {
         self.state.frame_events = frame_events;
         self.current = render;
         self.events = pending;
+        self.lifecycle = lifecycle;
         Ok(self.frame())
     }
 }
 
 struct Delivery<'a> {
+    lifecycle: Option<&'a mut Vec<LifecycleEvent>>,
     pending: Option<&'a mut Vec<EventIndex>>,
     frame: Option<&'a mut Vec<EventIndex>>,
     delivered: &'a Checkpoint,
 }
-fn append_event(events: &mut Vec<EventIndex>, event: EventIndex) -> Result<(), Status> {
+fn append_event<T>(events: &mut Vec<T>, event: T) -> Result<(), Status> {
     if events.len() >= 100_000 {
         return Err(invalid("Event capacity"));
     }
@@ -640,6 +675,7 @@ impl Checkpoint {
         self.layers.clear();
         self.settings.inputs.fades.clear();
         self.cursors.clear();
+        self.playing.clear();
         self.scheduler.step(
             commands,
             Clock::Host(time),
@@ -648,6 +684,9 @@ impl Checkpoint {
                 let i = input.motion.index;
                 let m = &p.motions[i];
                 let interval = sample.interval;
+                let playing = PlaybackState::sample(input, &sample);
+                playing.report(&sample, &mut delivery)?;
+                self.playing.push(playing);
                 if !m.input.events.is_empty()
                     && (delivery.pending.is_some() || delivery.frame.is_some())
                 {
@@ -661,7 +700,7 @@ impl Checkpoint {
                         return Err(invalid("Event cycle limit"));
                     }
                     for (cycle, j) in sample.events(&m.input.events) {
-                        let record = (sample.serial, i, cycle, j);
+                        let record = (sample.serial, input.lane, i, cycle, j);
                         if let Some(frame) = &mut delivery.frame {
                             append_event(frame, record)?;
                         }
@@ -683,15 +722,35 @@ impl Checkpoint {
                     motion: input.motion,
                     mode: input.mode,
                     weight: sample.envelope.contribution(),
-                    time: sample.position.sample(m.playback_period()),
+                    time: sample.position.sample(sample.period),
                 });
                 if p.controls.is_some() {
-                    self.settings.inputs.fades.push(sample.envelope);
+                    self.settings
+                        .inputs
+                        .fades
+                        .push((sample.envelope, sample.looping));
                 }
                 self.cursors.push((sample.serial, sample.position));
                 Ok(())
             },
         )?;
+        if let Some(out) = delivery.lifecycle {
+            for &activation in &self.scheduler.cancellations {
+                if !delivery.delivered.scheduler.cancelled(activation) {
+                    let (_, a, _) = commands.playback(activation).unwrap();
+                    append_event(
+                        out,
+                        LifecycleEvent {
+                            activation,
+                            lane: a.lane,
+                            motion: a.motion,
+                            cycle: 0,
+                            kind: LifecycleKind::Cancelled,
+                        },
+                    )?;
+                }
+            }
+        }
         Ok(())
     }
 }

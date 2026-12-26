@@ -68,7 +68,7 @@ fn failed_append_keeps_the_original_catalogue_and_slots() {
 }
 
 mod schedule;
-pub use schedule::{due, Clock, Queue, Sample, Scheduler, Timing};
+pub use schedule::{due, Clock, Interruption, Queue, Sample, Scheduler, Timing};
 mod history;
 pub use history::{replay, CheckpointTime, SeekCache, SeekCacheStats};
 mod expression;

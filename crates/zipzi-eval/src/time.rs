@@ -208,6 +208,9 @@ impl Lifetime {
         self.end = self.end.map(|end| key_time(end as f32));
         self
     }
+    pub(crate) fn shift(&mut self, by: f64) {
+        self.end = self.end.map(|end| game_advance(end, by));
+    }
     pub fn interrupt(&mut self, now: f64, enabled: bool, replaced: bool) {
         let stop = if enabled {
             game_advance(now, key_time(self.fades.1))

@@ -29,7 +29,10 @@ mod scalars;
 mod solver;
 pub use scalars::ScalarPlan;
 mod topology;
-pub use instance::{Activation, Layer, PlaybackEvent, Timeline, TimelineSnapshot};
+pub use instance::{
+    Activation, Interruption, Layer, LifecycleEvent, LifecycleKind, LoopMode, PlaybackEvent,
+    PlaybackPhase, PlaybackState, Timeline, TimelineSnapshot,
+};
 pub use topology::PreparedSkeleton;
 pub use zipzi_contract::function::MixMode;
 mod output;
@@ -232,12 +235,10 @@ impl MotionPlan {
         self.input.looping
     }
     pub fn playback_period(&self) -> f32 {
-        self.duration()
-            + if self.looping() {
-                1. / self.input.fps
-            } else {
-                0.
-            }
+        self.period(self.looping())
+    }
+    fn period(&self, looping: bool) -> f32 {
+        self.duration() + if looping { 1. / self.input.fps } else { 0. }
     }
     pub fn events_between(&self, previous: Option<f32>, through: f32) -> &[MotionEvent] {
         let events = &self.input.events;

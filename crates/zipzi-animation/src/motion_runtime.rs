@@ -207,6 +207,7 @@ impl MotionRuntime {
                     preview_event_count: clip.preview_events().count(),
                 },
                 Timing {
+                    speed: 1.,
                     duration: clip.duration(),
                     period: document
                         .motion(id)
@@ -403,7 +404,12 @@ impl MotionRuntime {
     }
 }
 
-fn sample_track(track: &MotionTrack, curve: &CompiledCurve, time: f32, clip: &MotionClipView) -> f32 {
+fn sample_track(
+    track: &MotionTrack,
+    curve: &CompiledCurve,
+    time: f32,
+    clip: &MotionClipView,
+) -> f32 {
     zipzi_eval::motion::sample_track(
         track,
         curve,

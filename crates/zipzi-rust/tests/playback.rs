@@ -1001,7 +1001,6 @@ fn edited_motion_reuses_only_compatible_blocks_and_matches_cold_prepare() {
 
 #[test]
 fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_clip() {
-    use zipzi_core::evaluation::EvaluationModel;
     use zipzi_core::types::{Glue, GlueVertexPair};
     let source = playback_fixture("clipped");
     let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
@@ -1842,4 +1841,26 @@ fn weighted_local_raw_and_scheduled_zero_boundaries() {
     }
     assert_eq!(scheduled.worlds(), restored.worlds());
     assert_eq!(scheduled.frame().positions(), restored.frame().positions());
+}
+
+#[test]
+fn zero_duration_force_loop_completes_once() {
+    use zipzi_rust::{Activation, LifecycleKind::*, LoopMode};
+    let source = playback_fixture("weighted");
+    let mut input = zipzi_animation::playback::model_input(source.document()).unwrap();
+    let idle = input.motions.iter_mut().find(|m| m.name == "idle").unwrap();
+    idle.duration = 0.;
+    idle.channels = Default::default();
+    let m = input.prepare().unwrap();
+    let mut a = Activation::immediate(m.motion_by_name("idle").unwrap());
+    a.looping = LoopMode::Loop;
+    let mut clock = m.timeline();
+    clock.schedule(0., a).unwrap();
+    clock.advance_to(0.).unwrap();
+    assert_eq!(
+        clock.lifecycle().iter().map(|v| v.kind).collect::<Vec<_>>(),
+        [Started, Completed, Ended]
+    );
+    clock.advance_to(2.).unwrap();
+    assert!(clock.lifecycle().is_empty());
 }

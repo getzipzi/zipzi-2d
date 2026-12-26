@@ -366,3 +366,22 @@ Inspect `hit_issues()` or `Package::report.hit_issues` for unresolved,
 unspecified and dangling targets. The optional canvas is source metadata
 in pixels. Model geometry stays Y-up. To display setup with no motion,
 use `actor.sample_layers(&[])`.
+
+## Playback identity
+
+Use the serial returned by `schedule` with `playback`, `pause` or `cancel`.
+Set `Activation::looping` to Inherit, Once or Loop and `speed` to a finite
+positive multiplier. A loop holds the final frame for one authored frame.
+Speed scales the local clock and fades. Pausing freezes that activation.
+Other layers, shared physics and the interactive clock keep running.
+
+Read `lifecycle()` and `events()` after a successful advance. Each stream
+uses step order and then layer activation order. Lifecycle reports start,
+first interruption, completed cycles and retirement in that order for each
+layer, followed by pre-start cancellations in command order. A seam still
+belongs to the old cycle. The next sample beyond it reports completion
+and includes the next cycle's zero key. Once clips complete at the last
+sample, including zero-duration clips. An interruption identifies its
+replacement, lane stop or explicit cancellation. The final sample precedes
+retirement. Nested calls contribute to the pose without a second event
+stream. Seek, restore and repeated display do not dispatch historical effects.

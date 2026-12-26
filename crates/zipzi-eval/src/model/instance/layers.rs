@@ -198,8 +198,15 @@ impl Instance {
         publish: bool,
     ) -> Result<(), Status> {
         let model = &self.state.model;
-        for layer in layers {
-            if !(0. ..=model.plan(layer.motion)?.playback_period()).contains(&layer.time)
+        for (ordinal, layer) in layers.iter().enumerate() {
+            let motion = model.plan(layer.motion)?;
+            let looping = self
+                .state
+                .inputs
+                .fades
+                .get(ordinal)
+                .map_or(motion.looping(), |f| f.1);
+            if !(0. ..=motion.period(looping)).contains(&layer.time)
                 || !(0. ..=1.).contains(&layer.weight)
             {
                 return Err(invalid("Invalid layer weight or time"));

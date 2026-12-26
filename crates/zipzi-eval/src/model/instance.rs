@@ -4,7 +4,10 @@ use output::Output;
 mod layers;
 mod timeline;
 pub use layers::Layer;
-pub use timeline::{Activation, PlaybackEvent, Timeline, TimelineSnapshot};
+pub use timeline::{
+    Activation, Interruption, LifecycleEvent, LifecycleKind, LoopMode, PlaybackEvent,
+    PlaybackPhase, PlaybackState, Timeline, TimelineSnapshot,
+};
 
 #[derive(Clone)]
 pub struct InstanceSnapshot {

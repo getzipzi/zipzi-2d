@@ -449,3 +449,133 @@ fn catalog_rebinds_source_ids_and_distinguishes_registrations() {
         .message
         .contains("zipzi-bake"));
 }
+
+#[test]
+fn playback_identity_pause_loop_cancel_and_retry_are_transactional() {
+    use zipzi_rust::{Interruption, LifecycleKind::*, LoopMode, PlaybackPhase};
+    let model = GameModel::from_bytes(WEIGHTED).unwrap().model;
+    let h = model.motion_by_name("motion").unwrap();
+    let mut a = Activation::immediate(h);
+    let mut t = model.timeline();
+    for bad in [0., -1., f64::INFINITY, f64::NAN] {
+        a.speed = bad;
+        assert_eq!(t.schedule(0., a).unwrap_err().code, "INVALID_SPEED");
+    }
+    a.speed = 2.;
+    a.looping = LoopMode::Loop;
+    let first = t.schedule(0., a).unwrap();
+    a.lane = 1;
+    let second = t.schedule(0., a).unwrap();
+    let future = t.schedule(3., a).unwrap();
+    t.cancel(0.125, future).unwrap();
+    t.pause(0.25, first, true).unwrap();
+    t.pause(0.75, first, false).unwrap();
+    assert_eq!(t.playback(future).unwrap().phase, PlaybackPhase::Queued);
+    t.advance(0.).unwrap();
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .map(|e| (e.activation, e.lane, e.kind))
+            .collect::<Vec<_>>(),
+        [(first, 0, Started), (second, 1, Started)]
+    );
+    t.advance(0.25).unwrap();
+    assert_eq!(t.lifecycle()[0].kind, Cancelled);
+    assert_eq!(t.playback(future).unwrap().phase, PlaybackPhase::Cancelled);
+    assert_eq!(
+        t.events()
+            .map(|e| (e.lane, e.event.skeletal.as_ref().unwrap().int))
+            .collect::<Vec<_>>(),
+        [(0, 1), (0, 2), (1, 1), (1, 2)]
+    );
+    let paused = t.playback(first).unwrap();
+    assert_eq!(paused.phase, PlaybackPhase::Paused);
+    assert_eq!(paused.local, 0.5);
+    t.advance(0.25).unwrap();
+    assert_eq!(t.playback(first), Some(paused));
+    assert_eq!(t.events().count(), 0);
+    let saved = t.snapshot();
+    t.advance(0.25).unwrap();
+    assert_eq!(t.playback(first).unwrap().local, 0.5);
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .map(|e| (e.activation, e.cycle, e.kind))
+            .collect::<Vec<_>>(),
+        [(second, 0, Completed)]
+    );
+    t.restore(&saved).unwrap();
+    assert!(t.lifecycle().is_empty());
+    t.advance(0.25).unwrap();
+    let replacement = t.schedule(0.75, a).unwrap();
+    t.advance(0.).unwrap();
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .map(|e| (e.activation, e.kind))
+            .collect::<Vec<_>>(),
+        [
+            (second, Interrupted(Interruption::ReplacedBy(replacement))),
+            (replacement, Started)
+        ]
+    );
+    t.advance(0.01).unwrap();
+    assert_eq!(t.lifecycle()[0].kind, Ended);
+    t.advance(1.8).unwrap();
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .filter(|e| e.activation == replacement && e.kind == Completed)
+            .count(),
+        3
+    );
+    assert_eq!(
+        t.events()
+            .filter(|e| e.activation == replacement && e.event.time == 0.)
+            .count(),
+        3
+    );
+    let prior = t.lifecycle().to_vec();
+    assert!(t.advance_to_with_progress(3., |n, _| n < 3).is_err());
+    assert_eq!(t.lifecycle(), prior);
+    t.seek(0.1).unwrap();
+    assert!(t.lifecycle().is_empty());
+    t.advance_to(0.2).unwrap();
+    assert_eq!(t.lifecycle()[0].kind, Cancelled);
+    t.advance_to(0.2).unwrap();
+    assert!(t.lifecycle().is_empty());
+}
+
+#[test]
+fn first_fractional_display_and_stale_replay_do_not_repeat_lifecycle() {
+    use zipzi_rust::LifecycleKind::*;
+    let m = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut t = m.timeline();
+    let a = Activation::immediate(m.motion_by_name("reach").unwrap());
+    let first = t.schedule(0., a).unwrap();
+    t.advance_to(0.).unwrap();
+    assert_eq!(t.lifecycle()[0].kind, Started);
+    t.advance_to(1.1).unwrap();
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .map(|e| (e.activation, e.kind))
+            .collect::<Vec<_>>(),
+        [(first, Completed), (first, Ended)]
+    );
+    let next = t.schedule(1.1, a).unwrap();
+    t.advance_to(1.1).unwrap();
+    assert_eq!(
+        t.lifecycle()
+            .iter()
+            .map(|e| (e.activation, e.kind))
+            .collect::<Vec<_>>(),
+        [(next, Started)]
+    );
+    t.stop(1.2, 0).unwrap();
+    t.advance_to(1.4).unwrap();
+    assert_eq!(
+        t.lifecycle().iter().map(|e| e.kind).collect::<Vec<_>>(),
+        [Interrupted(zipzi_rust::Interruption::Stopped), Ended]
+    );
+}
