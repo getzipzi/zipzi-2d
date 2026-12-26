@@ -89,13 +89,15 @@ impl MetalRenderer {
     /// Retain the host's immutable snapshot without copying all mesh positions.
     pub fn sync_model_shared(
         &mut self,
-        frame: Arc<DrawableFrame>,
+        model: impl Into<zipzi_render::RenderModel>,
         textures: &MetalTextureCatalog<'_>,
     ) -> Result<(), Status> {
-        let frame = zipzi_render::clip_render_geometry(frame)?;
+        let mut model = model.into();
+        model.frame = zipzi_render::clip_render_geometry(model.frame)?;
+        let frame = &model.frame;
         let max_buffer = self.device.max_buffer_length();
-        validate_buffer_sizes(&frame, size_of::<Vertex>(), max_buffer, "Metal")?;
-        let old = self.state.sync(frame, textures)?;
+        validate_buffer_sizes(frame, size_of::<Vertex>(), max_buffer, "Metal")?;
+        let old = self.state.sync(model, textures)?;
         self.topology.clear();
         self.playback_vertices = PlaybackVertices::default();
         let frame = self.state.frame();

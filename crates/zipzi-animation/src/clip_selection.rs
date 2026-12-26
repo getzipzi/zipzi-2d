@@ -41,6 +41,11 @@ impl ClipFilter {
         self.tracks.contains(id) == (self.selection.mode == ClipSelectionMode::Only)
     }
 
+    /// Includes nested writes selected by their occurrence path.
+    pub fn includes_application(&self, id: &str) -> bool {
+        !self.excluded.contains(id)
+    }
+
     pub fn supports_track(t: MotionTrackView<'_>) -> bool {
         match t {
             MotionTrackView::Numeric(NumericBinding::Motion(c)) => {

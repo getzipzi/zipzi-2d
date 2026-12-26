@@ -336,3 +336,55 @@ fn sampler_overrides_switch_within_a_pass_and_reset_after_a_snapshot() {
     let alpha = [16, 48, 80, 112].map(|x: usize| pixels[(64 * 128 + x) * 4 + 3]);
     assert_eq!(alpha, [180, 255, 180, 180]);
 }
+
+#[test]
+fn onion_filters_match_metal_and_switch_off_without_replacing_geometry() {
+    use zipzi_core::evaluation::{OffscreenFrame, RenderCommand::*};
+    use zipzi_render::{CompositeFilter, RenderModel};
+    let mut h = Harness::new();
+    let frame = Arc::new(DrawableFrame {
+        drawables: vec![quad("art", "mask", [12., 12., 112., 112.])],
+        offscreens: vec![OffscreenFrame {
+            id: "pose".into(),
+            enabled: true,
+            opacity: 0.3,
+            multiply_color: [1., 0.3, 0.3, 1.],
+            ..Default::default()
+        }],
+        render_plan: vec![
+            BeginOffscreen {
+                offscreen_id: "pose".into(),
+            },
+            DrawMesh {
+                mesh_id: "art".into(),
+            },
+            EndOffscreen {
+                offscreen_id: "pose".into(),
+            },
+        ],
+        ..Default::default()
+    });
+    let (_, plain) = h.render_rgba(&frame, view(1., 0.), true, "unfiltered");
+    for filter in [
+        CompositeFilter::Tint,
+        CompositeFilter::Silhouette,
+        CompositeFilter::Outline,
+    ] {
+        let model = RenderModel {
+            frame: frame.clone(),
+            filters: vec![filter],
+        };
+        let wc = catalog(&h.wt, false);
+        let mc = catalog(h.mt.iter().map(|texture| texture.as_ref()), false);
+        h.wr.sync_model_shared(h.w.device(), model.clone(), &wc)
+            .unwrap();
+        h.mr.sync_model_shared(model, &mc).unwrap();
+        let (_, pixels) = h.render_rgba(&frame, view(1., 0.), false, &format!("{filter:?}"));
+        if matches!(filter, CompositeFilter::Outline) {
+            assert!(plain != pixels);
+            assert!(pixels.chunks_exact(4).any(|p| p[3] > 0));
+        }
+    }
+    let (_, restored) = h.render_rgba(&frame, view(1., 0.), true, "filter removed");
+    assert!(restored == plain);
+}

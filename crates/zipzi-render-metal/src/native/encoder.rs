@@ -83,7 +83,8 @@ impl MetalRenderer {
             (target.width, target.height),
             output_mode == MetalOutputMode::Composite,
             cfg!(feature = "benchmark-global-surfaces"),
-        )?;
+        )?
+        .with_filters(self.state.filters());
         let plan = MaskJobs::fit(
             self.state.plan(),
             viewport,

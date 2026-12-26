@@ -18,6 +18,8 @@ pub struct SceneTexture {
 /// A frame and its resources remain valid after editing or closing the source document.
 #[derive(Clone, Debug)]
 pub struct SceneSnapshot {
+    /// Render-only references. Picking, export and the main pose never see them.
+    pub onion: Option<crate::OnionPreview>,
     pub model_opacity: f32,
     /// Runtime evaluation, unaffected by editor visibility; suitable for export.
     pub runtime_frame: Arc<DrawableFrame>,

@@ -1,10 +1,10 @@
 //! Model preview on GPUI's device. The worker records, and the UI submits.
-use crate::scene_cache::{SceneCache, SceneInput, same_scene, viewport_config};
+use crate::scene_cache::{SceneCache, SceneInput, viewport_config};
 use anyhow::{Context, Result, ensure};
 use std::{collections::HashSet, sync::Arc};
 use windows::{Win32::Graphics::Direct3D11::*, core::Interface};
-use zipzi_core::DrawableFrame;
 use zipzi_editor_core::{SceneSnapshot, ViewportTransform};
+use zipzi_render::RenderModel;
 use zipzi_render_d3d11::{
     D3d11Renderer, D3d11Target, D3d11Texture, D3d11TextureCatalog, upload_rgba8,
 };
@@ -29,7 +29,7 @@ pub struct D3d11Preview {
     device: ID3D11Device,
     renderer: D3d11Renderer,
     cache: SceneCache<D3d11Texture>,
-    synced_scene: Option<(SceneSnapshot, Arc<DrawableFrame>)>,
+    synced_scene: Option<(SceneSnapshot, RenderModel)>,
     slots: Vec<Slot>,
     draws: u64,
 }
@@ -84,7 +84,8 @@ impl D3d11Preview {
         transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<Option<RecordedD3d11Preview>> {
-        let sources = scene.textures();
+        let sources = scene.prepare_textures();
+        let sources = sources.as_ref();
         let Some(slot) = self.acquire(extent)? else {
             return Ok(None);
         };
@@ -101,6 +102,14 @@ impl D3d11Preview {
                     &prepared.mipmaps,
                 )
             })?;
+        let previous = self.synced_scene.as_ref().map(|(scene, _)| scene);
+        if let Some(model) = self
+            .cache
+            .prepare_model(&scene, previous, transform.scale, sources)?
+            && let SceneInput::Full(scene) = &scene
+        {
+            self.synced_scene = Some(((*scene).clone(), model));
+        }
         let catalog = D3d11TextureCatalog::new(
             sources
                 .iter()
@@ -111,14 +120,7 @@ impl D3d11Preview {
         let view = viewport_config(extent, transform);
         let slot = &self.slots[slot];
         let commands = match scene {
-            SceneInput::Full(scene) => {
-                if self
-                    .synced_scene
-                    .as_ref()
-                    .is_none_or(|(previous, _)| !same_scene(previous, scene))
-                {
-                    self.synced_scene = Some((scene.clone(), scene.render_frame()?));
-                }
+            SceneInput::Full(_) => {
                 let frame = self.synced_scene.as_ref().unwrap().1.clone();
                 self.renderer
                     .record(&slot.target, frame, view, &catalog, &mut boundary)?

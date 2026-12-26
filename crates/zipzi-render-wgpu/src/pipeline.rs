@@ -50,7 +50,7 @@ impl Uniform {
                 u32::from(p.mask.is_some()),
                 u32::from(p.composite),
                 u32::from(p.mask.is_some_and(|m| m.inverted)),
-                0,
+                p.filter as u32,
             ],
             blend_mode: [color, 0, 0, 0],
             alpha_mode: [alpha, 0, 0, 0],

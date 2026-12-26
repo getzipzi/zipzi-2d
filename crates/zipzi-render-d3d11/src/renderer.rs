@@ -68,7 +68,7 @@ struct Stream<'a> {
 }
 
 enum Input<'a> {
-    Full(Arc<DrawableFrame>),
+    Full(&'a zipzi_render::RenderModel),
     Playback(zipzi_render::RenderFrameView<'a>),
 }
 
@@ -86,12 +86,12 @@ impl D3d11Renderer {
     pub fn record(
         &mut self,
         output: &D3d11Target,
-        frame: Arc<DrawableFrame>,
+        model: impl Into<zipzi_render::RenderModel>,
         view: ViewportConfig,
         textures: &D3d11TextureCatalog<'_>,
         boundary: impl FnMut(&'static str),
     ) -> Result<ID3D11CommandList> {
-        self.record_input(output, Input::Full(frame), view, textures, boundary)
+        self.record_input(output, Input::Full(&model.into()), view, textures, boundary)
     }
     pub fn record_playback(
         &mut self,
@@ -122,9 +122,12 @@ impl D3d11Renderer {
         unsafe { self.device.GetDeviceRemovedReason()? };
         textures.validate_device(&self.device)?;
         inverse_affine(view.transform).map_err(status)?;
+        let mut filters = &[][..];
         match frame {
-            Input::Full(frame) => {
-                let frame = zipzi_render::clip_render_geometry(frame).map_err(status)?;
+            Input::Full(model) => {
+                filters = model.filters.as_slice();
+                let frame =
+                    zipzi_render::clip_render_geometry(model.frame.clone()).map_err(status)?;
                 if self
                     .frame
                     .as_ref()
@@ -179,7 +182,8 @@ impl D3d11Renderer {
             false,
             false,
         )
-        .map_err(status)?;
+        .map_err(status)?
+        .with_filters(filters);
         let sizes = color.sizes.iter().map(|&(w, h)| [w, h]);
         if !sizes.clone().all(valid_extent) {
             return Err(status(zipzi_core::Status::error(

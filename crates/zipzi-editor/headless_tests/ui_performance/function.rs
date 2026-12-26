@@ -6644,3 +6644,214 @@ fn function_assets_usage_link_opens_a_mapping_without_previewing_it(cx: &mut Tes
         assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
 }
+
+#[gpui_kit::test]
+fn onion_parameter_toolbar_and_pins(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("face.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/calls/face-v53.zipzi"),
+    )
+    .unwrap();
+    let document = Document::open(&path).unwrap();
+    let h = super::super::setup_function_document(cx, document, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{X}"), cx);
+        w.render_frame(cx);
+        w.click("onion-toggle", cx);
+        w.render_frame(cx);
+        let editor = h.editor(cx);
+        let plan = editor
+            .onion_markers(&editor.function_projection().unwrap())
+            .unwrap();
+        assert_eq!(plan.axis, zipzi_editor_core::OnionAxis::Parameter(X.into()));
+        assert_eq!(plan.samples.len(), 2);
+        w.click("onion-markers", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.pins(&plan.axis).len(), 1);
+    });
+    let axis = zipzi_editor_core::OnionAxis::Parameter(X.into());
+    let old = cx.update(|cx| h.document(cx).onion.pins(&axis)[0]);
+    let from = h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.find("onion-markers").bounds().center()
+    });
+    let to = from + point(px(42.), px(0.));
+    let base = h.view.update(cx, |v, _| {
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
+        v.editor.preview().unwrap().scene
+    });
+    let mut cache = zipzi_editor_core::OnionCache::default();
+    let original = cache.layers(base.onion.as_ref().unwrap());
+    assert_eq!(original.len(), 2);
+    h.in_window(cx, |w, cx| press(w, from, cx));
+    cx.run_until_parked();
+    let notifications = Rc::new(Cell::new(0));
+    let seen = notifications.clone();
+    let observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+    let mut previous = old;
+    let rows = cx.update(|cx| h.document(cx).parameter_timeline().unwrap().rows.clone());
+    for x in [12., 27., 42.] {
+        h.in_window(cx, |w, cx| slide(w, from + point(px(x), px(0.)), false, cx));
+        cx.run_until_parked();
+        h.view.update(cx, |v, cx| {
+            let request = v
+                .presentation
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .expect("reference preview");
+            let zipzi_editor_core::ViewportScene::Full(scene) = request.scene else {
+                panic!()
+            };
+            assert!(Arc::ptr_eq(&base.runtime_frame, &scene.runtime_frame));
+            assert!(Arc::ptr_eq(&base.viewport_frame, &scene.viewport_frame));
+            let layers = cache.layers(scene.onion.as_ref().unwrap());
+            assert!(
+                layers
+                    .iter()
+                    .any(|l| Arc::ptr_eq(&l.frame, &original[0].frame))
+            );
+            let pin = layers.iter().find(|l| l.sample.fixed).unwrap();
+            assert!(pin.sample.position > previous);
+            previous = pin.sample.position;
+            assert!(
+                pin.frame
+                    .parameters
+                    .iter()
+                    .any(|p| p.id == X && p.value == previous)
+            );
+            v.receive_viewport_frame(
+                crate::preview::Frame {
+                    binding: Some(request.binding),
+                    trace_id: request.trace_id,
+                    revision: request.revision,
+                    canvas: request.canvas,
+                    animation: None,
+                    stats: (0, 0, 0),
+                    image: Ok(crate::preview::test_image()),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            assert_eq!(h.document(cx).onion.pins(&axis), &[old]);
+            assert!(Arc::ptr_eq(
+                &rows,
+                &h.document(cx).parameter_timeline().unwrap().rows
+            ));
+            w.render_frame(cx);
+            w.find(format!("onion-pin-{}", previous.to_bits())).bounds();
+        });
+    }
+    assert_eq!(notifications.get(), 0);
+    drop(observe);
+    h.in_window(cx, |w, cx| {
+        w.press("escape", cx);
+        release(w, to, cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.pins(&axis), &[old]);
+        w.find(format!("onion-pin-{}", old.to_bits())).bounds();
+        press(w, from, cx);
+        slide(w, to, false, cx);
+        release(w, to, cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.pins(&axis), &[previous]);
+        w.double_click(format!("onion-pin-{}", previous.to_bits()), cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).onion.pins(&axis).is_empty());
+        w.click("onion-settings", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("onion-wrap").is_none());
+        w.click("onion-interval", cx);
+        w.render_frame(cx);
+        w.click("onion-step-c", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.settings.parameter.interval, 20);
+        assert_eq!(h.document(cx).onion.settings.time.interval, 1);
+        w.click("onion-keys", cx);
+        w.render_frame(cx);
+        w.click("before-up", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.settings.parameter.counts, [2, 1]);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+
+    let track = h.in_window(cx, |w, cx| {
+        w.click("onion-color-0", cx);
+        w.render_frame(cx);
+        let track = w.find("color-picker-sv").bounds();
+        press(w, track.center(), cx);
+        track
+    });
+    cx.run_until_parked();
+    let changes = Rc::new(Cell::new(0));
+    let seen = changes.clone();
+    let _observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+    let mut color = 0xff5252;
+    let at = |f| point(track.left() + track.size.width * f, track.center().y);
+    for f in [0.2, 0.35, 0.65] {
+        h.in_window(cx, |w, cx| slide(w, at(f), false, cx));
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let next = h.document(cx).onion.settings.colors[0];
+            assert_ne!(color, next);
+            color = next;
+            h.view.update(cx, |v, cx| {
+                let request = v
+                    .presentation
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .unwrap();
+                let zipzi_editor_core::ViewportScene::Full(scene) = request.scene else {
+                    panic!()
+                };
+                assert!(Arc::ptr_eq(&base.viewport_frame, &scene.viewport_frame));
+                let layers = cache.layers(scene.onion.as_ref().unwrap());
+                assert!(layers.iter().any(|l| l.sample.color == color));
+                assert!(
+                    layers
+                        .iter()
+                        .all(|l| original.iter().any(|old| Arc::ptr_eq(&old.frame, &l.frame)))
+                );
+                v.receive_viewport_frame(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: (0, 0, 0),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    cx,
+                );
+            });
+        });
+    }
+    assert_eq!(changes.get(), 0);
+    h.in_window(cx, |w, cx| {
+        release(w, at(0.65), cx);
+        w.press("escape", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("color-picker-panel").is_none());
+        assert_eq!(h.document(cx).onion.settings.colors, [0xff5252, 0x448aff]);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+}

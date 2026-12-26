@@ -32,10 +32,10 @@ pub(crate) fn quad(id: &str, texture: &str) -> Drawable {
 }
 
 pub(crate) fn fixture(frame: &DrawableFrame) -> (Vec<u8>, MetalRenderStats) {
-    render(Some(frame), None)
+    render(Some(Arc::new(frame.clone()).into()), None)
 }
-fn render(
-    frame: Option<&DrawableFrame>,
+pub(crate) fn render(
+    frame: Option<zipzi_render::RenderModel>,
     playback: Option<zipzi_render::RenderFrameView<'_>>,
 ) -> (Vec<u8>, MetalRenderStats) {
     let context = MetalContext::new().unwrap();
@@ -76,7 +76,9 @@ fn render(
         renderer.sync_playback(view, &catalog).unwrap();
         renderer.sync_playback(view, &catalog).unwrap();
     } else {
-        renderer.sync_model(frame.unwrap(), &catalog).unwrap();
+        renderer
+            .sync_model_shared(frame.unwrap(), &catalog)
+            .unwrap();
     }
     renderer
         .update_view(ViewportConfig {

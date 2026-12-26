@@ -1,4 +1,3 @@
-use zipzi_core::function::PropertyKey as StateProperty;
 use super::slide_number_input::{press, release, slide};
 use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
@@ -7,6 +6,7 @@ use gpui_kit::{
     MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use std::time::Duration;
+use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand};
 
 fn animation(cx: &mut TestAppContext) -> Harness {
@@ -831,6 +831,19 @@ fn transport_fits_measured_dock_widths_at_all_ui_scales(cx: &mut TestAppContext)
                     (outer.size.width.as_f32() - target).abs() <= 0.5,
                     "{target} {scale:?} {outer:?}"
                 );
+                let onion = w.find("onion-toggle").bounds();
+                let settings = w.find("onion-settings").bounds();
+                assert_eq!(onion.top(), settings.top());
+                assert_eq!(onion.bottom(), settings.bottom());
+                assert_eq!(onion.right() - settings.left(), px(1.));
+                if let Some(fit) = w.try_find("timeline-fit") {
+                    let gap = onion.left() - fit.bounds().right();
+                    let expected = crate::ui::compact::scaled(4., cx);
+                    assert!(
+                        (gap - expected).abs() <= px(0.5),
+                        "{target} {scale:?} {gap:?}"
+                    );
+                }
                 let mut edge = outer.left();
                 for id in [
                     "timeline-curve-tools",
@@ -853,4 +866,177 @@ fn transport_fits_measured_dock_widths_at_all_ui_scales(cx: &mut TestAppContext)
             });
         }
     }
+}
+
+fn onion_frames(editor: &zipzi_editor_core::Editor) -> Vec<f32> {
+    editor
+        .onion_markers(&editor.function_projection().unwrap())
+        .unwrap()
+        .samples
+        .iter()
+        .map(|s| s.position)
+        .collect()
+}
+
+#[gpui_kit::test]
+fn onion_motion_strip_and_settings_update_references_and_preserve_pins(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    h.in_window(cx, |w, cx| {
+        h.view.update(cx, |view, cx| {
+            let id = view.editor.active_id().unwrap();
+            view.editor.seek_timeline(id, 1.).unwrap();
+            view.editor
+                .update_timeline_view(id, |v| v.time_range = (0.7, 1.3))
+                .unwrap();
+            view.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("onion-toggle", cx);
+        w.render_frame(cx);
+        w.click("onion-strip-step-up", cx);
+        w.render_frame(cx);
+        let editor = h.editor(cx);
+        let plan = editor
+            .onion_markers(&editor.function_projection().unwrap())
+            .unwrap();
+        assert_eq!(
+            plan.samples.iter().map(|s| s.position).collect::<Vec<_>>(),
+            [58., 62., 56., 64.].map(|f| f / 60.)
+        );
+        assert_eq!(h.document(cx).onion.settings.parameter.interval, 10);
+        w.click("onion-pin-current", cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.pins(&plan.axis), &[1.]);
+        w.click("onion-pin-current", cx);
+        w.render_frame(cx);
+        let pos = plan.samples[0].position;
+        w.click(format!("onion-pin-{}", pos.to_bits()), cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).onion.pins(&plan.axis), &[pos]);
+        w.click("onion-settings", cx);
+        w.render_frame(cx);
+        assert!(w.find("onion-clear").visible());
+        w.click("onion-step-c", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            onion_frames(h.editor(cx)),
+            [58., 57., 63., 54., 66.].map(|f| f / 60.)
+        );
+        w.click("onion-keys", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("onion-step-c").is_none());
+        assert!(w.try_find("onion-strip-step-up").is_none());
+        assert_eq!(onion_frames(h.editor(cx)), [58., 0., 120.].map(|f| f / 60.));
+        w.click("onion-reset", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            onion_frames(h.editor(cx)),
+            [59., 61., 58., 62.].map(|f| f / 60.)
+        );
+        assert_eq!(h.document(cx).onion.pins(&plan.axis), &[pos]);
+        w.click("onion-clear", cx);
+        w.render_frame(cx);
+        assert!(h.document(cx).onion.pins(&plan.axis).is_empty());
+        assert_eq!(h.editor(cx).function_projection().unwrap().cursor, 1.);
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+}
+
+#[gpui_kit::test]
+fn onion_motion_reference_preserves_live_frame(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    h.in_window(cx, |window, cx| {
+        window.click("onion-toggle", cx);
+        window.render_frame(cx);
+        let editor = h.editor(cx);
+        let markers = editor
+            .onion_markers(&editor.function_projection().unwrap())
+            .unwrap();
+        assert_eq!(markers.samples.len(), 2);
+        assert_eq!(markers.samples[0].position, 1. / 60.);
+        assert_eq!(markers.samples[1].position, 2. / 60.);
+        window.click("onion-settings", cx);
+        window.render_frame(cx);
+        assert!(!h.document(cx).onion.settings.wrap_frames);
+        window.click("onion-wrap", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            onion_frames(h.editor(cx)),
+            [120., 1., 119., 2.].map(|f| f / 60.)
+        );
+        window.click("onion-wrap", cx);
+        window.render_frame(cx);
+        window.click("onion-all", cx);
+        window.render_frame(cx);
+        window.click("onion-keys", cx);
+        window.render_frame(cx);
+        let editor = h.editor(cx);
+        let markers = editor
+            .onion_markers(&editor.function_projection().unwrap())
+            .unwrap();
+        assert_eq!(markers.samples.len(), 1);
+        assert_eq!(markers.samples[0].position, 2.);
+        window.click("onion-interval", cx);
+        window.render_frame(cx);
+        let mut request = h.view.update(cx, |v, _| {
+            v.editor.invalidate_animation_requests();
+            v.editor.animation_request().unwrap()
+        });
+        let plan = request.onion.as_ref().unwrap();
+        assert!(plan.settings.all_objects);
+        assert_eq!(
+            plan.settings.time.sampling,
+            zipzi_editor_core::OnionSampling::Interval
+        );
+        let mut evaluator = zipzi_editor_core::AnimationEvaluator::default();
+        let main = evaluator.evaluate(&request, |_, _| true).unwrap();
+        assert!(main.scene.onion.is_none());
+        let output = evaluator.evaluate_viewport(&request, |_, _| true).unwrap();
+        let zipzi_editor_core::ViewportScene::Full(frame) = output.scene else {
+            panic!()
+        };
+        assert_eq!(main.identity, output.identity);
+        assert!(std::sync::Arc::ptr_eq(
+            &frame.runtime_frame,
+            &main.scene.runtime_frame
+        ));
+        assert!(std::sync::Arc::ptr_eq(
+            &frame.viewport_frame,
+            &main.scene.viewport_frame
+        ));
+        assert!(frame.onion.as_ref().unwrap().plan.settings.above);
+        let mut cache = zipzi_editor_core::OnionCache::default();
+        let layers = cache.layers(frame.onion.as_ref().unwrap());
+        assert!(!layers.is_empty());
+        let mut sample = request.clone();
+        sample.onion = None;
+        sample.identity.time = layers[0].sample.position;
+        let expected = zipzi_editor_core::AnimationEvaluator::default()
+            .evaluate(&sample, |_, _| true)
+            .unwrap();
+        assert_eq!(expected.scene.viewport_frame, layers[0].frame);
+        std::sync::Arc::make_mut(request.onion.as_mut().unwrap())
+            .settings
+            .above = false;
+        let behind = evaluator.evaluate_viewport(&request, |_, _| true).unwrap();
+        let zipzi_editor_core::ViewportScene::Full(frame) = behind.scene else {
+            panic!()
+        };
+        let preview = frame.onion.as_ref().unwrap();
+        assert!(!preview.plan.settings.above);
+        assert!(std::sync::Arc::ptr_eq(
+            &cache.layers(preview)[0].frame,
+            &layers[0].frame
+        ));
+        request.onion = None;
+        let clean = evaluator.evaluate_viewport(&request, |_, _| true).unwrap();
+        assert_eq!(clean.identity.time, main.identity.time);
+        if let zipzi_editor_core::ViewportScene::Full(scene) = clean.scene {
+            assert!(scene.onion.is_none());
+            assert_eq!(
+                scene.viewport_frame.drawables.len(),
+                main.scene.viewport_frame.drawables.len()
+            );
+        }
+    });
 }

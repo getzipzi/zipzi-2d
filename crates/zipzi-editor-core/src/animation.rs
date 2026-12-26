@@ -2,6 +2,7 @@
 mod clip_preview;
 mod evaluation;
 mod fields;
+mod onion;
 mod playback;
 mod provenance;
 mod range;

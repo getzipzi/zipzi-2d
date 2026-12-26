@@ -47,6 +47,7 @@ impl Document {
         let snapshot = SceneSnapshot {
             viewport_frame: view.object_state_index().viewport_frame(&frame),
             runtime_frame: frame,
+            onion: None,
             modeling_rig_pose: preview.rig_pose(),
             ..base.source.clone()
         };

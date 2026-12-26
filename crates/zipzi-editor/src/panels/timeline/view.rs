@@ -428,6 +428,15 @@ impl Render for FunctionEditor {
                                     } else {
                                         this.cancel_axis_drag(window, cx);
                                     }
+                                } else if matches!(
+                                    this.interaction,
+                                    Some(TimelineInteraction::Onion(_))
+                                ) {
+                                    if event.pressed_button == Some(MouseButton::Left) {
+                                        this.move_pin(event.position.x, false, cx);
+                                    } else {
+                                        this.cancel(window, cx);
+                                    }
                                 } else if !this.move_item_divider(event, window, cx) {
                                     this.move_pointer(event, window, cx);
                                 }
@@ -450,6 +459,12 @@ impl Render for FunctionEditor {
                                 if this.axis_drag.is_some() && event.button == MouseButton::Left {
                                     this.move_axis(event.position, window, cx);
                                     this.axis_drag = None;
+                                } else if matches!(
+                                    this.interaction,
+                                    Some(TimelineInteraction::Onion(_))
+                                ) && event.button == MouseButton::Left
+                                {
+                                    this.move_pin(event.position.x, true, cx);
                                 } else if !this.release_item_divider(event, window, cx) {
                                     this.release_pointer(event, window, cx);
                                 }
@@ -510,6 +525,11 @@ impl Render for FunctionEditor {
                 })
                 .child(self.start_view(target, cx))
                 .into_any_element();
+        };
+        let markers = if active.view.connections {
+            None
+        } else {
+            editor.onion_markers(&active)
         };
         self.view = active.view;
         self.axis = active.axis;
@@ -654,7 +674,15 @@ impl Render for FunctionEditor {
         } else {
             tools.next()
         };
-        let toolbar = toolbar.children(self.editing_tools(channels.add, primary, window, cx));
+        let onion_row = markers
+            .as_ref()
+            .map(|m| self.onion_row(m, left_width, time, cx));
+        let toolbar = toolbar
+            .gap(compact::rem(4.))
+            .children(self.editing_tools(channels.add, primary, window, cx))
+            .when(self.axis.is_some(), |row| {
+                row.children(self.onion_buttons(markers.map(|m| m.axis), cx))
+            });
         panel = panel
             .children(self.source_bar(channels.context, cx))
             .child(toolbar)
@@ -811,7 +839,11 @@ impl Render for FunctionEditor {
                     .child(hint),
             );
         }
-        panel.child(header).child(body).into_any_element()
+        panel
+            .child(header)
+            .children(onion_row)
+            .child(body)
+            .into_any_element()
     }
 }
 

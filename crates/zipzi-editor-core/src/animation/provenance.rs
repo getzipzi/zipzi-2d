@@ -105,6 +105,7 @@ pub struct FunctionPreview {
 
 #[derive(Clone)]
 pub struct AnimationRequest {
+    pub onion: Option<Arc<crate::OnionPlan>>,
     pub clip_filter: Option<Arc<zipzi_animation::ClipFilter>>,
     pub function: Option<FunctionPreview>,
     pub editing_expression: Option<String>,

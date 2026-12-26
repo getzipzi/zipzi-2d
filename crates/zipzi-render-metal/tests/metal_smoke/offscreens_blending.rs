@@ -743,3 +743,69 @@ fn unavailable_masked_geometry_needs_no_texture_and_does_not_escape_a_disabled_c
     assert_eq!(center(&pixels), [0, 0, 0, 0]);
     assert_eq!(stats.active_surfaces, 0);
 }
+
+#[test]
+fn onion_filters_use_composited_alpha_including_mask_edges() {
+    use zipzi_render::{CompositeFilter, RenderModel};
+    use RenderCommand::*;
+    let mut mask = quad("mask", "red");
+    for p in &mut mask.positions {
+        p.x = 16. + p.x / 2.;
+    }
+    mask.visible = false;
+    let mut first = quad("first", "blue");
+    first.masks.push("mask".into());
+    let mut second = first.clone();
+    second.id = "second".into();
+    let frame = Arc::new(DrawableFrame {
+        drawables: vec![mask, first, second],
+        offscreens: vec![OffscreenFrame {
+            id: "reference".into(),
+            enabled: true,
+            opacity: 0.3,
+            multiply_color: [1., 0., 0., 1.],
+            ..Default::default()
+        }],
+        render_plan: vec![
+            BeginOffscreen {
+                offscreen_id: "reference".into(),
+            },
+            DrawMesh {
+                mesh_id: "mask".into(),
+            },
+            DrawMesh {
+                mesh_id: "first".into(),
+            },
+            DrawMesh {
+                mesh_id: "second".into(),
+            },
+            EndOffscreen {
+                offscreen_id: "reference".into(),
+            },
+        ],
+        ..Default::default()
+    });
+    let filtered = |filter| {
+        render(
+            Some(RenderModel {
+                frame: frame.clone(),
+                filters: vec![filter],
+            }),
+            None,
+        )
+        .0
+    };
+    let solid = filtered(CompositeFilter::Silhouette);
+    let [red, green, blue, alpha] = center(&solid);
+    assert!((75..=78).contains(&alpha), "overlap alpha {alpha}");
+    assert_eq!([red, green, blue], [alpha, 0, 0]);
+    let [tinted, green, blue, a] = center(&filtered(CompositeFilter::Tint));
+    assert_eq!([green, blue, a], [0, 0, alpha]);
+    assert!(tinted > 0 && tinted < red);
+    let outline = filtered(CompositeFilter::Outline);
+    assert_eq!(center(&outline), [0; 4]);
+    let edge = |x: usize| outline[(32 * 64 + x) * 4 + 3];
+    assert_eq!(edge(4), 0);
+    assert!((14..=17).any(|x| edge(x) > 30));
+    assert!((46..=49).any(|x| edge(x) > 30));
+}

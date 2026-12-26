@@ -289,6 +289,7 @@ impl AnimationCanvasGeometry {
 /// coalescing safe: each recipe contains the motion and full expression schedule.
 #[derive(Default)]
 pub struct AnimationEvaluator {
+    pub(super) onion_cache: super::onion::ReferenceCache,
     pub(super) playback: Option<Box<super::viewport_playback::Session>>,
     preview: Option<MotionPreview>,
     identity: Option<AnimationIdentity>,
@@ -485,6 +486,7 @@ impl AnimationEvaluator {
             let snapshot = Arc::new(snapshot);
             let scene = SceneSnapshot {
                 viewport_frame: request.object_states.viewport_frame(&frame),
+                onion: None,
                 modeling_rig_pose: None,
                 runtime_frame: frame,
                 textures: request.source.textures.clone(),
@@ -642,6 +644,7 @@ impl AnimationEvaluator {
         });
         let scene = SceneSnapshot {
             viewport_frame: request.object_states.viewport_frame(&frame),
+            onion: None,
             modeling_rig_pose: None,
             runtime_frame: frame,
             textures: request.source.textures.clone(),

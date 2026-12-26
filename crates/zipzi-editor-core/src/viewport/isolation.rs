@@ -117,6 +117,9 @@ impl Editor {
         else {
             return;
         };
+        if let Some(onion) = &mut scene.onion {
+            onion.isolate(scope.clone());
+        }
         *scene = ViewportIsolation::project_artwork(
             scene,
             scope,
@@ -129,6 +132,13 @@ impl Editor {
             Arc::make_mut(geometry).meshes = Some(projected);
         }
     }
+    pub(crate) fn onion_scope(&self, binding: ViewportBinding) -> Option<Arc<HashSet<ObjectRef>>> {
+        self.viewport_presentation(binding.viewport)?
+            .isolation
+            .scope
+            .clone()
+    }
+
     pub(crate) fn viewport_contains(&self, binding: ViewportBinding, object: &ObjectRef) -> bool {
         self.viewport_presentation(binding.viewport)
             .and_then(|p| p.isolation.scope.as_ref())

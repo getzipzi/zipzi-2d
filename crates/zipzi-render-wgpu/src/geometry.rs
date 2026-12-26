@@ -74,15 +74,17 @@ impl WgpuRenderer {
     pub fn sync_model_shared(
         &mut self,
         device: &wgpu::Device,
-        frame: Arc<DrawableFrame>,
+        model: impl Into<zipzi_render::RenderModel>,
         textures: &WgpuTextureCatalog<'_>,
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
-        let frame = zipzi_render::clip_render_geometry(frame)?;
-        self.validate_frame_textures(&*frame, textures)?;
+        let mut model = model.into();
+        model.frame = zipzi_render::clip_render_geometry(model.frame)?;
+        let frame = &model.frame;
+        self.validate_frame_textures(frame.as_ref(), textures)?;
         let max_buffer = device.limits().max_buffer_size;
-        validate_buffer_sizes(&frame, size_of::<[f32; 2]>(), max_buffer, "wgpu")?;
-        let previous = self.state.sync(frame, textures)?;
+        validate_buffer_sizes(frame, size_of::<[f32; 2]>(), max_buffer, "wgpu")?;
+        let previous = self.state.sync(model, textures)?;
         self.static_streams.clear();
         let frame = self.state.frame();
         // Poses normally preserve mesh order. Only build an ID map for a reorder

@@ -4,110 +4,8 @@
 use super::*;
 use crate::TimelineChannelId;
 use zipzi_core::function::{
-    Argument, CHARACTER_INSTANCE as ROOT, Call, FunctionDef, FunctionProgram, PropertyKey as P,
-    StepTarget, StepTrack, Target,
+    Argument, CHARACTER_INSTANCE as ROOT, FunctionDef, PropertyKey as P, StepTarget, Target,
 };
-
-struct Calls<'a> {
-    model: &'a DocumentState,
-    program: &'a FunctionProgram,
-}
-
-impl<'a> Calls<'a> {
-    fn trace(
-        &self,
-        first: &'a Call,
-        port: &'a str,
-        mut visit: impl FnMut(&'a str, Option<Vec<f32>>, bool, Option<(&'a str, &'a str)>),
-    ) {
-        let mut pending = vec![(vec![first], port, true)];
-        let mut seen = HashSet::new();
-        while let Some((mut path, port, direct)) = pending.pop() {
-            let Some(call) = path.last().copied() else {
-                continue;
-            };
-            if !seen.insert((path.iter().map(|c| &c.id).collect::<Vec<_>>(), port, direct)) {
-                continue;
-            }
-            let Some(def) = self.program.definition(&call.function_id) else {
-                continue;
-            };
-            if matches!(def, FunctionDef::Composite(_)) {
-                if let Ok((child, output)) = self.program.output_call(&call.function_id, port) {
-                    path.push(child);
-                    pending.push((path, output, direct));
-                }
-                continue;
-            }
-            for (formal, arg) in &call.arguments {
-                let mut arg = arg;
-                let mut parents = &path[..path.len() - 1];
-                let mut owner = None;
-                while let (Argument::Input(input), Some((parent, rest))) =
-                    (arg, parents.split_last())
-                {
-                    let Some(value) = parent.arguments.get(input) else {
-                        break;
-                    };
-                    // Only follow unchanged input coordinates to the closest
-                    // named definition. Never project a remapped time as an axis key.
-                    if owner.is_none()
-                        && self
-                            .model
-                            .function_catalog()
-                            .contains_key(&parent.function_id)
-                    {
-                        owner = Some((parent.function_id.as_str(), input.as_str()));
-                    }
-                    arg = value;
-                    parents = rest;
-                }
-                match arg {
-                    Argument::Output { call_id, output_id } => {
-                        let scope = parents.last().map_or(ROOT, |c| c.function_id.as_str());
-                        if let Some(producer) = self.program.call(scope, call_id) {
-                            let mut next = parents.to_vec();
-                            next.push(producer);
-                            pending.push((next, output_id, false));
-                        }
-                    }
-                    Argument::Input(axis) if parents.is_empty() => {
-                        let samples = if direct || owner.is_some() {
-                            match def {
-                                FunctionDef::Curve(curve)
-                                    if formal == &curve.input_id && curve.signature.is_some() =>
-                                {
-                                    Some(
-                                        std::iter::once(curve.initial.time)
-                                            .chain(curve.segments.iter().map(|s| s.end.time))
-                                            .collect(),
-                                    )
-                                }
-                                FunctionDef::Steps(track) if formal == StepTrack::INPUT => {
-                                    Some(track.keys.iter().map(|k| k.coordinate).collect())
-                                }
-                                FunctionDef::Table(t) => t
-                                    .axes
-                                    .iter()
-                                    .find(|a| !a.unassigned && a.id == *formal)
-                                    .map(|a| a.samples.iter().map(|s| s.value).collect()),
-                                _ => None,
-                            }
-                        } else {
-                            None
-                        };
-                        // Direct sampled layouts still own editable keys and paired-pad cells.
-                        if direct && matches!(def, FunctionDef::Table(_) | FunctionDef::Steps(_)) {
-                            owner = None;
-                        }
-                        visit(axis, samples, direct, owner);
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-}
 
 pub(super) fn target(model: &DocumentState, key: &P) -> Option<ObjectRef> {
     match key {
@@ -126,7 +24,6 @@ impl Builder {
         let Some(program) = model.function_program() else {
             return;
         };
-        let calls = Calls { model, program };
         let properties = crate::timeline::parameter_sources(model, None, &program.output_readers());
         let scalars = properties
             .properties
@@ -199,9 +96,16 @@ impl Builder {
             let sequence = matches!(app.target.selection(), Some(StepTarget::Sequence { .. }));
             let mut project = |call, port, row, label: &str| {
                 let source = self.source(target.clone(), row);
-                calls.trace(call, port, |axis, samples, direct, owner| {
+                crate::timeline::trace_inputs(model, program, ROOT, call, port, |input| {
+                    let (axis, direct, owner) = (input.axis, input.direct, input.owner);
                     // Keep imported dependencies visible without exposing editable diamonds.
-                    let samples = samples.filter(|_| !sequence);
+                    let imported =
+                        matches!(input.definition, FunctionDef::Curve(c) if c.signature.is_none());
+                    let samples = if !sequence && !imported && (direct || owner.is_some()) {
+                        input.samples()
+                    } else {
+                        None
+                    };
                     if let (Some((definition, input)), Some(values)) = (owner, &samples)
                         && let Some(visual) = self.visuals.get_mut(axis)
                         && let Some(FunctionDef::Composite(body)) = program.definition(definition)

@@ -138,6 +138,7 @@ pub struct DrawParams {
     pub opacity: f32,
     pub blend: DrawBlend,
     pub composite: bool,
+    pub filter: crate::CompositeFilter,
     pub mask: Option<DrawMask>,
     pub repeat: bool,
     pub double_sided: bool,
@@ -154,6 +155,7 @@ impl DrawParams {
             opacity: 1.,
             blend: DrawBlend::Legacy(BlendMode::Normal),
             composite: false,
+            filter: crate::CompositeFilter::Normal,
             mask: None,
             repeat: false,
             double_sided: true,
@@ -240,6 +242,7 @@ impl ColorPass {
                     opacity: d.opacity,
                     blend: d.blend,
                     composite: false,
+                    filter: crate::CompositeFilter::Normal,
                     mask: masks
                         .mesh(id)
                         .map(|slot| DrawMask::new(masks, slot, d.inverted_mask, Affine2::IDENTITY)),
@@ -330,16 +333,19 @@ impl<'a, T: Copy + 'a> ColorBatch<'a, T> {
     ) -> impl Iterator<Item = Result<(DrawSource<'a>, Option<T>, DrawParams), Status>> + 'a {
         let mut destination = self.snapshot;
         self.items.iter().map(move |&item| {
-            let params = self
-                .pass
-                .draw_params(&self.plan.layout, frame, masks, item, &repeat)?;
+            let mut params =
+                self.pass
+                    .draw_params(&self.plan.layout, frame, masks, item, &repeat)?;
             let source = match item {
                 TargetItem::Draw(id) => DrawSource::Mesh(id, frame.texture(id.0)),
-                TargetItem::Composite(child) => DrawSource::Composite(
-                    self.plan
-                        .slot(child)
-                        .expect("a composited child has its own color slot"),
-                ),
+                TargetItem::Composite(child) => {
+                    params.filter = self.plan.filter(child);
+                    DrawSource::Composite(
+                        self.plan
+                            .slot(child)
+                            .expect("a composited child has its own color slot"),
+                    )
+                }
             };
             Ok((source, destination.take(), params))
         })

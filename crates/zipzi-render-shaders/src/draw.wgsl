@@ -40,3 +40,20 @@ fn extended_source(texel: vec4<f32>, multiply: vec3<f32>, screen: vec3<f32>,
     }
     return vec4<f32>(rgb + screen - rgb * screen, src.a * factor);
 }
+
+// A presentation filter runs once on a flattened premultiplied group.
+// The outline measures coverage on either side of a one-pixel alpha edge.
+fn filtered_group(texel: vec4<f32>, color: vec3<f32>, mode: u32,
+                  neighbors: vec4<f32>, opacity: f32) -> vec4<f32> {
+    var alpha = texel.a;
+    var intensity = alpha;
+    if mode == 1u {
+        let luma = dot(texel.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        intensity = 0.35 * alpha + 0.65 * min(alpha, luma);
+    } else if mode == 3u {
+        let delta = abs(neighbors - vec4<f32>(alpha));
+        alpha = max(max(delta.x, delta.y), max(delta.z, delta.w));
+        intensity = alpha;
+    }
+    return vec4<f32>(color * intensity, alpha) * opacity;
+}

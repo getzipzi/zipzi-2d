@@ -219,6 +219,7 @@ pub struct ColorPass {
 
 #[derive(Clone, Copy, Default)]
 struct TargetState {
+    filter: crate::CompositeFilter,
     slot: Option<usize>,
     started: bool,
     sampled: bool,
@@ -300,6 +301,17 @@ impl ColorPlan {
             passes,
             items,
         })
+    }
+
+    pub fn with_filters(mut self, filters: &[crate::CompositeFilter]) -> Self {
+        for (target, filter) in self.targets.iter_mut().skip(1).zip(filters) {
+            target.filter = *filter;
+        }
+        self
+    }
+
+    pub(crate) fn filter(&self, target: TargetId) -> crate::CompositeFilter {
+        self.targets[target.0].filter
     }
 
     /// The only active target without a slot is a directly rendered host output.

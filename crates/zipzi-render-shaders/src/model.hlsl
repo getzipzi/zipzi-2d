@@ -42,7 +42,18 @@ float draw_opacity(RasterVertex vertex) {
 }
 
 float4 ps_draw(RasterVertex vertex) : SV_Target {
-    return legacy_source(source_texture.Sample(source_sampler, vertex.uv), multiply_color.rgb,
+    float4 sampled = source_texture.Sample(source_sampler, vertex.uv);
+    if (modes.w != 0.0) {
+        float4 neighbors = 0.0;
+        if (modes.w == 3.0) {
+            neighbors = float4(source_texture.SampleLevel(source_sampler, vertex.uv, 0, int2(-1,0)).a,
+                               source_texture.SampleLevel(source_sampler, vertex.uv, 0, int2(1,0)).a,
+                               source_texture.SampleLevel(source_sampler, vertex.uv, 0, int2(0,-1)).a,
+                               source_texture.SampleLevel(source_sampler, vertex.uv, 0, int2(0,1)).a);
+        }
+        return filtered_group(sampled, multiply_color.rgb, (uint)modes.w, neighbors, draw_opacity(vertex));
+    }
+    return legacy_source(sampled, multiply_color.rgb,
                          screen_color.rgb, dark_color.rgb, draw_opacity(vertex), modes.x != 0.0, (uint)options.w);
 }
 

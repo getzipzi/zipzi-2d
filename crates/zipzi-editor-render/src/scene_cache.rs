@@ -1,4 +1,5 @@
 //! Shared immutable scene texture preparation and active-source LRU policy.
+mod onion;
 use anyhow::{Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
@@ -144,6 +145,7 @@ pub(crate) struct CachedTexture<T> {
 }
 
 pub(crate) struct SceneCache<T> {
+    onion: zipzi_editor_core::OnionCache,
     textures: HashMap<String, CachedTexture<T>>,
     epoch: u64,
     uploads: u64,
@@ -156,6 +158,7 @@ impl<T> Default for SceneCache<T> {
             textures: HashMap::new(),
             epoch: 0,
             uploads: 0,
+            onion: Default::default(),
             budget: 128 << 20,
         }
     }
@@ -175,6 +178,7 @@ impl<T> SceneCache<T> {
     }
 
     pub(crate) fn retain(&mut self, live: &HashSet<String>) {
+        self.onion.clear();
         self.textures.retain(|key, _| live.contains(key));
     }
 
@@ -262,6 +266,11 @@ pub(crate) fn same_scene(a: &SceneSnapshot, b: &SceneSnapshot) -> bool {
     Arc::ptr_eq(&a.viewport_frame, &b.viewport_frame)
         && Arc::ptr_eq(&a.textures, &b.textures)
         && a.model_opacity == b.model_opacity
+        && match (&a.onion, &b.onion) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_images(b),
+            _ => false,
+        }
 }
 
 pub(crate) fn viewport_config(extent: [u32; 2], transform: ViewportTransform) -> ViewportConfig {

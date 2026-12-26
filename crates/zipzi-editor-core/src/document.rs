@@ -275,6 +275,7 @@ pub(crate) struct PreparedDocument {
 /// The SDK owns all persistent model state and history. Selection is editor state.
 /// A candidate edit lets a gesture preview without adding a history entry per event.
 pub struct Document {
+    pub onion: crate::OnionSkin,
     pub(crate) session: crate::runtime_host::HostedSession,
     import_name: Option<String>,
     selected: Option<String>,
@@ -722,6 +723,7 @@ impl Document {
             active_candidate: None,
             manual_vertex_ids: Default::default(),
             parameter_timeline: None,
+            onion: Default::default(),
             tabs: Default::default(),
             next_property_edit: 0,
             textures,
@@ -1186,6 +1188,7 @@ impl Document {
             runtime_frame: frame,
             viewport_frame,
             textures,
+            onion: None,
             modeling_rig_pose,
         })
     }

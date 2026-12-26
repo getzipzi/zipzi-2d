@@ -304,7 +304,8 @@ impl Editor {
         }
         let view_state = session.view_state(binding.viewport);
         let scene_revision = session.scene_revision;
-        let (scene, geometry) = self.project_modeling_scene(binding, scene, geometry)?;
+        let (mut scene, geometry) = self.project_modeling_scene(binding, scene, geometry)?;
+        scene.onion = self.modeling_onion(binding);
         let presentation = self.viewport_presentation_mut(binding.viewport).unwrap();
         let revision = presentation.next();
         if presentation.requested_artwork.is_some() != artwork.is_some() {

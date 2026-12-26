@@ -66,6 +66,7 @@ fn main() -> Result<()> {
         model_opacity: 1.,
         runtime_frame: frame.clone(),
         viewport_frame: frame,
+        onion: None,
         modeling_rig_pose: None,
         textures: Arc::from([SceneTexture {
             asset_id: "color".into(),

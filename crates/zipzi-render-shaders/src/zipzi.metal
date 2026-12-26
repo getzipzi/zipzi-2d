@@ -76,6 +76,16 @@ fragment float4 fs_composite(Varying in [[stage_in]],
                              sampler mask_sampler [[sampler(1)]]) {
     float4 sampled = source.sample(source_sampler, in.uv);
     float factor = draw_opacity(in, u, mask, mask_sampler);
+    if (u.flags.w != 0) {
+        float4 neighbors = 0.0;
+        if (u.flags.w == 3) {
+            neighbors = float4(source.sample(source_sampler, in.uv, int2(-1,0)).a,
+                                source.sample(source_sampler, in.uv, int2(1,0)).a,
+                                source.sample(source_sampler, in.uv, int2(0,-1)).a,
+                                source.sample(source_sampler, in.uv, int2(0,1)).a);
+        }
+        return filtered_group(sampled, u.multiply_color.rgb, u.flags.w, neighbors, factor);
+    }
     return legacy_source(sampled, u.multiply_color.rgb,
                          u.screen_color.rgb, float3(0.0), factor, true, 0u);
 }

@@ -34,6 +34,7 @@ pub(crate) struct TimelinePanels {
     entries: HashMap<TimelineId, (bool, Option<TimelineBinding>)>,
     generation: u64,
     next_scrub: u64,
+    pub(super) onion: Option<super::onion::PinPreview>,
 }
 impl Editor {
     pub fn set_timeline_visible(&mut self, panel: TimelineId, visible: bool) {
@@ -53,6 +54,7 @@ impl Editor {
             generation: self.timeline_panels.generation,
         });
         if let Some(binding) = previous {
+            self.cancel_onion_drag(Some(binding));
             if let Some((panel, serial)) = self.document().and_then(|d| d.scalar_curve_owner())
                 && panel == binding
             {
@@ -103,6 +105,7 @@ impl Editor {
         }
     }
     pub(crate) fn invalidate_timeline_bindings(&mut self) {
+        self.cancel_onion_drag(None);
         for entry in self.timeline_panels.entries.values_mut() {
             entry.1 = None;
         }

@@ -11,6 +11,7 @@ pub struct RetainedScene<T> {
     playback: Option<crate::material::PlaybackMaterials>,
     scene: ScenePlan,
     frame: Arc<DrawableFrame>,
+    filters: Vec<crate::CompositeFilter>,
     view: Option<ViewportConfig>,
 }
 
@@ -21,6 +22,7 @@ impl<T: Copy + PartialEq> RetainedScene<T> {
             playback: None,
             scene: ScenePlan::default(),
             frame: Arc::default(),
+            filters: Vec::new(),
             view: None,
         }
     }
@@ -50,12 +52,18 @@ impl<T: Copy + PartialEq> RetainedScene<T> {
     /// against the returned frame without cloning either snapshot.
     pub fn sync(
         &mut self,
-        frame: Arc<DrawableFrame>,
+        model: crate::RenderModel,
         textures: &impl TextureCatalog,
     ) -> Result<Arc<DrawableFrame>, Status> {
+        let crate::RenderModel { frame, filters } = model;
         self.scene.update(&frame, textures)?;
+        self.filters = filters;
         self.playback = None;
         Ok(std::mem::replace(&mut self.frame, frame))
+    }
+
+    pub fn filters(&self) -> &[crate::CompositeFilter] {
+        &self.filters
     }
 
     pub fn materials(&self) -> &dyn crate::Materials {
@@ -71,6 +79,7 @@ impl<T: Copy + PartialEq> RetainedScene<T> {
         textures: &impl TextureCatalog,
     ) -> Result<(), Status> {
         self.scene.update_playback(frame, textures)?;
+        self.filters.clear();
         if self.playback.is_none() {
             self.frame = Arc::default();
         }
@@ -123,7 +132,7 @@ fn failed_view_changes_preserve_the_previous_view_and_resize_invalidates_it() {
     let mut model = RetainedScene::new(1);
     assert_eq!(model.view().unwrap_err().code, "MISSING_MODEL");
     model
-        .sync(Arc::default(), &std::collections::HashMap::new())
+        .sync(Default::default(), &std::collections::HashMap::new())
         .unwrap();
     let view = ViewportConfig {
         target_extent: Vec2::new(5., 6.),

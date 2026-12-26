@@ -50,7 +50,7 @@ impl Uniform {
                 u32::from(mask.is_some()),
                 u32::from(mask.is_some_and(|m| m.inverted)),
                 p.blend.legacy_code(),
-                0,
+                p.filter as u32,
             ],
             modes: [color, alpha, 0, 0],
             view_a: xy(view.a),

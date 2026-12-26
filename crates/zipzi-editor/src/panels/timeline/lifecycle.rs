@@ -9,6 +9,7 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TimelineOperation {
     Navigation(zipzi_editor_core::TimelineBinding),
+    Onion(zipzi_editor_core::OnionDrag),
     Curve(
         zipzi_editor_core::TimelineBinding,
         zipzi_editor_core::CurveCandidate,
@@ -37,11 +38,13 @@ impl TimelineOperation {
             | Self::Duration(binding, _)
             | Self::Expression(binding, ..) => *binding,
             Self::Scrub(token) => token.binding,
+            Self::Onion(token) => token.binding,
         }
     }
     pub(crate) fn valid(&self, editor: &zipzi_editor_core::Editor) -> bool {
         match self {
             Self::Navigation(binding) => editor.timeline_binding_valid(*binding),
+            Self::Onion(token) => editor.onion_drag_valid(*token),
             Self::Curve(binding, token) => editor.function_curve_owned(*binding, *token),
             Self::Scrub(token) => editor.timeline_scrub_valid(*token),
             Self::Edit(binding, token) => editor.timeline_edit_owned(*binding, *token),
@@ -63,6 +66,7 @@ impl TimelineOperation {
     pub(super) fn cancel(self, owner: &mut EditorView) {
         match self {
             Self::Curve(binding, token) => owner.editor.cancel_function_curve(binding, token),
+            Self::Onion(token) => owner.editor.end_onion_drag(token, false),
             Self::Edit(binding, token) if owner.editor.timeline_edit_owned(binding, token) => {
                 owner
                     .editor
@@ -126,7 +130,11 @@ impl TimelineInteraction {
 
     pub(super) fn captures_pointer(&self) -> bool {
         match self {
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_) => true,
+            Self::Pointer(_)
+            | Self::Onion(_)
+            | Self::Divider(_)
+            | Self::Expression(_)
+            | Self::Sample(_) => true,
             Self::Number(edit) => edit.sliding,
         }
     }
@@ -134,7 +142,11 @@ impl TimelineInteraction {
     pub(super) fn cancel_on_focus_loss(&self) -> bool {
         matches!(
             self,
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_)
+            Self::Pointer(_)
+                | Self::Onion(_)
+                | Self::Divider(_)
+                | Self::Expression(_)
+                | Self::Sample(_)
         ) || matches!(self, Self::Number(edit) if edit.sliding)
     }
 }
@@ -288,6 +300,7 @@ impl FunctionEditor {
                         TimelineOperation::Duration(..)
                             | TimelineOperation::Expression(..)
                             | TimelineOperation::Curve(..)
+                            | TimelineOperation::Onion(_)
                     )
                 ) {
                     cancellation.defer(self.owner.clone(), cx);
@@ -352,6 +365,7 @@ impl FunctionEditor {
                     TimelineOperation::Duration(..)
                         | TimelineOperation::Expression(..)
                         | TimelineOperation::Curve(..)
+                        | TimelineOperation::Onion(_)
                 )
             ) {
                 cancellation.defer(self.owner.clone(), cx);
@@ -362,6 +376,9 @@ impl FunctionEditor {
         }
     }
     pub(super) fn operation(&self) -> Option<TimelineOperation> {
+        if let Some(TimelineInteraction::Onion(drag)) = &self.interaction {
+            return Some(TimelineOperation::Onion(drag.token));
+        }
         if let Some(token) = self.seek_token() {
             return Some(TimelineOperation::Scrub(token));
         }
@@ -479,6 +496,7 @@ impl FunctionEditor {
                 TimelineOperation::Scrub(_)
                     | TimelineOperation::Edit(..)
                     | TimelineOperation::Curve(..)
+                    | TimelineOperation::Onion(_)
                     | TimelineOperation::Duration(..)
                     | TimelineOperation::Expression(..)
             )

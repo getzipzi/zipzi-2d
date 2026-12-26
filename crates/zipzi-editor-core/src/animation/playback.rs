@@ -617,6 +617,9 @@ impl Editor {
             animation.edit_time = 0.;
             animation.result_position = None;
         }
+        if session.document.onion.settings.enabled {
+            animation.frames.barrier();
+        }
         animation.error = None;
         animation.playing = true;
         animation.head_located = false;
@@ -880,7 +883,8 @@ impl Editor {
             range_progress,
         };
         let object_states = session.document.object_state_index();
-        let request = AnimationRequest {
+        let mut request = AnimationRequest {
+            onion: None,
             clip_filter: animation
                 .clip_preview
                 .as_ref()
@@ -921,6 +925,14 @@ impl Editor {
             },
         };
         animation.frames.record(&request);
+        let settings = session.document.onion.settings;
+        if settings.enabled
+            && !animation.physics_preview.manual
+            && (!animation.playing || settings.playback)
+        {
+            let cursor = range_progress.map(|r| r.local);
+            request.onion = self.onion_plan(cursor).map(Arc::new);
+        }
         Some(request)
     }
 }

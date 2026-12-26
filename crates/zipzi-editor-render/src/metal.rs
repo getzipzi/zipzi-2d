@@ -1,6 +1,6 @@
 //! Native Metal preview adapter. No document editing or project IO lives here.
 pub use crate::overlay::MetalOverlayRenderer;
-use crate::scene_cache::{SceneCache, SceneInput, same_scene, viewport_config};
+use crate::scene_cache::{SceneCache, SceneInput, viewport_config};
 use anyhow::{Result, anyhow, ensure};
 use std::collections::HashSet;
 use zipzi_editor_core::{SceneSnapshot, ViewState, ViewportMetrics, ViewportTransform};
@@ -132,7 +132,8 @@ impl MetalSceneRenderer {
         transform: ViewportTransform,
         mut boundary: impl FnMut(&'static str),
     ) -> Result<SubmittedFrame> {
-        let sources = scene.textures();
+        let sources = scene.prepare_textures();
+        let sources = sources.as_ref();
         ensure!(transform.metrics.visible(), "Hidden canvas");
         self.draws += 1;
         let keys = self.cache.prepare(
@@ -149,6 +150,12 @@ impl MetalSceneRenderer {
                     )
                     .map_err(status)
             },
+        )?;
+        let model = self.cache.prepare_model(
+            &scene,
+            self.synced_scene.as_ref(),
+            transform.scale,
+            sources,
         )?;
         // Asset ids are local aliases for this scene; cache identity is immutable content.
         let mut textures = MetalTextureCatalog::new(
@@ -183,18 +190,14 @@ impl MetalSceneRenderer {
                     .map_err(status)?;
                 self.synced_scene = None;
             }
-            SceneInput::Full(scene)
-                if !self
-                    .synced_scene
-                    .as_ref()
-                    .is_some_and(|last| same_scene(last, scene)) =>
-            {
-                self.renderer
-                    .sync_model_shared(scene.render_frame()?, &textures)
-                    .map_err(status)?;
-                self.synced_scene = Some(scene.clone());
+            SceneInput::Full(scene) => {
+                if let Some(model) = model {
+                    self.renderer
+                        .sync_model_shared(model, &textures)
+                        .map_err(status)?;
+                    self.synced_scene = Some(scene.clone());
+                }
             }
-            SceneInput::Full(_) => {}
         }
         boundary("model_synced");
         self.renderer

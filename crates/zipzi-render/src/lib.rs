@@ -36,6 +36,33 @@ pub use scene::{
 };
 pub use validation::validate_frame;
 
+/// Optional presentation effects indexed by offscreen slot. They are local to
+/// this submission and never change evaluation data or the project format.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(u32)]
+pub enum CompositeFilter {
+    #[default]
+    Normal = 0,
+    Tint = 1,
+    Silhouette = 2,
+    Outline = 3,
+}
+
+#[derive(Clone, Default)]
+pub struct RenderModel {
+    pub frame: std::sync::Arc<zipzi_contract::evaluation::DrawableFrame>,
+    pub filters: Vec<CompositeFilter>,
+}
+
+impl From<std::sync::Arc<zipzi_contract::evaluation::DrawableFrame>> for RenderModel {
+    fn from(frame: std::sync::Arc<zipzi_contract::evaluation::DrawableFrame>) -> Self {
+        Self {
+            frame,
+            filters: Vec::new(),
+        }
+    }
+}
+
 /// Default attachment budget for render planning.
 pub const OFFSCREEN_BUDGET_BYTES: i64 = zipzi_contract::model::OFFSCREEN_BUDGET_BYTES;
 

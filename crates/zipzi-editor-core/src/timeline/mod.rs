@@ -1,4 +1,8 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
+mod input_sources;
+pub(crate) use input_sources::trace_inputs;
+mod onion;
+pub use onion::*;
 use zipzi_core::function::PropertyKey as StateProperty;
 mod calls;
 mod tabs;

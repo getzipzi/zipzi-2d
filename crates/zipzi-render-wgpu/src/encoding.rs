@@ -88,7 +88,8 @@ impl WgpuRenderer {
             (self.state.target().width, self.state.target().height),
             !direct_main,
             cfg!(feature = "benchmark-global-surfaces"),
-        )?;
+        )?
+        .with_filters(self.state.filters());
         Self::validate_layouts(&self.device, &color.layout)?;
         let plan = MaskJobs::fit(
             scene,

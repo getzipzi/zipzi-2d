@@ -217,6 +217,7 @@ impl AnimationPlayback {
             }
             ViewportScene::Full(SceneSnapshot {
                 viewport_frame: request.object_states.viewport_frame(&frame),
+                onion: None,
                 modeling_rig_pose: None,
                 runtime_frame: frame,
                 textures: request.source.textures.clone(),
@@ -247,6 +248,10 @@ impl AnimationEvaluator {
         request: &AnimationRequest,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<AnimationEvaluated<ViewportScene>> {
+        if let Some(plan) = &request.onion {
+            return self.evaluate_onion(request, plan, progress);
+        }
+        self.onion_cache = Default::default();
         let inspect =
             request.capture_pose || request.capture_meshes || request.object_states.hides_artwork();
         let same = self.playback.as_ref().is_some_and(|s| s.matches(request));

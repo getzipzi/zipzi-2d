@@ -89,7 +89,12 @@ fn draw_constants(p: &DrawParams) -> Constants {
             flag(p.mask.is_some_and(|m| m.inverted)),
             p.blend.legacy_code() as f32,
         ],
-        [flag(p.composite), color as f32, alpha as f32, 0.],
+        [
+            flag(p.composite),
+            color as f32,
+            alpha as f32,
+            p.filter as u32 as f32,
+        ],
         p.dark_color,
     ]
 }

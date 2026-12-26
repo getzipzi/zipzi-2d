@@ -47,6 +47,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         });
     std::fs::create_dir_all(&directory)?;
     match std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() {
+        Ok("onion-skin") => return timeline_scene::onion_screenshots(&directory),
         Ok("function-playback") => return function_playback::run(&directory, "layout-default"),
         Ok("function-playback-modeling") => {
             return function_playback::run(&directory, "layout-modeling");

@@ -68,6 +68,22 @@ impl Document {
         self.project_parameters(objects, &[], Default::default())
     }
 
+    /// Follow the same directed writes used for indirect parameter highlights.
+    pub(crate) fn downstream_objects(&self, mut pending: Vec<ObjectRef>) -> HashSet<ObjectRef> {
+        self.parameter_visuals_for_targets(&[]);
+        let cache = self.projections.parameter_visuals.lock().unwrap();
+        let mut seen = HashSet::new();
+        while let Some(target) = pending.pop() {
+            if !seen.insert(target.clone()) {
+                continue;
+            }
+            if let Some(children) = cache.index.downstream.get(&target) {
+                pending.extend(children.iter().cloned());
+            }
+        }
+        seen
+    }
+
     fn project_parameters(
         &self,
         objects: &[ObjectRef],
@@ -117,6 +133,7 @@ impl Document {
 
 #[derive(Default)]
 struct SourceIndex {
+    downstream: HashMap<ObjectRef, Vec<ObjectRef>>,
     base: Arc<Visuals>,
     sources: Vec<Source>,
     axes: HashMap<String, Axis>,
@@ -202,6 +219,7 @@ impl SourceIndex {
         }
         Self {
             base: Arc::new(b.visuals),
+            downstream: b.downstream,
             sources: b.sources,
             axes: b.axes,
         }

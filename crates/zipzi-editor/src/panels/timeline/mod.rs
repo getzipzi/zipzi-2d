@@ -43,6 +43,7 @@ mod delta_links;
 mod driver_number;
 mod drivers;
 mod navigation;
+mod onion;
 use channels::{Channels, action_button, source_button};
 mod seek;
 mod track_icon;
@@ -80,6 +81,7 @@ enum TimelineInteraction {
     Expression(expressions::ValueEdit),
     Sample(calls::sample::SampleDrag),
     Divider(item_column::ColumnDrag),
+    Onion(onion::PinDrag),
 }
 
 pub struct FunctionEditor {
@@ -93,6 +95,7 @@ pub struct FunctionEditor {
     owner: WeakEntity<EditorView>,
     focus: FocusHandle,
     curve_focus: FocusHandle,
+    onion_colors: Option<onion::Colors>,
     curve_popover: Option<curve_settings::CurveSettingsPopover>,
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
@@ -283,6 +286,7 @@ impl FunctionEditor {
                 owner,
                 focus,
                 curve_focus: cx.focus_handle(),
+                onion_colors: None,
                 curve_popover: None,
                 tab_scroll: ScrollHandle::new(),
                 revealed_tab: None,

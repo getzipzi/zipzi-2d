@@ -59,7 +59,19 @@ fn draw_opacity(in: VertexOut) -> f32 {
 
 @fragment
 fn fs_draw(in: VertexOut) -> @location(0) vec4<f32> {
-    return legacy_source(textureSample(source_tex, source_sampler, in.uv), u.multiply_color.rgb,
+    let sampled = textureSample(source_tex, source_sampler, in.uv);
+    if u.flags.w != 0u {
+        var neighbors = vec4<f32>(0.0);
+        if u.flags.w == 3u {
+            neighbors = vec4<f32>(
+                textureSampleLevel(source_tex, source_sampler, in.uv, 0.0, vec2<i32>(-1, 0)).a,
+                textureSampleLevel(source_tex, source_sampler, in.uv, 0.0, vec2<i32>(1, 0)).a,
+                textureSampleLevel(source_tex, source_sampler, in.uv, 0.0, vec2<i32>(0, -1)).a,
+                textureSampleLevel(source_tex, source_sampler, in.uv, 0.0, vec2<i32>(0, 1)).a);
+        }
+        return filtered_group(sampled, u.multiply_color.rgb, u.flags.w, neighbors, draw_opacity(in));
+    }
+    return legacy_source(sampled, u.multiply_color.rgb,
                          u.screen_color.rgb, u.dark_color.rgb, draw_opacity(in), u.flags.y != 0u, u.blend_mode.x);
 }
 

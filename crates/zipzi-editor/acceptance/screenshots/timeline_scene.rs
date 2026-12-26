@@ -361,3 +361,84 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
     )?;
     Ok(())
 }
+
+/// Inspect the reference track and settings in both sampling modes.
+pub(crate) fn onion_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
+    let mut harness = Harness::with_size(1360., 860.)?;
+    i18n::activate(Some("zh-CN"));
+    let (document, assets) = fixture::animation_document()?;
+    harness._assets = assets;
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.replace_editor(Editor::from_document(document), cx);
+            view.redraw(cx);
+        });
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        harness.view.update(cx, |view, cx| {
+            let id = view.editor.active_id().unwrap();
+            view.editor
+                .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Editing)
+                .unwrap();
+            view.editor.seek_timeline(id, 1.).unwrap();
+            view.editor
+                .update_timeline_view(id, |state| state.time_range = (0.7, 1.3))
+                .unwrap();
+            view.run_command(zipzi_editor_core::CommandId::FitView, window, cx);
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        window.click("onion-toggle", cx);
+        window.render_frame(cx);
+    })?;
+    let shot = harness.capture()?;
+    let timeline = harness.element_image(&shot, "function-editor")?;
+    save(&timeline, directory, "onion-strip.png")?;
+    let buttons = harness.cx.update_window(harness.window, |_, window, _| {
+        let more = window.find("timeline-more").bounds();
+        let settings = window.find("onion-settings").bounds();
+        let device = |p: gpui_kit::Pixels| (p.as_f32() * window.scale_factor()).round() as u32;
+        image::imageops::crop_imm(
+            &shot,
+            device(more.left() - px(4.)),
+            device(more.top() - px(3.)),
+            device(settings.right() - more.left() + px(8.)),
+            device(more.size.height + px(6.)),
+        )
+        .to_image()
+    })?;
+    save(&buttons, directory, "onion-buttons.png")?;
+    for (button, name) in [
+        ("onion-settings", "onion-settings.png"),
+        ("onion-step-b", "onion-two-frames.png"),
+        ("onion-keys", "onion-keys.png"),
+    ] {
+        harness.cx.update_window(harness.window, |_, window, cx| {
+            window.click(button, cx);
+            window.render_frame(cx);
+            assert!(window.find("onion-options-body").visible());
+            assert!(
+                window.find("onion-options-body").bounds().bottom()
+                    <= window.find("onion-markers").bounds().top()
+            );
+        })?;
+        let shot = harness.capture()?;
+        save(&shot, directory, name)?;
+        let panel = harness.element_image(&shot, "onion-options-body")?;
+        save(&panel, directory, &format!("panel-{name}"))?;
+    }
+    for locale in ["en", "ja"] {
+        i18n::activate(Some(locale));
+        harness.cx.update_window(harness.window, |_, window, cx| {
+            harness.view.update(cx, |view, cx| view.redraw(cx));
+            window.refresh();
+            window.render_frame(cx);
+        })?;
+        let shot = harness.capture()?;
+        let panel = harness.element_image(&shot, "onion-options-body")?;
+        save(&panel, directory, &format!("onion-{locale}.png"))?;
+    }
+    Ok(())
+}
