@@ -178,6 +178,7 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
         || !doc.scene_binding_order().is_empty()
         || !doc.blend_binding_order().is_empty()
         || !doc.parameter_order().is_empty()
+        || !doc.part_order().is_empty()
         || !controls.functions.is_empty()
         || motions.iter().any(|m| !m.scalar_tracks.is_empty())
         || expressions.clone().next().is_some()
@@ -334,6 +335,24 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
         controls.lip = members("LipSync");
     }
     Ok(ModelInput {
+        metadata: Metadata {
+            canvas: doc.setup().source_canvas,
+            groups: doc
+                .motion_groups()
+                .iter()
+                .map(|g| (g.id.clone(), g.name.clone()))
+                .collect(),
+            hit_areas: doc.model3_settings().hit_areas.as_ref().map(|areas| {
+                areas
+                    .iter()
+                    .map(|a| HitRegistration {
+                        id: a.id.clone(),
+                        name: a.name.clone(),
+                        target: a.mesh.clone(),
+                    })
+                    .collect()
+            }),
+        },
         controls,
         namespace: doc.id().to_owned(),
         rig,

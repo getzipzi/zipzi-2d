@@ -155,6 +155,7 @@ fn input(end: f32, second: f32, rewire: bool) -> ModelInput {
         });
     }
     ModelInput {
+        metadata: Default::default(),
         controls,
         namespace: "graph".into(),
         rig: Default::default(),

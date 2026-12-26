@@ -8,16 +8,18 @@ pub use authoring::*;
 pub use wire::{GameModel, Texture, TextureLimits};
 pub use zipzi_contract::{
     animation::{AnimationIssue, AnimationIssueCode, AnimationIssueScope},
-    document::MotionEvent,
+    document::{ExpressionAsset, ModelTargetRef, MotionEvent, MotionRegistration},
     model::{Appearance, BlendMode, Status, Vec2},
+    model::{Canvas, Parameter, ParameterKind, Part},
     skeleton::BoneChannel,
+    skeleton::{Bone, ControlKind, Skin, Slot, SlotMember},
 };
 pub use zipzi_eval::{
     model::{
-        advance_batch, Activation, CompiledModel, CompositeDraw, Draw, DrawBatch, EditingSession,
-        FrameBuffers, Instance, InstanceSnapshot, Layer, Material, MixMode, MotionHandle,
-        MotionPlan, PlaybackEvent, RenderFrameView, RetainedFrame, SkinHandle, Timeline,
-        TimelineSnapshot,
+        advance_batch, Activation, Binding, Capabilities, CompiledModel, CompositeDraw, Draw,
+        DrawBatch, EditingSession, FrameBuffers, HitRegistration, Instance, InstanceSnapshot,
+        Layer, Lookup, Material, MixMode, MotionHandle, MotionPlan, ObjectKind, PlaybackEvent,
+        RenderFrameView, RetainedFrame, SkinHandle, Timeline, TimelineSnapshot,
     },
     BoneWorld,
 };

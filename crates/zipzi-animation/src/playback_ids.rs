@@ -52,6 +52,9 @@ pub fn identify_spine(
     };
     input.namespace = namespace.to_owned();
     let rig = &mut input.rig;
+    for part in &input.controls.parts {
+        add(&part.id, &["part", &part.name])?;
+    }
     for b in &rig.bones {
         add(&b.id, &["bone", &b.name])?;
     }
@@ -215,13 +218,26 @@ pub fn identify_spine(
     if let Some(id) = &mut rig.default_skin_id {
         map(id)
     }
+    for part in &mut input.controls.parts {
+        map(&mut part.id);
+        if !part.parent_id.is_empty() {
+            map(&mut part.parent_id);
+        }
+    }
+    for id in &mut input.controls.group_parts {
+        if !id.is_empty() {
+            map(id);
+        }
+    }
     rig.bone_parts.clear();
     rig.bone_display.clear();
     for item in &mut input.meshes {
         let m = &mut item.mesh;
         map(&mut m.id);
         m.runtime_id = m.id.clone();
-        m.part_id.clear();
+        if !m.part_id.is_empty() {
+            map(&mut m.part_id);
+        }
         m.texture_asset_id.remap(&ids);
         if let Some(s) = &mut m.sequence {
             for f in &mut s.frames {
@@ -264,6 +280,14 @@ pub fn identify_spine(
     }
     // Registration order is meaningful only among occurrences of the same
     // clip in the same group. Other clips can be added or reordered freely.
+    for (group, _) in &mut input.metadata.groups {
+        map(group);
+    }
+    for area in input.metadata.hit_areas.iter_mut().flatten() {
+        if let zipzi_contract::document::ModelTargetRef::Resolved { object_id } = &mut area.target {
+            map(object_id);
+        }
+    }
     let mut occurrences = BTreeMap::new();
     for (group, r) in &mut input.registrations {
         if let Some(id) = group {

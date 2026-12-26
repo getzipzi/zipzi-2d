@@ -1,4 +1,4 @@
-//! Version 1 logical model records. No instance state, prepared curves or layouts.
+//! Version 2 logical model records. No instance state, prepared curves or layouts.
 use crate::Status;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 use zipzi_api_derive::BinaryWire;
@@ -14,7 +14,7 @@ use zipzi_contract::{
 };
 use zipzi_eval::model::*;
 
-const MAGIC: &[u8; 8] = b"ZIPZIR\x01\0";
+const MAGIC: &[u8; 8] = b"ZIPZIR\x02\0";
 
 #[derive(BinaryWire)]
 struct PhysicsFile {
@@ -22,7 +22,21 @@ struct PhysicsFile {
     parameter_bindings: BTreeMap<String, String>,
 }
 #[derive(BinaryWire)]
+struct HitFile {
+    id: String,
+    name: String,
+    target: zipzi_contract::document::ModelTargetRef,
+}
+#[derive(BinaryWire)]
+struct GroupFile {
+    id: String,
+    name: String,
+}
+#[derive(BinaryWire)]
 struct ModelFile {
+    canvas: Option<zipzi_contract::model::Canvas>,
+    motion_groups: Vec<GroupFile>,
+    hit_areas: Option<Vec<HitFile>>,
     transforms: Vec<Transform>,
     scene_bindings: Vec<SceneBinding>,
     glue: Vec<Glue>,
@@ -194,6 +208,24 @@ impl GameModel {
         let textures = file.resources;
         let input = ModelInput {
             namespace: file.namespace,
+            metadata: Metadata {
+                canvas: file.canvas,
+                groups: file
+                    .motion_groups
+                    .into_iter()
+                    .map(|g| (g.id, g.name))
+                    .collect(),
+                hit_areas: file.hit_areas.map(|areas| {
+                    areas
+                        .into_iter()
+                        .map(|a| HitRegistration {
+                            id: a.id,
+                            name: a.name,
+                            target: a.target,
+                        })
+                        .collect()
+                }),
+            },
             controls: ControlInput {
                 physics: file
                     .physics
@@ -393,6 +425,23 @@ pub(crate) fn encode(input: ModelInput, resources: Vec<Texture>) -> Result<Vec<u
     let r = input.rig;
     let file = ModelFile {
         namespace: input.namespace,
+        canvas: input.metadata.canvas,
+        motion_groups: input
+            .metadata
+            .groups
+            .into_iter()
+            .map(|(id, name)| GroupFile { id, name })
+            .collect(),
+        hit_areas: input.metadata.hit_areas.map(|areas| {
+            areas
+                .into_iter()
+                .map(|a| HitFile {
+                    id: a.id,
+                    name: a.name,
+                    target: a.target,
+                })
+                .collect()
+        }),
         physics: input.controls.physics.map(|v| PhysicsFile {
             data: v.data,
             parameter_bindings: v.parameter_bindings,

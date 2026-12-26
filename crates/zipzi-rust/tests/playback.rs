@@ -18,6 +18,13 @@ fn reach() -> Model {
 
 #[test]
 fn baked_reach_matches_standalone_fixture() {
+    let weighted = playback_fixture("weighted")
+        .bake(&Default::default())
+        .unwrap();
+    assert_eq!(
+        weighted.bytes.as_slice(),
+        include_bytes!("data/weighted.zzr")
+    );
     let package = reach().bake(&Default::default()).unwrap();
     assert_eq!(package.bytes.as_slice(), include_bytes!("data/reach.zzr"));
 }
@@ -1005,12 +1012,10 @@ fn glue_uses_authored_vertices_before_clipping_and_the_empty_end_slot_ends_the_c
         .position(|g| g.mesh.base_positions[0].x < 2.)
         .unwrap();
     let (a, b) = (&input.meshes[first].mesh, &input.meshes[1 - first].mesh);
-    for id in source.document().part_order() {
-        input
-            .controls
-            .parts
-            .push(source.document().get_part(id).unwrap().clone());
-    }
+    assert_eq!(
+        input.controls.parts.len(),
+        source.document().part_order().len()
+    );
     input.controls.glue.push(Glue {
         id: "seam".into(),
         mesh_a_id: a.id.clone().into(),

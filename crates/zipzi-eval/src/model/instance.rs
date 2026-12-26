@@ -124,6 +124,17 @@ impl Instance {
     pub fn capture_motion_fields(&mut self, enabled: bool) {
         self.observe = enabled;
     }
+    pub fn set_bound_parameter(
+        &mut self,
+        binding: Binding,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        let i = self
+            .state
+            .model
+            .binding_index(binding, ObjectKind::Parameter)?;
+        self.override_parameter(i, value)
+    }
     pub fn set_parameter(&mut self, id: &str, value: Option<f32>) -> Result<(), Status> {
         let i = self
             .state
@@ -133,8 +144,11 @@ impl Instance {
             .as_ref()
             .ok_or_else(|| invalid(id))?
             .parameter(id)?;
+        self.override_parameter(i, value)
+    }
+    fn override_parameter(&mut self, i: usize, value: Option<f32>) -> Result<(), Status> {
         if value.is_some_and(|v| !v.is_finite()) {
-            return Err(invalid(id));
+            return Err(invalid("Non-finite parameter"));
         }
         self.state.inputs.overrides.retain(|v| v.0 != i);
         if let Some(v) = value {
@@ -228,8 +242,8 @@ impl Instance {
     }
     pub fn set_skins(&mut self, layers: &[SkinHandle]) -> Result<(), Status> {
         let p = &self.state.model.0;
-        if layers.iter().any(|h| h.generation != p.generation) {
-            return Err(invalid("Foreign skin handle"));
+        for h in layers {
+            p.check_handle(h.generation, h.namespace)?;
         }
         let skins: Vec<_> = layers.iter().map(|h| h.index).collect();
         self.active = p.topology.skin.active(&skins);

@@ -67,6 +67,21 @@ impl Model {
         })))
     }
 
+    /// Import the model3 registrations together with the MOC3 and textures.
+    pub fn import_model3(path: &Path) -> Result<Self, Status> {
+        let (result, imported, _) = ProjectImporter {
+            resources: ResourceStore::default(),
+        }
+        .import_model3(path);
+        let project = imported.ok_or(result.status)?;
+        Ok(Self(Arc::new(Source {
+            spine: None,
+            document: project.document,
+            resources: project.resources,
+            diagnostics: result.diagnostics,
+        })))
+    }
+
     pub fn document(&self) -> &DocumentState {
         &self.0.document
     }
@@ -169,6 +184,7 @@ impl Model {
         let decoded = GameModel::from_bytes(&bytes)?;
         let included: std::collections::HashSet<_> = sources.iter().collect();
         let report = ExportReport {
+            hit_issues: decoded.model.hit_issues().collect(),
             motions: decoded.model.motions().len(),
             skins: decoded.model.skins().len(),
             meshes: decoded.model.mesh_ids().len(),
@@ -198,6 +214,7 @@ pub struct BuildOptions {
 /// Counts verified on readback. Source-only metadata is never shipped.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ExportReport {
+    pub hit_issues: Vec<Status>,
     pub motions: usize,
     pub skins: usize,
     pub meshes: usize,
@@ -261,4 +278,97 @@ impl Player {
         self.playback.seek_drawables(seconds, &mut self.frame)?;
         Ok(&self.frame)
     }
+}
+
+#[test]
+fn catalog_fixture_round_trips_without_motion_or_visible_draws() {
+    use crate::{Canvas, ExpressionAsset, ModelTargetRef, Parameter, Part, Vec2};
+    use zipzi_contract::document::{ExpressionEntry, ExpressionTarget};
+    use zipzi_eval::model::HitRegistration;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/spine_compat");
+    for (source, dest) in [
+        ("../playback/weighted.json", "catalog.json"),
+        ("dating/dating.atlas", "catalog.atlas"),
+        ("dating/tile.png", "tile.png"),
+    ] {
+        std::fs::copy(fixtures.join(source), root.join(dest)).unwrap();
+    }
+    let source = Model::import_spine(&root.join("catalog.json")).unwrap();
+    let mut input = source.input(&Default::default()).unwrap().0;
+    let package = source.bake(&Default::default()).unwrap();
+    let textures = GameModel::from_bytes(&package.bytes)
+        .unwrap()
+        .textures()
+        .to_vec();
+    input.controls.group_parts.clear();
+    input.motions.clear();
+    input.registrations.clear();
+    input.metadata.canvas = Some(Canvas::new(400., 300., Vec2 { x: 200., y: 150. }, 100.));
+    input.meshes[0].mesh.appearance.opacity = 0.;
+    input.meshes[0].mesh.part_id = "head".into();
+    input.controls.parts = vec![Part {
+        id: "head".into(),
+        runtime_id: "PartHead".into(),
+        enabled: true,
+        ..Default::default()
+    }];
+    input.metadata.hit_areas = Some(
+        ["a", "b", "broken"]
+            .map(|id| HitRegistration {
+                id: id.into(),
+                name: String::new(),
+                target: if id == "broken" {
+                    ModelTargetRef::Unresolved {
+                        runtime_id: "MissingMesh".into(),
+                    }
+                } else {
+                    ModelTargetRef::Resolved {
+                        object_id: input.meshes[0].mesh.id.clone(),
+                    }
+                },
+            })
+            .to_vec(),
+    );
+    input.controls.parameters = vec![Parameter {
+        id: "eye".into(),
+        runtime_id: "ParamEyeLOpen".into(),
+        minimum: 0.,
+        maximum: 1.,
+        default_value: 0.25,
+        ..Default::default()
+    }];
+    input.controls.expressions = ["first", "second"]
+        .map(|id| ExpressionAsset {
+            id: id.into(),
+            name: "smile".into(),
+            file_type: None,
+            fade_in: Some(0.25),
+            fade_out: Some(0.5),
+            entries: vec![ExpressionEntry {
+                id: format!("{id}/add"),
+                target: ExpressionTarget::Resolved {
+                    parameter_id: "eye".into(),
+                },
+                value: 0.5,
+                blend: None,
+                extensions: Default::default(),
+            }],
+            extensions: Default::default(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })
+        .to_vec();
+    let direct = input.clone().prepare().unwrap();
+    let bytes = crate::wire::encode(input, textures).unwrap();
+    let game = GameModel::from_bytes(&bytes).unwrap().model;
+    assert_eq!(direct.hit_areas(), game.hit_areas());
+    assert_eq!(direct.expressions(), game.expressions());
+    assert_eq!(direct.parameters(), game.parameters());
+    assert_eq!(direct.canvas(), game.canvas());
+    assert_eq!(
+        bytes.as_slice(),
+        include_bytes!("../tests/data/catalog.zzr")
+    );
 }

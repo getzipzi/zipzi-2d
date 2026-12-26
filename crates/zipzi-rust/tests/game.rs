@@ -393,3 +393,59 @@ fn reach_replay_only_delivers_new_crossings() {
         }
     }
 }
+
+const CATALOG: &[u8] = include_bytes!("data/catalog.zzr");
+const WEIGHTED: &[u8] = include_bytes!("data/weighted.zzr");
+
+#[test]
+fn catalog_rebinds_source_ids_and_distinguishes_registrations() {
+    use zipzi_rust::{Lookup::*, ObjectKind::*};
+    let model = GameModel::from_bytes(CATALOG).unwrap().model;
+    assert!(!model.capabilities().motions);
+    assert_eq!(model.canvas().unwrap().pixels_per_unit, 100.);
+    assert_eq!(model.parts()[0].runtime_id, "PartHead");
+    let eye = model.bind(Parameter, RuntimeId("ParamEyeLOpen")).unwrap();
+    assert_eq!(model.bound_id(eye).unwrap(), "eye");
+    let mut actor = model.instance();
+    actor.set_bound_parameter(eye, Some(0.75)).unwrap();
+    actor.sample_layers(&[]).unwrap();
+    assert_eq!(actor.parameter("eye"), Some(0.75));
+    assert_eq!(model.expressions().len(), 2);
+    assert_eq!(
+        model.bind(Expression, Name("smile")).unwrap_err().code,
+        "AMBIGUOUS_BINDING"
+    );
+    assert_ne!(
+        model.bind(Expression, Id("first")).unwrap(),
+        model.bind(Expression, Id("second")).unwrap()
+    );
+    assert_eq!(
+        model.hit_areas().unwrap()[..2]
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>(),
+        ["", ""]
+    );
+    assert_eq!(
+        model.bind(HitArea, Name("")).unwrap_err().code,
+        "EMPTY_LOOKUP"
+    );
+    let issues = model.hit_issues().collect::<Vec<_>>();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].code, "UNRESOLVED_HIT_MESH");
+    assert!(issues[0].message.contains("MissingMesh"));
+    let next = GameModel::from_bytes(CATALOG).unwrap().model;
+    assert_eq!(next.bound_id(eye).unwrap_err().code, "STALE_HANDLE");
+    assert!(next.bind(Parameter, RuntimeId("ParamEyeLOpen")).is_ok());
+    let other = GameModel::from_bytes(WEIGHTED).unwrap().model;
+    assert_eq!(other.bound_id(eye).unwrap_err().code, "FOREIGN_HANDLE");
+    assert!(other.hit_areas().is_none());
+    assert_eq!(other.registrations().len(), 2);
+    let mut old = ASSET.to_vec();
+    old[6] = 1;
+    assert!(GameModel::from_bytes(&old)
+        .err()
+        .unwrap()
+        .message
+        .contains("zipzi-bake"));
+}

@@ -4,7 +4,8 @@ use zipzi_rust::{BuildOptions, Model};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "zipzi-bake MODEL.zipzi|SKELETON.json NEW_DIRECTORY [--namespace NAME]";
+    let usage =
+        "zipzi-bake MODEL.zipzi|MODEL.model3.json|SKELETON.json NEW_DIRECTORY [--namespace NAME]";
     let input = PathBuf::from(args.next().ok_or(usage)?).canonicalize()?;
     let output = PathBuf::from(args.next().ok_or(usage)?);
     let mut options = BuildOptions::default();
@@ -20,10 +21,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let temp = tempfile::tempdir()?;
     let model = if input.extension().is_some_and(|ext| ext == "zipzi") {
         Model::open(&input, temp.path())?
+    } else if input.to_string_lossy().ends_with(".model3.json") {
+        Model::import_model3(&input)?
     } else {
         Model::import_spine(&input)?
     };
     let package = model.bake(&options)?;
+    for issue in &package.report.hit_issues {
+        eprintln!("{} {}", issue.code, issue.message);
+    }
     package.publish(&output)?;
     let doc = model.document();
     let report = &package.report;

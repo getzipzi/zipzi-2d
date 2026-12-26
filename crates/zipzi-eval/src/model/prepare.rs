@@ -30,6 +30,7 @@ impl ModelInput {
         geometry_targets: Option<&GeometryTargets>,
     ) -> Result<CompiledModel, Status> {
         let Self {
+            metadata,
             mut controls,
             namespace,
             rig,
@@ -39,6 +40,18 @@ impl ModelInput {
             motions,
             registrations,
         } = self;
+        if let Some(canvas) = metadata.canvas {
+            if [canvas.width, canvas.height, canvas.pixels_per_unit]
+                .into_iter()
+                .any(|n| !n.is_finite() || n <= 0.)
+                || !canvas.origin.x.is_finite()
+                || !canvas.origin.y.is_finite()
+            {
+                return Err(invalid("Invalid source canvas"));
+            }
+        }
+        ids(metadata.groups.iter().map(|(id, _)| id.as_str()))?;
+        ids(metadata.hit_areas.iter().flatten().map(|a| a.id.as_str()))?;
         let assets = ids(textures.iter().map(String::as_str))?;
         let motion_ids = ids(motions.iter().map(|m| m.id.as_str()))?;
         ids(registrations.iter().map(|r| r.1.id.as_str()))?;
@@ -357,6 +370,8 @@ impl ModelInput {
             .iter()
             .any(|c| matches!(c.kind, ConstraintKind::Physics(_)));
         let mut program = Program {
+            metadata,
+            namespace_key: catalog::namespace_key(&namespace),
             mask_sources,
             controls,
             physics,

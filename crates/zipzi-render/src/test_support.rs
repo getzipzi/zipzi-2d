@@ -247,6 +247,7 @@ pub fn playback_mask(
         });
     }
     let model = ModelInput {
+        metadata: Default::default(),
         controls,
         namespace: "pixels".into(),
         rig: Default::default(),

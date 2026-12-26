@@ -22,7 +22,7 @@ cargo run --locked --release -p zipzi-rust --features authoring --bin zipzi-bake
 cargo run --locked --release -p zipzi-rust --no-default-features --example game -- /tmp/hero
 ```
 
-Ship the directory containing `model.zzr` and the numbered PNGs. Version 1
+Ship the directory containing `model.zzr` and the numbered PNGs. Version 2
 uses top-left texture UVs with V increasing downward. Model coordinates
 remain Y-up.
 
@@ -343,3 +343,26 @@ for probe in crowd retirement visibility; do
   cargo run --locked --release -p zipzi-rust --no-default-features --example "$probe" -- "$tmp/reach" "$tmp/hero" "$tmp/hair" "$tmp/joy" "$tmp/strands"
 done
 ```
+
+## Discovering a model
+
+Bake a native project, Spine export or `.model3.json` into a new directory.
+Version 2 adds the optional source canvas, ordered motion groups and hit
+registrations. Re-bake experimental version 1 packages before switching
+directories. Keep the old package with its original runtime.
+
+Read `parameters()`, `parts()`, `expressions()`, `motion_groups()`,
+`registrations()`, `slots()`, `skins()` and `meshes()` in model order.
+Each expression registration has its own ID. Use
+`model.bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamEyeLOpen"))`
+and `actor.set_bound_parameter(eye, Some(0.5))`. A binding belongs to
+one generation. A mismatch within one namespace reports STALE_HANDLE.
+A different namespace reports FOREIGN_HANDLE. Name lookup rejects empty
+and ambiguous strings. Runtime IDs are available for parameters, parts
+and meshes. Other kinds have IDs and names.
+
+`hit_areas()` preserves missing and explicitly empty lists separately.
+Inspect `hit_issues()` or `Package::report.hit_issues` for unresolved,
+unspecified and dangling targets. The optional canvas is source metadata
+in pixels. Model geometry stays Y-up. To display setup with no motion,
+use `actor.sample_layers(&[])`.

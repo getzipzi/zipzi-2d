@@ -14,8 +14,10 @@ use zipzi_contract::{
 };
 mod batch;
 pub(crate) mod calls;
+mod catalog;
 mod controls;
 pub use batch::{advance_batch, CompositeDraw, DrawBatch, FrameBuffers, Material};
+pub use catalog::*;
 pub use controls::ControlInput;
 mod discrete;
 pub use discrete::{mesh_orders, sample_discrete, DrawPriority};
@@ -36,6 +38,7 @@ pub use output::{Draw, RenderFrameView, RetainedFrame};
 
 #[derive(Clone)]
 pub struct ModelInput {
+    pub metadata: Metadata,
     pub controls: ControlInput,
     pub namespace: String,
     pub rig: Skeleton,
@@ -92,18 +95,22 @@ pub fn unsupported(msg: impl AsRef<str>) -> Status {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MotionHandle {
     generation: u64,
+    namespace: u64,
     index: usize,
     mode: MixMode,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkinHandle {
     generation: u64,
+    namespace: u64,
     index: usize,
 }
 
 #[derive(Clone)]
 pub struct CompiledModel(Arc<Program>);
 struct Program {
+    metadata: Metadata,
+    namespace_key: u64,
     mask_sources: HashSet<usize>,
     controls: Option<Box<controls::ControlPlan>>,
     generation: u64,
@@ -304,6 +311,7 @@ impl CompiledModel {
     fn motion_handle(&self, index: usize) -> MotionHandle {
         MotionHandle {
             generation: self.0.generation,
+            namespace: self.0.namespace_key,
             index,
             mode: self.0.motions[index].input.mode,
         }
@@ -320,6 +328,7 @@ impl CompiledModel {
             (
                 SkinHandle {
                     generation: self.0.generation,
+                    namespace: self.0.namespace_key,
                     index,
                 },
                 s,
@@ -333,6 +342,9 @@ impl CompiledModel {
             .ok_or_else(|| Status::error("MISSING_MOTION", id))
     }
     pub fn motion_by_name(&self, name: &str) -> Result<MotionHandle, Status> {
+        if name.is_empty() {
+            return Err(Status::error("EMPTY_LOOKUP", "motion name"));
+        }
         let mut matches = self.motions().filter(|(_, m)| m.name() == name);
         let first = matches
             .next()
@@ -373,9 +385,7 @@ impl CompiledModel {
         }))
     }
     pub fn plan(&self, handle: MotionHandle) -> Result<&MotionPlan, Status> {
-        if handle.generation != self.0.generation {
-            return Err(invalid("Foreign motion handle"));
-        }
+        self.0.check_handle(handle.generation, handle.namespace)?;
         Ok(&self.0.motions[handle.index])
     }
     pub fn instance(&self) -> Instance {
