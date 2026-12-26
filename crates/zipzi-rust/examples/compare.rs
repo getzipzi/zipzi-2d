@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|t| doc.asset_order().iter().position(|id| id == t).unwrap())
         .collect();
     let check = |frame: zipzi_rust::RenderFrameView<'_>, reference: &zipzi_rust::DrawableFrame| {
-        support::compare(frame, reference, &textures).unwrap()
+        support::compare(frame, reference, &textures).unwrap();
     };
     let handle = compiled.motion_by_name(&motion.name)?;
     let clip = compiled.plan(handle)?;

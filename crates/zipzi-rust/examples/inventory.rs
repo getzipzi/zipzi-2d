@@ -165,6 +165,7 @@ fn check(
     let mut evaluator = zipzi_core::FrameEvaluator::default();
     let mut frame = zipzi_core::DrawableFrame::default();
     let mut draws = 0;
+    let mut max_xy_error = 0.0f32;
     let mut hashes = vec![];
     // Keep the 61 historical digests comparable. Visit discontinuities in
     // reverse order after the forward pass, including both adjacent floats.
@@ -276,8 +277,9 @@ fn check(
             }
             hashes.push(hex(&hash.finalize()));
         }
-        if let Err(detail) = support::compare(view, &frame, source_textures) {
-            return Ok(json!({"stage":"difference","time":t,"detail":detail}));
+        match support::compare(view, &frame, source_textures) {
+            Ok(error) => max_xy_error = max_xy_error.max(error),
+            Err(detail) => return Ok(json!({"stage":"difference","time":t,"detail":detail})),
         }
         let actual = if mixed {
             timeline.worlds()
@@ -302,7 +304,11 @@ fn check(
         }
     }
     Ok(
-        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,"deliveries":deliveries,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
+        json!({"stage":if draws==0 {"empty"}else{"ok"},"draws":draws,
+        "max_xy_error":max_xy_error,"xy_tolerance":support::XY_TOLERANCE,
+        // A non-identical matrix already returned a difference above.
+        "max_matrix_error":0,"matrix_tolerance":0,
+        "deliveries":deliveries,"extra":extra.len(),"frames":hashes,"private":private,"allocations":allocations,"allocated":allocated}),
     )
 }
 

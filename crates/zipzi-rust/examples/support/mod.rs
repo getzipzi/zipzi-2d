@@ -1,7 +1,11 @@
 use zipzi_eval::model::RenderFrameView as Frame;
 use zipzi_rust::DrawableFrame;
 
-pub fn compare(a: Frame<'_>, b: &DrawableFrame, source_textures: &[usize]) -> Result<(), String> {
+pub const XY_TOLERANCE: f32 = 0.001;
+
+/// Return the maximum absolute component error over all submitted vertices.
+pub fn compare(a: Frame<'_>, b: &DrawableFrame, source_textures: &[usize]) -> Result<f32, String> {
+    let mut max_error = 0.0f32;
     let mut expected: Vec<_> = b
         .drawables
         .iter()
@@ -40,12 +44,15 @@ pub fn compare(a: Frame<'_>, b: &DrawableFrame, source_textures: &[usize]) -> Re
         equal!(draw.dark_color, d.dark_color);
         equal!(draw.positions.len(), d.positions.len());
         for (j, (p, q)) in draw.positions.iter().zip(&d.positions).enumerate() {
-            if !((p.x - q.x).abs() < 0.001 && (p.y - q.y).abs() < 0.001) {
+            let dx = (p.x - q.x).abs();
+            let dy = (p.y - q.y).abs();
+            max_error = max_error.max(dx).max(dy);
+            if !(dx < XY_TOLERANCE && dy < XY_TOLERANCE) {
                 return Err(format!("mesh {i} vertex {j}: {p:?} vs {q:?}"));
             }
         }
     }
-    Ok(())
+    Ok(max_error)
 }
 #[allow(dead_code)]
 pub fn check(a: Frame<'_>, b: &DrawableFrame) {

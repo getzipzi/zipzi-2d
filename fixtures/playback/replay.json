@@ -1,0 +1,69 @@
+{
+  "clock": "timeline.advance_to",
+  "tolerance": 0.00001,
+  "events": {
+    "reachTap": {
+      "activation": 0, "lane": 0, "cycle": 0,
+      "key": {
+        "id": "reach/motion/reach/event/0", "time": 0.5, "value": "tap", "extensions": {},
+        "skeletal": {"int": -3, "float": 0.0, "string": "override", "audio": null, "volume": null, "balance": null}
+      }
+    },
+    "first": {
+      "activation": 0, "lane": 0, "cycle": 0,
+      "key": {
+        "id": "weighted/motion/motion/event/1", "time": 0.5, "value": "tap", "extensions": {},
+        "skeletal": {"int": 1, "float": 0.0, "string": "", "audio": null, "volume": null, "balance": null}
+      }
+    },
+    "second": {
+      "activation": 0, "lane": 0, "cycle": 0,
+      "key": {
+        "id": "weighted/motion/motion/event/2", "time": 0.5, "value": "tap", "extensions": {},
+        "skeletal": {"int": 2, "float": 0.0, "string": "", "audio": null, "volume": null, "balance": null}
+      }
+    }
+  },
+  "cases": [
+    {
+      "package": "reach.zzr", "motion": "reach",
+      "steps": [
+        {"time": 0.0, "events": []},
+        {"time": 0.6, "events": ["reachTap"]},
+        {"time": 0.6, "events": []},
+        {"time": 0.2, "events": []},
+        {"time": 0.6, "events": ["reachTap"]}
+      ]
+    },
+    {
+      "package": "weighted.zzr", "motion": "motion",
+      "steps": [
+        {"time": 0.0, "events": []},
+        {"time": 0.5, "events": []},
+        {"time": 0.6, "events": ["first", "second"]}
+      ]
+    },
+    {
+      "package": "spatial.zzr", "motion": "move",
+      "steps": [
+        {
+          "time": 0.0, "events": [],
+          "point": [3.0, 3.0], "hits": [],
+          "socket": {"id": "spatial/attachment/default/hand/tip", "xy": [0.0, 2.0], "degrees": 110.0}
+        },
+        {
+          "time": 0.5166666666666667, "events": [],
+          "point": [1.0, 1.0], "hits": ["spatial/attachment/default/head/area"],
+          "socket": {"id": "spatial/attachment/default/hand/tip", "xy": [1.41421356, 1.41421356], "degrees": 65.0}
+        }
+      ]
+    },
+    {
+      "package": "catalog.zzr", "motion": null,
+      "inputs": [{"time": 0.0, "runtime_id": "ParamEyeLOpen", "value": 0.75}],
+      "steps": [
+        {"time": 0.0, "events": [], "parameters": {"eye": 0.75}, "point": [1.75, 1.75], "hits": ["a", "b"]}
+      ]
+    }
+  ]
+}

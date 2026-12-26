@@ -839,3 +839,85 @@ fn first_host_catalog_and_multilayer_replay() {
         assert_eq!(t.worlds(), worlds);
     }
 }
+
+#[test]
+fn portable_engine_replay() {
+    use serde_json::{json, Value};
+    use zipzi_rust::{Lookup, ObjectKind, Vec2};
+
+    let replay: Value =
+        serde_json::from_str(include_str!("../../../fixtures/playback/replay.json")).unwrap();
+    assert_eq!(replay["clock"], "timeline.advance_to");
+    let tolerance = replay["tolerance"].as_f64().unwrap();
+    let near = |v: f64, expected: &Value| {
+        assert!(
+            (v - expected.as_f64().unwrap()).abs() <= tolerance,
+            "{v} != {expected}"
+        )
+    };
+    for case in replay["cases"].as_array().unwrap() {
+        let bytes: &[u8] = match case["package"].as_str().unwrap() {
+            "reach.zzr" => ASSET,
+            "weighted.zzr" => WEIGHTED,
+            "spatial.zzr" => include_bytes!("data/spatial.zzr"),
+            "catalog.zzr" => CATALOG,
+            other => panic!("Unknown replay model {other}"),
+        };
+        let model = GameModel::from_bytes(bytes).unwrap().model;
+        let mut clock = model.timeline();
+        if let Some(motion) = case["motion"].as_str() {
+            clock
+                .schedule(
+                    0.,
+                    Activation::immediate(model.motion_by_name(motion).unwrap()),
+                )
+                .unwrap();
+        }
+        for input in case["inputs"].as_array().into_iter().flatten() {
+            let binding = model
+                .bind(
+                    ObjectKind::Parameter,
+                    Lookup::RuntimeId(input["runtime_id"].as_str().unwrap()),
+                )
+                .unwrap();
+            clock
+                .set_bound_parameter(
+                    input["time"].as_f64().unwrap(),
+                    binding,
+                    Some(input["value"].as_f64().unwrap() as f32),
+                )
+                .unwrap();
+        }
+        for step in case["steps"].as_array().unwrap() {
+            clock.advance_to(step["time"].as_f64().unwrap()).unwrap();
+            let pose = clock.pose().unwrap();
+            let received = clock.events().map(|e| json!({"activation":e.activation,"lane":e.lane,"cycle":e.cycle,"key":e.event})).collect::<Vec<_>>();
+            let expected = step["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|name| replay["events"][name.as_str().unwrap()].clone())
+                .collect::<Vec<_>>();
+            assert_eq!(received, expected, "{step}");
+            if let Some(params) = step["parameters"].as_object() {
+                for (id, value) in params {
+                    near(clock.parameter(id).unwrap().into(), value);
+                }
+            }
+            if let Some(p) = step["point"].as_array() {
+                let point = Vec2::new(p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32);
+                let hits = pose
+                    .hits_at(point)
+                    .map(|h| h.id.as_str())
+                    .collect::<Vec<_>>();
+                assert_eq!(json!(hits), step["hits"]);
+            }
+            if let Some(s) = step.get("socket") {
+                let socket = pose.socket(s["id"].as_str().unwrap()).unwrap();
+                near(socket.position.x.into(), &s["xy"][0]);
+                near(socket.position.y.into(), &s["xy"][1]);
+                near(socket.rotation.unwrap(), &s["degrees"]);
+            }
+        }
+    }
+}
