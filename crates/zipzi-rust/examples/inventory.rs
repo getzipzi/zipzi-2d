@@ -139,7 +139,11 @@ fn check(
     } else {
         0
     };
-    let mixed = doc.rig().is_none() || !doc.binding_order().is_empty() || !motion.tracks.is_empty();
+    // Nested Function applications can write geometry even without direct tracks.
+    let mixed = doc.function_applications(id).next().is_some()
+        || doc.rig().is_none()
+        || !doc.binding_order().is_empty()
+        || !motion.tracks.is_empty();
     let reference = (!mixed)
         .then(|| SkeletalClip::bind_motion(doc, id))
         .transpose()
