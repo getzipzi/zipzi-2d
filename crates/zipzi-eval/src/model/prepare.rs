@@ -50,6 +50,18 @@ impl ModelInput {
                 return Err(invalid("Invalid source canvas"));
             }
         }
+        ids(metadata
+            .expression_registrations
+            .iter()
+            .map(|r| r.id.as_str()))?;
+        for registration in &metadata.expression_registrations {
+            if registration.asset >= controls.expressions.len() {
+                return Err(invalid(format!(
+                    "Expression registration {} -> missing asset {}",
+                    registration.id, registration.asset
+                )));
+            }
+        }
         ids(metadata.groups.iter().map(|(id, _)| id.as_str()))?;
         ids(metadata.hit_areas.iter().flatten().map(|a| a.id.as_str()))?;
         let assets = ids(textures.iter().map(String::as_str))?;

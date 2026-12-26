@@ -1898,7 +1898,7 @@ fn spatial_package_matches_fresh_input_after_ik_and_deform() {
 fn local_spatial_catalog_and_source_rebinding() {
     use zipzi_rust::{Lookup, ObjectKind};
     let path = PathBuf::from(std::env::var_os("ZIPZI_MAO_MODEL3").unwrap());
-    let mut ids = vec![];
+    let mut previous = None;
     for _ in 0..2 {
         let source = Model::import_model3(&path).unwrap();
         let package = source.bake(&Default::default()).unwrap();
@@ -1911,7 +1911,12 @@ fn local_spatial_catalog_and_source_rebinding() {
         a.sample_layers(&[]).unwrap();
         let id = game.bound_id(eye).unwrap();
         assert_eq!(a.parameter(id), Some(0.5));
-        ids.push(id.to_owned());
+        if let Some(old) = previous.replace(eye) {
+            assert!(matches!(
+                game.bound_id(old).unwrap_err().code.as_str(),
+                "STALE_HANDLE" | "FOREIGN_HANDLE"
+            ));
+        }
         let pose = a.pose().unwrap();
         assert_eq!(
             pose.hits()
@@ -1928,7 +1933,6 @@ fn local_spatial_catalog_and_source_rebinding() {
             [("", "HitAreaHead"), ("", "HitAreaBody")]
         );
     }
-    assert_eq!(ids.len(), 2);
     let path = PathBuf::from(std::env::var_os("ZIPZI_SPINEBOY_JSON").unwrap());
     let source = Model::import_spine(&path).unwrap();
     let m = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes)
@@ -1952,4 +1956,87 @@ fn local_spatial_catalog_and_source_rebinding() {
         .hits()
         .iter()
         .any(|h| h.points.len() == 6));
+}
+
+#[test]
+fn model3_expression_registrations_survive_native_save_and_bake() {
+    use zipzi_rust::{ExpressionTransition, Lookup, ObjectKind};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let source = fixture().join("../external_v50");
+    for name in ["model.moc3", "texture_00.png"] {
+        fs::copy(source.join(name), root.join(name)).unwrap();
+    }
+    fs::write(
+        root.join("smile.exp3.json"),
+        r#"{"Type":"Live2D Expression","Parameters":[{"Id":"ParamX","Value":0.5}]}"#,
+    )
+    .unwrap();
+    let path = root.join("model.model3.json");
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "Version":3,
+            "HitAreas":[],
+            "FileReferences":{"Moc":"model.moc3","Textures":["texture_00.png"],
+            "Expressions":[
+                {"Name":"Smile","File":"smile.exp3.json"},
+                {"Name":"Grin","File":"smile.exp3.json"},
+                {"Name":"Smile","File":"smile.exp3.json"}
+            ]}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let imported = Model::import_model3(&path).unwrap();
+    let native = root.join("test.zipzi");
+    let work = root.join("assets");
+    ProjectIo::new(&work, ResourceStore::default())
+        .save(
+            imported.document(),
+            imported.resources(),
+            &native,
+            None,
+            || true,
+        )
+        .unwrap();
+    let reopened = Model::open(&native, &work).unwrap();
+    let compiled = imported.compile(&Default::default()).unwrap();
+    let package = reopened.bake(&Default::default()).unwrap();
+    let game = GameModel::from_bytes(&package.bytes).unwrap().model;
+    assert_eq!(
+        compiled.expression_registrations(),
+        game.expression_registrations()
+    );
+    assert_eq!(game.hit_areas(), Some([].as_slice()));
+    assert_eq!(package.report.expressions, 2);
+    assert_eq!(package.report.expression_registrations, 3);
+    assert_eq!(game.expressions().len(), 2);
+    let records = game.expression_registrations();
+    assert_eq!(
+        records.iter().map(|r| r.asset).collect::<Vec<_>>(),
+        [0, 1, 0]
+    );
+    assert_ne!(records[0].id, records[2].id);
+    assert_eq!(
+        game.bind(ObjectKind::Expression, Lookup::Name("Smile"))
+            .unwrap_err()
+            .code,
+        "AMBIGUOUS_BINDING"
+    );
+    for i in [0, 2] {
+        let binding = game
+            .bind(ObjectKind::Expression, Lookup::Id(&records[i].id))
+            .unwrap();
+        assert_eq!(game.bound_id(binding).unwrap(), records[i].id);
+        let mut clock = game.timeline();
+        clock
+            .switch_expression(0., Some(binding), ExpressionTransition::Immediate)
+            .unwrap();
+        clock.advance_to(0.).unwrap();
+        let param = game
+            .bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamX"))
+            .unwrap();
+        assert_eq!(clock.parameter(game.bound_id(param).unwrap()), Some(0.5));
+    }
 }

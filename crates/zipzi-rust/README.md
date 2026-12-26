@@ -347,13 +347,16 @@ done
 ## Discovering a model
 
 Bake a native project, Spine export or `.model3.json` into a new directory.
-Version 2 adds the optional source canvas, ordered motion groups and hit
-registrations. Re-bake experimental version 1 packages before switching
+Version 2 adds the optional source canvas, ordered motion groups, expression
+registrations and hit areas. Re-bake experimental version 1 packages before switching
 directories. Keep the old package with its original runtime.
 
 Read `parameters()`, `parts()`, `expressions()`, `motion_groups()`,
 `registrations()`, `slots()`, `skins()` and `meshes()` in model order.
-Each expression registration has its own ID. Use
+Each entry in `expression_registrations()` has its own ID for binding.
+Its `asset` indexes `expressions()`. Repeated model3 declarations share one
+asset and its fade settings. Native projects saved without declaration
+provenance can only expose the assets they retained. Use
 `model.bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamEyeLOpen"))`
 and `actor.set_bound_parameter(eye, Some(0.5))`. A binding belongs to
 one generation. A mismatch within one namespace reports STALE_HANDLE.

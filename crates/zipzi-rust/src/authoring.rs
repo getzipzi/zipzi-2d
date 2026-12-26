@@ -185,6 +185,8 @@ impl Model {
         let included: std::collections::HashSet<_> = sources.iter().collect();
         let report = ExportReport {
             hit_issues: decoded.model.hit_issues().collect(),
+            expressions: decoded.model.expressions().len(),
+            expression_registrations: decoded.model.expression_registrations().len(),
             motions: decoded.model.motions().len(),
             skins: decoded.model.skins().len(),
             meshes: decoded.model.mesh_ids().len(),
@@ -215,6 +217,8 @@ pub struct BuildOptions {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ExportReport {
     pub hit_issues: Vec<Status>,
+    pub expressions: usize,
+    pub expression_registrations: usize,
     pub motions: usize,
     pub skins: usize,
     pub meshes: usize,
@@ -360,6 +364,16 @@ fn catalog_fixture_round_trips_without_motion_or_visible_draws() {
             opaque_source_content_hash: None,
         })
         .to_vec();
+    input.metadata.expression_registrations = input
+        .controls
+        .expressions
+        .iter()
+        .enumerate()
+        .map(|(asset, e)| crate::ExpressionRegistration {
+            id: e.id.clone(),
+            asset,
+        })
+        .collect();
     let direct = input.clone().prepare().unwrap();
     let bytes = crate::wire::encode(input, textures).unwrap();
     let game = GameModel::from_bytes(&bytes).unwrap().model;

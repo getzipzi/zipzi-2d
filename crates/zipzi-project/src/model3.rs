@@ -188,7 +188,12 @@ fn import_with_namespace(
     if settings.has_extensions() || settings.runtime_attachment_refs().next().is_some() {
         settings.source_runtime_ids = Some(namespace.clone());
     }
-    if settings.has_extensions() {
+    // Native editing owns one asset per name. Keep the original declaration
+    // order for playback when several entries refer to that same asset.
+    let repeated = model3["FileReferences"]["Expressions"]
+        .as_array()
+        .is_some_and(|entries| entries.len() > document.expression_order().len());
+    if settings.has_extensions() || repeated {
         settings.source_content = Some(serde_json::to_string(model3).expect("JSON content"));
     }
     Ok(settings)

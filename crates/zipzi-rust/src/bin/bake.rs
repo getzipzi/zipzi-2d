@@ -42,6 +42,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, source, written) in [
         ("motions", doc.motion_order().len(), report.motions),
         (
+            "expressions",
+            doc.expression_order().len(),
+            report.expressions,
+        ),
+        (
             "registrations",
             doc.motion_groups()
                 .iter()
@@ -64,6 +69,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         println!("{name:<13}{source:>6}{written:>9}");
     }
+    println!(
+        "Expression registrations: {}",
+        report.expression_registrations
+    );
     for id in &report.unused_assets {
         println!("Excluded asset {id} (unused by all meshes and sequences)");
     }

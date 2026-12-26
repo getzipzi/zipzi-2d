@@ -337,6 +337,7 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
     Ok(ModelInput {
         metadata: Metadata {
             canvas: doc.setup().source_canvas,
+            expression_registrations: expression_registrations(doc, &controls),
             groups: doc
                 .motion_groups()
                 .iter()
@@ -362,6 +363,48 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
         motions,
         registrations,
     })
+}
+
+// Restore repeated model3 references from import provenance, without cloning
+// programs or adding source JSON to the game package. Project edits own the
+// current names and contents. Append newly authored or discovered assets once.
+fn expression_registrations(
+    doc: &DocumentState,
+    controls: &ControlInput,
+) -> Vec<ExpressionRegistration> {
+    let assets = &controls.expressions;
+    if assets.is_empty() {
+        return vec![];
+    }
+    let mut seen = vec![false; assets.len()];
+    let mut records = Vec::new();
+    if let Some(names) = doc.source_expression_names() {
+        let indices: std::collections::HashMap<_, _> = assets
+            .iter()
+            .enumerate()
+            .map(|(i, asset)| (asset.name.as_str(), i))
+            .collect();
+        for (ordinal, name) in names.iter().enumerate() {
+            let Some(&asset) = indices.get(name.as_str()) else {
+                continue;
+            };
+            let id = if std::mem::replace(&mut seen[asset], true) {
+                format!("expression/registration/{ordinal}")
+            } else {
+                assets[asset].id.clone()
+            };
+            records.push(ExpressionRegistration { id, asset });
+        }
+    }
+    for (asset, entry) in assets.iter().enumerate() {
+        if !seen[asset] {
+            records.push(ExpressionRegistration {
+                id: entry.id.clone(),
+                asset,
+            });
+        }
+    }
+    records
 }
 
 #[path = "playback_ids.rs"]

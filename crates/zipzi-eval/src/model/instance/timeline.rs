@@ -344,7 +344,8 @@ impl Timeline {
         let i = expression
             .map(|b| self.state.model.binding_index(b, ObjectKind::Expression))
             .transpose()?;
-        self.change(at, Change::Switch(i, transition))
+        let asset = i.map(|i| self.state.model.expression_registrations()[i].asset);
+        self.change(at, Change::Switch(asset, transition))
     }
     pub fn set_part_opacity(
         &mut self,

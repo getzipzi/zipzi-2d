@@ -8,9 +8,17 @@ use zipzi_contract::{
 #[derive(Clone, Default)]
 pub struct Metadata {
     pub canvas: Option<Canvas>,
+    pub expression_registrations: Vec<ExpressionRegistration>,
     pub groups: Vec<(String, String)>,
     /// None denotes absent source metadata. Some([]) is an explicitly empty list.
     pub hit_areas: Option<Vec<HitRegistration>>,
+}
+
+/// One occurrence in source order. The asset indexes CompiledModel::expressions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpressionRegistration {
+    pub id: String,
+    pub asset: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +110,9 @@ impl CompiledModel {
     pub fn parts(&self) -> &[Part] {
         self.inputs().map_or(&[], |v| &v.parts)
     }
+    pub fn expression_registrations(&self) -> &[ExpressionRegistration] {
+        &self.0.metadata.expression_registrations
+    }
     pub fn expressions(&self) -> &[ExpressionAsset] {
         self.inputs().map_or(&[], |v| &v.expressions)
     }
@@ -175,11 +186,13 @@ impl CompiledModel {
                 self.meshes()
                     .map(|p| (p.id.as_str(), p.name.as_str(), Some(p.runtime_id.as_str()))),
             ),
-            Expression => Box::new(
-                self.expressions()
-                    .iter()
-                    .map(|p| (p.id.as_str(), p.name.as_str(), None)),
-            ),
+            Expression => Box::new(self.expression_registrations().iter().map(|p| {
+                (
+                    p.id.as_str(),
+                    self.expressions()[p.asset].name.as_str(),
+                    None,
+                )
+            })),
             Bone => Box::new(
                 self.bones()
                     .iter()

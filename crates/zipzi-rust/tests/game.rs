@@ -779,3 +779,63 @@ fn expression_switch_and_release_fade_against_the_current_input() {
         assert!((actual - expected).abs() < 1e-6, "{at}: {actual}");
     }
 }
+
+#[test]
+#[ignore = "set ZIPZI_HOST_PACKAGES to the directory of three freshly baked host packages"]
+fn first_host_catalog_and_multilayer_replay() {
+    use zipzi_rust::{Lookup, ObjectKind};
+    let root = std::path::PathBuf::from(std::env::var_os("ZIPZI_HOST_PACKAGES").unwrap());
+    for (name, count) in [("rin", 15), ("rin-portrait", 24), ("bastion-portrait", 22)] {
+        let game = GameModel::load(&root.join(name)).unwrap().0;
+        let model = game.model;
+        assert_eq!(model.motions().len(), count);
+        let mut actor = model.instance();
+        for (h, m) in model.motions() {
+            actor.select(h).unwrap();
+            actor.sample(m.duration() * 0.4).unwrap();
+            assert!(actor.pose().unwrap().hits().is_empty());
+        }
+        let mut t = model.interactive_timeline(23);
+        for (lane, (h, _)) in model.motions().take(2).enumerate() {
+            let mut a = Activation::immediate(h);
+            a.lane = lane as u32;
+            a.weight = 0.75;
+            t.schedule(0., a).unwrap();
+        }
+        if name == "rin-portrait" {
+            let entries = model.expressions();
+            assert_eq!(model.expression_registrations().len(), 14);
+            assert_eq!(entries.len(), 7);
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|e| &e.name)
+                    .collect::<std::collections::HashSet<_>>()
+                    .len(),
+                7
+            );
+            assert_eq!(
+                model
+                    .bind(ObjectKind::Expression, Lookup::Name("e_kaixin"))
+                    .unwrap_err()
+                    .code,
+                "AMBIGUOUS_BINDING"
+            );
+            let eye = model
+                .bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamEyeLOpen"))
+                .unwrap();
+            t.set_bound_parameter(0., eye, Some(0.4)).unwrap();
+            t.advance_to(0.1).unwrap();
+            assert_eq!(t.parameter(model.bound_id(eye).unwrap()), Some(0.4));
+            t.set_bound_parameter(0.2, eye, None).unwrap();
+        }
+        t.advance_to(0.25).unwrap();
+        let saved = t.snapshot();
+        let expected = t.advance_to(0.6).unwrap().positions().to_vec();
+        let worlds = t.worlds().to_vec();
+        t.restore(&saved).unwrap();
+        t.advance_hidden_to(0.6).unwrap();
+        assert_eq!(t.advance_to(0.6).unwrap().positions(), expected);
+        assert_eq!(t.worlds(), worlds);
+    }
+}

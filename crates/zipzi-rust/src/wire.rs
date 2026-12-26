@@ -33,7 +33,13 @@ struct GroupFile {
     name: String,
 }
 #[derive(BinaryWire)]
+struct ExpressionFile {
+    id: String,
+    asset: usize,
+}
+#[derive(BinaryWire)]
 struct ModelFile {
+    expression_registrations: Vec<ExpressionFile>,
     canvas: Option<zipzi_contract::model::Canvas>,
     motion_groups: Vec<GroupFile>,
     hit_areas: Option<Vec<HitFile>>,
@@ -210,6 +216,14 @@ impl GameModel {
             namespace: file.namespace,
             metadata: Metadata {
                 canvas: file.canvas,
+                expression_registrations: file
+                    .expression_registrations
+                    .into_iter()
+                    .map(|r| ExpressionRegistration {
+                        id: r.id,
+                        asset: r.asset,
+                    })
+                    .collect(),
                 groups: file
                     .motion_groups
                     .into_iter()
@@ -426,6 +440,15 @@ pub(crate) fn encode(input: ModelInput, resources: Vec<Texture>) -> Result<Vec<u
     let file = ModelFile {
         namespace: input.namespace,
         canvas: input.metadata.canvas,
+        expression_registrations: input
+            .metadata
+            .expression_registrations
+            .into_iter()
+            .map(|r| ExpressionFile {
+                id: r.id,
+                asset: r.asset,
+            })
+            .collect(),
         motion_groups: input
             .metadata
             .groups
