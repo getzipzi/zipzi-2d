@@ -21,6 +21,12 @@ int main(int argc, char **argv) {
     int32_t input = zz_bytes((uint32_t)n);
     assert(input > 0 && fread(zz_data(input), 1, n, f) == (size_t)n);
     fclose(f);
+    assert(n >= 24);
+    uint8_t *header = zz_data(input);
+    uint8_t version = header[6];
+    header[6] = 0xff;
+    assert(zz_load(input) == -3);
+    header[6] = version;
     pthread_t other;
     assert(!pthread_create(&other, NULL, other_owner, &input));
     assert(!pthread_join(other, NULL));
@@ -38,6 +44,11 @@ int main(int argc, char **argv) {
             assert(zz_advance_to(actor, 0.5) == 24);
             assert(zz_copy_xy(actor, small) == -2);
             assert(zz_copy_xy(actor, xy) == 24);
+            uint8_t first[24];
+            memcpy(first, zz_data(xy), 24);
+            memset(zz_data(xy), 0, 24);
+            assert(zz_copy_xy(actor, xy) == 24);
+            assert(!memcmp(first, zz_data(xy), 24));
             if (!pass) memcpy(expected[motion], zz_data(xy), 24);
             else assert(!memcmp(expected[motion], zz_data(xy), 24));
         }

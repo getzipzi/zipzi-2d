@@ -1,6 +1,8 @@
 # zipzi-rust 求值与播放运行时开发计划
 
-设计提案，核对基线为 `adb13f34f`。本计划承接[共享播放内核](../plans/shared-playback-kernel.md)和[统一播放执行器](../plans/unified-playback-executor.md)，沿用 [现有时间与事件规则](../plans/shared-playback-kernel/playback.md) 和 [模型包设计](../plans/shared-playback-kernel/model-package.md)。
+**R0 至 R4 已实施，R5 已完成评估。** 参见[验收记录和性能数据](zipzi-rust-playback-validation.md)、[游戏接口](../../crates/zipzi-rust/README.md#discovering-a-model)和[跨引擎回放样例](../../fixtures/playback/replay.json)。本轮保留全量输出与示例 C 接口。
+
+原始核对基线为 `adb13f34f`。本计划承接[共享播放内核](../plans/shared-playback-kernel.md)和[统一播放执行器](../plans/unified-playback-executor.md)，沿用 [现有时间与事件规则](../plans/shared-playback-kernel/playback.md) 和 [模型包设计](../plans/shared-playback-kernel/model-package.md)。
 
 **目标是让 Godot 和 Unity 在相同的模型包、输入、时钟模式和步进序列下得到一致的姿态、几何、事件与命中结果。** 核心各阶段均可在本仓库独立验收。Godot 是首个接入方，Unity 后续复用同一组输入和期望输出。
 
@@ -19,9 +21,9 @@
 
 参考 Spine 4.3 接口的职责划分。已接入的 Spine 4.2 素材仍按其实际格式验证。此计划不承诺逐项兼容两套官方运行时。
 
-## 2. 已有能力和待完成工作
+## 2. 实施前的能力与缺口
 
-下表以游戏构建可直接使用的 `zipzi-rust` 公共接口为准。创作工具能读到的数据，还需要检查烘焙、加载和逐帧查询三个环节。
+下表记录实施前的状态，以基线游戏构建可直接使用的 `zipzi-rust` 公共接口为准。创作工具能读到的数据，还需要检查烘焙、加载和逐帧查询三个环节。
 
 | 能力 | Rust 现状 | 待完成的核心工作 |
 | --- | --- | --- |
@@ -35,8 +37,8 @@
 
 ### 对应代码
 
-- [公开入口](../../crates/zipzi-rust/src/lib.rs)、[运行包记录](../../crates/zipzi-rust/src/wire.rs#L25)、[从工程构建播放输入](../../crates/zipzi-animation/src/playback.rs)、[模型查询](../../crates/zipzi-eval/src/model.rs#L286)。
-- [实例采样](../../crates/zipzi-eval/src/model/instance.rs#L301)、[时间线和事件](../../crates/zipzi-eval/src/model/instance/timeline.rs#L163)、[区间规则](../../crates/zipzi-eval/src/time.rs#L248)、[渲染帧](../../crates/zipzi-eval/src/model/output.rs)。
+- [公开入口](../../crates/zipzi-rust/src/lib.rs)、[运行包记录](../../crates/zipzi-rust/src/wire.rs#L41)、[从工程构建播放输入](../../crates/zipzi-animation/src/playback.rs)、[模型查询](../../crates/zipzi-eval/src/model/catalog.rs)。
+- [实例采样](../../crates/zipzi-eval/src/model/instance.rs#L337)、[时间线和事件](../../crates/zipzi-eval/src/model/instance/timeline.rs#L187)、[区间规则](../../crates/zipzi-eval/src/time.rs#L257)、[渲染帧](../../crates/zipzi-eval/src/model/output.rs)。
 - [Spine 控制附件](../../crates/zipzi-spine/src/regions.rs#L532)、[Live2D 命中区导入](../../crates/zipzi-project/src/model3.rs#L105)、[创作 SDK 的空间查询](../../crates/zipzi-sdk/src/spatial.rs)。可提取后者的纯几何算法，游戏运行时保持独立于创作 SDK。
 
 ## 3. 实施顺序
@@ -54,8 +56,8 @@
 
 - 区分局部取样、实时推进和确定性推进。`sample` 用于定点显示，会清空派发结果和连续物理历史。`advance` 依赖实际步长序列。`advance_to` 与 `seek` 按同一时间网格比较。分别覆盖大步长、多圈、同刻输入、隐藏再显示、恢复和失败回滚。
 - 将已有零时刻规则写成断言。新启动的单动作原始推进包含零时刻事件，调度时间线首次激活跳过零时刻，后续跨圈包含它。沿用现有行为，禁止由 SDK 手工补发。区分动作时长与含末帧停留的循环周期。
-- 复验 [playback 测试](../../crates/zipzi-rust/tests/playback.rs#L182) 的功能开关。基线中仅启用 `authoring` 会编译到依赖 `zipzi_sdk` 的用例。拆分计划时已见该用例加上 `sdk` 条件，仍需验证纯游戏、仅创作、完整 SDK 三种构建，并确认完整构建执行了该用例。
-- 单列已有差异。对 [inventory](../../crates/zipzi-rust/examples/inventory.rs#L142) 报告的 `demon_slayer_2k` 两个 Idle 动作先核对参考路径、模式和采样时间。旧版源格式和非法权重归到导入诊断，未经复现的顶点差异保留为待查，不能用放宽误差掩盖。
+- 复验 [playback 测试](../../crates/zipzi-rust/tests/playback.rs#L191) 的功能开关。基线中仅启用 `authoring` 会编译到依赖 `zipzi_sdk` 的用例。拆分计划时已见该用例加上 `sdk` 条件，仍需验证纯游戏、仅创作、完整 SDK 三种构建，并确认完整构建执行了该用例。
+- 单列已有差异。对 [inventory](../../crates/zipzi-rust/examples/inventory.rs#L145) 报告的 `demon_slayer_2k` 两个 Idle 动作先核对参考路径、模式和采样时间。旧版源格式和非法权重归到导入诊断，未经复现的顶点差异保留为待查，不能用放宽误差掩盖。
 
 **通过条件**　同一模型、模式、输入、时间序列和随机种子能复现姿态与事件。离散值和事件顺序精确比较，矩阵与顶点记录最大误差和容差。只对相同语义的路径比较。每项遗留差异有最小复现或明确的待验证记录。
 
@@ -94,6 +96,7 @@
 
 - **P1 播放控制**　在绝对调度上补相对排队、取消指定播放、播放区间、动作对过渡时长、淡出事件阈值及离散附件切换策略。明确循环动作后接下一条时按哪一圈衔接。游戏决定谁可以抢占，Rust 执行已选择的排队或打断规则。
 - **P1 角色控制**　补表情切换与淡化、部件透明度覆盖及释放，验证手动参数、眨眼、口型、呼吸、约束和物理的顺序。确有模型使用时增加可查询的模型注释。音频分析和设备追踪由宿主提供。
+
 **通过条件**　让一个循环动作排队衔接下一条，在淡出阶段跨过事件、切换附件并取消尚未启动的播放。比较连续推进与恢复后的轨道状态、事件和附件。释放表情或部件覆盖后，姿态应回到当前动作及其他输入的求值结果。
 
 ### R5　根据实测决定增量输出和公共绑定
@@ -111,7 +114,7 @@
 | --- | --- |
 | [reach](../../fixtures/spine_compat/reach-4.2.json) | 按 [reach 测试](../../crates/zipzi-rust/tests/playback.rs#L9) 配齐图集和纹理。0 秒激活，推进到 0.6 秒，重复读取，跳回 0.2 秒，再推进到 0.6 秒。四步新增 `tap` 数依次为 1、0、0、1。事件时间为 0.5 秒，整数为 `-3`，字符串为 `override`。 |
 | [weighted](../../fixtures/playback/weighted.json) | 验证零时刻、同刻多事件顺序、循环和变形。分别覆盖单动作与调度时间线。 |
-| 待补最小样例 | 覆盖空名命中区、同名表情、缺失引用、加权多边形、Point、透明目标网格、空附件与零动作初始姿态。 |
+| [catalog.zzr](../../crates/zipzi-rust/tests/data/catalog.zzr) 和 [spatial](../../fixtures/playback/spatial.json) | 覆盖空名命中区、同名表情、缺失引用、加权多边形、Point、透明目标网格、空附件与零动作初始姿态。 |
 | 本地 `spineboy-pro` 和 `mao_pro.model3.json` | 前者有头部六点包围盒和动作事件。后者的 `HitAreaHead`、`HitAreaBody` 名称都为空。分别验证多边形和变形网格外接矩形。 |
 | 首个宿主的三份模型 | 两份 Spine 和一份 Live2D 共 61 个动作，缺少事件和命中区正例。用于回归多轨、路径约束和参数控制。Live2D 样例有 14 条表情注册、7 个名称，用 `ParamEyeLOpen` 和重名的 `e_kaixin` 验证外部 ID 与注册身份。 |
 

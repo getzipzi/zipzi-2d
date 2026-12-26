@@ -187,9 +187,11 @@ impl PoseSnapshot {
         self.model.0.meshes[i]
             .data
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .any(|t| {
-                let [a, b, c] = [0, 1, 2].map(|j| shape.points[t[j] as usize]);
+                let [a, b, c] = t.map(|i| shape.points[i as usize]);
                 cross(a, b, c) != 0. && polygon_contains(&[a, b, c], p)
             })
     }

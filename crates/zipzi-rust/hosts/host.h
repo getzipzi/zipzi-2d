@@ -1,9 +1,15 @@
 #ifndef ZIPZI_EXAMPLE_HOST_H
 #define ZIPZI_EXAMPLE_HOST_H
 #include <stdint.h>
-/* Handles are positive and thread-local. Negative results are errors.
-   Only the creating thread may use or release a handle. */
+/* Example only. Build with the matching Rust library. CPU sampling and XY
+   copy have no negotiated ABI version. The model decoder checks its own
+   version and schema. Negative results denote invalid handles (-1), buffer
+   limits (-2), invalid data or inputs (-3), and caught panics (-4).
+   Positive handles are thread-local and must be released by their owner.
+   Loading retains no input buffer. Each actor retains its model. */
 int32_t zz_bytes(uint32_t length);
+/* The returned address belongs to the buffer until zz_drop(buffer).
+   Copying XY overwrites the prefix reported by zz_copy_xy. */
 uint8_t *zz_data(int32_t buffer);
 int32_t zz_load(int32_t buffer);
 int32_t zz_actor(int32_t model);

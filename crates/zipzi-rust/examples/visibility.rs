@@ -68,11 +68,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let delivered = |t: &Timeline| {
                 t.events()
-                    .map(|e| (e.activation, e.cycle, e.motion, e.event.clone()))
+                    .map(|e| (e.activation, e.lane, e.cycle, e.motion, e.event.clone()))
                     .collect::<Vec<_>>()
             };
             let expected = delivered(&full);
             assert_eq!(expected, delivered(&culled));
+            assert_eq!(full.lifecycle(), culled.lifecycle());
             events += expected.len();
             if show {
                 assert_eq!(full.worlds(), culled.worlds());
