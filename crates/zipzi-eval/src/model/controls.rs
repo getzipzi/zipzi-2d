@@ -112,7 +112,7 @@ pub(super) struct Values {
     pub positions: Vec<Vec<Vec2>>,
     pub orders: Vec<Option<i32>>,
     selection: crate::grid::Selection,
-    parts: Vec<f32>,
+    pub(super) parts: Vec<f32>,
     pub(super) model: f32,
     components: Vec<Option<Components>>,
 }
@@ -866,6 +866,18 @@ impl Values {
                 return Err(invalid("Nonfinite character bone"));
             }
             ch.set(local, next);
+        }
+        for (i, value) in self.parts.iter_mut().enumerate() {
+            if let Some(v) = state
+                .as_ref()
+                .and_then(|h| h.opacities.get(&c.input.parts[i].id))
+            {
+                *value = *v;
+            } else if let Some(j) = c.part_controls[i] {
+                *value = self.parameters[j];
+            } else if let Some(v) = state.as_ref().and_then(|h| h.virtual_parts.get(&i)) {
+                *value = *v;
+            }
         }
         for (i, attr) in self.meshes.iter_mut().enumerate() {
             for &part in &c.part_chain[i] {

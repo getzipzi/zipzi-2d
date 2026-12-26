@@ -364,6 +364,7 @@ impl Instance {
             w.output.springs.clone_from(&h.offsets);
         }
         if publish {
+            w.capture_pose(p, plan, layout, skins, time)?;
             w.draw(p, plan, layout, time)?;
         }
         Ok(())

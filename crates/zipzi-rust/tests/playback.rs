@@ -1864,3 +1864,92 @@ fn zero_duration_force_loop_completes_once() {
     clock.advance_to(2.).unwrap();
     assert!(clock.lifecycle().is_empty());
 }
+
+#[test]
+fn spatial_package_matches_fresh_input_after_ik_and_deform() {
+    let source = playback_fixture("spatial");
+    let package = source.bake(&Default::default()).unwrap();
+    assert_eq!(package.bytes.as_slice(), include_bytes!("data/spatial.zzr"));
+    let direct = source.compile(&Default::default()).unwrap();
+    let reloaded = GameModel::from_bytes(&package.bytes).unwrap().model;
+    let mut clocks = [&direct, &reloaded].map(|m| {
+        let mut clock = m.timeline();
+        clock
+            .schedule(
+                0.,
+                zipzi_rust::Activation::immediate(m.motion_by_name("move").unwrap()),
+            )
+            .unwrap();
+        clock
+    });
+    for t in [0., 0.23, 0.75, 0.1, 0.75] {
+        let [a, b] = clocks.each_mut().map(|c| {
+            c.advance_to(t).unwrap();
+            c.pose().unwrap()
+        });
+        assert_eq!(a.worlds(), b.worlds());
+        assert_eq!(a.sockets(), b.sockets());
+        assert_eq!(a.hits(), b.hits());
+    }
+}
+
+#[test]
+#[ignore = "requires ZIPZI_MAO_MODEL3 and ZIPZI_SPINEBOY_JSON"]
+fn local_spatial_catalog_and_source_rebinding() {
+    use zipzi_rust::{Lookup, ObjectKind};
+    let path = PathBuf::from(std::env::var_os("ZIPZI_MAO_MODEL3").unwrap());
+    let mut ids = vec![];
+    for _ in 0..2 {
+        let source = Model::import_model3(&path).unwrap();
+        let package = source.bake(&Default::default()).unwrap();
+        let game = GameModel::from_bytes(&package.bytes).unwrap().model;
+        let mut a = game.instance();
+        let eye = game
+            .bind(ObjectKind::Parameter, Lookup::RuntimeId("ParamEyeLOpen"))
+            .unwrap();
+        a.set_bound_parameter(eye, Some(0.5)).unwrap();
+        a.sample_layers(&[]).unwrap();
+        let id = game.bound_id(eye).unwrap();
+        assert_eq!(a.parameter(id), Some(0.5));
+        ids.push(id.to_owned());
+        let pose = a.pose().unwrap();
+        assert_eq!(
+            pose.hits()
+                .iter()
+                .map(|h| (
+                    h.name.as_str(),
+                    game.meshes()
+                        .nth(h.mesh.unwrap())
+                        .unwrap()
+                        .runtime_id
+                        .as_str()
+                ))
+                .collect::<Vec<_>>(),
+            [("", "HitAreaHead"), ("", "HitAreaBody")]
+        );
+    }
+    assert_eq!(ids.len(), 2);
+    let path = PathBuf::from(std::env::var_os("ZIPZI_SPINEBOY_JSON").unwrap());
+    let source = Model::import_spine(&path).unwrap();
+    let m = GameModel::from_bytes(&source.bake(&Default::default()).unwrap().bytes)
+        .unwrap()
+        .model;
+    let mut clock = m.timeline();
+    let slot = m.slots().iter().find(|s| s.name == "head-bb").unwrap();
+    let head = slot.placeholders.iter().find(|p| p.name == "head").unwrap();
+    clock
+        .schedule(
+            0.,
+            zipzi_rust::Activation::immediate(m.motion_by_name("walk").unwrap()),
+        )
+        .unwrap();
+    clock.set_attachment(0., &slot.id, Some(&head.id)).unwrap();
+    clock.advance_to(0.6).unwrap();
+    assert!(clock.events().count() > 0);
+    assert!(clock
+        .pose()
+        .unwrap()
+        .hits()
+        .iter()
+        .any(|h| h.points.len() == 6));
+}

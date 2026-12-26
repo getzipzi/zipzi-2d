@@ -61,6 +61,7 @@ impl<'a> RenderFrameView<'a> {
         RetainedFrame {
             model: self.model.clone(),
             output: Output {
+                spatial: None,
                 controls,
                 springs: Default::default(),
                 positions: src.positions.clone(),
@@ -237,6 +238,7 @@ pub(super) struct Command {
 }
 #[derive(Clone, Default)]
 pub(super) struct Output {
+    pub spatial: Option<Box<spatial::Spatial>>,
     pub springs: Vec<Option<crate::physics::BonePhysicsOffset>>,
     pub controls: Option<Box<controls::Values>>,
     positions: Vec<Vec2>,
@@ -264,7 +266,8 @@ impl Workspace {
         } else {
             &self.skin_worlds
         };
-        if !p.sliders
+        if p.hit_meshes.is_empty()
+            && !p.sliders
             && p.controls.is_none()
             && self.mixed.is_none()
             && plan.mesh_deforms.is_empty()
@@ -478,7 +481,9 @@ impl Workspace {
                 },
             );
             let hidden = !m.enabled || appearance.opacity <= 0.;
+            let target = m.enabled && p.hit_meshes.contains(&index);
             if hidden
+                && !target
                 && !g.dependency
                 && !p
                     .controls
@@ -580,6 +585,26 @@ impl Workspace {
             if let (true, Some(c), Some(v)) = (CONTROLS, &p.controls, &out.controls) {
                 v.scene.apply(c, index, &mut out.positions[start..]);
             }
+            if target
+                && !p
+                    .controls
+                    .as_ref()
+                    .is_some_and(|c| !c.input.glue.is_empty())
+            {
+                let vertices = &out.positions[start..];
+                finite(vertices)?;
+                out.spatial
+                    .as_mut()
+                    .unwrap()
+                    .targets
+                    .entry(index)
+                    .or_default()
+                    .extend_from_slice(vertices);
+                if hidden && !g.dependency {
+                    out.positions.truncate(start);
+                    continue;
+                }
+            }
             let mut clipped = None;
             if let Some((_, poly)) = polygon
                 .as_ref()
@@ -619,6 +644,26 @@ impl Workspace {
                     .map(|cmd| (cmd.mesh, cmd.range.start)),
                 &mut out.positions,
             );
+        }
+        // Glue operates on source topology. Copy hit targets after it and before clipping.
+        if !p.hit_meshes.is_empty()
+            && p.controls
+                .as_ref()
+                .is_some_and(|c| !c.input.glue.is_empty())
+        {
+            for cmd in out.commands.iter().chain(&out.dependencies) {
+                if p.hit_meshes.contains(&cmd.mesh) && p.meshes[cmd.mesh].data.mesh.enabled {
+                    let vertices = &out.positions[cmd.range.clone()];
+                    finite(vertices)?;
+                    out.spatial
+                        .as_mut()
+                        .unwrap()
+                        .targets
+                        .entry(cmd.mesh)
+                        .or_default()
+                        .extend_from_slice(vertices);
+                }
+            }
         }
         if !deferred.is_empty() {
             let mut clips = vec![None; p.meshes.len()];

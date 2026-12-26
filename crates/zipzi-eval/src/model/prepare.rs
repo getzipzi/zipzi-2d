@@ -61,6 +61,17 @@ impl ModelInput {
             }
         }
         let mesh_ids = ids(meshes.iter().map(|m| m.mesh.id.as_str()))?;
+        let hit_targets: Vec<_> = metadata
+            .hit_areas
+            .iter()
+            .flatten()
+            .map(|a| {
+                a.target
+                    .object_id()
+                    .and_then(|id| mesh_ids.get(id).copied())
+            })
+            .collect();
+        let hit_meshes = hit_targets.iter().flatten().copied().collect();
         let previous_topology = prior.map(|m| &m.0).filter(|p| {
             p.namespace == namespace
                 && p.rig == rig
@@ -370,6 +381,8 @@ impl ModelInput {
             .iter()
             .any(|c| matches!(c.kind, ConstraintKind::Physics(_)));
         let mut program = Program {
+            hit_targets,
+            hit_meshes,
             metadata,
             namespace_key: catalog::namespace_key(&namespace),
             mask_sources,

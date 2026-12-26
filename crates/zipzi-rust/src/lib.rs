@@ -16,11 +16,12 @@ pub use zipzi_contract::{
 };
 pub use zipzi_eval::{
     model::{
-        advance_batch, Activation, Binding, Capabilities, CompiledModel, CompositeDraw, Draw,
-        DrawBatch, EditingSession, FrameBuffers, HitRegistration, Instance, InstanceSnapshot,
-        Interruption, Layer, LifecycleEvent, LifecycleKind, Lookup, LoopMode, Material, MixMode,
-        MotionHandle, MotionPlan, ObjectKind, PlaybackEvent, PlaybackPhase, PlaybackState,
-        RenderFrameView, RetainedFrame, SkinHandle, Timeline, TimelineSnapshot,
+        advance_batch, Activation, Binding, Bounds, Capabilities, CompiledModel, CompositeDraw,
+        Draw, DrawBatch, EditingSession, FrameBuffers, HitRegistration, HitShape, Instance,
+        InstanceSnapshot, Interruption, Layer, LifecycleEvent, LifecycleKind, Lookup, LoopMode,
+        Material, MixMode, MotionHandle, MotionPlan, ObjectKind, PlaybackEvent, PlaybackPhase,
+        PlaybackState, PoseSnapshot, RenderFrameView, RetainedFrame, SkinHandle, Socket, Timeline,
+        TimelineSnapshot,
     },
     BoneWorld,
 };

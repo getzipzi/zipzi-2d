@@ -385,3 +385,23 @@ sample, including zero-duration clips. An interruption identifies its
 replacement, lane stop or explicit cancellation. The final sample precedes
 retirement. Nested calls contribute to the pose without a second event
 stream. Seek, restore and repeated display do not dispatch historical effects.
+
+## Querying a pose
+
+`actor.pose()` or `timeline.pose()` copies an independent read-only sample
+after a successful display update. A hidden timeline returns None. World
+matrices and socket axes are in model space. Apply the host transform once.
+The selected skin stack, resolved slot members, current parameters and
+part channels belong to that same sample.
+
+`hits_at` and `hits_along` include boundary contacts and return every
+overlap, in slot order followed by registration order. The first group uses
+active, deformed Spine polygons. The second uses pre-clip mesh bounds,
+including enabled transparent targets. Use `contains_exact` to test mesh
+triangles. Disabled meshes, unresolved references, empty attachments and
+zero-area shapes produce no hits. Pixel alpha and masks are outside these
+geometry tests. Draw bounds use visible draws. Hit bounds cover only hit
+shapes. Neither implies a source canvas.
+
+Run `cargo run --locked -p zipzi-rust --example pose -- PACKAGE reach 0.6 0.6 0.2 0.6`
+to inspect events and poses with an immediate activation on the 60 Hz grid.

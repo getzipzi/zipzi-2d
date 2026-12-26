@@ -1,0 +1,19 @@
+{
+  "skeleton":{"spine":"4.2.0"},
+  "bones":[{"name":"root"},{"name":"arm","parent":"root","length":2},{"name":"target","parent":"root","y":4}],
+  "slots":[{"name":"head","bone":"root","attachment":"area"},{"name":"hand","bone":"arm","attachment":"tip"}],
+  "ik":[{"name":"aim","bones":["arm"],"target":"target"}],
+  "skins":[
+    {"name":"default","attachments":{
+      "head":{"area":{"type":"boundingbox","vertexCount":3,"vertices":[1,0,0,0,1,1,0,4,0,1,1,0,0,4,1]}},
+      "hand":{"tip":{"type":"point","x":2,"rotation":20}}
+    }},
+    {"name":"large","attachments":{
+      "head":{"area":{"type":"boundingbox","vertexCount":4,"vertices":[0,0,6,0,6,6,0,6]}}
+    }}
+  ],
+  "animations":{"move":{
+    "attachments":{"default":{"head":{"area":{"deform":[{},{"time":1,"offset":2,"vertices":[4,0]}]}}}},
+    "bones":{"target":{"translate":[{},{"time":1,"x":4,"y":-4}]}}
+  }}
+}

@@ -27,7 +27,9 @@ mod instance;
 mod prepare;
 mod scalars;
 mod solver;
+mod spatial;
 pub use scalars::ScalarPlan;
+pub use spatial::{Bounds, HitShape, PoseSnapshot, Socket};
 mod topology;
 pub use instance::{
     Activation, Interruption, Layer, LifecycleEvent, LifecycleKind, LoopMode, PlaybackEvent,
@@ -113,6 +115,8 @@ pub struct SkinHandle {
 pub struct CompiledModel(Arc<Program>);
 struct Program {
     metadata: Metadata,
+    hit_targets: Vec<Option<usize>>,
+    hit_meshes: HashSet<usize>,
     namespace_key: u64,
     mask_sources: HashSet<usize>,
     controls: Option<Box<controls::ControlPlan>>,

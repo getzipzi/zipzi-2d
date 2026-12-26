@@ -206,6 +206,10 @@ impl Timeline {
     pub fn frame(&self) -> RenderFrameView<'_> {
         self.actor.frame()
     }
+    /// Hidden updates have no display pose until the next visible evaluation.
+    pub fn pose(&self) -> Option<PoseSnapshot> {
+        self.current.then(|| self.actor.pose()).flatten()
+    }
     pub fn worlds(&self) -> &[BoneWorld] {
         self.actor.worlds()
     }

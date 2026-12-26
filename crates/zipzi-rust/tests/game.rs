@@ -579,3 +579,88 @@ fn first_fractional_display_and_stale_replay_do_not_repeat_lifecycle() {
         [Interrupted(zipzi_rust::Interruption::Stopped), Ended]
     );
 }
+
+#[test]
+fn transparent_registered_mesh_keeps_bounds_order_and_precise_triangles() {
+    use zipzi_rust::Vec2;
+    let model = GameModel::from_bytes(CATALOG).unwrap().model;
+    let mut t = model.timeline();
+    assert!(t.pose().is_none());
+    t.advance_to(0.).unwrap();
+    let pose = t.pose().unwrap();
+    assert_eq!(pose.parts().collect::<Vec<_>>(), [("head", 1.)]);
+    assert!(pose.draw_bounds().is_none());
+    assert_eq!(t.frame().draws().count(), 0);
+    assert_eq!(t.frame().dependencies().count(), 0);
+    let corner = Vec2::new(1.75, 1.75);
+    assert_eq!(
+        pose.hits_at(corner)
+            .map(|h| h.id.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert!(!pose.contains_exact("a", corner));
+    assert!(pose.contains_exact("a", Vec2::new(0.5, 0.5)));
+    assert_eq!(
+        pose.hits_along(Vec2::new(-1., 1.), Vec2::new(3., 1.))
+            .count(),
+        2
+    );
+    assert!(pose.hit("broken").is_none());
+    t.advance_hidden_to(0.2).unwrap();
+    assert!(t.pose().is_none());
+    t.advance_to(0.2).unwrap();
+    assert_eq!(t.pose().unwrap().hits(), pose.hits());
+    let mut none = GameModel::from_bytes(ASSET).unwrap().model.instance();
+    none.sample(0.).unwrap();
+    assert!(none.pose().unwrap().hits().is_empty());
+}
+
+#[test]
+fn weighted_polygon_and_ik_socket_follow_the_published_pose() {
+    use zipzi_rust::{BoneChannel, Vec2};
+    let m = GameModel::from_bytes(include_bytes!("data/spatial.zzr"))
+        .unwrap()
+        .model;
+    let h = m.motion_by_name("move").unwrap();
+    let mut a = m.instance();
+    a.select(h).unwrap();
+    a.advance_to(0.).unwrap();
+    let mut b = a.fork().unwrap();
+    let initial = a.pose().unwrap();
+    let area = &initial.hits()[0];
+    let corner = Vec2::new(3., 3.);
+    assert!(area.bounds.contains(corner));
+    assert!(!area.contains(corner));
+    assert!(area.contains(Vec2::new(2., 2.)));
+    assert!(area.intersects(Vec2::new(-1., 0.), Vec2::new(0., 0.)));
+    assert!(!area.intersects(corner, corner));
+    assert_eq!(
+        initial.slots().next().unwrap().1.unwrap().target_id(),
+        area.id
+    );
+    let socket = &initial.sockets()[0];
+    assert!((socket.rotation.unwrap() - 110.).abs() < 1e-5);
+    assert!((socket.position.y - 2.).abs() < 1e-5);
+    a.advance_to(1.).unwrap();
+    let moved = a.pose().unwrap();
+    assert_eq!(moved.hit(&area.id).unwrap().bounds.max.x, 8.);
+    assert!((moved.socket(&socket.id).unwrap().position.x - 2.).abs() < 1e-5);
+    a.seek(0.).unwrap();
+    assert_eq!(a.pose().unwrap().hits(), initial.hits());
+    let large = m.skins().find(|(_, s)| s.name == "large").unwrap().0;
+    a.set_skins(&[large]).unwrap();
+    a.sample(0.).unwrap();
+    let changed = a.pose().unwrap();
+    assert!(changed.skins().any(|s| s.name == "large"));
+    assert!(changed.hits()[0].contains(corner));
+    a.set_attachment(&m.slots()[0].id, None).unwrap();
+    a.sample(0.).unwrap();
+    assert!(a.pose().unwrap().hits().is_empty());
+    assert_eq!(b.pose().unwrap().hits(), initial.hits());
+    b.set_bone(&m.bones()[0].id, BoneChannel::ScaleX, Some(-1.))
+        .unwrap();
+    b.sample(0.).unwrap();
+    assert!(b.pose().unwrap().hits()[0].contains(Vec2::new(-1., 1.)));
+    assert_eq!(initial.hits()[0].bounds.min.x, 0.);
+}
