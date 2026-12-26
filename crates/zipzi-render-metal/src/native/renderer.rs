@@ -1,6 +1,6 @@
 //! Persistent scene, view, and geometry state for the Metal renderer.
 use super::context::{validate_target, MAX_TEXTURE_DIMENSION};
-use super::geometry::{upload_buffer, MeshBuffers};
+use super::geometry::{upload_buffer, MeshBuffers, PlaybackVertices};
 use super::mask::MaskCache;
 use super::pipeline::{sampler, Pipelines};
 use super::{MetalContext, MetalTargetConfig, MetalTextureCatalog};
@@ -22,6 +22,7 @@ pub struct MetalRenderer {
     pub(super) repeat_sampler: SamplerState,
     pub(super) meshes: Vec<MeshBuffers>,
     topology: Vec<Option<(u64, usize)>>,
+    pub(super) playback_vertices: PlaybackVertices,
     pub(super) quad: MeshBuffers,
     pub(super) next_geometry_revision: u64,
     pub(super) pending_uploads: usize,
@@ -42,6 +43,7 @@ impl MetalRenderer {
             repeat_sampler,
             meshes: Vec::new(),
             topology: vec![],
+            playback_vertices: PlaybackVertices::default(),
             quad: MeshBuffers::new(
                 context.device(),
                 quad_vertices((1, 1), Affine2::IDENTITY, Affine2::IDENTITY),
@@ -62,6 +64,7 @@ impl MetalRenderer {
         self.state.clear();
         self.meshes.clear();
         self.topology.clear();
+        self.playback_vertices = PlaybackVertices::default();
         self.pending_uploads = 0;
         self.mask_cache.clear();
     }
@@ -94,6 +97,7 @@ impl MetalRenderer {
         validate_buffer_sizes(&frame, size_of::<Vertex>(), max_buffer, "Metal")?;
         let old = self.state.sync(frame, textures)?;
         self.topology.clear();
+        self.playback_vertices = PlaybackVertices::default();
         let frame = self.state.frame();
         // All fallible preflight checks are complete. Retain unchanged slots
         // in place, including their revisions for mask cache lookups.
@@ -145,8 +149,7 @@ impl MetalRenderer {
         Ok(())
     }
 
-    /// Upload directly from the actor. Submitted command buffers retain their
-    /// immutable slabs while subsequent samples replace the current bindings.
+    /// Upload directly from the actor, reusing completed playback vertex slabs.
     pub fn sync_playback(
         &mut self,
         frame: zipzi_render::RenderFrameView<'_>,
@@ -163,6 +166,7 @@ impl MetalRenderer {
             streams[d.mesh] = Some((d.positions, d.uvs, d.indices, d.static_image));
         }
         self.state.sync_playback(frame, textures)?;
+        self.playback_vertices.begin_sample();
         self.meshes.resize_with(streams.len(), || self.quad.clone());
         self.topology.resize(streams.len(), None);
         let mut vertices = vec![];
@@ -192,7 +196,7 @@ impl MetalRenderer {
                 let (p, u, ..) = streams[i].unwrap();
                 zipzi_render::gpu::append_vertices(p, u, data)
             },
-            |data| upload_buffer(&self.device, data),
+            |data| self.playback_vertices.upload(&self.device, data),
             |i, buffer, offset, _| {
                 meshes[i].vertex = buffer.clone();
                 meshes[i].vertex_offset = offset;

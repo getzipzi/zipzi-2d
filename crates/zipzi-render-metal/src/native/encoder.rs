@@ -101,6 +101,7 @@ impl MetalRenderer {
         // Transfer ownership only once the command is ready to encode passes.
         let mut mask_cache = std::mem::take(&mut self.mask_cache);
         let buffer_uploads = std::mem::take(&mut self.pending_uploads);
+        self.playback_vertices.record_reads(command);
         let mut state = FrameEncoder {
             renderer: self,
             frame,
@@ -110,6 +111,7 @@ impl MetalRenderer {
             masks: Vec::new(),
             pass: None,
             draw_state: None,
+            last_uniform: None,
             stats: MetalRenderStats {
                 buffer_uploads,
                 attachment_budget_bytes: plan.attachment_bytes,
@@ -169,6 +171,7 @@ pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) textures: &'a MetalTextureCatalog<'tex>,
     pub(super) command: &'a CommandBufferRef,
     pub(super) masks: Vec<MaskAttachment>,
+    last_uniform: Option<Uniform>,
     draw_state: Option<(MTLCullMode, MTLWinding, bool)>,
     pub(super) pass: Option<(Texture, metal::RenderCommandEncoder)>,
     pub(super) stats: MetalRenderStats,
@@ -235,6 +238,7 @@ impl FrameEncoder<'_, '_> {
     pub(super) fn finish_pass(&mut self) {
         if let Some((_, encoder)) = self.pass.take() {
             self.draw_state = None;
+            self.last_uniform = None;
             encoder.end_encoding();
         }
     }
@@ -298,16 +302,14 @@ impl FrameEncoder<'_, '_> {
             self.draw_state = Some(state);
         }
         encoder.set_vertex_buffer(0, Some(&mesh.vertex), mesh.vertex_offset);
-        encoder.set_vertex_bytes(
-            1,
-            std::mem::size_of::<Uniform>() as u64,
-            (&uniform as *const Uniform).cast(),
-        );
-        encoder.set_fragment_bytes(
-            1,
-            std::mem::size_of::<Uniform>() as u64,
-            (&uniform as *const Uniform).cast(),
-        );
+        // Both stages use slot 1 for every pipeline in this pass. Compare
+        // the full shader payload, including mask, filter and blend state.
+        let bytes = bytemuck::bytes_of(&uniform);
+        if self.last_uniform.as_ref().map(bytemuck::bytes_of) != Some(bytes) {
+            encoder.set_vertex_bytes(1, bytes.len() as u64, bytes.as_ptr().cast());
+            encoder.set_fragment_bytes(1, bytes.len() as u64, bytes.as_ptr().cast());
+            self.last_uniform = Some(uniform);
+        }
         encoder.set_fragment_texture(0, Some(source));
         if let Some(mask) = mask {
             encoder.set_fragment_texture(1, Some(&mask.texture));

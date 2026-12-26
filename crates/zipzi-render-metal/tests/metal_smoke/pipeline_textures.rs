@@ -250,6 +250,114 @@ fn packed_mesh_buffers_preserve_vertex_and_index_offsets() {
 }
 
 #[test]
+fn syncing_playback_preserves_geometry_encoded_before_commit() {
+    use zipzi_render::test_support::playback_mask;
+
+    let (_, full) = playback_mask(false, quad);
+    let (_, left) = playback_mask(false, |id, texture| {
+        let mut mesh = quad(id, texture);
+        for position in &mut mesh.positions {
+            position.x *= 0.5;
+        }
+        mesh
+    });
+    let context = MetalContext::new().unwrap();
+    let texture = context.upload_rgba8(1, 1, &[255; 4], &[]).unwrap();
+    let catalog = MetalTextureCatalog::new(
+        ["half", "red"]
+            .into_iter()
+            .map(|id| {
+                (
+                    id.to_owned(),
+                    MetalTexture {
+                        view: &texture,
+                        width: 1,
+                        height: 1,
+                    },
+                )
+            })
+            .collect(),
+    );
+    let target = MetalTargetConfig {
+        width: 64,
+        height: 64,
+        format: MTLPixelFormat::RGBA8Unorm,
+    };
+    let view = ViewportConfig {
+        transform: Affine2 {
+            b: Vec2::new(0., -1.),
+            ..Affine2::IDENTITY
+        },
+        target_extent: Vec2::new(64., 64.),
+        mask_scale: 1.,
+    };
+    let mut renderer = MetalRenderer::new(&context, target).unwrap();
+    let output = context.output_texture(target).unwrap();
+    let first = context.queue().new_command_buffer();
+    renderer
+        .sync_playback(full.instance().sample(0.).unwrap(), &catalog)
+        .unwrap();
+    renderer.update_view(view).unwrap();
+    renderer
+        .encode(first, &output, MetalOutputMode::Replace, &catalog)
+        .unwrap();
+
+    // Delay submission so that a premature write deterministically changes
+    // the first picture, even on a GPU that finishes a frame immediately.
+    renderer
+        .sync_playback(left.instance().sample(0.).unwrap(), &catalog)
+        .unwrap();
+    first.commit();
+    first.wait_until_completed();
+    let right_alpha = || read_rgba8(&output).unwrap()[(32 * 64 + 48) * 4 + 3];
+    assert_eq!(right_alpha(), 255);
+
+    let second = context.queue().new_command_buffer();
+    renderer.update_view(view).unwrap();
+    renderer
+        .encode(second, &output, MetalOutputMode::Replace, &catalog)
+        .unwrap();
+    second.commit();
+    second.wait_until_completed();
+    assert_eq!(right_alpha(), 0);
+}
+
+#[test]
+fn adjacent_draws_change_texture_opacity_and_vertex_offset_independently() {
+    let strips = [
+        ("red", 1.0, [255, 0, 0, 255]),
+        ("green", 1.0, [0, 255, 0, 255]),
+        ("green", 0.5, [0, 128, 0, 128]),
+        ("green", 0.5, [0, 128, 0, 128]),
+        ("blue", 0.5, [0, 0, 128, 128]),
+        ("blue", 1.0, [0, 0, 255, 255]),
+        ("red", 1.0, [255, 0, 0, 255]),
+        ("red", 1.0, [255, 0, 0, 255]),
+    ];
+    let drawables = strips
+        .iter()
+        .enumerate()
+        .map(|(i, &(texture, opacity, _))| {
+            let mut strip = quad(&format!("strip-{i}"), texture);
+            strip.opacity = opacity;
+            for position in &mut strip.positions {
+                position.x = i as f32 * 8. + position.x / 8.;
+            }
+            strip
+        })
+        .collect();
+    let (pixels, stats) = fixture(&DrawableFrame {
+        drawables,
+        ..Default::default()
+    });
+    assert_eq!(stats.draw_calls, strips.len());
+    for (i, (_, _, expected)) in strips.iter().enumerate() {
+        let offset = (32 * 64 + i * 8 + 4) * 4;
+        assert_eq!(&pixels[offset..offset + 4], expected, "strip {i}");
+    }
+}
+
+#[test]
 fn empty_mesh_does_not_allocate_a_destination_snapshot() {
     let mut empty = quad("empty", "red");
     empty.indices = Arc::from([]);
