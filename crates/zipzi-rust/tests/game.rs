@@ -921,3 +921,43 @@ fn portable_engine_replay() {
         }
     }
 }
+
+#[test]
+fn playback_windows_preserve_exact_ticks_and_finish_on_the_last_key() {
+    use zipzi_rust::{LifecycleKind, LoopMode, PlaybackPhase};
+    let m = GameModel::from_bytes(WEIGHTED).unwrap().model;
+    for (start, span) in [(0.3, 12. / 60.), (23. / 60., 7. / 60.)] {
+        let mut a = Activation::immediate(m.motion_by_name("motion").unwrap());
+        a.range = Some((start, 0.5));
+        for looping in [LoopMode::Once, LoopMode::Loop] {
+            a.looping = looping;
+            let mut t = m.timeline();
+            let id = t.schedule(0., a).unwrap();
+            t.advance(0.).unwrap();
+            t.advance(span).unwrap();
+            assert_eq!(t.playback(id).unwrap().local, 0.5);
+            assert_eq!(t.playback(id).unwrap().cycle, 0);
+            assert_eq!(t.events().count(), 2);
+            if looping == LoopMode::Once {
+                assert_eq!(t.playback(id).unwrap().phase, PlaybackPhase::Ended);
+                assert_eq!(t.lifecycle()[0].kind, LifecycleKind::Completed);
+            } else {
+                assert!(t.lifecycle().is_empty());
+                t.advance(1. / 60.).unwrap();
+                assert_eq!(t.lifecycle()[0].kind, LifecycleKind::Completed);
+                let next = t
+                    .queue_after(
+                        id,
+                        0.,
+                        Activation::immediate(m.motion_by_name("idle").unwrap()),
+                    )
+                    .unwrap();
+                t.advance((span * 60. - 2.) / 60.).unwrap();
+                assert_eq!(t.playback(next).unwrap().phase, PlaybackPhase::Queued);
+                t.advance(1. / 60.).unwrap();
+                assert_eq!(t.playback(next).unwrap().phase, PlaybackPhase::Playing);
+                assert_eq!(t.events().count(), 2);
+            }
+        }
+    }
+}

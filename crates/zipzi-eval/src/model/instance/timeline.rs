@@ -526,14 +526,13 @@ impl Timeline {
                 (input.fade_in, input.fade_out),
                 (m.input.fade_in, m.input.fade_out),
             );
+            let window = input.range.map(|(a, b)| crate::time::elapsed(a, b));
             (
                 input,
                 Timing {
-                    duration: input.range.map_or(m.duration(), |(a, b)| b - a),
+                    duration: window.unwrap_or_else(|| m.duration()),
                     speed: input.speed,
-                    period: input
-                        .range
-                        .map_or_else(|| m.period(looping), |(a, b)| b - a),
+                    period: window.unwrap_or_else(|| m.period(looping)),
                     looping,
                     fades,
                     enabled: input.fades_enabled,
@@ -816,12 +815,7 @@ impl Checkpoint {
                 let i = input.motion.index;
                 let m = &p.motions[i];
                 if let Some((start, end)) = input.range {
-                    sample.interval.window(start, end);
-                    sample.position.local = crate::time::game_advance(
-                        crate::time::key_time(start),
-                        sample.position.local,
-                    )
-                    .min(crate::time::key_time(end));
+                    sample.position.local = sample.interval.window(start, end);
                     sample.period = end;
                 }
                 let interval = sample.interval;

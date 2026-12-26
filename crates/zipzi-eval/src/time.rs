@@ -276,7 +276,10 @@ impl Interval {
             start: 0.,
         }
     }
-    pub(crate) fn window(&mut self, start: f32, end: f32) {
+    /// Offset the cursor and keys together. A rounded f32 span can be
+    /// slightly shorter than the difference of the original endpoints.
+    pub(crate) fn window(&mut self, start: f32, end: f32) -> f64 {
+        let span = self.period;
         self.start = key_time(start);
         self.period = key_time(end);
         for p in self
@@ -284,8 +287,13 @@ impl Interval {
             .iter_mut()
             .chain(std::iter::once(&mut self.through))
         {
-            p.local = game_advance(self.start, p.local).min(self.period);
+            p.local = if p.local >= span {
+                self.period
+            } else {
+                game_advance(self.start, p.local).min(self.period)
+            };
         }
+        self.through.local
     }
     pub fn cycles(self) -> u64 {
         self.through
