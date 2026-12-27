@@ -233,7 +233,18 @@ fn numeric_curve(
         .iter()
         .map(|k| Ok((point(k)?, k.curve.as_ref())))
         .collect::<Result<Vec<_>, Status>>()?;
-    compile_points(path, &keys, channels.len(), axis)
+    // A key exactly at zero supersedes ordered pre-roll for all playable times.
+    // Keep invalid ordering and segments straddling zero subject to normal validation.
+    let start = keys.iter().take_while(|(p, _)| p.time < 0.).count();
+    let keys = if start > 0
+        && keys.get(start).is_some_and(|(p, _)| p.time == 0.)
+        && keys[..start].windows(2).all(|w| w[0].0.time <= w[1].0.time)
+    {
+        &keys[start..]
+    } else {
+        &keys[..]
+    };
+    compile_points(path, keys, channels.len(), axis)
 }
 
 fn compile_points(

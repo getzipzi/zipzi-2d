@@ -2439,3 +2439,32 @@ fn continuous_deform_requires_baking_and_roundtrips_at_frame_and_subframe_times(
         );
     }
 }
+
+#[test]
+fn bone_preroll_ending_at_zero_preserves_playable_keys() {
+    use serde_json::json;
+    let load = |keys: serde_json::Value| {
+        let mut draft = document().builder();
+        let source = json!({
+            "skeleton":{"spine":"4.1.23"}, "bones":[{"name":"root"}],
+            "animations":{"move":{"bones":{"root":{"scale":keys}}}}
+        });
+        zipzi_spine::import_animation(
+            &mut draft,
+            PART.into(),
+            source.to_string(),
+            &Default::default(),
+        )
+    };
+    let keys = json!([{"time":-1.0,"x":0.25},{"x":1.5},{"time":1.0,"x":2.0}]);
+    let clips = load(keys).unwrap();
+    let reference = load(json!([{"x":1.5},{"time":1.0,"x":2.0}])).unwrap();
+    for t in [0., 0.5, 1.] {
+        assert_eq!(
+            clips["move"].sample(t).unwrap().locals,
+            reference["move"].sample(t).unwrap().locals
+        );
+    }
+    assert!(load(json!([{"time":-1.0},{"time":0.5}])).is_err());
+    assert!(load(json!([{"time":-1.0},{"time":-2.0},{}])).is_err());
+}
