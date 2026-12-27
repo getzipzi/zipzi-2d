@@ -201,3 +201,93 @@ fn nonlinear_keep_children_pointer_edit_is_refused_without_falling_back_to_an_or
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
+
+#[test]
+fn primary_bone_ring_preserves_warp_and_mesh_and_respects_locked_descendants() -> anyhow::Result<()>
+{
+    let (mut doc, _dir, warp, bone, _) = rich_document()?;
+    let warp = ObjectRef::new(ObjectKind::Deformer, warp);
+    doc.set_object_property(&warp, "parent_id", serde_json::json!(bone))?;
+    let bone = ObjectRef::new(ObjectKind::Bone, bone);
+    let mut editor = crate::support::editor_from_document(doc);
+    editor.reset_view();
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 2.,
+    });
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    editor.execute(EditorCommand::SetTool(ToolId::Select))?;
+    let mesh = mesh_points(&mut editor)?;
+    let original = control_points(&mut editor, &warp)?;
+    let ring = |e: &mut Editor| -> anyhow::Result<_> {
+        shown(e)?;
+        let p = e.overlay().bones[0].origin;
+        Ok((
+            ViewportPoint {
+                x: p.x + 23.,
+                y: p.y,
+            },
+            ViewportPoint {
+                x: p.x,
+                y: p.y - 23.,
+            },
+        ))
+    };
+    let press = |point| CanvasInput::Down {
+        point,
+        primary: true,
+        alt: false,
+        shift: false,
+    };
+    let history = editor.document().unwrap().history_lengths();
+    let (start, end) = ring(&mut editor)?;
+    pointer_input(&mut editor, press(start))?;
+    pointer_input(
+        &mut editor,
+        CanvasInput::Move {
+            point: end,
+            left_down: true,
+        },
+    )?;
+    assert!(editor.canvas_keeps_bone_children());
+    same(&mesh, &mesh_points(&mut editor)?);
+    same(&original, &control_points(&mut editor, &warp)?);
+    pointer_input(&mut editor, CanvasInput::Up { point: end })?;
+    assert_eq!(
+        editor.document().unwrap().history_lengths().0,
+        history.0 + 1
+    );
+    let angle = editor
+        .document()
+        .unwrap()
+        .skeletal_document()
+        .bone(&bone.id)
+        .unwrap()
+        .setup
+        .rotation;
+    assert!((angle.abs() - 90.).abs() < 0.001, "{angle}");
+    editor.execute(EditorCommand::Undo)?;
+    editor.execute(EditorCommand::Redo)?;
+    same(&mesh, &mesh_points(&mut editor)?);
+    same(&original, &control_points(&mut editor, &warp)?);
+    editor.execute(EditorCommand::SetObjectsLocked {
+        objects: vec![warp],
+        locked: true,
+    })?;
+    let history = editor.document().unwrap().history_lengths();
+    let (start, _) = ring(&mut editor)?;
+    let error = pointer_input(&mut editor, press(start)).unwrap_err();
+    assert_eq!(
+        error
+            .downcast_ref::<AuthoringPlanningError>()
+            .unwrap()
+            .code(),
+        "OBJECT_LOCKED"
+    );
+    assert!(!editor.document().unwrap().has_pending_edit());
+    assert!(editor.current_viewport_interaction().is_none());
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    same(&mesh, &mesh_points(&mut editor)?);
+    Ok(())
+}

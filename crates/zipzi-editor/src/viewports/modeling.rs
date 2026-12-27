@@ -447,7 +447,7 @@ impl ViewportSurface {
                     self.interaction = self
                         .interaction
                         .filter(|token| owner.editor.viewport_interaction_valid(*token));
-                    owner.set_edit_error(e.to_string(), cx);
+                    owner.set_edit_error(crate::authoring::authoring_error(&e), cx);
                     owner.redraw(cx);
                 }
             }

@@ -1,6 +1,6 @@
 use super::super::{
     document_fixture, setup_with_document,
-    slide_number_input::{press, release, slide},
+    slide_number_input::{press, press_with_modifiers, release, slide},
 };
 use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
@@ -12,10 +12,16 @@ enum BoneInput {
     Split,
     Keyboard,
     SetupKeyboard,
+    KeepChildren,
     Auto,
     Scalar,
     Properties,
     SetupProperties,
+}
+
+#[gpui_kit::test]
+fn primary_setup_drag_preserves_children_and_reuses_the_pose_preview(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::KeepChildren, cx)
 }
 
 #[gpui_kit::test]
@@ -70,6 +76,7 @@ fn bone_transform_keyboard_setup_preview(cx: &mut TestAppContext) {
 fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     use gpui_kit::{Focusable, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke};
     use std::{cell::Cell, rc::Rc};
+    let keep = matches!(input, BoneInput::KeepChildren);
     let keyboard = matches!(input, BoneInput::Keyboard | BoneInput::SetupKeyboard);
     let arrow = |is_held| {
         KeyDownEvent {
@@ -131,10 +138,27 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             .bone_order()[0]
             .clone();
         let bone_obj = ObjectRef::new(ObjectKind::Bone, &bone_id);
+        if keep {
+            let child = view
+                .editor
+                .plan_scene_object_creation_in(
+                    PaletteProjection::Skeleton,
+                    SceneObjectType::Bone,
+                    "Child".into(),
+                    std::slice::from_ref(&bone_obj),
+                )
+                .unwrap();
+            view.editor
+                .execute_scene_object_creation(doc_id, &child)
+                .unwrap();
+        }
         view.editor
             .execute(EditorCommand::SelectObjects(vec![bone_obj.clone()]))
             .unwrap();
-        if matches!(input, BoneInput::SetupProperties | BoneInput::SetupKeyboard) {
+        if matches!(
+            input,
+            BoneInput::SetupProperties | BoneInput::SetupKeyboard | BoneInput::KeepChildren
+        ) {
             view.redraw(cx);
             return None;
         }
@@ -256,7 +280,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
 
     if matches!(
         input,
-        BoneInput::SetupProperties | BoneInput::SetupKeyboard | BoneInput::Scalar | BoneInput::Auto
+        BoneInput::SetupProperties
+            | BoneInput::SetupKeyboard
+            | BoneInput::KeepChildren
+            | BoneInput::Scalar
+            | BoneInput::Auto
     ) {
         super::super::scene_creation_commands::expand_bone_section(
             &h,
@@ -281,6 +309,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         match input {
             BoneInput::Keyboard
             | BoneInput::SetupKeyboard
+            | BoneInput::KeepChildren
             | BoneInput::Canvas
             | BoneInput::Warp
             | BoneInput::Split
@@ -362,6 +391,17 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             .x
     };
     let original_x = h.view.read_with(cx, |view, _| candidate_x(view));
+    let child_local = |view: &crate::EditorView| {
+        let model = view.editor.document().unwrap().skeletal_document();
+        let child = model.bone(&model.bone_order()[1]).unwrap();
+        assert_eq!(child.parent_bone(), Some(model.bone_order()[0].as_str()));
+        child.setup.x
+    };
+    let child = keep.then(|| {
+        h.view.read_with(cx, |view, _| {
+            (child_local(view), view.editor.overlay().bones[1].origin)
+        })
+    });
     let layout_ids = |view: &crate::EditorView| {
         let state = view.editor.document().unwrap().skeletal_document();
         (
@@ -399,7 +439,21 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 window.press("up", cx);
                 assert!(h.editor(cx).current_viewport_interaction().is_some());
             } else {
-                press(window, origin, cx);
+                if keep {
+                    press_with_modifiers(
+                        window,
+                        origin,
+                        gpui_kit::Modifiers {
+                            platform: cfg!(target_os = "macos"),
+                            control: !cfg!(target_os = "macos"),
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                    assert!(h.editor(cx).canvas_keeps_bone_children());
+                } else {
+                    press(window, origin, cx);
+                }
                 slide(window, position(2), false, cx);
             }
         });
@@ -460,6 +514,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 assert!((input.read(cx).value().parse::<f64>().unwrap() - y).abs() < 1e-3);
                 last_y = Some(y);
             }
+            if let Some((local, origin)) = child {
+                assert!(view.editor.canvas_keeps_bone_children());
+                assert!((child_local(view) + x - local - original_x).abs() < 1e-4);
+                assert_eq!(view.editor.overlay().bones[1].origin, origin);
+            }
             let visible_x = view.editor.overlay().bones[0].origin.x;
             if keyboard {
                 assert_eq!(x, last_x + 1.);
@@ -471,7 +530,10 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             if binding_id.is_some() {
                 assert_eq!(layout_ids(view), baseline_layout);
-            } else if matches!(input, BoneInput::SetupProperties | BoneInput::SetupKeyboard) {
+            } else if matches!(
+                input,
+                BoneInput::SetupProperties | BoneInput::SetupKeyboard | BoneInput::KeepChildren
+            ) {
                 assert_eq!(layout_ids(view).1, baseline_layout.1);
             }
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
@@ -482,6 +544,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             let expected_baseline = match input {
                 BoneInput::Keyboard
                 | BoneInput::SetupKeyboard
+                | BoneInput::KeepChildren
                 | BoneInput::Canvas
                 | BoneInput::Warp
                 | BoneInput::Split
@@ -552,6 +615,10 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             history.0 + 1
         );
         assert_eq!(candidate_x(view), last_x);
+        if let Some((local, _)) = child {
+            assert!(!view.editor.canvas_keeps_bone_children());
+            assert!((child_local(view) + last_x - local - original_x).abs() < 1e-4);
+        }
         if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
             let model = view.editor.document().unwrap().skeletal_document();
             let id = &model.bone_order()[0];
@@ -563,6 +630,10 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         }
         view.editor.execute(EditorCommand::Undo).unwrap();
         assert_eq!(candidate_x(view), original_x);
+        if let Some((local, _)) = child {
+            assert_eq!(child_local(view), local);
+            assert!(!view.editor.canvas_keeps_bone_children());
+        }
         if let Some(y) = original_y {
             assert_eq!(candidate_y(view), y);
         }
@@ -598,6 +669,10 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         window.render_frame(cx);
         let view = h.view.read(cx);
         assert_eq!(candidate_x(view), original_x);
+        if let Some((local, _)) = child {
+            assert_eq!(child_local(view), local);
+            assert!(!view.editor.canvas_keeps_bone_children());
+        }
         assert_eq!(
             view.editor.document().unwrap().history_lengths(),
             before_cancel

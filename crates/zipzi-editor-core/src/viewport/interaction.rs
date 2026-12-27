@@ -343,9 +343,10 @@ impl Editor {
             point,
             shift: false,
             alt: false,
-            primary: false,
+            primary,
         } = input
-            && let Some(update) = self.begin_modeling_pose(binding, point)?
+            && (!primary || self.edit_target() == crate::EditTarget::Setup)
+            && let Some(update) = self.begin_modeling_pose(binding, point, primary)?
         {
             return Ok(update);
         }

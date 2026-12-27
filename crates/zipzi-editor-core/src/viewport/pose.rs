@@ -58,6 +58,7 @@ enum PoseTarget {
         previous_selection: Option<Vec<ObjectRef>>,
     },
     Modeling {
+        keep_children: bool,
         patch: PropertyPatch,
         draft: Option<PropertyEditToken>,
         previous_selection: Option<Vec<ObjectRef>>,
@@ -94,6 +95,19 @@ fn bone_press_selection(
 }
 
 impl Editor {
+    pub fn canvas_keeps_bone_children(&self) -> bool {
+        self.pose_drag.as_ref().is_some_and(|drag| {
+            self.viewport_interaction_valid(drag.owner)
+                && matches!(
+                    drag.target,
+                    PoseTarget::Modeling {
+                        keep_children: true,
+                        ..
+                    }
+                )
+        })
+    }
+
     pub fn canvas_modeling_pose_preview(&self) -> bool {
         self.pose_drag.as_ref().is_some_and(|drag| {
             self.viewport_interaction_valid(drag.owner)
@@ -295,6 +309,7 @@ impl Editor {
         };
         document.validate_property_preview(object, &patch)?;
         Ok(PoseTarget::Modeling {
+            keep_children: false,
             patch,
             draft: None,
             previous_selection: None,
@@ -305,6 +320,7 @@ impl Editor {
         &mut self,
         binding: ViewportBinding,
         point: ViewportPoint,
+        keep_children: bool,
     ) -> Result<Option<ViewportInputUpdate>> {
         let session = self.active_session().unwrap();
         if session.active_tool() != ToolId::Select || self.manual_active() {
@@ -319,6 +335,15 @@ impl Editor {
         }) else {
             return Ok(None);
         };
+        // Modified presses outside the selected transform gizmo still pick
+        // through bones, including on top of a Warp or another bone.
+        if keep_children
+            && (document.context().selection.as_ref() != Some(&bone.object)
+                || handle == BoneHandle::Length
+                || bone.modeling_gizmo_at(document, frame, point) != Some(handle))
+        {
+            return Ok(None);
+        }
         let object = bone.object.clone();
         ensure!(
             !document.has_pending_edit(),
@@ -330,7 +355,26 @@ impl Editor {
             document.object_index().name(&object)
         );
         let prepared = (|| {
-            let target = self.modeling_bone_target(bone, handle)?;
+            let mut target = self.modeling_bone_target(bone, handle)?;
+            if keep_children {
+                let PoseTarget::Modeling { keep_children, .. } = &mut target else {
+                    anyhow::bail!("Keep children requires Setup");
+                };
+                let model = document.model();
+                let setup = model.bone(&object.id).unwrap().setup;
+                model
+                    .builder()
+                    .edit_scene_content(
+                        zipzi_core::document::SceneContentEdit::BoneKeepChildren {
+                            bone_id: object.id.clone(),
+                            setup,
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )
+                    .map_err(crate::AuthoringPlanningError::from_status)?;
+                *keep_children = true;
+            }
             let drag = BoneDrag::new(
                 handle,
                 point,
@@ -708,7 +752,12 @@ impl PoseDrag {
                     edit.serial = None;
                 }
             }
-            PoseTarget::Modeling { patch, draft, .. } => {
+            PoseTarget::Modeling {
+                patch,
+                draft,
+                keep_children,
+                ..
+            } => {
                 patch.changes = handle
                     .properties()
                     .iter()
@@ -728,6 +777,13 @@ impl PoseDrag {
                         self.object.clone(),
                         patch,
                     )?);
+                    if *keep_children {
+                        editor
+                            .active_session_mut()
+                            .unwrap()
+                            .document
+                            .preserve_bone_children(draft.as_ref().unwrap().serial)?;
+                    }
                 }
                 editor.update_property_edit(draft.as_ref().unwrap(), patch)?;
                 if finish {

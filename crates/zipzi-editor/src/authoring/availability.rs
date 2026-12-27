@@ -33,6 +33,15 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
         }
         "BONE_PARENT_PART_MISMATCH" => "authoring.bone_parent_part",
         "BONE_SETUP_NOT_PRESERVED" => "authoring.bone_parent_setup",
+        "DRIVEN_BONE_PRESERVATION_UNPROVEN" | "DRIVEN_WARP_PRESERVATION_UNPROVEN" => {
+            "reparent.keep_children_driven"
+        }
+        "BONE_PRESERVATION_TOLERANCE"
+        | "WARP_PRESERVATION_TOLERANCE"
+        | "DEFORMER_PRESERVATION_TOLERANCE" => "reparent.keep_children_tolerance",
+        "BONE_PRESERVATION_CAPACITY" | "WARP_PRESERVATION_CAPACITY" => {
+            "reparent.keep_children_capacity"
+        }
         "SUBTREE_CONVERSION_UNPROVEN" => "reparent.subtree_unproven",
         "NONLINEAR_PARENT_UNPROVEN" => "reparent.nonlinear_unproven",
         "PARAMETER_DOMAIN_UNPROVEN" => "reparent.domain_unproven",

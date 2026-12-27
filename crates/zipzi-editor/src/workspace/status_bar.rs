@@ -146,6 +146,9 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
         .editor
         .current_viewport_interaction()
         .and_then(|token| {
+            if !view.modal && view.editor.canvas_keeps_bone_children() {
+                return Some(t!("properties.keep_children").to_string());
+            }
             (!view.modal
                 && !view.editor.manual_active()
                 && token.kind == zipzi_editor_core::ViewportInteractionKind::Modeling)
@@ -153,7 +156,7 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
                     let overlay = view.editor.overlay_for_viewport(token.binding);
                     overlay.feedback.interaction_label.map(|mut label| {
                         if overlay.feedback.deformer_keep_children {
-                            label = format!("{} · {label}", t!("properties.warp_keep_children"));
+                            label = format!("{} · {label}", t!("properties.keep_children"));
                         }
                         if let Some(mode) = overlay.feedback.warp_bezier_mode {
                             let key = match mode {

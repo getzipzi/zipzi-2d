@@ -88,6 +88,26 @@ impl Document {
         Ok(serial)
     }
 
+    /// Switch a new Setup gesture to the scene conversion that compensates
+    /// each direct child. Every move still starts from the same property draft.
+    pub(crate) fn preserve_bone_children(&mut self, serial: u64) -> Result<()> {
+        use crate::property::PropertyWrite;
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .ok_or_else(|| anyhow!("Property edit ended"))?;
+        ensure!(
+            pending.kind == Gesture::Properties(serial)
+                && pending.property_write == Some(PropertyWrite::FromBaseline)
+                && matches!(&pending.original, PendingOriginal::Properties(object, _, PropertyScope::Object)
+                if object.kind==ObjectKind::Bone),
+            "Keep children requires a bone Setup edit"
+        );
+        pending.property_write = Some(PropertyWrite::KeepBoneChildren);
+        Ok(())
+    }
+
     pub(crate) fn update_property_edit(
         &mut self,
         object: &ObjectRef,
@@ -106,7 +126,12 @@ impl Document {
             .and_then(|p| p.property_write)
             .ok_or_else(|| anyhow!("Missing property preview strategy"))?;
         ensure!(
-            patch.changes.is_empty() || patch.preview_write() == Some(write),
+            patch.changes.is_empty()
+                || patch.preview_write()
+                    == Some(match write {
+                        PropertyWrite::KeepBoneChildren => PropertyWrite::FromBaseline,
+                        direct => direct,
+                    }),
             "Property preview strategy changed"
         );
         let payload = if patch.changes.is_empty() {
@@ -207,6 +232,29 @@ impl Document {
                 };
                 pending.edit.preview_property(
                     &scalar,
+                    &mut pending.preview,
+                    self.session.preview_values().clone(),
+                )?;
+            }
+            (
+                PropertyWrite::KeepBoneChildren,
+                PropertyPayload::Bone(crate::property::bone::Edit::Fields { bone, forms }),
+            ) => {
+                ensure!(forms.is_empty(), "Keep children requires a static bone");
+                pending.edit.preview_properties_from_baseline(
+                    |commands| {
+                        if let Some((bone, _)) = bone {
+                            commands.edit_scene_content(
+                                zipzi_core::document::SceneContentEdit::BoneKeepChildren {
+                                    bone_id: bone.id,
+                                    setup: bone.setup,
+                                },
+                                Default::default(),
+                                &Default::default(),
+                            )?;
+                        }
+                        Ok(())
+                    },
                     &mut pending.preview,
                     self.session.preview_values().clone(),
                 )?;

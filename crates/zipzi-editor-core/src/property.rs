@@ -143,6 +143,7 @@ pub enum PropertyWrite {
     FromBaseline,
     DisplayColor,
     BoneKeyformPose,
+    KeepBoneChildren,
     ScalarPatch,
     MotionRegistration,
     ExpressionEntry,
