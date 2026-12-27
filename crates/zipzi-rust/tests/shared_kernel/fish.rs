@@ -4,7 +4,10 @@ use std::{
     io::{BufWriter, Write},
 };
 use zipzi_animation::MotionPreview;
-use zipzi_core::{document::CursorPreviewAxis, skeleton::BoneWorld};
+use zipzi_core::{
+    document::CursorPreviewAxis,
+    skeleton::{BoneWorld, Inherit},
+};
 use zipzi_rust::{GameModel, Model};
 use zipzi_sdk::Snapshot;
 
@@ -134,7 +137,7 @@ fn fish_corrected_cursor() {
     }
 }
 
-fn run_fish(env: &str, bones: usize, [turn, mix]: [f64; 2]) {
+fn run_fish(env: &str, native_bones: usize, [turn, mix]: [f64; 2]) {
     let mut elapsed = std::time::Duration::ZERO;
     let path = std::fs::canonicalize(std::env::var_os(env).expect(env)).unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -142,7 +145,15 @@ fn run_fish(env: &str, bones: usize, [turn, mix]: [f64; 2]) {
     let doc = source.document();
     let snapshot = Snapshot::new(doc.clone(), source.resources().clone()).unwrap();
     let model = snapshot.compile_playback().unwrap();
-    assert_eq!(model.bones().len(), bones);
+    let pivots: Vec<_> = model
+        .bones()
+        .iter()
+        .filter(|b| b.inherit == Inherit::Direction)
+        .collect();
+    assert_eq!(pivots.len(), 99);
+    assert!(pivots.iter().all(|b| b.length == 0.));
+    assert_eq!(model.bones().len(), native_bones + pivots.len());
+    assert_eq!(doc.transform_order().len(), 723);
     let mut targets = HashSet::new();
     let mut direct = 0;
     for id in doc.mesh_order() {
@@ -151,13 +162,16 @@ fn run_fish(env: &str, bones: usize, [turn, mix]: [f64; 2]) {
             targets.insert(id.as_str());
             direct += 1;
         }
-        let mut parent = mesh.parent();
-        while let Some(t) = doc.transform(parent) {
-            if t.warp_skinning.is_some() {
+        let mut node = id.as_str();
+        while let Some(parent) = doc.scene_deformer_parent(node).filter(|id| !id.is_empty()) {
+            if doc
+                .transform(parent)
+                .is_some_and(|t| t.warp_skinning.is_some())
+            {
                 targets.insert(id.as_str());
                 break;
             }
-            parent = t.parent();
+            node = parent;
         }
     }
     assert_eq!((direct, targets.len()), (63, 128));

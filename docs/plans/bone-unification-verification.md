@@ -194,3 +194,12 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - 旧版原生骨用单精度保存 X、Y，Rotation 支点用双精度。用大肥鱼中的小数验证时发现，直接把旧原生骨的 JSON 数字读成双精度会改变实际支点。v47 和 v48 现在先还原原生骨的单精度值，再拓宽到当前坐标列。当前版和原有双精度支点保留原精度。
 - [混合工程回归](../../crates/zipzi-project/tests/native_compatibility.rs)在 setup 和七列关键形中加入非整数坐标，给方向骨加入高精度支点。旧输入 `-7.83` 按原值 `-7.829999923706055` 读入。比较首尾、键间、显示设置和保存重开后的属性列。原生兼容 19 项及 Project 单元 94 项通过。
 - 补跑 Core 的 release 编辑计时。图标和 setup 各 200 次编辑，包含下一帧的 P50 为 3.542、4.625 μs，P95 为 15.833、11.541 μs。此项记录 Core 开销，窗口合成另计。
+
+## 第 4 批 R · 大肥鱼
+
+- 实际 v22 原件 `0730b3b0bdec8a7cd990960491d3bd9e805fa7bbf626efbccc56d07e7ad6e6b9` 打开、保存和重开，99 根方向骨、723 个 Warp、715 个 Mesh。原文件未改动。
+- [历史记录](../archive/plans/fish-rig-regression.md)中的双链原件 `11a6…fd04` 不在本机。本次使用单链样本 `856e72dd0ad3bcbebaf632f21cbac9d6396e21132569975b8ed7b2365802df38`。从改造前的测试生成器导出历史骨架、几何与关键形，另存原来的 10 份 Warp 权重，在本地生成当前测试工程。双链对照按 16 个中性参考系重建 61 根形变骨和 44 个局部传递约束。以上操作只用于本地夹具，产品不读取另一套开发中 v53 布局。
+- [单链生成器](../../tools/fixtures/fish_single_chain.py)只接受本次重建双链的 SHA-256 `5e00f799ea41d4ffc361079c12b48611b440f32fc0ca37588fc7a9a18b58fe6b`。用有类型父级和普通属性列生成单链，保留 74 根原生骨、99 根零长方向骨及 44 个物理约束。修正驱动时沿用采样轴、样本 ID 和呼吸、倾斜的中性值。
+- [实际回放](../../crates/zipzi-rust/tests/shared_kernel/fish.rs)的 5 项忽略测试通过。每个工程覆盖转头、综合动作和耳朵三组 60 Hz 输入，合计 273 帧、128 个 Mesh、3,908,814 个顶点样本。SDK、编辑预览和独立包逐点一致，光标驱动、回跳和重放通过。
+- 单链对改造前单链的最大偏差为 0.00105009，位于 mix 第 33 帧 ArtMesh733 的 25 号顶点。修正驱动后对改造前修正版的最大偏差为 0.00122680，位于 mix 第 23 帧同网格的 102 号顶点。均低于 0.01。两处共同的父链从网格到根依次为 Warp698、Rotation88、Warp697、Rotation87、Warp694、Rotation86、Warp695、Rotation85、Warp696、Rotation84、Rotation89、Rotation90、Rotation22、Rotation92、Warp277、Warp622、Warp338、Warp286、Warp669。名称保留原文件的 runtime ID。
+- 当前单链与重建双链逐帧 CSV 完全相同，修正后的单链与双链也完全相同。两次生成的单链与独立从单链样本生成的当前工程逐点一致。复测时令 `ZIPZI_FISH_PROJECT` 指向上述重建双链，按历史记录的命令生成另三份工程，设置四个文件变量后运行 `cargo test --locked --release -p zipzi-rust --features sdk --test shared_kernel fish -- --ignored --test-threads=1`。

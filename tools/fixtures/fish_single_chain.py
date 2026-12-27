@@ -3,12 +3,15 @@ import argparse
 from copy import deepcopy
 import hashlib
 import json
+from itertools import product
 from pathlib import Path
 import struct
 import uuid
 import zipfile
 
-SOURCE = "11a6fc8b6bffc2c724dec5984efa32c0c78ab3d253666f150acc41f8af1efd04"
+# Only the reconstructed current-format dual chain. See the Bone verification
+# record for the privately held single-chain source and comparison procedure.
+SOURCE = "5e00f799ea41d4ffc361079c12b48611b440f32fc0ca37588fc7a9a18b58fe6b"
 
 # Mean root displacement in the evaluated parent Warps, in model units.
 # Rows are ParamAngleY = -30, 0, 30. Columns are ParamAngleX = -30, 0, 30.
@@ -33,7 +36,12 @@ HEAD_XY = {
 
 
 def f32(x):
+    """Match the precision of the reviewed simulation inputs and key values."""
     return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+def bone_parent(bone_id):
+    return {"kind": "bone", "value": bone_id}
 
 
 def convert(document):
@@ -48,12 +56,14 @@ def convert(document):
             continue
         live = names["sim_" + name[4:]]
         remap[old["id"]] = live["id"]
-        if old["parent_id"] == names["def_static_root"]["id"]:
+        if old["parent_id"] == bone_parent(names["def_static_root"]["id"]):
             # Preserve the exact authored f32 origins, even for the two ear controllers.
             x, y = (f32(old["setup"][k]) - f32(live["setup"][k]) for k in ("x", "y"))
             live["motion_space"] = {"neutral": [x, y, 1., 0., 0., 1.]}
-        elif names["sim_" + ids[old["parent_id"]]["name"][4:]]["id"] != live["parent_id"]:
-            raise ValueError("Conflicting parent on " + name)
+        else:
+            source_parent = ids[old["parent_id"]["value"]]["name"]
+            if live["parent_id"] != bone_parent(names["sim_" + source_parent[4:]]["id"]):
+                raise ValueError("Conflicting parent on " + name)
 
     constraints = rig["skeletal_constraints"]
     for record in constraints.copy():
@@ -76,7 +86,12 @@ def convert(document):
             for influence in v["influences"]:
                 bind = influence["bind"]
                 bind["bone_id"] = remap[bind["bone_id"]]
-    if (len(rig["bones"]), len(constraints), len(bindings), sum("motion_space" in b for b in ids.values())) != (74, 44, 73, 16):
+    pivots = [r for r in rig["bones"] if r["bone"]["inherit"] == "Direction"]
+    if len(pivots) != 99 or any(r["bone"]["length"] != 0 for r in pivots):
+        raise ValueError("Unexpected direction pivots")
+    native_count = len(rig["bones"]) - len(pivots)
+    roots = sum("motion_space" in b for b in ids.values())
+    if (native_count, len(constraints), len(bindings), roots) != (74, 44, 73, 16):
         raise ValueError("Unexpected rig topology")
     payload = json.dumps(document)
     if any(b["id"] in payload for n, b in names.items() if n.startswith("def_")):
@@ -84,7 +99,7 @@ def convert(document):
 
 
 def share_physics_outputs(document):
-    """Let bone grids read the same physics nodes as the three body BlendShapes."""
+    """Let ordinary bone tables read the same physics nodes as the three body BlendShapes."""
     graph = document["function_graph"]
     character = graph["instances"]["character"]
     inputs = graph["functions"]["character"]["inputs"]
@@ -92,7 +107,7 @@ def share_physics_outputs(document):
     instance = graph["instances"][physics["binding"]["instance_id"]]
     outputs = graph["functions"][instance["function_id"]]["outputs"]
     for name in ("ParamBodyAngleRX", "ParamBodyAngleX2", "HipAngleX2"):
-        # A BlendShape is not a legal bone grid input. Add a normal output
+        # A BlendShape is not a legal bone table input. Add a normal output
         # destination on the same solver node without advancing a second rig.
         source, = (k for k, d in character["drivers"].items() if d["runtime_id"] == name)
         control, = (c for c in inputs if c["id"] == source)
@@ -125,30 +140,32 @@ def correct_drivers(document):
     character = graph["instances"]["character"]
     drivers = {v["runtime_id"]: k for k, v in character["drivers"].items()}
     calls = {c["id"]: c for c in functions["character"]["calls"]}
-    bindings = {a["target"]["bone_id"]: calls[a["id"]] for a in character["applications"]
-                if a["target"]["kind"] == "bone"}
+    bindings = {
+        t["target"]["value"]: calls[a["id"]]
+        for a in character["applications"]
+        if (t := a["target"])["kind"] == "shape_domain" and t["target"]["kind"] == "bone"
+    }
 
     def grid(name, label, parameters, offsets, *, keep_second=False):
-        # Reuse the existing axes, row IDs and sample ranges. Preserve independent
-        # breath / lean keys by taking the old first axis at its neutral value.
         bone = bones[name]
         bone["name"] = label
         call = bindings[bone["id"]]
-        table = functions[call["function_id"]]["table"]
+        table = functions[call["function_id"]]
         axes = table["axes"]
         call["arguments"] = {a["id"]: drivers[p] for a, p in zip(axes, parameters, strict=True)}
-        values = {s["id"]: s["value"] for axis in axes for s in axis["samples"]}
-        if keep_second:
-            neutral = {r["samples"][1]: r["local"] for r in table["rows"]
-                       if values[r["samples"][0]] == 0}
-        for row in table["rows"]:
-            keys = row["samples"]
-            base = neutral[keys[1]] if keep_second else bone["setup"]
-            inputs = keys[:1] if keep_second else keys
-            # All angle and position grids in this source have keys at -30, 0, 30.
-            dx, dy, angle = offsets(*(values[k] / 30 for k in inputs))
-            row["local"] = dict(base, x=base["x"] + dx, y=base["y"] + dy,
-                                rotation=base["rotation"] + angle)
+        columns = {port: table["outputs"][port]["values"] for port in ("x", "y", "rotation")}
+        # Column storage varies the first axis fastest. Preserve breath / lean
+        # by copying the neutral first-axis value for every second-axis key.
+        values = [[s["value"] for s in axis["samples"]] for axis in axes]
+        neutral = values[0].index(0)
+        stride = len(values[0])
+        base = {key: column[neutral::stride] for key, column in columns.items()}
+        for slot, point in enumerate(product(*reversed(values))):
+            inputs = point[-1:] if keep_second else reversed(point)
+            dx, dy, angle = offsets(*(v / 30 for v in inputs))
+            for key, delta in (("x", dx), ("y", dy), ("rotation", angle)):
+                origin = base[key][slot // stride] if keep_second else bone["setup"][key]
+                columns[key][slot] = f32(origin + delta)
         return bone
 
     # The raw tracking inputs already feed these channels via parameter physics.
@@ -159,26 +176,26 @@ def correct_drivers(document):
     breath = grid("sim_head_drv_pos_z_breath", "sim_head_drv_rx_breath",
                   ("BoneParamBodyAngleRX", "ParamBreath"),
                   lambda x: (217.4 * x, -4.6 * abs(x), -2.422 * x), keep_second=True)
-    breath["parent_id"] = head["id"]
+    breath["parent_id"] = bone_parent(head["id"])
     lean = grid("sim_head_drv_pangle_z_lean", "sim_head_drv_x2_lean",
                 ("BoneParamBodyAngleX2", "LeanInput"),
                 lambda x: (60.8 * x, -24.1 * abs(x), 1.654 * x), keep_second=True)
     roll = grid("sim_head_drv_raw_angle_z", "sim_head_drv_pangle_z", ("ParamAngleZ",),
                 lambda z: (24.7 * z, 0, -17.8 * z))
-    roll["parent_id"] = lean["id"]
-    roots = [b for b in bones.values() if b["parent_id"] == roll["id"]]
+    roll["parent_id"] = bone_parent(lean["id"])
+    roots = [b for b in bones.values() if b["parent_id"] == bone_parent(roll["id"])]
     branches = {}
     for old, group in [("pangle_xy", "front"), ("raw_angle_xyz", "back"), ("pos_xy", "ears")]:
         samples = HEAD_XY[group]
         branch = grid("sim_head_drv_" + old, f"sim_head_drv_{group}_xy",
                       ("ParamAngleX", "ParamAngleY"),
                       lambda x, y: (*samples[int(y) + 1][int(x) + 1], 0))
-        branch["parent_id"] = roll["id"]
+        branch["parent_id"] = bone_parent(roll["id"])
         branches[group] = branch["id"]
     for root in roots:
         name = root["name"]
         group = "ears" if name.startswith("sim_ear_") else "back" if name.startswith("sim_bh_") else "front"
-        root["parent_id"] = branches[group]
+        root["parent_id"] = bone_parent(branches[group])
 
     # Keep the tail's separate AngleX response. None of its parents read ParamAngleX.
     grid("sim_tail_drv_body_xy", "sim_tail_drv_body_xy", ("ParamBodyAngleX", "ParamBodyAngleY"),
