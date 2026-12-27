@@ -62,6 +62,9 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.MeshConstraintKind](values-bindings.md#zipzi-values-meshconstraintkind)
 - [zipzi.values.MeshSamples](values-bindings.md#zipzi-values-meshsamples)
 - [zipzi.values.OffscreenKeyform](values-bindings.md#zipzi-values-offscreenkeyform)
+- [zipzi.values.OriginalShapeTarget](values-bindings.md#zipzi-values-originalshapetarget)
+- [zipzi.values.OriginalShapeTargetBase](values-bindings.md#zipzi-values-originalshapetargetbase)
+- [zipzi.values.OriginalShapeTargetOrdinary](values-bindings.md#zipzi-values-originalshapetargetordinary)
 - [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform)
 - [zipzi.values.PartKeyformSlot](values-bindings.md#zipzi-values-partkeyformslot)
 - [zipzi.values.PartKeyformSlotStatic](values-bindings.md#zipzi-values-partkeyformslotstatic)
@@ -956,6 +959,46 @@ Offscreen appearance selected by a Part keyform mapping.
 | `opacity` | `float` | Required | Finite nonnegative opacity factor; 0 is transparent and 1 is opaque. Imported values<br>above 1 are retained without clamping. |
 | `multiply` | `tuple[float, ...] \| None` | `null` (`None`) | RGB multiply factors in channel order R, G, B; (1, 1, 1) is neutral. |
 | `screen` | `tuple[float, ...] \| None` | `null` (`None`) | RGB screen factors in channel order R, G, B; (0, 0, 0) is neutral. |
+
+<a id="zipzi-values-originalshapetarget"></a>
+
+## zipzi.values.OriginalShapeTarget
+
+```python
+class OriginalShapeTarget(Value)
+```
+
+Select all geometry sources for one original shape. Appearance is independent.
+
+Variants: [OriginalShapeTargetBase](values-bindings.md#zipzi-values-originalshapetargetbase), [OriginalShapeTargetOrdinary](values-bindings.md#zipzi-values-originalshapetargetordinary)
+
+<a id="zipzi-values-originalshapetargetbase"></a>
+
+## zipzi.values.OriginalShapeTargetBase
+
+```python
+class OriginalShapeTargetBase(OriginalShapeTarget)
+```
+
+The stored setup pose or lattice.
+
+Related: [zipzi.values.OriginalShapeTarget](values-bindings.md#zipzi-values-originalshapetarget)
+
+<a id="zipzi-values-originalshapetargetordinary"></a>
+
+## zipzi.values.OriginalShapeTargetOrdinary
+
+```python
+class OriginalShapeTargetOrdinary(OriginalShapeTarget)
+```
+
+Resolve every sampled geometry field. Unsampled fields use setup.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `samples` | `Mapping[str, tuple[str, ...]]` | Required | Binding ID to stable sample IDs in its own axis order. Include each<br>geometry group exactly once and omit appearance-only groups. |
+
+Related: [zipzi.values.OriginalShapeTarget](values-bindings.md#zipzi-values-originalshapetarget)
 
 <a id="zipzi-values-partkeyform"></a>
 

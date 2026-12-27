@@ -1,4 +1,5 @@
 use super::*;
+use crate::document::OriginalShapeTarget;
 use crate::{
     DeformerOriginalAction as Action, DeformerOriginalShape as Shape, DeformerOriginalSource,
 };
@@ -8,7 +9,7 @@ impl Model<'_> {
         &self,
         plan: &mut ContentChanges,
         id: &str,
-        target: &ShapeTarget,
+        target: &OriginalShapeTarget,
         action: Action,
         context: &crate::evaluation::PreviewValues,
         limits: ConversionLimits,
@@ -36,9 +37,10 @@ impl Model<'_> {
             plan.domain.affected.push(id.into());
         };
         let mut record = original.clone().unwrap_or_else(|| crate::DeformerOriginal {
-            first_key_seen: self
-                .bindings_for_scene(id)
-                .any(|b| !b.track.is_empty() && b.axes.iter().any(|a| !a.parameter_id.is_empty())),
+            first_key_seen: self.bindings_for_scene(id).any(|b| {
+                b.track.properties().is_some_and(|g| g.has_geometry())
+                    && b.axes.iter().any(|a| !a.parameter_id.is_empty())
+            }),
             ..Default::default()
         });
         if let Action::AutoUpdate { enabled } = action {
@@ -153,42 +155,74 @@ impl Model<'_> {
                 }
             }
         }
-        match target {
-            ShapeTarget::Base => match restored {
-                Shape::Warp { warp, .. } => {
-                    Arc::make_mut(candidate.transforms.get_mut(id).unwrap()).warp = warp
-                }
-                Shape::Bone { pose } => {
-                    let base = bone.unwrap();
-                    plan.domain.delta.bones.push(crate::skeleton::Bone {
-                        setup: crate::skeleton::BoneLocal {
-                            appearance: base.setup.appearance,
-                            ..pose
-                        },
-                        ..base.clone()
-                    });
-                }
-            },
-            ShapeTarget::Ordinary {
-                binding_id,
-                samples,
-            } => {
-                let binding = Arc::make_mut(candidate.scene_bindings.get_mut(binding_id).unwrap());
-                let slot = crate::function::GridLayout::new(&binding.axes)
-                    .column_slot(samples)
-                    .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
-                let group = binding.track.properties_mut().unwrap();
-                match restored {
-                    Shape::Warp { warp, .. } => {
-                        group.lattices_mut().unwrap()[slot] = Arc::new(crate::WarpShape {
-                            positions: warp.points,
-                            bezier: warp.bezier,
-                        });
+        // Resolve addresses against the same detached workspace as any
+        // density conversion. A missing row aborts the entire operation.
+        let mut setup = bone.map(|b| b.setup);
+        match (target, &restored) {
+            (OriginalShapeTarget::Base, Shape::Warp { warp, .. }) => {
+                Arc::make_mut(candidate.transforms.get_mut(id).unwrap()).warp = warp.clone()
+            }
+            (OriginalShapeTarget::Base, Shape::Bone { pose }) => {
+                setup = Some(crate::skeleton::BoneLocal {
+                    appearance: bone.unwrap().setup.appearance,
+                    ..*pose
+                });
+            }
+            (OriginalShapeTarget::Ordinary { samples }, _) => {
+                use crate::skeleton::BoneChannel as C;
+                let mut bound = HashSet::new();
+                for (binding_id, keys) in samples {
+                    control.checkpoint()?;
+                    let binding = Arc::make_mut(
+                        candidate
+                            .scene_bindings
+                            .get_mut(binding_id)
+                            .ok_or_else(|| Status::error("MISSING_BINDING", binding_id))?,
+                    );
+                    let slot = crate::function::GridLayout::new(&binding.axes)
+                        .column_slot(keys)
+                        .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
+                    let group = binding.track.properties_mut().unwrap();
+                    match &restored {
+                        Shape::Warp { warp, .. } => {
+                            group.lattices_mut().unwrap()[slot] = Arc::new(crate::WarpShape {
+                                positions: warp.points.clone(),
+                                bezier: warp.bezier.clone(),
+                            });
+                        }
+                        Shape::Bone { pose } => {
+                            group.write_bone_geometry(slot, *pose)?;
+                            bound.extend(
+                                C::ALL
+                                    .into_iter()
+                                    .filter(|c| group.ports.contains_key(c.port())),
+                            );
+                        }
                     }
-                    Shape::Bone { pose } => group.write_bone_geometry(slot, pose)?,
+                }
+                // Each unsampled field has exactly one source, the setup pose.
+                // Never replace setup underneath an absolute property column.
+                if let (Some(setup), Shape::Bone { pose }) = (&mut setup, &restored) {
+                    for c in C::ALL
+                        .into_iter()
+                        .filter(|c| c.appearance().is_none() && !bound.contains(c))
+                    {
+                        match c {
+                            C::X => setup.x = pose.x,
+                            C::Y => setup.y = pose.y,
+                            _ => c.set(setup, c.value(*pose)),
+                        }
+                    }
                 }
             }
-            ShapeTarget::Blend { .. } => unreachable!(),
+        }
+        if let (Some(base), Some(setup)) = (bone, setup) {
+            if base.setup != setup {
+                plan.domain.delta.bones.push(crate::skeleton::Bone {
+                    setup,
+                    ..base.clone()
+                });
+            }
         }
         let candidate = candidate.model();
         if let Some(t) = candidate.get_transform(id) {

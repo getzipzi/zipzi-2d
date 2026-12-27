@@ -36,13 +36,13 @@ class SceneContentEditDeformerOriginal(SceneContentEdit):
 
     Fields:
     transform_id: Stable Warp or Bone ID.
-    target: Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported.
+    target: Setup or all stored geometry samples. A BlendShape cannot be an original.
     action: Explicit capture, restore, or first-key update policy.
     context: Frozen parameter inputs used to evaluate current parent spaces in canvas coordinates.
     """
     _variant = 'deformer_original'
     transform_id: str
-    target: bindings.ShapeTarget = field(default_factory=lambda: _default(SceneContentEditDeformerOriginal, 'target'))
+    target: bindings.OriginalShapeTarget = field(default_factory=lambda: _default(SceneContentEditDeformerOriginal, 'target'))
     action: scene.DeformerOriginalAction
     context: Mapping[str, float] = field(default_factory=lambda: _default(SceneContentEditDeformerOriginal, 'context'))
 

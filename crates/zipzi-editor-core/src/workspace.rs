@@ -503,6 +503,11 @@ impl Editor {
                 matches!(target, T::Setup | T::SetupWeights),
                 "Enter Setup to edit weights"
             );
+        } else if let EditorCommand::DeformerOriginal { target, .. } = &command {
+            ensure!(
+                self.property_write_allowed(&target.object, &target.scope),
+                "Original shape target changed"
+            );
         } else if let EditorCommand::SetObjectProperties { object, patch } = &command {
             ensure!(
                 self.property_write_allowed(object, &patch.scope),

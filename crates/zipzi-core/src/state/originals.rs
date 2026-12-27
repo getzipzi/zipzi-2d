@@ -1,5 +1,5 @@
 use super::*;
-use crate::document::ShapeTarget;
+use crate::document::OriginalShapeTarget;
 use crate::{DeformerOriginal, DeformerOriginalSource as Source};
 impl DocumentBuilder {
     /// Wait for the complete graph so forward references never expose an incomplete pose.
@@ -37,9 +37,10 @@ impl DocumentBuilder {
                 continue;
             }
             let model = self.content.model();
-            let first = model
-                .bindings_for_scene(&id)
-                .any(|b| !b.track.is_empty() && b.axes.iter().any(|a| !a.parameter_id.is_empty()));
+            let first = model.bindings_for_scene(&id).any(|b| {
+                b.track.properties().is_some_and(|g| g.has_geometry())
+                    && b.axes.iter().any(|a| !a.parameter_id.is_empty())
+            });
             if !first && previous.is_some() {
                 continue;
             }
@@ -51,7 +52,7 @@ impl DocumentBuilder {
                 } else {
                     Source::Created
                 };
-                let data = model.original_shape_data(&id, &ShapeTarget::Base)?;
+                let data = model.original_shape_data(&id, &OriginalShapeTarget::Base)?;
                 match model.capture_deformer_original(&id, &data, source, &Default::default()) {
                     Ok(snapshot) => {
                         record.snapshot = Some(snapshot);

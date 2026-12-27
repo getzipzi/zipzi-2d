@@ -22153,6 +22153,45 @@
         }
       ]
     },
+    "OriginalShapeTarget": {
+      "content": null,
+      "doc": "Select all geometry sources for one original shape. Appearance is independent.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::document::OriginalShapeTarget",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "The stored setup pose or lattice.",
+          "fields": [],
+          "form": "unit",
+          "name": "base",
+          "rust_name": "Base"
+        },
+        {
+          "doc": "Resolve every sampled geometry field. Unsampled fields use setup.",
+          "fields": [
+            {
+              "doc": "Binding ID to stable sample IDs in its own axis order. Include each\ngeometry group exactly once and omit appearance-only groups.",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "item": {
+                    "kind": "string"
+                  },
+                  "kind": "sequence"
+                }
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "ordinary",
+          "rust_name": "Ordinary"
+        }
+      ]
+    },
     "PackageAttachment": {
       "doc": "Stable package attachment path and optional owned bytes.",
       "fields": [
@@ -31428,12 +31467,12 @@
               "default": {
                 "kind": "base"
               },
-              "doc": "Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported.",
+              "doc": "Setup or all stored geometry samples. A BlendShape cannot be an original.",
               "name": "target",
               "rust_name": "target",
               "shape": {
                 "kind": "ref",
-                "name": "ShapeTarget"
+                "name": "OriginalShapeTarget"
               },
               "skip": false
             },

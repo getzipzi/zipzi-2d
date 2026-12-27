@@ -1,5 +1,6 @@
 use crate::{Document, Editor, ObjectKind, ObjectRef, PropertyScope};
 use anyhow::{Result, bail, ensure};
+use zipzi_contract::document::OriginalShapeTarget;
 use zipzi_core::{DeformerOriginalAction, DeformerOriginalShape, DeformerOriginalSource};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -8,7 +9,7 @@ pub struct DeformerOriginalTarget {
     session: zipzi_sdk::SessionKey,
     version: zipzi_sdk::Version,
     preview_revision: u64,
-    scope: PropertyScope,
+    pub(crate) scope: PropertyScope,
     selection: Vec<ObjectRef>,
 }
 #[derive(Clone, Debug)]
@@ -102,33 +103,10 @@ impl Document {
             "Original shape target changed"
         );
         self.ensure_editable(std::slice::from_ref(&target.object))?;
-        let shape = match (&target.scope, action) {
-            (_, DeformerOriginalAction::AutoUpdate { .. }) | (PropertyScope::Object, _) => {
-                zipzi_contract::document::ShapeTarget::Base
-            }
-            (PropertyScope::Shape { groups }, _) => {
-                let mut geometry = groups.iter().filter(|g| {
-                    g.fields
-                        .iter()
-                        .any(|f| !zipzi_core::function::APPEARANCE_PORTS.contains(&f.as_str()))
-                });
-                if let Some(g) = geometry.next() {
-                    ensure!(
-                        geometry.next().is_none(),
-                        "Group the bone geometry before editing a single stored original"
-                    );
-                    zipzi_contract::document::ShapeTarget::Ordinary {
-                        binding_id: g.binding.clone(),
-                        samples: g
-                            .samples
-                            .clone()
-                            .ok_or_else(|| anyhow::anyhow!("Select a stored geometry sample"))?,
-                    }
-                } else {
-                    zipzi_contract::document::ShapeTarget::Base
-                }
-            }
-            _ => bail!("Select a stored deformer shape before updating or restoring its original"),
+        let shape = if matches!(action, DeformerOriginalAction::AutoUpdate { .. }) {
+            OriginalShapeTarget::Base
+        } else {
+            target.scope.original_shape_target()?
         };
         let context = self
             .snapshot()?
@@ -152,5 +130,45 @@ impl Document {
 impl Editor {
     pub fn deformer_original_target(&self, object: &ObjectRef) -> Option<DeformerOriginalTarget> {
         self.document()?.deformer_original_target(object)
+    }
+}
+
+impl PropertyScope {
+    /// A stored pose needs every geometry source. Appearance is independent.
+    pub fn can_edit_original(&self) -> bool {
+        self.original_shape_target().is_ok()
+    }
+    fn original_shape_target(&self) -> Result<OriginalShapeTarget> {
+        Ok(match self {
+            Self::Object => OriginalShapeTarget::Base,
+            Self::Shape { groups } => {
+                let mut samples = std::collections::BTreeMap::new();
+                for group in groups {
+                    let geometry: Vec<_> = group
+                        .fields
+                        .iter()
+                        .filter(|f| !zipzi_core::function::APPEARANCE_PORTS.contains(&f.as_str()))
+                        .map(String::as_str)
+                        .collect();
+                    if geometry.is_empty() {
+                        continue;
+                    }
+                    let address = group.samples.as_ref().ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "Select a stored sample for {} ({})",
+                            geometry.join(", "),
+                            group.binding
+                        )
+                    })?;
+                    samples.insert(group.binding.clone(), address.clone());
+                }
+                if samples.is_empty() {
+                    OriginalShapeTarget::Base
+                } else {
+                    OriginalShapeTarget::Ordinary { samples }
+                }
+            }
+            _ => bail!("Select a stored deformer shape before updating or restoring its original"),
+        })
     }
 }

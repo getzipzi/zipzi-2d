@@ -64,7 +64,7 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<(Delta, Vec<String>, f64, usize), Status> {
         self.authoring_unlocked(id)?;
-        let current = self.original_shape_data(id, &crate::document::ShapeTarget::Base)?;
+        let current = self.original_shape_data(id, &crate::document::OriginalShapeTarget::Base)?;
         let mut delta = Delta::default();
         let kind = match (&current, next) {
             (Shape::Warp { warp: old, .. }, Shape::Warp { warp: next, .. }) => {

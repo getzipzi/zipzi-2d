@@ -62,7 +62,7 @@ impl PropertiesPanel {
                     .tooltip(t!(hint))
                     .disabled(
                         self.disabled
-                            || !target.scope.shape_editable()
+                            || !target.scope.can_edit_original()
                             || (restore && info.as_ref().is_none_or(|i| i.source.is_none())),
                     )
                     .on_click(move |_, window, cx| {

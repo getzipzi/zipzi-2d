@@ -1258,7 +1258,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         .edit_scene_content(
             zipzi_core::document::SceneContentEdit::DeformerOriginal {
                 transform_id: id(40),
-                target: zipzi_core::document::ShapeTarget::Base,
+                target: zipzi_core::document::OriginalShapeTarget::Base,
                 action: zipzi_core::DeformerOriginalAction::Update,
                 context: context.parameter_values.clone(),
             },

@@ -16,6 +16,22 @@ in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see
 [pixel picking and chain preview](guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
+## Capture and restore a shape
+
+Use `SceneContentEditDeformerOriginal` with the Bone or Warp ID and the
+current parameter values in `context`. `OriginalShapeTargetBase` edits setup.
+For a sampled shape, pass `OriginalShapeTargetOrdinary(samples=...)`. Map each
+geometry binding ID to its own tuple of sample IDs in axis order. For example,
+if X and Y use separate tables and Y has two axes, pass
+`{x_binding: (x_key,), y_binding: (row_key, column_key)}`. Include the
+lattice binding for a Warp. Omit groups that only affect appearance.
+
+`DeformerOriginalActionUpdate` records that geometry in canvas coordinates.
+`DeformerOriginalActionRestore(allow_resize=False)` writes to the selected
+samples and uses setup for unsampled fields. Appearance and other samples stay
+unchanged. A stale address, missing geometry group, active displacement or
+incompatible shared scale aborts the edit.
+
 ## Resolve an eye slot
 
 Use the [switch inventory](animation.md#find-a-blink) on either host. A

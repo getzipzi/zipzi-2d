@@ -40,7 +40,12 @@ impl Model<'_> {
         ) {
             loop {
                 let before = ids.len();
-                for id in self.transform_order().iter().chain(self.mesh_order()) {
+                for id in self
+                    .transform_order()
+                    .iter()
+                    .chain(self.spatial_bone_ids())
+                    .chain(self.mesh_order())
+                {
                     if self
                         .scene_deformer_parent(id)
                         .is_some_and(|p| ids.contains(p))
@@ -68,6 +73,9 @@ impl Model<'_> {
             bytes = self.content.meshes.values().fold(bytes, |n, m| {
                 n.saturating_add(m.vertex_ids.len().saturating_mul(64))
             });
+            bytes = bytes.saturating_add(self.content.bones.len().saturating_mul(
+                2 * std::mem::size_of::<zipzi_contract::evaluation::EvaluatedBone>(),
+            ));
             bytes = self.content.transforms.values().fold(bytes, |n, t| {
                 n.saturating_add(t.warp.points.len().saturating_mul(64))
             });

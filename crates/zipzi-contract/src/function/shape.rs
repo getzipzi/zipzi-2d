@@ -242,8 +242,13 @@ impl ShapeSamples {
             _ => None,
         }
     }
-    /// Write only the geometric columns owned by this call. Resolve shared
-    /// outputs first so an incompatible scale pair cannot partially update it.
+    /// Whether this table owns a pose component or the Warp lattice.
+    pub fn has_geometry(&self) -> bool {
+        self.ports
+            .keys()
+            .any(|name| !APPEARANCE_PORTS.contains(&name.as_str()))
+    }
+    /// Resolve shared outputs first so an incompatible scale pair cannot partially update it.
     pub fn write_bone_geometry(&mut self, index: usize, pose: BoneLocal) -> Result<(), Status> {
         let mut writes = BTreeMap::new();
         for c in Channel::ALL {
@@ -276,10 +281,13 @@ impl ShapeSamples {
             return Err(Status::error("WRONG_SHAPE_TARGET", self.target.as_str()));
         }
         for (port, value) in writes {
-            self.outputs
+            let column = self
+                .outputs
                 .get_mut(port)
-                .ok_or_else(|| Status::error("MISSING_OUTPUT", port))?
-                .set_shape_value(index, value)?;
+                .ok_or_else(|| Status::error("MISSING_OUTPUT", port))?;
+            if column.shape_value(index).as_ref() != Some(&value) {
+                column.set_shape_value(index, value)?;
+            }
         }
         Ok(())
     }

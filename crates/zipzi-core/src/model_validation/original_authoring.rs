@@ -4,6 +4,7 @@
 use super::*;
 mod lattice;
 use crate::deformers::{rotation_parent_angle, PsmVec2};
+use crate::document::OriginalShapeTarget;
 use crate::evaluation::EvaluationModel;
 use crate::evaluation::PreviewValues;
 use crate::{
@@ -384,62 +385,63 @@ impl Model<'_> {
     pub(crate) fn original_shape_data(
         &self,
         id: &str,
-        target: &ShapeTarget,
+        target: &OriginalShapeTarget,
     ) -> Result<DeformerOriginalShape, Status> {
-        let group = match target {
-            ShapeTarget::Base => None,
-            ShapeTarget::Ordinary {
-                binding_id,
-                samples,
-            } => {
-                let b = self
-                    .get_scene_binding(binding_id)
-                    .filter(|b| b.target_id() == id)
-                    .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?;
-                self.authoring_unlocked(binding_id)?;
-                let group = b
-                    .track
-                    .properties()
-                    .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?;
-                let slot = crate::function::GridLayout::new(&b.axes)
-                    .column_slot(samples)
-                    .filter(|&i| i < group.len())
-                    .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
-                Some((group, slot))
-            }
-            ShapeTarget::Blend { .. } => {
-                return Err(Status::error(
-                    "ORIGINAL_BLEND_UNSUPPORTED",
-                    "Original updates and restoration require Base or an ordinary stored shape",
-                ))
-            }
-        };
-        if let Some(t) = self.get_transform(id) {
-            let mut warp = t.warp.clone();
-            if let Some((group, i)) = group {
-                let row = &group
-                    .lattices()
-                    .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", id))?[i];
-                warp.points.clone_from(&row.positions);
-                warp.bezier.clone_from(&row.bezier);
-            }
-            Ok(DeformerOriginalShape::Warp {
-                warp,
+        let mut data = if let Some(t) = self.get_transform(id) {
+            DeformerOriginalShape::Warp {
+                warp: t.warp.clone(),
                 controller_canvas_exact: true,
-            })
+            }
         } else {
-            let mut pose = self
+            let b = self
                 .content
                 .bones
                 .get(id)
-                .ok_or_else(|| Status::error("MISSING_BONE", id))?
-                .bone
-                .setup;
-            if let Some((group, i)) = group {
-                pose = group.bone_local(i, pose)?;
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+            DeformerOriginalShape::Bone { pose: b.bone.setup }
+        };
+        let OriginalShapeTarget::Ordinary { samples } = target else {
+            return Ok(data);
+        };
+        let mut resolved = 0;
+        for binding in self.bindings_for_scene(id) {
+            let Some(group) = binding.track.properties().filter(|g| g.has_geometry()) else {
+                continue;
+            };
+            self.authoring_unlocked(&binding.id)?;
+            let keys = samples.get(&binding.id).ok_or_else(|| {
+                Status::error(
+                    "MISSING_GEOMETRY_SAMPLE",
+                    format!("{id}: select a stored sample for {}", binding.id),
+                )
+            })?;
+            let slot = crate::function::GridLayout::new(&binding.axes)
+                .column_slot(keys)
+                .filter(|&i| i < group.len())
+                .ok_or_else(|| Status::error("MISSING_KEYFORM", &binding.id))?;
+            match &mut data {
+                DeformerOriginalShape::Warp { warp, .. } => {
+                    let row = &group
+                        .lattices()
+                        .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", &binding.id))?[slot];
+                    warp.points.clone_from(&row.positions);
+                    warp.bezier.clone_from(&row.bezier);
+                }
+                DeformerOriginalShape::Bone { pose } => {
+                    let appearance = pose.appearance;
+                    *pose = group.bone_local(slot, *pose)?;
+                    pose.appearance = appearance;
+                }
             }
-            Ok(DeformerOriginalShape::Bone { pose })
+            resolved += 1;
         }
+        if resolved == 0 || resolved != samples.len() {
+            return Err(Status::error(
+                "WRONG_SHAPE_TARGET",
+                format!("{id}: select only geometry samples of this object"),
+            ));
+        }
+        Ok(data)
     }
     pub(crate) fn restored_original_data(
         &self,

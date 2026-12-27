@@ -3579,6 +3579,25 @@ fn warp_properties_key_the_selected_table_and_undo_in_one_step() -> anyhow::Resu
     let scope = editor.document().unwrap().property_scope(&warp);
     assert!(scope.member_editable("points"));
     assert!(!scope.member_editable("opacity"));
+    assert!(scope.can_edit_original());
+    // An interpolated tint doesn't prevent recording a stored lattice.
+    let target = editor.deformer_original_target(&warp).unwrap();
+    editor.execute(EditorCommand::DeformerOriginal {
+        target,
+        action: zipzi_core::DeformerOriginalAction::Update,
+    })?;
+    let model = editor.document().unwrap().skeletal_document();
+    let record = model
+        .transform(&warp.id)
+        .unwrap()
+        .original_shape
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        record.snapshot.as_ref().unwrap().source,
+        zipzi_core::DeformerOriginalSource::Manual
+    );
+    editor.execute(EditorCommand::Undo)?;
     editor.execute(EditorCommand::Undo)?;
     editor.open_character_axis(id, &x)?;
     let join = editor

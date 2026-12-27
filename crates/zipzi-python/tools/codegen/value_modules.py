@@ -57,6 +57,7 @@ SPECIAL = {
     "SceneReference": "scene",
     "SpaceParentId": "scene",
     "ShapeTarget": "bindings",
+    "OriginalShapeTarget": "bindings",
     "ConstraintSample": "blend_shapes",
     "ConversionDomain": "bindings",
     "AxisReduction": "bindings",

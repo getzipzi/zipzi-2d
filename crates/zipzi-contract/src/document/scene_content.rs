@@ -167,6 +167,31 @@ pub struct OffscreenMappingPatch {
     /// Offscreen keyform-array index; -1 explicitly selects the neutral/unmapped state.
     pub keyform: i32,
 }
+/// Select all geometry sources for one original shape. Appearance is independent.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Default,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OriginalShapeTarget {
+    /// The stored setup pose or lattice.
+    #[default]
+    Base,
+    /// Resolve every sampled geometry field. Unsampled fields use setup.
+    Ordinary {
+        /// Binding ID to stable sample IDs in its own axis order. Include each
+        /// geometry group exactly once and omit appearance-only groups.
+        samples: BTreeMap<String, Vec<String>>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
@@ -177,8 +202,8 @@ pub enum SceneContentEdit {
         /// Stable Warp or Bone ID.
         transform_id: String,
         #[serde(default)]
-        /// Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported.
-        target: ShapeTarget,
+        /// Setup or all stored geometry samples. A BlendShape cannot be an original.
+        target: OriginalShapeTarget,
         /// Explicit capture, restore, or first-key update policy.
         action: DeformerOriginalAction,
         #[serde(default)]

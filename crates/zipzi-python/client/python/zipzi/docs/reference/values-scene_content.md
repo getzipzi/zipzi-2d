@@ -99,11 +99,11 @@ Capture, restore or configure the stored original deformer shape.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `transform_id` | `str` | Required | Stable Warp or Bone ID. |
-| `target` | `bindings.ShapeTarget` | `{"kind": "base"}` | Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported. |
+| `target` | `bindings.OriginalShapeTarget` | `{"kind": "base"}` | Setup or all stored geometry samples. A BlendShape cannot be an original. |
 | `action` | `scene.DeformerOriginalAction` | Required | Explicit capture, restore, or first-key update policy. |
 | `context` | `Mapping[str, float]` | `{}` | Frozen parameter inputs used to evaluate current parent spaces in canvas coordinates. |
 
-Related: [zipzi.values.DeformerOriginalAction](values-scene.md#zipzi-values-deformeroriginalaction), [zipzi.values.SceneContentEdit](values-scene_content.md#zipzi-values-scenecontentedit), [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget)
+Related: [zipzi.values.DeformerOriginalAction](values-scene.md#zipzi-values-deformeroriginalaction), [zipzi.values.OriginalShapeTarget](values-bindings.md#zipzi-values-originalshapetarget), [zipzi.values.SceneContentEdit](values-scene_content.md#zipzi-values-scenecontentedit)
 
 <a id="zipzi-values-scenecontenteditmeshvertices"></a>
 

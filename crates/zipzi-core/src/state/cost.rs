@@ -853,6 +853,11 @@ pub(crate) fn scene_payload(
     add!(model.content.parts.values().filter(|v| ids.contains(&v.id)));
     add!(model
         .content
+        .bones
+        .values()
+        .filter(|v| ids.contains(&v.bone.id)));
+    add!(model
+        .content
         .meshes
         .values()
         .filter(|v| ids.contains(&v.id)));

@@ -276,7 +276,7 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &super::PropertyPatch
         );
         return Ok(Edit::Content(SceneContentEdit::DeformerOriginal {
             transform_id: id.into(),
-            target: zipzi_contract::document::ShapeTarget::Base,
+            target: zipzi_contract::document::OriginalShapeTarget::Base,
             action: zipzi_core::DeformerOriginalAction::AutoUpdate { enabled: *enabled },
             context: Default::default(),
         }));

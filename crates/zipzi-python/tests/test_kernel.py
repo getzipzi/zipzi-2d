@@ -1865,6 +1865,22 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 self.assertEqual(group(isolated).track.value.outputs[writer['port']],
                                  before.track.value.outputs[port])
                 self.assertNotEqual(address(binding), address(isolated))
+                if binding == pose:
+                    targets = v.OriginalShapeTargetOrdinary(
+                        samples={key: tuple(address(key).values()) for key in (pose, isolated)})
+
+                    def original(action):
+                        with session.draft('Bone original') as draft:
+                            draft.apply(v.CommandSceneContent(edit=v.SceneContentEditDeformerOriginal(
+                                transform_id=bone, target=targets, action=action, context={parameter: 1.})))
+
+                    original(v.DeformerOriginalActionUpdate())
+                    saved = group(isolated).track.value
+                    edit(v.FunctionEditSetShapeScalar(binding=isolated, key=x,
+                                                      samples=address(isolated), value=0.4))
+                    self.assertNotEqual(group(isolated).track.value, saved)
+                    original(v.DeformerOriginalActionRestore(allow_resize=False))
+                    self.assertEqual(group(isolated).track.value, saved)
                 edit(v.FunctionEditRejoinColumn(application=application, binding=binding))
                 after = group(binding).track.value
                 self.assertEqual(before.track.value.outputs[port], after.outputs[after.ports[field]])

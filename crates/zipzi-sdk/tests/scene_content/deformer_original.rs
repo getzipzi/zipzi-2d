@@ -29,7 +29,12 @@ fn original(s: &AuthoringSession, n: u32) -> DeformerOriginal {
         .or_else(|| model.bone(&id(n)).and_then(|b| b.original_shape.clone()))
         .unwrap()
 }
-fn apply(s: &mut AuthoringSession, n: u32, target: ShapeTarget, action: DeformerOriginalAction) {
+fn apply(
+    s: &mut AuthoringSession,
+    n: u32,
+    target: OriginalShapeTarget,
+    action: DeformerOriginalAction,
+) {
     run(
         s,
         E::DeformerOriginal {
@@ -108,7 +113,7 @@ fn creation_original_is_independent_of_edits_history_and_current_parameter_defau
     apply(
         &mut s,
         2,
-        ShapeTarget::Base,
+        OriginalShapeTarget::Base,
         DeformerOriginalAction::Restore {
             allow_resize: false,
         },
@@ -162,7 +167,12 @@ fn first_key_auto_update_happens_once_and_manual_update_disables_it() {
     assert_eq!(original(&s, 2), first);
     create(&mut s, 8, None);
     offset(&mut s, 8, 12.);
-    apply(&mut s, 8, ShapeTarget::Base, DeformerOriginalAction::Update);
+    apply(
+        &mut s,
+        8,
+        OriginalShapeTarget::Base,
+        DeformerOriginalAction::Update,
+    );
     let manual = original(&s, 8);
     assert!(!manual.auto_update);
     assert_eq!(
@@ -177,7 +187,7 @@ fn first_key_auto_update_happens_once_and_manual_update_disables_it() {
     apply(
         &mut s,
         10,
-        ShapeTarget::Base,
+        OriginalShapeTarget::Base,
         DeformerOriginalAction::AutoUpdate { enabled: false },
     );
     offset(&mut s, 10, 4.);
@@ -284,7 +294,7 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
             candidate_commands.edit_scene_content(
                 E::DeformerOriginal {
                     transform_id: id(2),
-                    target: ShapeTarget::Base,
+                    target: OriginalShapeTarget::Base,
                     action: DeformerOriginalAction::Restore {
                         allow_resize: false,
                     },
@@ -356,7 +366,7 @@ fn restore_under_changed_bone_parent_keeps_its_current_pose_and_uses_canvas_coor
     apply(
         &mut s,
         2,
-        ShapeTarget::Base,
+        OriginalShapeTarget::Base,
         DeformerOriginalAction::Restore {
             allow_resize: false,
         },
@@ -394,11 +404,14 @@ fn ordinary_restore_changes_only_the_explicit_stored_shape() {
         .unwrap()
         .clone();
     let keyforms = binding.track.properties().unwrap().lattices().unwrap();
-    let target = ShapeTarget::Ordinary {
-        binding_id: id(3),
-        samples: function::GridLayout::new(&binding.axes)
-            .sample_ids(0)
-            .unwrap(),
+    let target = OriginalShapeTarget::Ordinary {
+        samples: [(
+            id(3),
+            function::GridLayout::new(&binding.axes)
+                .sample_ids(0)
+                .unwrap(),
+        )]
+        .into(),
     };
     let other = keyforms[1].clone();
     apply(
@@ -458,7 +471,12 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
             action: WarpShapeAction::ResetController,
         },
     );
-    apply(&mut s, 2, ShapeTarget::Base, DeformerOriginalAction::Update);
+    apply(
+        &mut s,
+        2,
+        OriginalShapeTarget::Base,
+        DeformerOriginalAction::Update,
+    );
     let saved = original(&s, 2);
     bind(&mut s, 2, 3);
     s.edit("Blend", |e| {
@@ -546,7 +564,7 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
             .edit_scene_content(
                 E::DeformerOriginal {
                     transform_id: id(2),
-                    target: ShapeTarget::Base,
+                    target: OriginalShapeTarget::Base,
                     action: DeformerOriginalAction::Restore {
                         allow_resize: false
                     },
@@ -563,7 +581,7 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
         candidate_commands.edit_scene_content(
             E::DeformerOriginal {
                 transform_id: id(2),
-                target: ShapeTarget::Base,
+                target: OriginalShapeTarget::Base,
                 action: DeformerOriginalAction::Restore { allow_resize: true },
                 context: Default::default(),
             },
@@ -608,7 +626,7 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
             .edit_scene_content(
                 E::DeformerOriginal {
                     transform_id: id(2),
-                    target: ShapeTarget::Base,
+                    target: OriginalShapeTarget::Base,
                     action: DeformerOriginalAction::Restore { allow_resize: true },
                     context: Default::default()
                 },
@@ -656,7 +674,7 @@ fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_a
     apply(
         &mut s,
         2,
-        ShapeTarget::Base,
+        OriginalShapeTarget::Base,
         DeformerOriginalAction::Restore {
             allow_resize: false,
         },
@@ -674,7 +692,12 @@ fn native_save_reopen_duplicate_and_history_retain_independent_canvas_originals(
     let mut s = session();
     create(&mut s, 2, None);
     offset(&mut s, 2, 6.);
-    apply(&mut s, 2, ShapeTarget::Base, DeformerOriginalAction::Update);
+    apply(
+        &mut s,
+        2,
+        OriginalShapeTarget::Base,
+        DeformerOriginalAction::Update,
+    );
     let record = original(&s, 2);
     let directory = std::env::temp_dir().join(format!("zipzi-original-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&directory).unwrap();
@@ -827,12 +850,21 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
         let history = s.history_state();
         let version = s.version();
         let target = if case == "blend" {
-            ShapeTarget::Blend {
+            // Displacement requests have no representation in the original
+            // target contract. An unrelated key table cannot pass as a group.
+            let blend = ShapeTarget::Blend {
                 binding_id: id(9),
                 sample_id: id(10),
+            };
+            assert!(serde_json::from_value::<OriginalShapeTarget>(
+                serde_json::to_value(blend).unwrap()
+            )
+            .is_err());
+            OriginalShapeTarget::Ordinary {
+                samples: [(id(9), vec![id(10)])].into(),
             }
         } else {
-            ShapeTarget::Base
+            OriginalShapeTarget::Base
         };
         assert!(
             crate::support::prepared(&s, |candidate_commands| candidate_commands
@@ -855,4 +887,283 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
         assert_eq!(s.history_state(), history);
         assert_eq!(s.version(), version);
     }
+}
+
+fn original_sample(s: &AuthoringSession, binding: u32, index: usize) -> Vec<String> {
+    let group = s.snapshot().document().scene_binding(&id(binding)).unwrap();
+    function::GridLayout::new(&group.axes)
+        .sample_ids(index)
+        .unwrap()
+}
+
+#[test]
+fn split_bone_original_uses_all_geometry_groups_without_changing_other_keys_or_appearance() {
+    use skeleton::{Bone, BoneChannel as C, BoneLocal};
+    let mut s = session();
+    let setup = BoneLocal {
+        x: 50.,
+        y: 100.,
+        rotation: 99.,
+        ..Default::default()
+    };
+    let x = 1.123456789012;
+    let y = 2.000000000007;
+    s.edit("Independent groups", |e| {
+        e.create_bone(
+            None,
+            Bone {
+                id: id(2),
+                setup,
+                ..Default::default()
+            },
+        )?;
+        for (b, keys, values, channels) in [
+            (
+                3,
+                vec![-1., 1.],
+                vec![BoneLocal { x, ..setup }, BoneLocal { x: 10., ..setup }],
+                vec![C::X],
+            ),
+            (
+                4,
+                vec![-1., 0., 1.],
+                vec![
+                    BoneLocal { y: 11., ..setup },
+                    BoneLocal {
+                        y,
+                        reflect_y: true,
+                        ..setup
+                    },
+                    BoneLocal { y: 33., ..setup },
+                ],
+                vec![C::Y, C::ReflectY],
+            ),
+            (
+                5,
+                vec![-1., 1.],
+                vec![
+                    setup,
+                    BoneLocal {
+                        appearance: Appearance {
+                            opacity: 0.33,
+                            ..Default::default()
+                        },
+                        ..setup
+                    },
+                ],
+                vec![C::Opacity],
+            ),
+        ] {
+            e.create_parameter(Parameter {
+                id: id(100 + b),
+                ..Default::default()
+            })?;
+            e.create_scene_binding(SceneBinding {
+                id: id(b),
+                axes: vec![BindingAxis::new(id(100 + b), keys)],
+                track: SceneTrack::Properties(ShapeSamples::bone(id(2), false, &channels, &values)),
+            })?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let target = |s: &AuthoringSession, i, j| OriginalShapeTarget::Ordinary {
+        samples: [
+            (id(3), original_sample(s, 3, i)),
+            (id(4), original_sample(s, 4, j)),
+        ]
+        .into(),
+    };
+    let capture = target(&s, 0, 1);
+    apply(&mut s, 2, capture, DeformerOriginalAction::Update);
+    let saved = original(&s, 2);
+    let DeformerOriginalShape::Bone { pose } = &saved.snapshot.as_ref().unwrap().shape else {
+        panic!()
+    };
+    assert_eq!(
+        *pose,
+        BoneLocal {
+            x,
+            y,
+            reflect_y: true,
+            ..setup
+        }
+    );
+    let mut edited = s.snapshot().document().bone(&id(2)).unwrap().clone();
+    edited.setup.rotation = 13.;
+    edited.setup.appearance.opacity = 0.9;
+    s.edit("Unsampled rotation", |e| e.set_bone_definition(edited))
+        .unwrap();
+    let before = s.snapshot().document().clone();
+    let edit = target(&s, 1, 2);
+    let restore = DeformerOriginalAction::Restore {
+        allow_resize: false,
+    };
+    let reject = |s: &AuthoringSession, target| {
+        let v = s.version();
+        let history = s.history_state();
+        let content = s.snapshot().content_id();
+        let result = crate::support::prepared(s, |e| {
+            e.edit_scene_content(
+                E::DeformerOriginal {
+                    transform_id: id(2),
+                    target,
+                    action: restore,
+                    context: Default::default(),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+        });
+        assert!(result.is_err());
+        assert_eq!(s.version(), v);
+        assert_eq!(s.history_state(), history);
+        assert_eq!(s.snapshot().content_id(), content);
+    };
+    for invalid in 0..3 {
+        let OriginalShapeTarget::Ordinary { mut samples } = edit.clone() else {
+            panic!()
+        };
+        match invalid {
+            0 => {
+                samples.remove(&id(3));
+            }
+            1 => {
+                samples.insert(id(4), vec![id(999)]);
+            }
+            _ => {
+                samples.insert(id(5), original_sample(&s, 5, 0));
+            }
+        }
+        reject(&s, OriginalShapeTarget::Ordinary { samples });
+    }
+    apply(&mut s, 2, edit.clone(), restore);
+    let after = s.snapshot().document();
+    let restored = after.bone(&id(2)).unwrap().setup;
+    assert_eq!(
+        restored,
+        BoneLocal {
+            appearance: Appearance {
+                opacity: 0.9,
+                ..Default::default()
+            },
+            ..setup
+        }
+    );
+    assert_eq!(after.scene_binding(&id(5)), before.scene_binding(&id(5)));
+    for (b, slot) in [(3, 1), (4, 2)] {
+        let group = after
+            .scene_binding(&id(b))
+            .unwrap()
+            .track
+            .properties()
+            .unwrap();
+        let old = before
+            .scene_binding(&id(b))
+            .unwrap()
+            .track
+            .properties()
+            .unwrap();
+        let mut expected = old.clone();
+        expected.write_bone_geometry(slot, *pose).unwrap();
+        assert_eq!(*group, expected);
+    }
+    let after = after.content_id();
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+    s.redo(s.version()).unwrap();
+    assert_eq!(s.snapshot().content_id(), after);
+    s.undo(s.version()).unwrap();
+    lock(&mut s, &id(4));
+    reject(&s, edit);
+}
+
+#[test]
+fn warp_color_keys_do_not_capture_the_first_geometry_key_or_participate_in_restore() {
+    let mut s = session();
+    create(&mut s, 2, None);
+    let created = original(&s, 2);
+    offset(&mut s, 2, 5.);
+    let warp = s
+        .snapshot()
+        .document()
+        .transform(&id(2))
+        .unwrap()
+        .warp
+        .clone();
+    for b in [3, 4] {
+        let mut fields = ShapeSamples::warp(
+            id(2),
+            warp.rows,
+            warp.columns,
+            [0.1, 0.8].map(|opacity| {
+                (
+                    WarpShape {
+                        positions: warp
+                            .points
+                            .iter()
+                            .map(|p| Vec2::new(p.x + 7., p.y))
+                            .collect(),
+                        bezier: None,
+                    },
+                    Appearance {
+                        opacity,
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        fields.domain = b == 4;
+        fields
+            .ports
+            .retain(|field, _| (field == function::WARP_POINTS) == (b == 4));
+        fields
+            .outputs
+            .retain(|field, _| fields.ports.contains_key(field));
+        s.edit("New sample group", |e| {
+            e.create_parameter(Parameter {
+                id: id(100 + b),
+                ..Default::default()
+            })?;
+            e.create_scene_binding(SceneBinding {
+                id: id(b),
+                axes: vec![BindingAxis::new(id(100 + b), vec![-1., 1.])],
+                track: SceneTrack::Properties(fields),
+            })
+        })
+        .unwrap();
+        if b == 3 {
+            assert_eq!(original(&s, 2), created);
+        }
+    }
+    let saved = original(&s, 2);
+    assert!(saved.first_key_seen);
+    assert_eq!(
+        saved.snapshot.unwrap().source,
+        DeformerOriginalSource::FirstKey
+    );
+    let before = s.snapshot().document().clone();
+    let target = OriginalShapeTarget::Ordinary {
+        samples: [(id(4), original_sample(&s, 4, 1))].into(),
+    };
+    apply(
+        &mut s,
+        2,
+        target,
+        DeformerOriginalAction::Restore {
+            allow_resize: false,
+        },
+    );
+    let after = s.snapshot().document();
+    assert_eq!(after.scene_binding(&id(3)), before.scene_binding(&id(3)));
+    let shapes = after
+        .scene_binding(&id(4))
+        .unwrap()
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap();
+    assert_ne!(shapes[0].positions, warp.points);
+    assert_eq!(shapes[1].positions, warp.points);
 }

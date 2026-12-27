@@ -576,6 +576,28 @@ class OffscreenKeyform(Value):
     multiply: tuple[float, ...] | None = None
     screen: tuple[float, ...] | None = None
 
+class OriginalShapeTarget(Value):
+    """Select all geometry sources for one original shape. Appearance is independent.
+    """
+    _type = 'OriginalShapeTarget'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OriginalShapeTargetBase(OriginalShapeTarget):
+    """The stored setup pose or lattice.
+    """
+    _variant = 'base'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OriginalShapeTargetOrdinary(OriginalShapeTarget):
+    """Resolve every sampled geometry field. Unsampled fields use setup.
+
+    Fields:
+    samples: Binding ID to stable sample IDs in its own axis order. Include each
+    geometry group exactly once and omit appearance-only groups.
+    """
+    _variant = 'ordinary'
+    samples: Mapping[str, tuple[str, ...]]
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PartKeyform(Value):
     """Ordinary Part drawing order at a binding sample combination.
@@ -793,10 +815,11 @@ __all__ = [
     'MeshBindingEditTransferWeights', 'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune',
     'MeshBindingEditUpdate', 'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions',
     'MeshCellValueScalar', 'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind',
-    'MeshSamples', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
-    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'SceneBinding', 'SceneKeyform',
-    'SceneKeyformProperty', 'SceneKeyformPart', 'SceneTrack', 'SceneTrackProperties',
-    'SceneTrackPart', 'ShapeSamples', 'ShapeTarget', 'ShapeTargetBase',
-    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'ShapeValue', 'ShapeValueCoordinate',
-    'ShapeValueScalar', 'ShapeValueReflection', 'ShapeValueLattice',
+    'MeshSamples', 'OffscreenKeyform', 'OriginalShapeTarget', 'OriginalShapeTargetBase',
+    'OriginalShapeTargetOrdinary', 'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic',
+    'PartKeyformSlotSamples', 'SceneBinding', 'SceneKeyform', 'SceneKeyformProperty',
+    'SceneKeyformPart', 'SceneTrack', 'SceneTrackProperties', 'SceneTrackPart',
+    'ShapeSamples', 'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary',
+    'ShapeTargetBlend', 'ShapeValue', 'ShapeValueCoordinate', 'ShapeValueScalar',
+    'ShapeValueReflection', 'ShapeValueLattice',
 ]
