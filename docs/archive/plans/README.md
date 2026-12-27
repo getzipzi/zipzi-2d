@@ -4,6 +4,7 @@
 
 ## 骨骼绑定与 Warp 蒙皮
 
+- **[统一为 Bone，移除 Rotation Deformer](bone-unification.md)**。Live2D 旋转支点导入为零长度 Bone，Bone 和 Warp 支持属性级联合采样。[能力边界](bone-unification.md#受限嵌套) · [复验记录](bone-unification-verification.md) · [导入调研](live2d-rotation-bones.md)
 - **[跟随骨骼与骨骼蒙皮](bone-binding-interaction.md)**。已实现[绑定入口](bone-binding-interaction.md#第一阶段实际入口)、[权重与解除](bone-binding-interaction.md#第二阶段实际入口)和[首次蒙皮预览](bone-binding-interaction.md#第三阶段首版预览)。文中另有尚未接入的交互目标。
 - **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**。六阶段实现与验证记录包括 [Mesh 蒙皮](post-skin-warp-review.md)、[晶格蒙皮](skinned-warp-review.md)、[大肥鱼双链与单链](fish-rig-regression.md)、[组合样例](warp-skinning-examples.md#组合样例实测)和[表面锚定](surface-anchor-review.md)。[分组样例](warp-skinning-examples.md#逐项交付)仍待美术审阅。
 

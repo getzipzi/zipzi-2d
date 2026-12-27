@@ -100,7 +100,7 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 
 ### Live2D 手柄与 Bone 统一
 
-[统一后的 Bone](bone-unification.md)使用同一套变换手柄和键盘操作。Live2D Rotation 导入为零长度 Bone，移除 Alt 调整显示长度的手势。Shift 按预设间隔吸附旋转。Warp 祖先只限制配权与求解能力，仍可编辑局部姿势。
+[统一后的 Bone](../archive/plans/bone-unification.md)使用同一套变换手柄和键盘操作。Live2D Rotation 导入为零长度 Bone，移除 Alt 调整显示长度的手势。Shift 按预设间隔吸附旋转。Warp 祖先只限制配权与求解能力，仍可编辑局部姿势。
 
 在 Setup 中按住主键，从已选骨的支点、旋转环或缩放手柄开始拖动，可保持子对象不动。要求对象和祖先静态、子级可写，且能在容差内换算全部相关格点。释放鼠标后恢复普通拖动。预设保存在编辑器设置中。
 
