@@ -140,7 +140,7 @@ impl Model<'_> {
                     .deforms
                     .get(id)
                     .filter(|t| t.keys.iter().any(|k| k.vertex_offsets.is_some()))
-                    .map(|t| ("MeshPositions", &t.id))
+                    .map(|t| ("MeshGeometry", &t.id))
             };
             if let Some((property, track)) = track {
                 return Err(Status::error("REPARENT_MOTION_SPACE", format!(
@@ -431,10 +431,11 @@ impl Model<'_> {
                 .iter()
                 .map(|id| (id.as_str(), edge(id))),
         )?;
-        graph.validate_rig(rig)?;
         if graph.early().len() == rig.bones.len() {
             return Ok(());
         }
+        let mut check = graph.dependencies();
+        check.rig(rig)?;
         // A slider can write a descendant with no explicit entry in
         // RigConstraint::bones. Check both timeline and mapped outputs.
         use crate::skeleton::ConstraintKind;
@@ -443,20 +444,20 @@ impl Model<'_> {
                 continue;
             }
             for (output, bone, _) in self.bone_motion_outputs(&c.target) {
-                graph.require_slider_output(&c.id, &c.target, output, bone)?;
+                check.slider_output(&c.id, &c.target, output, bone)?;
             }
         }
         for id in self.transform_order() {
             if let Some(s) = &self.get_transform(id).unwrap().warp_skinning {
-                graph.validate_skinning(id, &s.binding)?;
+                check.skinning(id, &s.binding)?;
             }
         }
         for id in self.mesh_order() {
             if let Some(s) = &self.get_mesh(id).unwrap().skinning {
-                graph.validate_skinning(id, s)?;
+                check.skinning(id, s)?;
             }
         }
-        Ok(())
+        check.finish()
     }
 
     fn prepare_reparent(

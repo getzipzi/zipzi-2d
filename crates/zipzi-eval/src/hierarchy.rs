@@ -1,7 +1,10 @@
 //! Bind geometry parents once. Slots, skin membership and Part ownership
 //! intentionally do not contribute edges to this graph.
 use crate::Status;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
 use zipzi_contract::skeleton::{
     ConstraintKind, MeshSkinning, Skeleton, SliderSource, SolverSource,
 };
@@ -214,45 +217,22 @@ impl GeometryOrder {
         self.early_index[bone]
     }
 
-    /// Resolve a solver dependency, retaining the whole offending path for
-    /// authors. Expansion of the path is confined to the failure case.
-    pub fn require_early(&self, owner: &str, id: &str) -> Result<usize, Status> {
-        let &i = self
-            .bones
-            .get(id)
-            .ok_or_else(|| Status::error("MISSING_BONE", format!("{owner}: {id}")))?;
-        if self.nearest[i].is_none() {
-            return Ok(i);
+    /// Collect all incompatible references in a single authoring operation.
+    /// Only blocked edges need storage. The graph stays immutable.
+    pub fn dependencies<'a>(&self) -> GeometryDependencies<'_, 'a> {
+        GeometryDependencies {
+            graph: self,
+            blocked: Default::default(),
         }
-        let mut names = vec![""; self.parents.len()];
-        for (name, &index) in self.bones.iter() {
-            names[index] = name;
-        }
-        for (name, &index) in &self.warps {
-            names[self.bones.len() + index] = name;
-        }
-        let mut path = vec![owner];
-        if owner != id {
-            path.push(id);
-        }
-        let mut current = Bone(i);
-        while let Some(p) = self.parent(current) {
-            path.push(names[self.offset(p)]);
-            if matches!(p, Warp(_)) {
-                break;
-            }
-            current = p;
-        }
-        Err(Status::error(
-            "BONE_UNDER_WARP",
-            format!(
-                "{}: a bone below a Warp cannot drive the skeleton or skinning. Move it out of the Warp or remove this dependency first.",
-                path.join(" -> ")
-            ),
-        ))
     }
-    /// A slider may have no explicit bones. Its motion's output mappings
-    /// create solver dependencies even for inactive or zero-mix constraints.
+
+    pub fn require_early(&self, owner: &str, id: &str) -> Result<usize, Status> {
+        let mut check = self.dependencies();
+        let index = check.require("", owner, id)?;
+        check.finish()?;
+        Ok(index)
+    }
+
     pub fn require_slider_output(
         &self,
         slider: &str,
@@ -260,55 +240,185 @@ impl GeometryOrder {
         output: &str,
         id: &str,
     ) -> Result<usize, Status> {
-        self.require_early(output, id).map_err(|mut e| {
-            e.message = format!("{slider} -> {motion} -> {}", e.message);
-            e
-        })
+        let mut check = self.dependencies();
+        let index = check.record(Dependency::slider(slider, motion, output), id)?;
+        check.finish()?;
+        Ok(index)
     }
 
     pub fn validate_skinning(&self, owner: &str, binding: &MeshSkinning) -> Result<(), Status> {
+        let mut check = self.dependencies();
+        check.skinning(owner, binding)?;
+        check.finish()
+    }
+
+    pub fn validate_rig(&self, rig: &Skeleton) -> Result<(), Status> {
+        let mut check = self.dependencies();
+        check.rig(rig)?;
+        check.finish()
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Dependency<'a> {
+    role: &'static str,
+    owner: &'a str,
+    via: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> Dependency<'a> {
+    fn slider(owner: &'a str, motion: &'a str, output: &'a str) -> Self {
+        Self {
+            role: "slider",
+            owner,
+            via: Some((motion, output)),
+        }
+    }
+
+    fn write_path(&self, message: &mut String, bone: &str) {
+        use std::fmt::Write;
+        if !self.role.is_empty() {
+            message.push_str(self.role);
+            message.push(' ');
+        }
+        if let Some((motion, output)) = self.via {
+            let _ = write!(message, "{} -> {motion} -> {output} -> ", self.owner);
+        } else if !self.owner.is_empty() && self.owner != bone {
+            message.push_str(self.owner);
+            message.push_str(" -> ");
+        }
+        message.push_str(bone);
+    }
+}
+
+/// A bone can be registered on many vertices. Report each consumer and
+/// property path once, independently of vertex count or insertion order.
+#[must_use]
+pub struct GeometryDependencies<'g, 'a> {
+    graph: &'g GeometryOrder,
+    blocked: BTreeMap<usize, BTreeSet<Dependency<'a>>>,
+}
+impl<'a> GeometryDependencies<'_, 'a> {
+    fn record(&mut self, dependency: Dependency<'a>, id: &str) -> Result<usize, Status> {
+        let &i = self.graph.bones.get(id).ok_or_else(|| {
+            let mut path = String::new();
+            dependency.write_path(&mut path, id);
+            Status::error("MISSING_BONE", path)
+        })?;
+        if self.graph.nearest[i].is_some() {
+            self.blocked.entry(i).or_default().insert(dependency);
+        }
+        Ok(i)
+    }
+
+    fn require(&mut self, role: &'static str, owner: &'a str, id: &str) -> Result<usize, Status> {
+        self.record(
+            Dependency {
+                role,
+                owner,
+                via: None,
+            },
+            id,
+        )
+    }
+
+    /// Indirect outputs count even for inactive or zero-mix sliders.
+    pub fn slider_output(
+        &mut self,
+        slider: &'a str,
+        motion: &'a str,
+        output: &'a str,
+        id: &str,
+    ) -> Result<(), Status> {
+        self.record(Dependency::slider(slider, motion, output), id)?;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<(), Status> {
+        if self.blocked.is_empty() {
+            return Ok(());
+        }
+        use std::fmt::Write;
+        let graph = self.graph;
+        let mut names = vec![""; graph.parents.len()];
+        for (name, &index) in graph.bones.iter() {
+            names[index] = name;
+        }
+        for (name, &index) in &graph.warps {
+            names[graph.offset(Warp(index))] = name;
+        }
+        // Emit each long ancestor suffix once. A shared path still names
+        // its join bone and nearest Warp so a deep chain stays linear in size.
+        let mut seen = vec![false; graph.bones.len()];
+        let mut message = String::new();
+        for (index, consumers) in self.blocked {
+            for edge in consumers {
+                edge.write_path(&mut message, names[index]);
+                let mut current = Bone(index);
+                while let Some(parent) = graph.parent(current) {
+                    let _ = write!(message, " -> {}", names[graph.offset(parent)]);
+                    let Bone(i) = parent else { break };
+                    if seen[i] && matches!(graph.parent(parent), Some(Bone(_))) {
+                        let warp = graph.nearest[i].expect("restricted ancestor");
+                        let _ = write!(message, " -> … -> {}", names[graph.offset(Warp(warp))]);
+                        break;
+                    }
+                    seen[i] = true;
+                    current = parent;
+                }
+                message.push('\n');
+            }
+        }
+        message.push_str("A bone below a Warp cannot drive the skeleton or skinning. Move it out of the Warp or remove these dependencies first.");
+        Err(Status::error("BONE_UNDER_WARP", message))
+    }
+
+    pub fn skinning(&mut self, owner: &'a str, binding: &MeshSkinning) -> Result<(), Status> {
         for vertex in binding.vertices.iter() {
             // A zero weight still registers a bone for subsequent editing.
             for entry in &vertex.influences {
-                self.require_early(owner, &entry.bind.bone_id)?;
+                self.require("weight", owner, &entry.bind.bone_id)?;
             }
         }
         Ok(())
     }
-    pub fn validate_rig(&self, rig: &Skeleton) -> Result<(), Status> {
-        if self.early.len() == self.bones.len() {
+    pub fn rig(&mut self, rig: &'a Skeleton) -> Result<(), Status> {
+        if self.graph.early.len() == self.graph.bones.len() {
             return Ok(());
         }
         for b in &rig.bones {
-            if b.motion_space.is_some() || b.surface_anchor.is_some() {
-                self.require_early(&b.id, &b.id)?;
+            if b.motion_space.is_some() {
+                self.require("MotionSpace", &b.id, &b.id)?;
+            }
+            if b.surface_anchor.is_some() {
+                self.require("SurfaceAnchor", &b.id, &b.id)?;
             }
         }
         for slot in &rig.slots {
-            self.require_early(&slot.id, &slot.bone_id)?;
+            self.require("slot", &slot.id, &slot.bone_id)?;
             for member in &slot.members {
                 if let Some(skin) = member.control().and_then(|s| s.skinning.as_ref()) {
-                    self.validate_skinning(member.target_id(), skin)?;
+                    self.skinning(member.target_id(), skin)?;
                 }
             }
         }
         for (skin, ids) in &rig.skin_bones {
             for id in ids {
-                self.require_early(skin, id)?;
+                self.require("skin", skin, id)?;
             }
         }
         for id in &rig.skin_required {
-            self.require_early("skin", id)?;
+            self.require("skin", "", id)?;
         }
         for c in &rig.constraints {
             for id in &c.bones {
-                self.require_early(&c.id, id)?;
+                self.require("constraint", &c.id, id)?;
             }
             match &c.kind {
                 ConstraintKind::Function { inputs, .. } => {
                     for input in inputs.values() {
                         if let SolverSource::LocalRotation { bone } = input {
-                            self.require_early(&c.id, bone)?;
+                            self.require("function input", &c.id, bone)?;
                         }
                     }
                 }
@@ -316,13 +426,13 @@ impl GeometryOrder {
                     source: SliderSource::Bone { bone, .. },
                     ..
                 } => {
-                    self.require_early(&c.id, bone)?;
+                    self.require("slider source", &c.id, bone)?;
                 }
                 ConstraintKind::Slider { .. } | ConstraintKind::Path { .. } => {}
                 ConstraintKind::Transform { .. }
                 | ConstraintKind::Ik { .. }
                 | ConstraintKind::Physics(_) => {
-                    self.require_early(&c.id, &c.target)?;
+                    self.require("constraint target", &c.id, &c.target)?;
                 }
             }
         }
@@ -492,6 +602,35 @@ mod tests {
     }
 
     #[test]
+    fn all_blocked_edges_have_deterministic_deduplicated_paths() {
+        let graph = mixed();
+        let mut rig = Skeleton::default();
+        rig.skin_bones
+            .insert("unused".into(), vec!["c".into(), "d".into()]);
+        let report = |outputs: [&str; 3]| {
+            let mut check = graph.dependencies();
+            check.rig(&rig).unwrap();
+            for output in outputs {
+                check
+                    .slider_output("controller", "clip", output, "c")
+                    .unwrap();
+            }
+            check.finish().unwrap_err()
+        };
+        let error = report(["a", "z", "a"]);
+        assert_eq!(error.code, "BONE_UNDER_WARP");
+        assert_eq!(error.message, report(["z", "a", "z"]).message);
+        for path in [
+            "skin unused -> c -> b -> w",
+            "skin unused -> d -> w2",
+            "slider controller -> clip -> a -> c -> b -> w",
+            "slider controller -> clip -> z -> c -> b -> w",
+        ] {
+            assert_eq!(error.message.matches(path).count(), 1, "{error:?}");
+        }
+    }
+
+    #[test]
     fn type_confusion_missing_duplicate_and_cycles_fail_before_sampling() {
         let graph = |bone, warp| {
             GeometryOrder::prepare(
@@ -516,6 +655,40 @@ mod tests {
             "INVALID_WARP_ID"
         );
     }
+    #[test]
+    fn blocked_chain_reports_all_owners_without_expanding_the_same_tail_for_each_bone() {
+        let ids: Vec<_> = (0..2000).map(|n| n.to_string()).collect();
+        let graph = GeometryOrder::prepare(
+            ids.iter().enumerate().map(|(i, s)| {
+                (
+                    s.as_str(),
+                    Some(
+                        ids.get(i + 1)
+                            .map_or(Warp("face"), |next| Bone(next.as_str())),
+                    ),
+                )
+            }),
+            [("face", None)].into_iter(),
+        )
+        .unwrap();
+        let rig = Skeleton {
+            skin_bones: [("unused".into(), ids.clone())].into_iter().collect(),
+            ..Default::default()
+        };
+        let error = graph.validate_rig(&rig).unwrap_err();
+        assert_eq!(error.code, "BONE_UNDER_WARP");
+        let mut lines = error.message.lines();
+        let first = lines.next().unwrap();
+        assert!(first.starts_with("skin unused -> 0 -> 1 -> 2 -> "));
+        assert!(first.ends_with(" -> 1999 -> face"));
+        for id in &ids[1..] {
+            let row = lines.next().unwrap();
+            assert!(row.starts_with(&format!("skin unused -> {id} -> ")));
+            assert!(row.ends_with(" -> face"));
+            assert!(row.matches(" -> ").count() <= 4);
+        }
+    }
+
     #[test]
     fn long_reversed_chain_keeps_sibling_order_without_recursion() {
         let ids: Vec<String> = (0..20_000).map(|i| i.to_string()).collect();

@@ -252,3 +252,8 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - [Mao 循环转换](../../crates/zipzi-editor-core/tests/cases/transfer_roundtrip/mod.rs)各跑 5 轮。仅原生工程 5 步、仅 Model3 回导 5 步、先 Model3 再原生 10 步。10 个原生步骤均精确重开，相邻步骤行为差异为零，三条路径相对原始输入的最大顶点距离均为 0 px。Model3 回导在资产、函数图、模型设置和场景数据上有字段差异，不能据此声称文档级无损。输入原有 16 项诊断，复验后源文件摘要不变。
 - [Metal 画布](../../crates/zipzi-editor-render/src/metal.rs)直接读取同一份 Mao Model3。两档分辨率分别测 1、16、20、24、32 倍缩放，50 次提交。每次平移返回后的像素完全一致，热帧复用遮罩。按纹理内容及尺寸去重后，260 个资产引用产生 171 次上传，全程没有重复上传。
 - 另测大肥鱼 Model3 以默认预算保存重开、角色约束旋转与拾取、黑角 PSD 的 176 个图层和 30 个剪贴层、Mao 属性回访、GPU 动画导出取消重试和分块边界，均通过。
+
+## 换父时列出全部受限引用
+
+- [依赖校验](../../crates/zipzi-eval/src/hierarchy.rs)按拟议父级重算能力，汇总骨架、未启用的约束和皮肤、间接 Slider 输出、路径控制点、Warp 与 Mesh 蒙皮的受限引用。逐条列出用途、对象 ID、间接动作与输出、骨链和最近的 Warp。同一绑定多次引用一根骨只报一次。多条长链的公共尾部首次完整列出，后续标明汇合骨与阻塞 Warp。
+- [SDK 换父测试](../../crates/zipzi-sdk/tests/mesh_deform_motion/bone_parent.rs)移动共同祖先，两根后代骨分别影响目标 Warp 与下游 Mesh。面板预检和实际操作报告相同的两条路径，文档及历史不变。该组 10 项和 Eval 39 项通过，包含 2,000 根受限骨、未选皮肤和重复 Slider 输出。

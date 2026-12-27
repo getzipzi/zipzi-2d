@@ -716,3 +716,45 @@ fn keep_children_detects_a_deforming_warp_above_a_bone() {
     }
     assert_eq!(s.history_state(), history);
 }
+
+#[test]
+fn moving_an_ancestor_reports_each_blocked_skinning_path_once() {
+    let mut s = scene();
+    // One descendant drives a lattice and the other drives its final mesh.
+    // Each vertex registers the same influence. Neither needs to be selected.
+    edit(&mut s, |c| {
+        c.create_bone(
+            None,
+            Bone {
+                id: id(37),
+                name: "Group".into(),
+                ..Default::default()
+            },
+        )?;
+        for n in [6, 7] {
+            c.reparent_bone(&id(n), SpaceParentId::bone(id(37)), [(id(10), 0.)].into())?;
+        }
+        Ok(())
+    });
+    bind(&mut s);
+    let before = s.snapshot().clone();
+    let history = s.history_state();
+    let dest = SpaceParentId::Warp(id(21));
+    let preflight = before
+        .document()
+        .validate_bone_parent_dependencies(&id(37), &dest)
+        .unwrap_err();
+    let err = s
+        .edit("Move ancestor", |c| {
+            c.reparent_bone(&id(37), Some(dest), [(id(10), 0.25)].into())
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "BONE_UNDER_WARP", "{err:?}");
+    assert_eq!(preflight.message, err.message);
+    for (target, bone) in [(21, 6), (3, 7)] {
+        let path = [id(target), id(bone), id(37), id(21)].join(" -> ");
+        assert_eq!(err.message.matches(&path).count(), 1, "{err:?}");
+    }
+    assert_eq!(s.snapshot().content_id(), before.content_id());
+    assert_eq!(s.history_state(), history);
+}
