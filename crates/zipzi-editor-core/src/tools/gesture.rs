@@ -6,7 +6,6 @@ use super::{
 use anyhow::{Result, ensure};
 
 pub(super) struct Press {
-    pub rotation_snap: f32,
     pub version: FrameVersion,
     pub point: ViewportPoint,
     pub transform: ViewportTransform,
@@ -77,10 +76,9 @@ impl Gesture {
             Self::Inflate(_) => K::BrushInflate,
             Self::Glue(_) => K::BrushGlue,
             Self::BoneWeights(g) => g.kind(),
-            Self::Controls(g) if g.adjusting_bone_length() => K::BoneLength,
             Self::Controls(g) => match g.target {
-                HitTarget::RotationHandle(_) | HitTarget::DeformerHandle(_, H::Rotate) => K::Rotate,
-                HitTarget::DeformerHandle(_, H::RotationScale | H::Scale(_)) => K::Scale,
+                HitTarget::DeformerHandle(_, H::Rotate) => K::Rotate,
+                HitTarget::DeformerHandle(_, H::Scale(_)) => K::Scale,
                 _ => K::Move,
             },
         }
@@ -251,11 +249,9 @@ impl ToolId {
             return None;
         }
         match hit {
-            Some(
-                target @ (HitTarget::Component(_)
-                | HitTarget::RotationHandle(_)
-                | HitTarget::DeformerHandle(_, _)),
-            ) => Some(Gesture::Controls(ControlGesture::new(press, target))),
+            Some(target @ (HitTarget::Component(_) | HitTarget::DeformerHandle(_, _))) => {
+                Some(Gesture::Controls(ControlGesture::new(press, target)))
+            }
             target if self == Self::Lasso => Some(Gesture::Lasso(LassoGesture::new(
                 press,
                 target,

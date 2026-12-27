@@ -4,18 +4,16 @@ use gpui_kit::{
     assets::IconName,
     component::{Icon, menu::PopupMenu},
 };
-use zipzi_editor_core::{Command, CommandSource, ControlKind, ObjectKind, ViewportBinding};
+use zipzi_editor_core::{Command, CommandSource, ObjectKind, ViewportBinding};
 
 const INLINE_CANDIDATE_LIMIT: usize = 3;
 
-fn candidate_icon(kind: ObjectKind, rotation: bool) -> Icon {
+fn candidate_icon(kind: ObjectKind) -> Icon {
     match kind {
         ObjectKind::Mesh => Icon::new(IconName::Grid2x2),
         ObjectKind::Part => Icon::new(IconName::Folder),
         ObjectKind::Offscreen => Icon::new(IconName::Layers),
-        ObjectKind::Deformer if rotation => {
-            Icon::default().data(include_bytes!("../../assets/icons/rotation-visible.svg"))
-        }
+        ObjectKind::Bone => Icon::new(IconName::Bone),
         ObjectKind::Deformer => {
             Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg"))
         }
@@ -71,16 +69,7 @@ fn visibility_menu(
     let editor = &owner.read(cx).editor;
     let has_bones = editor
         .document()
-        .is_some_and(|d| !d.skeletal_document().bone_order().is_empty())
-        || editor
-            .displayed_modeling_frame(binding)
-            .is_some_and(|frame| {
-                frame
-                    .geometry
-                    .controls
-                    .iter()
-                    .any(|c| c.kind == ControlKind::Rotation)
-            });
+        .is_some_and(|d| !d.skeletal_document().bone_order().is_empty());
     for id in [
         CommandId::ToggleBones,
         CommandId::ToggleAncestorDeformers,
@@ -273,17 +262,11 @@ impl ViewportSurface {
                 || candidate.object.id.clone(),
                 |f| f.geometry.index.name(&candidate.object).to_owned(),
             );
-            let rotation = frame.as_ref().is_some_and(|f| {
-                f.geometry
-                    .controls
-                    .iter()
-                    .any(|c| c.object == candidate.object && c.kind == ControlKind::Rotation)
-            });
             let owner = owner.downgrade();
             let canvas = canvas.downgrade();
             candidate_items.push(
                 PopupMenuItem::new(label)
-                    .icon(candidate_icon(candidate.object.kind, rotation))
+                    .icon(candidate_icon(candidate.object.kind))
                     .on_click(move |_, window, cx| {
                         let Some(owner) = owner.upgrade() else {
                             return;

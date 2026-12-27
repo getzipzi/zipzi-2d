@@ -30,23 +30,49 @@ impl Model<'_> {
                 reason,
             });
         };
+        let migrated: HashSet<_> = report
+            .organization_migrations
+            .iter()
+            .map(|m| m.object.id.as_str())
+            .collect();
+        // A single-record removal is deliberately strict. Promotion requires
+        // a named RemoveBone scope or migration out of a deleted Part.
+        let strict: HashSet<_> = report
+            .requested_scopes
+            .iter()
+            .filter_map(|r| match r {
+                DeletionTarget::Record(o) if o.kind == DeletionKind::Bone => Some(o.id.as_str()),
+                _ => None,
+            })
+            .collect();
         for bone in &rig.bones {
             control.checkpoint()?;
-            let part = rig.bone_part(&bone.id).expect("bone owner");
-            if deletes(DeletionKind::Part, part) && !bones.contains(bone.id.as_str()) {
-                block(&bone.id, format!("Bone {} belongs to Part {part}", bone.id));
+            if bones.contains(bone.id.as_str()) {
+                continue;
+            }
+            if let Some(part) = rig
+                .bone_part(&bone.id)
+                .filter(|part| deletes(DeletionKind::Part, part))
+            {
+                if !migrated.contains(bone.id.as_str()) {
+                    block(&bone.id, format!("Bone {} belongs to Part {part}", bone.id));
+                }
+            }
+            if let Some(parent) = bone.parent_bone().filter(|id| strict.contains(id)) {
+                block(&bone.id, format!("Bone {} inherits from {parent}", bone.id));
+            }
+            if let Some(anchor) = &bone.surface_anchor {
+                let source = anchor.source.as_str();
+                if bones.contains(source) || deletes(DeletionKind::Deformer, source) {
+                    block(
+                        &bone.id,
+                        format!("Bone {} is anchored to {source}", bone.id),
+                    );
+                }
             }
         }
         if bones.is_empty() {
             return Ok(());
-        }
-        for bone in &rig.bones {
-            control.checkpoint()?;
-            if let Some(parent) = bone.parent_id.as_deref().filter(|id| bones.contains(id)) {
-                if !bones.contains(bone.id.as_str()) {
-                    block(&bone.id, format!("Bone {} inherits from {parent}", bone.id));
-                }
-            }
         }
         for id in self.mesh_order() {
             control.checkpoint()?;
@@ -67,7 +93,7 @@ impl Model<'_> {
                     format!("Mesh {id} is weighted to bone {}", influence.bind.bone_id),
                 );
             }
-            if bones.contains(parent) {
+            if strict.contains(parent) {
                 block(
                     id,
                     format!("Mesh {id} uses bone {parent} as its space parent"),
@@ -93,7 +119,7 @@ impl Model<'_> {
                 );
             }
             let parent = transform.parent();
-            if bones.contains(parent) {
+            if strict.contains(parent) {
                 block(
                     id,
                     format!("Deformer {id} uses bone {parent} as its space parent"),

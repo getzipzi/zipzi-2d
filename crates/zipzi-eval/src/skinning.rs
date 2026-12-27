@@ -160,12 +160,11 @@ impl PreparedSkinning {
         t: &zipzi_contract::model::Transform,
         bones: &HashMap<String, usize>,
     ) -> Result<Option<Self>, Status> {
-        use zipzi_contract::model::SpaceParentId;
         let Some(s) = &t.warp_skinning else {
             return Ok(None);
         };
         let invalid = || Status::error("INVALID_WARP_SKINNING", &t.id);
-        let w = t.warp().ok_or_else(invalid)?;
+        let w = &t.warp;
         if t.part_id.is_none()
             || (s.rows, s.columns) != (w.rows, w.columns)
             || s.setup.len() != w.points.len()
@@ -175,9 +174,7 @@ impl PreparedSkinning {
         }
         match (&t.parent_id, s.binding.reference) {
             (None, None) => {}
-            (Some(SpaceParentId::Transform(_)), Some(frame)) => {
-                BoneWorld::validate_skin_reference(frame, &t.id)?
-            }
+            (Some(_), Some(frame)) => BoneWorld::validate_skin_reference(frame, &t.id)?,
             _ => return Err(invalid()),
         }
         crate::geometry::validate_positions(&s.setup).into_result()?;
@@ -192,13 +189,10 @@ impl PreparedSkinning {
     }
 
     pub(crate) fn validate_parent(mesh: &zipzi_contract::model::Mesh) -> Result<(), Status> {
-        use zipzi_contract::model::SpaceParentId;
         if let Some(s) = &mesh.skinning {
             match (&mesh.parent_id, s.reference) {
                 (None, None) => {}
-                (Some(SpaceParentId::Transform(_)), Some(frame)) => {
-                    BoneWorld::validate_skin_reference(frame, &mesh.id)?
-                }
+                (Some(_), Some(frame)) => BoneWorld::validate_skin_reference(frame, &mesh.id)?,
                 _ => {
                     return Err(Status::error(
                         "INVALID_RIG",

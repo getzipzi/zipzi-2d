@@ -17,7 +17,7 @@ pub(super) fn color_mask(forms: &DeltaKeyforms, slot: usize) -> u8 {
     let (multiply, screen) = match forms {
         DeltaKeyforms::Mesh(f) => (f[slot].multiply, f[slot].screen),
         DeltaKeyforms::Warp(f) => (f[slot].multiply, f[slot].screen),
-        DeltaKeyforms::Rotation(f) => (f[slot].multiply, f[slot].screen),
+        DeltaKeyforms::Bone(f) => (f[slot].multiply, f[slot].screen),
         DeltaKeyforms::Offscreen(f) => (f[slot].multiply, f[slot].screen),
         DeltaKeyforms::Part(_) | DeltaKeyforms::Glue(_) => return 0,
     };
@@ -49,7 +49,7 @@ pub(super) fn pack(forms: &DeltaKeyforms, slot: usize) -> DeltaVector {
             v.push(f.opacity.unwrap_or(0.));
             color(f.multiply, f.screen, &mut v);
         }
-        DeltaKeyforms::Rotation(f) => {
+        DeltaKeyforms::Bone(f) => {
             let f = &f[slot];
             let p = f.origin.unwrap_or_default();
             v.extend([
@@ -125,8 +125,8 @@ pub(super) fn unpack(
                 screen: color(&v, n * 2 + 4, 2),
             }
         }),
-        BlendShapeTargetKind::Rotation => build!(Rotation, |sample_id: String, v: DeltaVector| {
-            DeltaRotationKeyform {
+        BlendShapeTargetKind::Bone => build!(Bone, |sample_id: String, v: DeltaVector| {
+            DeltaBoneKeyform {
                 sample_id,
                 origin: Some(Vec2::new(v.values[0], v.values[1])),
                 angle: Some(v.values[2]),
@@ -204,17 +204,15 @@ impl Model<'_> {
             }
             BlendShapeTargetKind::Warp => {
                 self.get_transform(target)
-                    .and_then(Transform::warp)
+                    .map(|t| &t.warp)
                     .ok_or_else(missing)?
                     .points
                     .len()
                     * 2
                     + 7
             }
-            BlendShapeTargetKind::Rotation => {
-                self.get_transform(target)
-                    .and_then(Transform::rotation)
-                    .ok_or_else(missing)?;
+            BlendShapeTargetKind::Bone => {
+                self.content.bones.get(target).ok_or_else(missing)?;
                 11
             }
             BlendShapeTargetKind::Part => {
@@ -263,7 +261,7 @@ pub(super) fn merge_samples(
     Ok(match (source, inserted) {
         (Mesh(a), Mesh(b)) => Mesh(merge(a, b, old_slots, control)?),
         (Warp(a), Warp(b)) => Warp(merge(a, b, old_slots, control)?),
-        (Rotation(a), Rotation(b)) => Rotation(merge(a, b, old_slots, control)?),
+        (Bone(a), Bone(b)) => Bone(merge(a, b, old_slots, control)?),
         (Part(a), Part(b)) => Part(merge(a, b, old_slots, control)?),
         (Glue(a), Glue(b)) => Glue(merge(a, b, old_slots, control)?),
         (Offscreen(a), Offscreen(b)) => Offscreen(merge(a, b, old_slots, control)?),
@@ -283,7 +281,7 @@ pub(super) fn remap_ids(source: &DeltaKeyforms, ids: &[BindingSample]) -> DeltaK
     match &mut result {
         DeltaKeyforms::Mesh(f) => remap!(f),
         DeltaKeyforms::Warp(f) => remap!(f),
-        DeltaKeyforms::Rotation(f) => remap!(f),
+        DeltaKeyforms::Bone(f) => remap!(f),
         DeltaKeyforms::Part(f) => remap!(f),
         DeltaKeyforms::Glue(f) => remap!(f),
         DeltaKeyforms::Offscreen(f) => remap!(f),

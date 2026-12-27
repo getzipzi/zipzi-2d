@@ -35,15 +35,20 @@ impl Content {
         let mesh = self.meshes.get(id).ok_or_else(|| {
             Status::error("MISSING_MESH", format!("Mesh no longer exists [{id}]"))
         })?;
-        let mut parent = mesh.parent();
+        // Even a rigid parent can have a nonlinear ancestor.
+        let mut parent = mesh.parent_id.as_ref();
         let mut seen = HashSet::new();
         let mut non_affine_parent = false;
-        while !parent.is_empty() && seen.insert(parent) {
-            let Some(transform) = self.transforms.get(parent) else {
-                break;
-            };
-            non_affine_parent |= matches!(transform.data, crate::TransformData::Warp(_));
-            parent = transform.parent();
+        while let Some(node) = parent.filter(|p| seen.insert(p.as_str())) {
+            match node {
+                crate::SpaceParentId::Bone(id) => {
+                    parent = self.bones.get(id).and_then(|r| r.bone.parent_id.as_ref())
+                }
+                crate::SpaceParentId::Warp(_) => {
+                    non_affine_parent = true;
+                    break;
+                }
+            }
         }
         Ok(MeshTransferSource {
             mesh,

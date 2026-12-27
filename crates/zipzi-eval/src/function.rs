@@ -523,8 +523,12 @@ enum Action {
 enum Destination {
     Parameter(usize),
     Part(usize),
-    Scene(Option<(Slot, f32)>),
-    Bone(usize, zipzi_contract::skeleton::BoneChannel),
+    Scene,
+    Bone(
+        usize,
+        zipzi_contract::skeleton::BoneChannel,
+        Option<(Slot, f32)>,
+    ),
     Constraint(usize, zipzi_contract::skeleton::ConstraintChannel),
     Color(usize, zipzi_contract::skeleton::SlotColorChannel),
     Mesh(usize, zipzi_contract::document::MeshAppearanceChannel),
@@ -791,6 +795,10 @@ impl Plan {
                         PropertyKey::Bone { bone, channel } => Destination::Bone(
                             *bones.get(bone).ok_or_else(|| missing(bone))?,
                             *channel,
+                            match slot(source)? {
+                                Slot::Result(i) if channel.discrete() => first_keys[i],
+                                _ => None,
+                            },
                         ),
                         PropertyKey::MeshAppearance { mesh, channel } => Destination::Mesh(
                             *meshes.get(mesh).ok_or_else(|| missing(mesh))?,
@@ -845,10 +853,7 @@ impl Plan {
                             if !valid {
                                 return Err(missing(target));
                             }
-                            Destination::Scene(match slot(source)? {
-                                Slot::Result(i) if key.is_reflection() => first_keys[i],
-                                _ => None,
-                            })
+                            Destination::Scene
                         }
                         PropertyKey::ModelOpacity => Destination::Opacity,
                         _ => return Err(unsupported(id)),
@@ -861,7 +866,7 @@ impl Plan {
     }
     pub fn map_bone_targets(&mut self, mut slot: impl FnMut(usize) -> usize) {
         for action in &mut self.actions {
-            if let Action::Write(_, _, Destination::Bone(i, _)) = action {
+            if let Action::Write(_, _, Destination::Bone(i, _, _)) = action {
                 *i = slot(*i);
             }
         }
@@ -1058,11 +1063,11 @@ impl Plan {
                             Destination::Parameter(j) => Some(Control::Parameter(j)),
                             Destination::Part(j) => Some(Control::Part(j)),
                             Destination::Mesh(j, ch) => Some(Control::Mesh(j, ch)),
-                            Destination::Scene(start) => {
-                                if start.is_some_and(|(key, t)| read(key).is_none_or(|x| x < t)) {
-                                    continue;
-                                }
-                                Some(Control::Scene)
+                            Destination::Scene => Some(Control::Scene),
+                            Destination::Bone(_, _, Some((key, t)))
+                                if read(key).is_none_or(|x| x < t) =>
+                            {
+                                continue
                             }
                             Destination::Opacity => Some(Control::Opacity),
                             _ => None,
@@ -1075,7 +1080,7 @@ impl Plan {
                     if selected.is_some() || motion.is_some() {
                         use zipzi_contract::skeleton::Channel;
                         let target = match *dest {
-                            Destination::Bone(i, c) => Some((Channel::Bone(c), i)),
+                            Destination::Bone(i, c, _) => Some((Channel::Bone(c), i)),
                             Destination::Constraint(i, c) => Some((Channel::Constraint(c), i)),
                             Destination::Color(i, c) => Some((c.into_channel(), i)),
                             _ => None,
@@ -1100,7 +1105,7 @@ impl Plan {
                             values[i] =
                                 crate::parameters::normalize(&(&parameters[i]).into(), next).0;
                         }
-                        Destination::Bone(i, c) => rig.bones.push((i, c, x, w, mode)),
+                        Destination::Bone(i, c, _) => rig.bones.push((i, c, x, w, mode)),
                         Destination::Constraint(i, c) => {
                             if !check_constraint_value(c, x) || w != 1. {
                                 return Err(Status::error("INVALID_CONSTRAINT_INPUT", id));
@@ -1113,7 +1118,7 @@ impl Plan {
                             }
                             rig.colors.push((i, c, x));
                         }
-                        Destination::Scene(_) | Destination::Part(_) => return Err(missing(id)),
+                        Destination::Scene | Destination::Part(_) => return Err(missing(id)),
                         Destination::Opacity => *opacity = mode.apply(*opacity, x, w),
                         Destination::Mesh(i, c) => {
                             let y = mode.apply(c.get(meshes[i]), x, w);

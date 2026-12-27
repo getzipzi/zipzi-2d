@@ -969,13 +969,13 @@ fn check_weighted_shape(warp: bool) {
 
     let mut session = session_with_artwork(|doc| {
         if warp {
-            use zipzi_core::{SpaceParentId, Transform, TransformData, WarpTransform};
-            doc.meshes[0].parent_id = SpaceParentId::transform(id(50));
+            use zipzi_core::{SpaceParentId, Transform, WarpTransform};
+            doc.meshes[0].parent_id = SpaceParentId::warp(id(50));
             doc.transforms.push(Transform {
                 id: id(50),
                 runtime_id: "head".into(),
                 part_id: Some(id(2).into()),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -986,7 +986,7 @@ fn check_weighted_shape(warp: bool) {
                         Vec2::new(0., 4.),
                         Vec2::new(2., 4.),
                     ],
-                }),
+                },
                 ..Default::default()
             });
         }
@@ -1032,11 +1032,11 @@ fn check_weighted_shape(warp: bool) {
     edit(&mut session, |commands| {
         for n in [5, 6] {
             commands.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(n),
                     name: format!("Bone {n}"),
-                    parent_id: (n != 5).then(|| id(5)),
+                    parent_id: ((n != 5).then(|| id(5))).map(zipzi_core::SpaceParentId::Bone),
                     length: 1.,
                     surface_anchor: None,
                     motion_space: None,
@@ -1168,47 +1168,54 @@ fn check_weighted_shape(warp: bool) {
 
 #[test]
 fn nested_scene_uses_child_time_for_reflection_and_warp() {
+    nested_direction_track(None);
+}
+
+#[test]
+fn modified_direction_tracks_limit_scale_after_resolving_child_time() {
+    nested_direction_track(Some(-2.));
+    nested_direction_track(Some(140.));
+}
+
+fn nested_direction_track(multiplier: Option<f32>) {
     use zipzi_core::{
         document::{MeshAppearanceChannel, MotionTrackTarget},
-        function::{PropertyKey as Key, RotationChannel},
+        function::PropertyKey as Key,
         skeleton::{SkeletalChannels, SkeletalKeyTrack, SkeletalMotion, WarpKey},
-        RotationPose, RotationTransform, Transform, TransformData, WarpTransform,
+        Transform, WarpTransform,
     };
     let mut s = session_with_artwork(|a| {
-        a.transforms = vec![
-            Transform {
+        a.skeletal.bones.push(zipzi_core::skeleton::BoneRecord {
+            bone: zipzi_core::skeleton::Bone {
                 id: id(20),
-                runtime_id: "rotation".into(),
-                name: "rotation".into(),
-                part_id: Some(id(2).into()),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose {
-                        scale: 1.,
-                        ..Default::default()
-                    },
-                }),
+                runtime_id: "root".into(),
+                name: "root".into(),
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
-            Transform {
-                id: id(21),
-                runtime_id: "warp".into(),
-                name: "warp".into(),
-                part_id: Some(id(2).into()),
-                parent_id: Some(id(20).into()),
-                data: TransformData::Warp(WarpTransform {
-                    rows: 2,
-                    columns: 2,
-                    quad: false,
-                    points: (0..=2)
-                        .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 / 2., y as f32 / 2.)))
-                        .collect(),
-                    bezier: None,
-                }),
-                ..Default::default()
+            part_id: Some(id(2).into()),
+            skin_required: false,
+            display: None,
+        });
+        a.transforms = vec![Transform {
+            id: id(21),
+            runtime_id: "warp".into(),
+            name: "warp".into(),
+            part_id: Some(id(2).into()),
+            parent_id: zipzi_core::SpaceParentId::bone(id(20)),
+            warp: WarpTransform {
+                rows: 2,
+                columns: 2,
+                quad: false,
+                points: (0..=2)
+                    .flat_map(|y| (0..=2).map(move |x| Vec2::new(x as f32 / 2., y as f32 / 2.)))
+                    .collect(),
+                bezier: None,
             },
-        ];
-        a.meshes[0].parent_id = Some(id(21).into());
+            ..Default::default()
+        }];
+        a.meshes[0].parent_id = zipzi_core::SpaceParentId::warp(id(21));
     });
     image(&mut s, &ResourceStore::default(), [255; 4]);
     let snap = s.snapshot();
@@ -1221,17 +1228,8 @@ fn nested_scene_uses_child_time_for_reflection_and_warp() {
     parent.tracks.clear();
     parent.id = id(10);
     parent.name = "parent".into();
-    let mut reflect = child.tracks[0].clone();
-    reflect.segments = Default::default();
-    reflect.target = MotionTrackTarget::Property {
-        key: Key::Rotation {
-            deformer: id(20),
-            channel: RotationChannel::ReflectX,
-        },
-    };
-    reflect.initial.time = 0.5;
-    reflect.initial.value = 1.;
-    let mut mesh = reflect.clone();
+    let mut mesh = child.tracks[0].clone();
+    mesh.segments = Default::default();
     mesh.id = id(40);
     mesh.initial.id = id(41);
     mesh.initial.time = 0.;
@@ -1242,8 +1240,38 @@ fn nested_scene_uses_child_time_for_reflection_and_warp() {
             channel: MeshAppearanceChannel::Opacity,
         },
     };
-    child.tracks = vec![reflect, mesh].into();
+    use zipzi_core::skeleton::{BoneChannel, BoundChannel, Channel, NumericCurve};
     let mut channels = SkeletalChannels::default();
+    let reflect = &child.tracks[0];
+    channels.scalars.push(BoundChannel {
+        id: reflect.id.clone(),
+        initial_key_id: reflect.initial.id.clone(),
+        target: id(20),
+        channel: Channel::Bone(BoneChannel::ReflectX),
+        before_first: reflect.before_first,
+        curve: NumericCurve {
+            initial: zipzi_core::document::MotionPoint {
+                time: 0.5,
+                value: 1.,
+            },
+            segments: Default::default(),
+        },
+    });
+    if let Some(value) = multiplier {
+        for (i, channel) in [BoneChannel::ScaleX, BoneChannel::ScaleY]
+            .into_iter()
+            .enumerate()
+        {
+            let mut track = channels.scalars[0].clone();
+            track.id = id(46 + i as u32);
+            track.initial_key_id = id(48 + i as u32);
+            track.channel = Channel::Bone(channel);
+            track.before_first = zipzi_core::function::BeforeFirst::Inactive;
+            track.curve.initial.value = value;
+            channels.scalars.push(track);
+        }
+    }
+    child.tracks = vec![mesh].into();
     channels.warps.insert(
         id(21),
         SkeletalKeyTrack {
@@ -1274,7 +1302,12 @@ fn nested_scene_uses_child_time_for_reflection_and_warp() {
         preview.sample(Some(&id(10)), 0.75).unwrap();
         let frame = preview.evaluate_drawables().unwrap();
         let expected = &frame.drawables[0];
-        assert_eq!(expected.positions[0].x, x);
+        let scale = if child_time < 0.5 {
+            1.
+        } else {
+            multiplier.unwrap_or(1.).clamp(0.0001, 100.)
+        };
+        assert_eq!(expected.positions[0].x, x * scale);
         assert_eq!(expected.opacity, 0.75);
         let snapshot = Snapshot::new(doc, snap.resources().clone()).unwrap();
         let package = Model::from_snapshot(&snapshot)
@@ -2167,16 +2200,16 @@ fn check_warp_driver(cut: bool) {
     use zipzi_core::{
         document::{MotionContainer, MotionEdit},
         skeleton::{Bone, BoneChannel},
-        SpaceParentId, Transform, TransformData, WarpTransform,
+        SpaceParentId, Transform, WarpTransform,
     };
     let mut s = session_with_artwork(|art| {
-        art.meshes[0].parent_id = SpaceParentId::transform(id(7));
+        art.meshes[0].parent_id = SpaceParentId::warp(id(7));
         art.transforms.push(Transform {
             id: id(7),
             name: "Hair".into(),
             runtime_id: "Hair".into(),
             part_id: Some(id(2).into()),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 rows: 1,
                 columns: 1,
                 quad: true,
@@ -2187,7 +2220,7 @@ fn check_warp_driver(cut: bool) {
                     Vec2::new(0., 20.),
                     Vec2::new(10., 20.),
                 ],
-            }),
+            },
             ..Default::default()
         });
     });
@@ -2195,7 +2228,7 @@ fn check_warp_driver(cut: bool) {
     s.edit("Bone only", |c| {
         if cut {
             c.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(6),
                     name: "Driver".into(),
@@ -2210,12 +2243,12 @@ fn check_warp_driver(cut: bool) {
             )?;
         }
         c.create_bone(
-            id(2).into(),
+            Some(id(2).into()),
             Bone {
                 id: id(5),
                 name: "Tip".into(),
                 length: 10.,
-                parent_id: cut.then(|| id(6)),
+                parent_id: (cut.then(|| id(6))).map(zipzi_core::SpaceParentId::Bone),
                 surface_anchor: None,
                 motion_space: cut.then_some(zipzi_core::skeleton::MotionSpace {
                     neutral: [0., 0., 1., 0., 0., 1.],
@@ -2281,9 +2314,7 @@ mod fish;
 
 #[test]
 fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
-    use zipzi_core::{
-        Glue, GlueVertexPair, SpaceParentId, Transform, TransformData, WarpTransform,
-    };
+    use zipzi_core::{Glue, GlueVertexPair, SpaceParentId, Transform, WarpTransform};
     for glue in [false, true] {
         let mut session = session_with_artwork(|art| {
             for n in [6, 7] {
@@ -2295,11 +2326,11 @@ fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
                     part_id: Some(id(2).into()),
                     enabled: n == 7,
                     parent_id: if n == 7 {
-                        SpaceParentId::transform(id(6))
+                        SpaceParentId::warp(id(6))
                     } else {
                         None
                     },
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 1,
                         columns: 1,
                         quad: true,
@@ -2310,14 +2341,14 @@ fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
                             Vec2::new(x, 1.),
                             Vec2::new(x + 1., 1.),
                         ],
-                    }),
+                    },
                     ..Default::default()
                 });
             }
             let mut hidden = art.meshes[0].clone();
             hidden.id = id(5);
             hidden.runtime_id = "hidden".into();
-            hidden.parent_id = SpaceParentId::transform(id(7));
+            hidden.parent_id = SpaceParentId::warp(id(7));
             art.meshes.push(hidden);
             if glue {
                 art.glues.push(Glue {
@@ -2366,8 +2397,7 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
     use zipzi_contract::kernel_commands::MeshBindingEdit;
     use zipzi_core::{
         skeleton::{Bone, MotionSpace, SurfaceAnchor},
-        BindingAxis, BindingAxisEditing, SceneBinding, SceneTrack, SpaceParentId, Transform,
-        TransformData, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, SceneBinding, SpaceParentId, Transform, WarpTransform,
     };
     let points = |v: f32| {
         vec![
@@ -2378,19 +2408,19 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
         ]
     };
     let mut s = session_with_artwork(|art| {
-        art.meshes[0].parent_id = SpaceParentId::transform(id(7));
+        art.meshes[0].parent_id = SpaceParentId::warp(id(7));
         art.transforms.push(Transform {
             id: id(7),
             name: "Head".into(),
             runtime_id: "Head".into(),
             part_id: Some(id(2).into()),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 rows: 1,
                 columns: 1,
                 quad: true,
                 bezier: None,
                 points: points(0.),
-            }),
+            },
             ..Default::default()
         });
     });
@@ -2405,32 +2435,36 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
         c.create_scene_binding(SceneBinding {
             id: id(32),
             axes: vec![BindingAxis::new(id(31), vec![0., 1.])],
-            track: SceneTrack::Warp {
-                target_id: id(7).into(),
-                keyforms: [0., 1.]
-                    .map(|v| WarpKeyform {
-                        keys: vec![v],
-                        positions: points(v),
-                        ..Default::default()
-                    })
-                    .into(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(7),
+                1,
+                1,
+                [0., 1.].map(|v| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points(v),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })?;
         for driver in [true, false] {
             c.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(if driver { 5 } else { 6 }),
                     name: format!("Driver {driver}"),
                     length: 1.,
-                    parent_id: (!driver).then(|| id(5)),
+                    parent_id: ((!driver).then(|| id(5))).map(zipzi_core::SpaceParentId::Bone),
                     setup: Default::default(),
                     inherit: Default::default(),
                     motion_space: (!driver).then_some(MotionSpace {
                         neutral: [0., 0., 1., 0., 0., 1.],
                     }),
                     surface_anchor: driver.then_some(SurfaceAnchor {
-                        transform_id: id(7),
+                        source: zipzi_core::SpaceParentId::Warp(id(7)),
                         point: [0.5, 0.5],
                         orient: true,
                     }),

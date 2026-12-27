@@ -240,6 +240,16 @@ class SceneCreateMesh(SceneCreate):
     texture: scene.SceneReference = field(default_factory=lambda: _default(SceneCreateMesh, 'texture'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class SceneCreateBone(SceneCreate):
+    """Insert a new bone into the organization and deformation orders.
+
+    Fields:
+    origin: Local pivot, or the content center when grouping a selection.
+    """
+    _variant = 'bone'
+    origin: common.PreciseVec2 | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class SceneCreateWarp(SceneCreate):
     """Create a warp transform with optional parent-space bounds.
 
@@ -249,17 +259,6 @@ class SceneCreateWarp(SceneCreate):
     """
     _variant = 'warp'
     bounds: tuple[float, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SceneCreateRotation(SceneCreate):
-    """Create a rotation transform with optional parent-space origin.
-
-    Fields:
-    origin: Optional rotation origin in parent coordinates. None uses (0, 0) for an empty
-    deformer, or the current content center when grouping a selection.
-    """
-    _variant = 'rotation'
-    origin: common.PreciseVec2 | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneCreateOffscreen(SceneCreate):
@@ -301,7 +300,7 @@ class SceneEditCreate(SceneEdit):
     before: Stable anchor in the organization collection (`part_id`), or the
     connection collection for Glue. None appends to that collection.
     deformation_before: Independent stable anchor in the deformation collection (`parent_id`).
-    Only Mesh/Warp/Rotation support this position; None appends.
+    Only Mesh/Warp support this position; None appends.
     """
     _variant = 'create'
     id: str
@@ -553,16 +552,6 @@ class SceneFieldValueWarp(SceneFieldValue):
     value: scene.WarpTransform
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SceneFieldValueRotation(SceneFieldValue):
-    """Select a complete Rotation definition.
-
-    Fields:
-    value: Complete replacement rotation definition.
-    """
-    _variant = 'rotation'
-    value: scene.RotationTransform
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class SceneFieldValueGlueEndpoints(SceneFieldValue):
     """Select both Glue endpoint references.
 
@@ -623,12 +612,12 @@ __all__ = [
     'PropertyPatchPart', 'PropertyPatchGlue', 'PropertyPatchMotion', 'PropertyPatchExpression',
     'PropertyPatchExport', 'SceneCollection', 'SceneCollectionOrganization', 'SceneCollectionDeformation',
     'SceneCollectionGlues', 'SceneCollectionDrawingGroups', 'SceneCollectionDrawing', 'SceneCreate',
-    'SceneCreateMesh', 'SceneCreateWarp', 'SceneCreateRotation', 'SceneCreateOffscreen',
+    'SceneCreateMesh', 'SceneCreateBone', 'SceneCreateWarp', 'SceneCreateOffscreen',
     'SceneCreateGlue', 'SceneEdit', 'SceneEditCreate', 'SceneEditPatch',
     'SceneEditMove', 'SceneEditReparent', 'SceneEditDuplicate', 'SceneEditDelete',
     'SceneEditTransferOffscreen', 'SceneEditEnsureDrawingGroup', 'SceneEditSetDrawingRange', 'SceneEditDissolveDrawingGroup',
     'SceneEditDuplicateDrawingGroup', 'SceneFieldValue', 'SceneFieldValueLabel', 'SceneFieldValueRuntimeId',
     'SceneFieldValueEnabled', 'SceneFieldValueAppearance', 'SceneFieldValueTexture', 'SceneFieldValueMasks',
-    'SceneFieldValueMeshDrawing', 'SceneFieldValueWarp', 'SceneFieldValueRotation', 'SceneFieldValueGlueEndpoints',
-    'SceneFieldValueGlueIntensity', 'SceneFieldValueOffscreen', 'SceneFieldValueContext',
+    'SceneFieldValueMeshDrawing', 'SceneFieldValueWarp', 'SceneFieldValueGlueEndpoints', 'SceneFieldValueGlueIntensity',
+    'SceneFieldValueOffscreen', 'SceneFieldValueContext',
 ]

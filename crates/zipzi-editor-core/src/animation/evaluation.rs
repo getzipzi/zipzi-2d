@@ -327,7 +327,11 @@ impl AnimationEvaluator {
         let _span = zipzi_core::benchmark::span("editor.animation_geometry");
         let model = request.source.document();
         let constraint_values = std::mem::take(&mut pose.constraint_values);
-        let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(model, &pose));
+        let skeleton = Arc::new(crate::picking::CanvasSkeleton::from_evaluated(
+            model,
+            &pose,
+            &scene.viewport_frame,
+        ));
         let meshes = request.capture_meshes.then(|| {
             let document = request.identity.document;
             let topology = model.canvas_topology_id();

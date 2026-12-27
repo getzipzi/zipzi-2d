@@ -15,7 +15,6 @@ fn setup() -> anyhow::Result<(Editor, tempfile::TempDir)> {
 }
 #[test]
 fn explicit_and_inherited_locks_survive_save_and_do_not_cross_hierarchies() -> anyhow::Result<()> {
-    use zipzi_core::{RotationTransform, Transform, TransformData};
     let (mut doc, dir) = support::sample_document_with_parts()?;
     let saved = doc.save(&dir.path().join("hierarchy.zipzi"))?;
     let mut sdk = crate::support::open_fixture(&saved.path)?;
@@ -25,14 +24,14 @@ fn explicit_and_inherited_locks_survive_save_and_do_not_cross_hierarchies() -> a
     );
     let part = object(ObjectKind::Part, 101);
     let other = object(ObjectKind::Part, 102);
-    let deformer = object(ObjectKind::Deformer, 501);
+    let deformer = object(ObjectKind::Bone, 501);
     crate::support::publish_fixture(&mut sdk, "Cross-part fixture", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            Some(part.id.clone().into()),
+            zipzi_core::skeleton::Bone {
                 id: deformer.id.clone(),
-                part_id: Some(part.id.clone().into()),
-                data: TransformData::Rotation(RotationTransform::default()),
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;

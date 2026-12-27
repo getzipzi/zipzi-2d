@@ -1036,20 +1036,12 @@ class PropertyKeyGlueIntensity(PropertyKey):
     glue: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyKeyDeformerAppearance(PropertyKey):
-    """DeformerAppearance variant of PropertyKey.
+class PropertyKeyWarpAppearance(PropertyKey):
+    """WarpAppearance variant of PropertyKey.
     """
-    _variant = 'deformer_appearance'
+    _variant = 'warp_appearance'
     deformer: str
     channel: meshes.MeshAppearanceChannel
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class PropertyKeyRotation(PropertyKey):
-    """Rotation variant of PropertyKey.
-    """
-    _variant = 'rotation'
-    deformer: str
-    channel: scene.RotationChannel
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class PropertyKeyWarpPoints(PropertyKey):
@@ -1294,12 +1286,12 @@ class SurfaceAnchor(Value):
     """Sample the displacement of a point from the source's unanimated setup.
 
     Fields:
-    transform_id: Independent Warp or Rotation. All ancestors must also be independent of bones.
-    point: Warp UV or Rotation-local XY.
+    source: Read the setup and ordinary parameter chain of an independent source.
+    point: Warp parameters or bone-local XY.
     orient: Follow the change in direction of the surface's positive horizontal tangent.
     """
     _type = 'SurfaceAnchor'
-    transform_id: str
+    source: scene.SpaceParentId
     point: tuple[float, ...]
     orient: bool
 
@@ -1378,17 +1370,17 @@ __all__ = [
     'Input', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
     'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'PropertyAddress',
     'PropertyAddressArgument', 'PropertyAddressApplicationWeight', 'PropertyAddressState', 'PropertyKey',
-    'PropertyKeyPartOrder', 'PropertyKeyGlueIntensity', 'PropertyKeyDeformerAppearance', 'PropertyKeyRotation',
-    'PropertyKeyWarpPoints', 'PropertyKeyParameter', 'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder',
-    'PropertyKeyMeshGeometry', 'PropertyKeyBone', 'PropertyKeySlotColor', 'PropertyKeyConstraint',
-    'PropertyKeyPartOpacity', 'PropertyKeyModelOpacity', 'PropertyKeySelection', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource', 'SliderSourceManual',
-    'SliderSourceBone', 'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation',
-    'SolverSourceParameter', 'SolverSourceConstant', 'Status', 'StepTarget',
-    'StepTargetAttachment', 'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder',
-    'StepValue', 'StepValueAttachment', 'StepValueSequence', 'StepValueOrder',
-    'SurfaceAnchor', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation',
-    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'PropertyKeyPartOrder', 'PropertyKeyGlueIntensity', 'PropertyKeyWarpAppearance', 'PropertyKeyWarpPoints',
+    'PropertyKeyParameter', 'PropertyKeyMeshAppearance', 'PropertyKeyMeshOrder', 'PropertyKeyMeshGeometry',
+    'PropertyKeyBone', 'PropertyKeySlotColor', 'PropertyKeyConstraint', 'PropertyKeyPartOpacity',
+    'PropertyKeyModelOpacity', 'PropertyKeySelection', 'QuerySource', 'QuerySourcePublished',
+    'QuerySourceDraft', 'SliderSource', 'SliderSourceManual', 'SliderSourceBone',
+    'SlotColorChannel', 'SolverSource', 'SolverSourceLocalRotation', 'SolverSourceParameter',
+    'SolverSourceConstant', 'Status', 'StepTarget', 'StepTargetAttachment',
+    'StepTargetSequence', 'StepTargetSlotOrder', 'StepTargetMeshOrder', 'StepValue',
+    'StepValueAttachment', 'StepValueSequence', 'StepValueOrder', 'SurfaceAnchor',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'ConstraintKindFunction', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

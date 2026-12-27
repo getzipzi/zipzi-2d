@@ -219,25 +219,26 @@ pub struct BoneTree {
 
 impl BoneTree {
     pub fn prepare(bones: &[Bone]) -> Result<Self, Status> {
+        Self::prepare_mixed(bones, std::iter::empty())
+    }
+    pub fn prepare_mixed<'a>(
+        bones: &'a [Bone],
+        warps: impl ExactSizeIterator<Item = &'a zipzi_contract::model::Transform>,
+    ) -> Result<Self, Status> {
         if let Some(bone) = bones
             .iter()
             .find(|b| !zipzi_contract::document::valid_uuid(&b.id))
         {
             return Err(Status::error("INVALID_BONE_ID", &bone.id));
         }
-        Self::runtime(bones)
+        Self::from_geometry(bones, GeometryOrder::from_model(bones.iter(), warps)?)
     }
+    #[cfg(test)]
     fn runtime(bones: &[Bone]) -> Result<Self, Status> {
-        let order = GeometryOrder::prepare(
-            bones.iter().map(|b| {
-                (
-                    b.id.as_str(),
-                    b.parent_id.as_deref().map(GeometryNode::Bone),
-                )
-            }),
-            std::iter::empty(),
-        )?;
-        Self::from_geometry(bones, order)
+        Self::from_geometry(
+            bones,
+            GeometryOrder::from_model(bones.iter(), std::iter::empty())?,
+        )
     }
 
     fn from_geometry(bones: &[Bone], geometry: GeometryOrder) -> Result<Self, Status> {
@@ -302,6 +303,9 @@ impl BoneTree {
         self.geometry.bone_indices()
     }
 
+    pub fn shared_geometry(&self) -> std::sync::Arc<GeometryOrder> {
+        self.geometry.clone()
+    }
     pub fn geometry(&self) -> &GeometryOrder {
         &self.geometry
     }
@@ -487,7 +491,7 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
     let make = |id: &str, parent: Option<&str>| Bone {
         id: id.into(),
         name: id.into(),
-        parent_id: parent.map(str::to_owned),
+        parent_id: parent.map(|id| zipzi_contract::model::SpaceParentId::Bone(id.to_owned())),
         setup: BoneLocal {
             x: 2.,
             ..Default::default()

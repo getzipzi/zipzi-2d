@@ -1,5 +1,4 @@
 use zipzi_core::types::Status;
-use zipzi_core::SceneTrackEvaluation;
 
 use crate::layout::checked;
 use crate::schema::section;
@@ -11,7 +10,7 @@ impl<'a> Moc3EncoderContext<'a> {
     pub(super) fn encode_parts(&mut self) -> Result<(), Status> {
         for id in &self.parts {
             let part = self.doc.part(id).unwrap();
-            let b = self.doc.binding_for_scene(id);
+            let b = self.doc.part_binding(id);
             let count = if let Some(b) = b {
                 checked(b.track.len(), id)?
             } else {
@@ -64,7 +63,12 @@ impl<'a> Moc3EncoderContext<'a> {
 
             for k in 0..stored {
                 let draw_order = if let Some(b) = b {
-                    b.track.sample(k.min(count - 1) as usize).draw_order
+                    match &b.track {
+                        zipzi_core::SceneTrack::Part { keyforms, .. } => {
+                            keyforms[k.min(count - 1) as usize].draw_order
+                        }
+                        _ => unreachable!(),
+                    }
                 } else {
                     part.draw_order
                 };

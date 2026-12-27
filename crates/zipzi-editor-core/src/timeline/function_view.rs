@@ -93,7 +93,10 @@ impl GridRow {
                 || (self.kind == ParameterGridKind::Ordinary
                     && self.size == 1
                     && !self.shared_layout()
-                    && matches!(self.target.kind, ObjectKind::Mesh | ObjectKind::Deformer)))
+                    && matches!(
+                        self.target.kind,
+                        ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+                    )))
     }
 
     pub fn shared_layout(&self) -> bool {
@@ -171,8 +174,17 @@ impl<'a> OrdinaryGridSource<'a> {
             })
         }
         match binding.kind {
-            ObjectKind::MeshBinding => {
-                let f = model.mesh_shape(&binding.id)?;
+            ObjectKind::MeshBinding | ObjectKind::SceneBinding
+                if model.mesh_shape(&binding.id).is_some()
+                    || matches!(
+                        model.scene_function(&binding.id),
+                        Some(SceneFunction::Properties(_))
+                    ) =>
+            {
+                let f = match model.scene_function(&binding.id) {
+                    Some(SceneFunction::Properties(f)) => f,
+                    _ => model.mesh_shape(&binding.id)?,
+                };
                 let layout = zipzi_core::function::GridLayout::new(&f.definition.axes);
                 let size = layout.row_count().ok()?;
                 let slot = samples
@@ -202,24 +214,7 @@ impl<'a> OrdinaryGridSource<'a> {
                     &f.definition.table,
                     samples,
                 ),
-                SceneFunction::Warp(f) => from_table(
-                    &f.call,
-                    &f.definition.output_id,
-                    &f.definition.table,
-                    samples,
-                ),
-                SceneFunction::Rotation(f) => from_table(
-                    &f.call,
-                    &f.definition.output_id,
-                    &f.definition.table,
-                    samples,
-                ),
-                SceneFunction::Bone(f) => from_table(
-                    &f.call,
-                    &f.definition.output_id,
-                    &f.definition.table,
-                    samples,
-                ),
+                SceneFunction::Properties(_) => unreachable!(),
             },
             _ => None,
         }

@@ -454,8 +454,7 @@ impl Commands<'_> {
         let part = model
             .bone_record(bone)
             .ok_or_else(|| error("MISSING_BONE", bone))?
-            .part_id
-            .as_str();
+            .part();
         if m.part_id != part {
             return Err(error(
                 "ATTACHMENT_PART_MISMATCH",

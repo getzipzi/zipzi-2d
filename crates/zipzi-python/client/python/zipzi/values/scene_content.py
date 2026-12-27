@@ -10,6 +10,7 @@ from . import bindings as bindings
 from . import common as common
 from . import deletion as deletion
 from . import meshes as meshes
+from . import rig as rig
 from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -34,7 +35,7 @@ class SceneContentEditDeformerOriginal(SceneContentEdit):
     """Capture, restore or configure the stored original deformer shape.
 
     Fields:
-    transform_id: Stable Warp or Rotation transform ID.
+    transform_id: Stable Warp or Bone ID.
     target: Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported.
     action: Explicit capture, restore, or first-key update policy.
     context: Frozen parameter inputs used to evaluate current parent spaces in canvas coordinates.
@@ -245,17 +246,12 @@ class SceneContentEditWarpKeepChildren(SceneContentEdit):
     warp: scene.WarpTransform
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SceneContentEditRotationKeepChildren(SceneContentEdit):
-    """Replace a static Rotation while compensating child shapes.
-
-    Fields:
-    transform_id: Stable ID of a static Rotation. Driven maps and ancestors are unsupported.
-    rotation: Complete replacement rotation; the shared plan compensates every
-    stored child shape channel atomically while retaining the hierarchy.
+class SceneContentEditBoneKeepChildren(SceneContentEdit):
+    """Edit a static bone while preserving its children's geometry.
     """
-    _variant = 'rotation_keep_children'
-    transform_id: str
-    rotation: scene.RotationTransform
+    _variant = 'bone_keep_children'
+    bone_id: str
+    setup: rig.BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneContentEditResizeWarp(SceneContentEdit):
@@ -631,7 +627,7 @@ __all__ = [
     'SceneContentEditInsertMeshVertices', 'SceneContentEditDeleteMeshVertices', 'SceneContentEditReorderMeshVertices', 'SceneContentEditInsertTriangle',
     'SceneContentEditPatchTriangle', 'SceneContentEditDeleteTriangles', 'SceneContentEditReplaceTriangles', 'SceneContentEditWarpPoints',
     'SceneContentEditWarpBezier', 'SceneContentEditWarpBezierControls', 'SceneContentEditWarpAuthoring', 'SceneContentEditWarpShape',
-    'SceneContentEditWarpKeepChildren', 'SceneContentEditRotationKeepChildren', 'SceneContentEditResizeWarp', 'SceneContentEditInsertGluePair',
+    'SceneContentEditWarpKeepChildren', 'SceneContentEditBoneKeepChildren', 'SceneContentEditResizeWarp', 'SceneContentEditInsertGluePair',
     'SceneContentEditPatchGluePair', 'SceneContentEditMoveGluePairs', 'SceneContentEditTransferGluePairs', 'SceneContentEditDuplicateGluePairs',
     'SceneContentEditDeleteGluePairs', 'SceneContentEditInsertOffscreenKeyform', 'SceneContentEditPatchOffscreenKeyform', 'SceneContentEditDuplicateOffscreenKeyforms',
     'SceneContentEditReorderOffscreenKeyforms', 'SceneContentEditDeleteOffscreenKeyforms', 'SceneContentEditSetOffscreenMapping', 'SceneContentTarget',

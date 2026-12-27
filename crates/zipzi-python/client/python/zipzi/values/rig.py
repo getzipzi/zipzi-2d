@@ -21,7 +21,7 @@ class AttachmentSequence(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Bone(Value):
-    """Setup transform and hierarchy of one bone in a Part.
+    """Setup transform and hierarchy of a bone with optional Part ownership.
 
     Fields:
     runtime_id: Independent external ID, distinct from the editable name.
@@ -31,7 +31,8 @@ class Bone(Value):
     part_visibility: When true, a disabled owner Part also hides this branch.
     id: Stable bone ID used by children, slots, constraints and skinning influences.
     name: Display name of the bone.
-    parent_id: Parent bone ID in any Part. Omit for a root bone.
+    parent_id: The geometric parent may be in any Part. Absent in model space.
+    original_shape: Optional original canvas pose, used only for editing.
     length: Setup length from the origin to the tip along local positive X, in model units.
     inherit: Selects which components of the parent transform affect the bone axes.
     motion_space: Frozen model-space parent for skinning only. Constraints keep the live parent.
@@ -46,7 +47,8 @@ class Bone(Value):
     part_visibility: bool = field(default_factory=lambda: _default(Bone, 'part_visibility'))
     id: str
     name: str
-    parent_id: str | None = None
+    parent_id: scene.SpaceParentId | None = None
+    original_shape: scene.DeformerOriginal | None = None
     length: float
     inherit: Inherit
     motion_space: motion.MotionSpace | None = None
@@ -88,8 +90,10 @@ class BoneLocal(Value):
     """Translation in model units, angles in counterclockwise degrees, scales as factors.
 
     Fields:
-    x: Local pivot, or lattice coordinates directly below a Warp.
-    reflect_x: Independent of continuous signed scales.
+    x: Local pivot X, or U directly below a Warp.
+    y: Local pivot Y, or V directly below a Warp.
+    reflect_x: Mirror the X axis independently of the signed scale.
+    reflect_y: Mirror the Y axis independently of the signed scale.
     appearance: Local appearance, before geometry ancestors are composed.
     rotation: Counterclockwise rotation in degrees.
     scale_x: Scale factor along the local X axis.
@@ -114,13 +118,13 @@ class BoneRecord(Value):
     """A bone and its optional authored viewport appearance.
 
     Fields:
-    part_id: ID of the Part that owns this bone.
+    part_id: Optional Part owner. A geometric parent can have a different owner.
     skin_required: This bone requires an active skin that lists its ID.
     bone: Hierarchy and setup pose of the bone.
     display: Optional viewport styling for this bone.
     """
     _type = 'BoneRecord'
-    part_id: scene.PartId
+    part_id: scene.PartId | None = None
     skin_required: bool = field(default_factory=lambda: _default(BoneRecord, 'skin_required'))
     bone: Bone
     display: BoneDisplay | None = None
@@ -132,7 +136,7 @@ class BoneSegmentSpec(Value):
     Fields:
     id: Stable document ID to assign to the new bone.
     name: Display name of the new bone.
-    parent: Parent bone ID, or None to create a root bone in the selected Part.
+    parent: Bone or Warp parent, or None for model space.
     endpoints: Start and tip of the segment, in model-space (x, y) coordinates.
     context: Reference pose for the endpoints and parameter domain to preserve when attaching meshes.
     meshes: IDs of rigid meshes to attach to the new bone. An empty list creates only the bone.
@@ -140,7 +144,7 @@ class BoneSegmentSpec(Value):
     _type = 'BoneSegmentSpec'
     id: str
     name: str
-    parent: str | None = None
+    parent: scene.SpaceParentId | None = None
     endpoints: tuple[tuple[float, ...], ...]
     context: organization.ReparentContext
     meshes: tuple[str, ...]
@@ -255,7 +259,7 @@ class ConstraintKindFunction(ConstraintKind):
     """
     _variant = 'Function'
     inputs: Mapping[str, common.SolverSource]
-    outputs: tuple[scene.RotationOutput, ...]
+    outputs: tuple[RotationOutput, ...]
     after: str | None = None
 
 class ControlKind(Value):
@@ -738,6 +742,18 @@ class RigEditRemoveConstraint(RigEdit):
     id: str
     remove_references: bool
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RotationOutput(Value):
+    """A local rotation offset applied to the corresponding driven bone.
+
+    Fields:
+    port: Function output port providing an angle in degrees.
+    weight: Multiplier applied to the angle before adding it to the local rotation.
+    """
+    _type = 'RotationOutput'
+    port: str
+    weight: float
+
 class ScaleYMode(StrEnum):
     """Response of the Y scale to constrained stretching along X.
     """
@@ -939,8 +955,9 @@ __all__ = [
     'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
     'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
     'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
-    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'RotationOutput', 'ScaleYMode',
+    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
+    'TransformProperty',
 ]

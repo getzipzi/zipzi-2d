@@ -4,14 +4,13 @@ use crate::{CanvasFrame, CanvasScene, FrameVersion, SceneSnapshot, ViewportBindi
 use std::sync::Arc;
 
 impl Editor {
-    /// Unselected controls for this document and viewport. Rotation includes native Bones.
+    /// Unselected controls for this document and viewport.
     pub fn regular_deformers_visible(
         &self,
         binding: ViewportBinding,
-        kind: crate::ControlKind,
+        kind: crate::ControlLayer,
     ) -> bool {
         self.viewport_binding_valid(binding)
-            && kind != crate::ControlKind::Glue
             && self.active_session().is_some_and(|s| {
                 !s.modeling
                     .tools
@@ -22,10 +21,10 @@ impl Editor {
     pub fn set_regular_deformers_visible(
         &mut self,
         binding: ViewportBinding,
-        kind: crate::ControlKind,
+        kind: crate::ControlLayer,
         visible: bool,
     ) {
-        if !self.viewport_binding_valid(binding) || kind == crate::ControlKind::Glue {
+        if !self.viewport_binding_valid(binding) {
             return;
         }
         self.cancel_gesture_for(binding);

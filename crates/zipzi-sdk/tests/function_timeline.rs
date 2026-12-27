@@ -27,7 +27,7 @@ fn bone(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
         ..Default::default()
     })?;
     c.create_bone(
-        id(100).into(),
+        Some(id(100).into()),
         Bone {
             id: LID.into(),
             name: "Lid".into(),
@@ -320,7 +320,7 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
     let (_, p) = prepared(&s, |c| {
         bone(c)?;
         c.create_bone(
-            id(100).into(),
+            Some(id(100).into()),
             Bone {
                 id: right.clone(),
                 name: "Other".into(),
@@ -1509,7 +1509,7 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
     let mut b = doc.builder();
     let lid = doc.bone_order()[1].clone();
     b.create_bone(
-        id(898).into(),
+        Some(id(898).into()),
         Bone {
             id: id(996),
             name: "Aim".into(),

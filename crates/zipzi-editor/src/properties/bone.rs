@@ -79,7 +79,8 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
             searchable: true,
             ..FieldSpec::new(PARENT, "skeletal.parent_bone", Select)
         },
-        FieldSpec::new(LENGTH, "properties.rotation_bone_length", Number),
+        FieldSpec::new(LENGTH, "skeletal.length", Number),
+        FieldSpec::new(BASE_ANGLE, "skeletal.base_angle", Number),
         FieldSpec::new(INHERIT, "skeletal.inherit", BoneInheritance),
         FieldSpec::new(MOTION_SPACE, "skeletal.motion_space", Toggle),
         FieldSpec {
@@ -92,9 +93,11 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
         FieldSpec::new(ICON, "skeletal.bone_icon", BoneIcon),
     ]);
     let transform = FormDefinition::new(&[
-        (X, "properties.rotation_origin_x", Number),
-        (Y, "properties.rotation_origin_y", Number),
-        (ROTATION, "properties.rotation_angle", Number),
+        (X, "skeletal.origin_x", Number),
+        (Y, "skeletal.origin_y", Number),
+        (ROTATION, "skeletal.angle", Number),
+        (REFLECT_X, "skeletal.reflect_x", Toggle),
+        (REFLECT_Y, "skeletal.reflect_y", Toggle),
         (SCALE_X, "skeletal.scale_x", Number),
         (SCALE_Y, "skeletal.scale_y", Number),
         (SHEAR_X, "skeletal.shear_x", Number),
@@ -103,19 +106,36 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
     form.fields
         .extend(transform.fields.into_iter().map(|mut field| {
             field.section = Some(match scope {
-                zipzi_editor_core::PropertyScope::BoneKeyform { .. } => {
-                    "skeletal.bone_pose_keyform"
+                zipzi_editor_core::PropertyScope::Shape { .. }
+                    if !scope.field_editable(field.binding.key) =>
+                {
+                    "skeletal.bone_pose_preview"
                 }
+                zipzi_editor_core::PropertyScope::Shape { .. } => "skeletal.bone_pose_keyform",
                 zipzi_editor_core::PropertyScope::Interpolated => "skeletal.bone_pose_preview",
                 _ => TRANSFORM_SECTION,
             });
-            if !scope.shape_editable() {
+            if !scope.field_editable(field.binding.key) {
                 field.binding.readonly = true;
                 field.binding.keyframed = false;
             }
             field
         }));
+    for mut field in [
+        FieldSpec::new(MODEL_OPACITY, "properties.opacity", Number).percent(),
+        FieldSpec::new(MULTIPLY, "properties.multiply", Color).reset_color(0xffffff),
+        FieldSpec::new(SCREEN, "properties.screen", Color).reset_color(0),
+    ] {
+        field.section = Some("skeletal.bone_appearance");
+        if !scope.field_editable(field.binding.key) {
+            field.binding.readonly = true;
+        }
+        form.fields.push(field);
+    }
 
+    let mut original = FieldSpec::new(ORIGINAL_AUTO, "properties.deformer_original_auto", Toggle);
+    original.section = Some("properties.deformer_original");
+    form.fields.push(original);
     let display = [
         FieldSpec::new(VISIBLE, "skeletal.canvas_visible", Toggle),
         FieldSpec::new(OPACITY, "properties.opacity", Number).percent(),

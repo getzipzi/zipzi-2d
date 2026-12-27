@@ -5,6 +5,7 @@ impl Model<'_> {
         use SceneFieldValue as V;
         let m = self.get_mesh(id);
         let t = self.get_transform(id);
+        let b = self.content.bones.get(id).map(|r| &r.bone);
         let o = self.get_offscreen(id);
         let g = self.get_glue(id);
         macro_rules! common {
@@ -13,10 +14,15 @@ impl Model<'_> {
             };
         }
         let result = match field {
-            F::Label => common!(name; m, t, o, g).cloned().map(V::Label),
-            F::RuntimeId => common!(runtime_id; m, t, o, g).cloned().map(V::RuntimeId),
-            F::Enabled => common!(enabled; m, t, o).copied().map(V::Enabled),
-            F::Appearance => common!(appearance; m, t).copied().map(V::Appearance),
+            F::Label => common!(name; m, t, b, o, g).cloned().map(V::Label),
+            F::RuntimeId => common!(runtime_id; m, t, b, o, g)
+                .cloned()
+                .map(V::RuntimeId),
+            F::Enabled => common!(enabled; m, t, b, o).copied().map(V::Enabled),
+            F::Appearance => common!(appearance; m, t)
+                .or_else(|| b.map(|v| &v.setup.appearance))
+                .copied()
+                .map(V::Appearance),
             F::Texture => m.map(|v| V::Texture(v.texture_asset_id.clone())),
             F::Masks => common!(masks; m, o).cloned().map(V::Masks),
             F::MeshDrawing => m.map(|v| V::MeshDrawing {
@@ -26,8 +32,7 @@ impl Model<'_> {
                 double_sided: v.double_sided,
                 inverted_mask: v.inverted_mask,
             }),
-            F::Warp => t.and_then(Transform::warp).cloned().map(V::Warp),
-            F::Rotation => t.and_then(Transform::rotation).cloned().map(V::Rotation),
+            F::Warp => t.map(|t| t.warp.clone()).map(V::Warp),
             F::GlueEndpoints => g.map(|v| V::GlueEndpoints {
                 a: v.mesh_a_id.clone(),
                 b: v.mesh_b_id.clone(),
@@ -39,15 +44,14 @@ impl Model<'_> {
                 keyforms: v.keyforms.clone(),
                 part_keyform_indices: v.part_keyform_indices.clone(),
             }),
-            F::Context => {
-                (m.is_some() || t.is_some() || o.is_some() || g.is_some()).then(|| V::Context {
+            F::Context => (m.is_some() || t.is_some() || b.is_some() || o.is_some() || g.is_some())
+                .then(|| V::Context {
                     part_id: self.organization_owner(id).map(str::to_owned),
                     parent_id: self
                         .scene_deformer_parent(id)
                         .filter(|id| !id.is_empty())
                         .map(str::to_owned),
-                })
-            }
+                }),
         };
         result.ok_or_else(|| Status::error("WRONG_SCENE_FIELD", format!("{id}: {field:?}")))
     }
@@ -67,7 +71,13 @@ impl Model<'_> {
                 }
                 let order = if self.get_mesh(id).is_some() {
                     self.mesh_order()
-                } else if self.get_transform(id).is_some() {
+                } else if self.get_transform(id).is_some() || self.content.bones.contains_key(id) {
+                    if self.spatial_bone_ids().any(|other| {
+                        other != id
+                            && self.content.bones.get(other).unwrap().bone.runtime_id == *runtime
+                    }) {
+                        return Err(Status::error("DUPLICATE_RUNTIME_ID", runtime));
+                    }
                     self.transform_order()
                 } else if self.get_offscreen(id).is_some() {
                     self.offscreen_order()
@@ -116,10 +126,10 @@ impl Model<'_> {
             },
             V::Warp(data) => {
                 let mut next = self.get_transform(id).unwrap().clone();
-                if self.binding_for_scene(id).is_some()
+                if self.warp_binding(id).is_some()
                     || self.iter_blend_bindings_for_target(id).next().is_some()
                 {
-                    let old = next.warp().unwrap();
+                    let old = &next.warp;
                     if (old.rows, old.columns) != (data.rows, data.columns) {
                         return Err(Status::error(
                             "KEYFORMS_REQUIRED",
@@ -127,12 +137,7 @@ impl Model<'_> {
                         ));
                     }
                 }
-                next.data = TransformData::Warp(data.clone());
-                self.validate_transform(&next).into_result()
-            }
-            V::Rotation(data) => {
-                let mut next = self.get_transform(id).unwrap().clone();
-                next.data = TransformData::Rotation(data.clone());
+                next.warp = data.clone();
                 self.validate_transform(&next).into_result()
             }
             V::GlueEndpoints { a, b } => {
@@ -176,6 +181,20 @@ impl Model<'_> {
         value: &SceneFieldValue,
         clear_pairs: bool,
     ) -> Delta {
+        if let Some(record) = self.content.bones.get(id) {
+            let mut bone = record.bone.clone();
+            match value {
+                SceneFieldValue::Label(v) => bone.name.clone_from(v),
+                SceneFieldValue::RuntimeId(v) => bone.runtime_id.clone_from(v),
+                SceneFieldValue::Enabled(v) => bone.enabled = *v,
+                SceneFieldValue::Appearance(v) => bone.setup.appearance = *v,
+                _ => unreachable!("only validated Bone fields can be installed"),
+            }
+            return Delta {
+                bones: vec![bone],
+                ..Default::default()
+            };
+        }
         let mut meshes: HashMap<_, _> = self
             .get_mesh(id)
             .cloned()
@@ -239,12 +258,7 @@ impl Model<'_> {
                 m.double_sided = *double_sided;
                 m.inverted_mask = *inverted_mask;
             }
-            V::Warp(data) => {
-                transforms.get_mut(id).unwrap().data = TransformData::Warp(data.clone())
-            }
-            V::Rotation(data) => {
-                transforms.get_mut(id).unwrap().data = TransformData::Rotation(data.clone())
-            }
+            V::Warp(data) => transforms.get_mut(id).unwrap().warp = data.clone(),
             V::GlueEndpoints { a, b } => {
                 let g = glues.get_mut(id).unwrap();
                 g.mesh_a_id = a.clone();

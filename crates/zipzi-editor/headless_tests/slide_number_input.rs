@@ -139,19 +139,19 @@ fn number_input_uses_the_same_resting_precision_when_disabled(cx: &mut TestAppCo
 fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
     cx: &mut TestAppContext,
 ) {
-    use zipzi_editor_core::{ObjectKind, property::deformer::SCALE};
+    use zipzi_editor_core::{ObjectKind, property::deformer::OPACITY};
 
     let (mut document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
     let object = document_fixture::object(ObjectKind::Deformer, 501);
     document.navigate(object.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
-    super::properties::show(&harness, "property-input-scale", cx);
+    super::properties::show(&harness, "property-input-opacity", cx);
     let original = harness.view.read_with(cx, |view, _| {
         view.editor
             .document()
             .unwrap()
             .property_values(&object)
-            .unwrap()[&SCALE.key]
+            .unwrap()[&OPACITY.key]
             .clone()
     });
 
@@ -162,7 +162,7 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
         let origin = harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let origin = window
-                .within("property-input-scale")
+                .within("property-input-opacity")
                 .find("slide-number-input")
                 .bounds()
                 .center();
@@ -187,10 +187,9 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
             }
             harness.view.read_with(cx, |view, _| {
                 let doc = view.editor.document().unwrap();
-                let preview =
-                    doc.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
-                        .as_f64()
-                        .unwrap();
+                let preview = doc.object_details_json(&object).unwrap()["appearance"]["opacity"]
+                    .as_f64()
+                    .unwrap();
                 let expected = if endpoint == 160 { 1.2 } else { 1. };
                 assert!(
                     (preview - expected).abs() < 1e-6,
@@ -201,7 +200,10 @@ fn number_slide_preserves_fractional_movement_through_percent_value_feedback(
         harness.in_window(cx, |window, cx| release(window, origin, cx));
         harness.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
-            assert_eq!(doc.property_values(&object).unwrap()[&SCALE.key], original);
+            assert_eq!(
+                doc.property_values(&object).unwrap()[&OPACITY.key],
+                original
+            );
         });
     }
 }

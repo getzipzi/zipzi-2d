@@ -24,8 +24,9 @@ impl<'a> Model<'a> {
     pub(crate) fn scene_lock_parents(&self, id: &str) -> SceneLockParents<'a> {
         let mut parents = SceneLockParents::default();
         if let Some(bone) = self.content.bones.get(id) {
-            parents.part = Some(bone.part_id.as_str());
-            parents.bone = bone.bone.parent_id.as_deref();
+            parents.part = bone.part_id.as_ref().map(|id| id.as_str());
+            parents.bone = bone.bone.parent_bone();
+            parents.space = bone.bone.parent_id.as_ref().and_then(|id| id.warp_id());
         } else if let Some(part) = self.content.parts.get(id) {
             parents.part = Some(&part.parent_id);
         } else if let Some(transform) = self.content.transforms.get(id) {

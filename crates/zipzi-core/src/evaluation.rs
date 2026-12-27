@@ -1,4 +1,3 @@
-use zipzi_core::SceneTrackEvaluation;
 pub(crate) mod bones;
 pub use bones::{bone_world_at, sample_character_inputs, two_bone_ik_bend_at};
 mod appearance;
@@ -43,66 +42,34 @@ pub use glue_controls::{
 pub use prepared::PreparedEvaluation;
 pub use selection::{evaluate_blend_binding, evaluate_constraint, stored_keyform_slot};
 pub use types::{
-    parent_origin, parent_positions, Drawable, DrawableFrame, EvaluatedDeformer,
+    parent_origin, parent_positions, Drawable, DrawableFrame, EvaluatedBone, EvaluatedDeformer,
     EvaluatedParameter, OffscreenFrame, PolygonClip, PreviewValues, RenderCommand,
 };
 
-/// Native parameter-only edit snapshot, before parent inheritance and Glue.
-pub(crate) fn authoring_rotation_pose(
-    doc: &impl EvaluationModel,
+/// Local Warp colors for the inspector, sampled without evaluating a
+/// lattice or folding in the parent appearance.
+pub fn authoring_warp_appearance(
+    doc: &crate::state::DocumentState,
     id: &str,
     values: &PreviewValues,
-) -> crate::RotationPose {
-    let t = doc.get_transform(id).unwrap();
-    let mut pose = t.rotation().unwrap().pose;
+) -> Result<crate::Appearance, crate::Status> {
     let values = normalized_authoring_values(doc, values);
-    if let Some(b) = doc
-        .binding_for_scene(id)
+    let mut result = doc
+        .transform(id)
+        .ok_or_else(|| crate::Status::error("MISSING_TRANSFORM", id))?
+        .appearance;
+    let mut out = selection::Selection::default();
+    for b in doc
+        .bindings_for_scene(id)
         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
     {
-        let mut selection = selection::Selection::default();
-        let sel = selection::select(doc, &values, &b.axes, &mut selection);
-        let first = b.track.sample(sel.indices[0]).rotation;
-        pose = crate::RotationPose {
-            origin: crate::PreciseVec2::default(),
-            angle: 0.,
-            scale: 0.,
-            reflect_x: first.reflect_x,
-            reflect_y: first.reflect_y,
+        let Some(shape) = b.track.properties() else {
+            continue;
         };
-        // Evaluation accumulates the origins as float32 after parent_origin.
-        let mut origin = crate::Vec2::default();
-        for (&i, &w) in sel.indices.iter().zip(&sel.weights) {
-            let p = b.track.sample(i).rotation;
-            origin.x += p.origin.x as f32 * w;
-            origin.y += p.origin.y as f32 * w;
-            pose.angle += p.angle * w;
-            pose.scale += p.scale * w;
-        }
-        pose.origin = crate::PreciseVec2::new(f64::from(origin.x), f64::from(origin.y));
+        let sel = selection::select(doc, &values, &b.axes, &mut out);
+        zipzi_eval::shape::ShapeColumns::from(shape).sample_appearance(sel, &mut result);
     }
-    let mut blended = false;
-    for b in doc.iter_active_blend_bindings_for_target(id) {
-        if let crate::DeltaKeyforms::Rotation(forms) = &b.keyforms {
-            blended = true;
-            let mut origin = crate::Vec2::new(pose.origin.x as f32, pose.origin.y as f32);
-            for (i, w) in selection::evaluate_blend_binding(doc, &values, b) {
-                if let Some(v) = forms[i].origin {
-                    origin.x += v.x * w;
-                    origin.y += v.y * w;
-                }
-                pose.angle += forms[i].angle.unwrap_or(0.) * w;
-                pose.scale += forms[i].scale.unwrap_or(0.) * w;
-            }
-            pose.origin = crate::PreciseVec2::new(f64::from(origin.x), f64::from(origin.y));
-        }
-    }
-    if blended {
-        pose.angle = pose.angle.clamp(-3600., 3600.);
-        let (minimum, maximum) = doc.get_transform(id).unwrap().rotation_scale_bounds();
-        pose.scale = pose.scale.clamp(minimum, maximum);
-    }
-    pose
+    Ok(result)
 }
 
 /// Native Warp lattice at fixed parameter inputs, before parent inheritance.
@@ -113,15 +80,16 @@ pub(crate) fn authoring_warp_positions(
 ) -> Result<Vec<crate::Vec2>, crate::Status> {
     let transform = doc.get_transform(id).unwrap();
     let values = normalized_authoring_values(doc, values);
-    let mut positions = transform.warp().unwrap().points.clone();
+    let mut positions = transform.warp.points.clone();
     if let Some(binding) = doc
-        .binding_for_scene(id)
+        .warp_binding(id)
         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
     {
         let mut out = selection::Selection::default();
         let sel = selection::select(doc, &values, &binding.axes, &mut out);
         doc.geometry_parent_space(transform.parent_id.as_ref())?;
-        selection::blend_positions(sel, |i| binding.track.sample(i).positions, &mut positions)?;
+        let rows = binding.track.properties().unwrap().lattices().unwrap();
+        selection::blend_positions(sel, |i| &rows[i].positions, &mut positions)?;
     }
     for binding in doc.iter_active_blend_bindings_for_target(id) {
         if let crate::DeltaKeyforms::Warp(forms) = &binding.keyforms {

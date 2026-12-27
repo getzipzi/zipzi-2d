@@ -248,7 +248,7 @@ fn reparent_fixture(
     SessionKey,
     zipzi_core::document::ReparentEdit,
 ) {
-    use zipzi_core::document::{ReparentEdit, ReparentStrategy, SceneCreate, SceneEdit};
+    use zipzi_core::document::{ReparentEdit, ReparentStrategy};
     let mut runtime = Runtime::new(RuntimeLimits {
         result_bytes,
         ..Default::default()
@@ -261,18 +261,13 @@ fn reparent_fixture(
     let (source, _) = runtime
         .batch(client, source, |commands| {
             for n in [2, 3] {
-                commands.edit_scene(
-                    SceneEdit::Create {
+                commands.create_bone(
+                    None,
+                    zipzi_core::skeleton::Bone {
                         id: id(n),
-                        name: format!("Rotation {n}"),
-                        object: SceneCreate::Rotation { origin: None },
-                        part_id: None,
-                        parent_id: None,
-                        before: None,
-                        deformation_before: None,
+                        name: format!("Bone {n}"),
+                        ..Default::default()
                     },
-                    Default::default(),
-                    &Default::default(),
                 )?;
             }
             Ok(())

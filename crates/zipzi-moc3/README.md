@@ -4,7 +4,7 @@ Encodes, decodes, inspects and imports Cubism MOC3 models. Low-level decoding pr
 
 Model3 sidecars preserve Zipzi cursor mappings in `ZipziCursorPreview`. An empty value preserves an explicitly cleared mapping.
 
-Import applies pixels-per-unit conversion to model-space geometry and retains Rotation-local lengths and Warp-local UVs. `Transform.rotation_scale_unit` preserves scale conversion for BlendShape clamp limits. Export reverses the conversions.
+Import converts each Rotation to a length-zero Bone with direction inheritance. Model-space coordinates use pixels per unit. Bone-local pivots retain source units and children of a Warp use UVs. `Bone.scale_unit` preserves scale conversion for BlendShape limits. A source table becomes one call with separate property outputs. Both scales read the same output. Export checks whether a joint table can reproduce every sample before reversing these conversions.
 
 ```sh
 cargo test --locked -p zipzi-moc3

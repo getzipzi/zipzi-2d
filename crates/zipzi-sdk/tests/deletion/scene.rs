@@ -3,6 +3,9 @@ use zipzi_core::document::MotionCurve;
 use zipzi_project::OpaqueExportProblem;
 
 pub(super) fn tree() -> AuthoringSession {
+    hierarchy(false)
+}
+fn hierarchy(warp: bool) -> AuthoringSession {
     let mut s = fixture();
     s.edit("cross-part tree", |e| {
         e.create_part(Part {
@@ -10,22 +13,33 @@ pub(super) fn tree() -> AuthoringSession {
             runtime_id: "Outside".into(),
             ..Default::default()
         })?;
-        crate::support::insert_transform(
-            e,
-            Transform {
-                id: id(91),
-                runtime_id: "Parent".into(),
-                part_id: Some(id(4).into()),
-                data: TransformData::Rotation(RotationTransform {
+        if warp {
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: id(91),
+                    runtime_id: "Parent".into(),
+                    part_id: Some(id(4).into()),
+                    ..Default::default()
+                },
+            )?;
+        } else {
+            e.create_bone(
+                Some(id(4).into()),
+                zipzi_core::skeleton::Bone {
+                    id: id(91),
+                    runtime_id: "Parent".into(),
                     base_angle: 0.,
-                    pose: RotationPose {
-                        angle: 30.,
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        rotation: 30.,
                         ..Default::default()
                     },
-                }),
-                ..Default::default()
-            },
-        )?;
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
+                    ..Default::default()
+                },
+            )?;
+        }
         {
             let mut mesh = e.read_document()?.mesh(&id(12)).unwrap().clone();
             mesh.part_id = id(90);
@@ -219,7 +233,7 @@ fn part_deletion_cleans_pose_motion_expression_and_cdi_while_preserving_external
         .any(|m| m.object.id == id(12) && m.guarantee.is_some()));
     s.publish(plan.1).unwrap();
     assert!(s.snapshot().document().part(&id(4)).is_none());
-    assert!(s.snapshot().document().transform(&id(91)).is_none());
+    assert!(s.snapshot().document().bone(&id(91)).is_none());
     assert!(s.snapshot().document().part(&id(90)).is_some());
     assert!(s.snapshot().document().mesh(&id(12)).is_some());
     assert!(s
@@ -273,14 +287,14 @@ fn explicit_deformer_scope_is_unioned_before_parent_roots_are_deduplicated() {
         &s,
         &roots(vec![
             DeletionTarget::Part(id(4)),
-            DeletionTarget::Deformer(id(91)),
+            DeletionTarget::BoneSubtree(id(91)),
         ]),
     )
     .unwrap();
     let b = analyze(
         &s,
         &roots(vec![
-            DeletionTarget::Deformer(id(91)),
+            DeletionTarget::BoneSubtree(id(91)),
             DeletionTarget::Part(id(4)),
         ]),
     )
@@ -293,7 +307,7 @@ fn explicit_deformer_scope_is_unioned_before_parent_roots_are_deduplicated() {
 
 #[test]
 fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_write_bindings() {
-    let mut s = tree();
+    let mut s = hierarchy(true);
     s.edit("nonlinear", |e| {
         let mut t = e
             .read_document()
@@ -301,7 +315,7 @@ fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_
             .transform(&id(91))
             .unwrap()
             .clone();
-        t.data = TransformData::Warp(WarpTransform {
+        t.warp = WarpTransform {
             rows: 1,
             columns: 1,
             quad: false,
@@ -312,7 +326,7 @@ fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_
                 Vec2::new(0., 10.),
                 Vec2::new(12., 9.),
             ],
-        });
+        };
         e.replace_transform(t)
     })
     .unwrap();
@@ -360,23 +374,17 @@ fn nonlinear_migration_requires_an_explicit_choice_and_local_migration_does_not_
 fn deletion_preservation_honors_locked_deformer_ancestors() {
     let mut s = tree();
     s.edit("ancestor", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: id(92),
                 runtime_id: "Kept".into(),
-                data: TransformData::Rotation(RotationTransform::default()),
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
-        let mut t = e
-            .read_document()
-            .unwrap()
-            .transform(&id(91))
-            .unwrap()
-            .clone();
-        t.parent_id = Some(id(92).into());
-        e.replace_transform(t)
+        e.reparent_bone(&id(91), SpaceParentId::bone(id(92)))
     })
     .unwrap();
     lock(&mut s, &id(92));
@@ -393,7 +401,7 @@ fn deletion_preservation_honors_locked_deformer_ancestors() {
         s.snapshot().document().mesh(&id(12)).unwrap().parent(),
         id(91)
     );
-    assert!(s.snapshot().document().transform(&id(92)).is_some());
+    assert!(s.snapshot().document().bone(&id(92)).is_some());
 }
 
 #[test]
@@ -439,7 +447,7 @@ fn dissolve_part_requires_a_legal_offscreen_owner_and_explicit_state_loss_choice
     assert!(s
         .snapshot()
         .document()
-        .transform(&id(91))
+        .bone_record(&id(91))
         .unwrap()
         .part_id
         .is_none());
@@ -645,41 +653,33 @@ fn numeric_conversion_failure_is_a_typed_choice_and_never_a_silent_local_fallbac
 fn removing_an_isolated_deformer_releases_its_grid_and_undo_restores_it() {
     let mut s = fixture();
     s.edit("Animated rotation", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            skeleton::Bone {
                 id: id(91),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose::default(),
-                }),
                 ..Default::default()
             },
         )?;
         e.create_scene_binding(SceneBinding {
             id: id(92),
             axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-            track: SceneTrack::Rotation {
-                target_id: id(91).into(),
-                keyforms: [0., 1.]
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                id(91),
+                &[0., 1.]
                     .into_iter()
-                    .map(|key| RotationKeyform {
-                        keys: vec![key],
-                        rotation: RotationPose {
-                            angle: key * 30.,
-                            ..Default::default()
-                        },
+                    .map(|key| zipzi_core::skeleton::BoneLocal {
+                        rotation: key * 30.,
                         ..Default::default()
                     })
-                    .collect(),
-            },
+                    .collect::<Vec<_>>(),
+            )),
         })
     })
     .unwrap();
     let before = s.snapshot().document().function_data().unwrap();
     let grid = format!("scene/{}", id(92));
     assert!(before.function_graph.functions.contains_key(&grid));
-    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveDeformer(id(91))])).unwrap();
+    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveBone(id(91))])).unwrap();
     s.publish(plan.1).unwrap();
     let doc = s.snapshot().document();
     assert!(doc.scene_binding(&id(92)).is_none());
@@ -694,9 +694,9 @@ fn removing_an_isolated_deformer_releases_its_grid_and_undo_restores_it() {
 #[test]
 fn removing_only_deformer_preserves_its_children_and_part_scope() {
     let mut s = tree();
-    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveDeformer(id(91))])).unwrap();
+    let plan = prepare_deletion(&s, &roots(vec![DeletionTarget::RemoveBone(id(91))])).unwrap();
     s.publish(plan.1).unwrap();
-    assert!(s.snapshot().document().transform(&id(91)).is_none());
+    assert!(s.snapshot().document().bone(&id(91)).is_none());
     assert!(s.snapshot().document().mesh(&id(12)).is_some());
     assert!(s.snapshot().document().part(&id(4)).is_some());
     assert!(s.snapshot().document().offscreen(&id(40)).is_some());

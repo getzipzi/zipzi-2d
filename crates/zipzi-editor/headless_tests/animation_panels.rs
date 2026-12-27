@@ -275,8 +275,7 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
 fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestAppContext) {
     use super::canvas::common::present_motion;
     use zipzi_editor_core::{
-        ControlKind, EditorCommand, ObjectKind, ObjectRef, PaletteProjection, PanelKind,
-        SceneObjectType,
+        EditorCommand, ObjectKind, ObjectRef, PaletteProjection, PanelKind, SceneObjectType,
     };
 
     let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
@@ -379,7 +378,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                     overlay
                         .deformers
                         .iter()
-                        .all(|d| d.kind != ControlKind::Rotation)
+                        .all(|d| d.kind != zipzi_editor_core::ControlKind::Warp)
                 );
             }
             window.render_frame(cx);
@@ -397,7 +396,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 overlay
                     .deformers
                     .iter()
-                    .any(|d| d.kind == ControlKind::Rotation)
+                    .any(|d| d.kind == zipzi_editor_core::ControlKind::Warp)
             );
             assert_eq!(overlay.bones.len(), 2);
             if panel == PanelKind::BoneTree {

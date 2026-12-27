@@ -191,19 +191,13 @@ impl<'a> EditorStateDiff<'a> {
         use crate::document::{EditorState, ObjectEditorState};
         let EditorState {
             objects,
-            rotation_bone_lengths,
-            rotation_bone_reference_scales,
-            rotation_bone_angle_offsets,
             cursor_preview_bindings,
             breath_preview_parameters,
             breath_preset,
             blink_timing,
         } = before;
         let mut diff = Self {
-            preferences: *rotation_bone_lengths != after.rotation_bone_lengths
-                || *rotation_bone_reference_scales != after.rotation_bone_reference_scales
-                || *rotation_bone_angle_offsets != after.rotation_bone_angle_offsets
-                || *cursor_preview_bindings != after.cursor_preview_bindings
+            preferences: *cursor_preview_bindings != after.cursor_preview_bindings
                 || *breath_preview_parameters != after.breath_preview_parameters
                 || *breath_preset != after.breath_preset
                 || *blink_timing != after.blink_timing,

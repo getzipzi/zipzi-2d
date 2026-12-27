@@ -1,8 +1,8 @@
 use crate::support;
 use zipzi_core::skeleton::BoneLocal;
 use zipzi_core::{
-    BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-    SpaceParentId, Transform, TransformData, Vec2, WarpTransform,
+    BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, SpaceParentId, Transform,
+    Vec2, WarpTransform,
 };
 use zipzi_editor_core::*;
 
@@ -146,21 +146,12 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
             let setup = model.bone(&forearm.id).unwrap().setup;
             commands.create_scene_binding(SceneBinding {
                 id: id(101),
-                track: SceneTrack::Bone {
-                    target_id: forearm.id.clone(),
-                    keyforms: axis
-                        .samples
-                        .iter()
-                        .map(|sample| BoneKeyform {
-                            samples: vec![sample.id.clone()],
-                            local: BoneLocal {
-                                rotation: 20. + 10. * sample.value,
-                                ..setup
-                            },
-                            ..Default::default()
-                        })
-                        .collect(),
-                },
+                track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                    forearm.id.clone(),
+                    false,
+                    &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                    &[20., 30.].map(|rotation| BoneLocal { rotation, ..setup }),
+                )),
                 axes: vec![axis],
             })?;
             support::insert_transform(
@@ -170,7 +161,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
                     name: "Cuff Warp".into(),
                     part_id: Some(mesh.part_id.clone().into()),
                     parent_id: Some(SpaceParentId::Bone(forearm.id.clone())),
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 1,
                         columns: 1,
                         quad: false,
@@ -181,11 +172,11 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
                             Vec2::new(62., 18.),
                         ],
                         bezier: None,
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
-            mesh.parent_id = SpaceParentId::transform(id(102));
+            mesh.parent_id = SpaceParentId::warp(id(102));
             support::insert_image(commands, image)?;
             commands.create_mesh(mesh.clone())
         },
@@ -197,11 +188,20 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
     let original = editor.document().unwrap().skeletal_document();
-    let Some(zipzi_core::state::SceneFunction::Bone(initial)) = original.scene_function(&id(101))
+    let Some(zipzi_core::state::SceneFunction::Properties(initial)) =
+        original.scene_function(&id(101))
     else {
         panic!("missing forearm function");
     };
-    assert_eq!(initial.definition.table.rows[1].local.rotation, 30.);
+    let rotation = |f: &zipzi_core::state::PropertyFunction, i: usize| {
+        let zipzi_core::function::Column::Scalar { values, .. } =
+            &f.definition.outputs[&f.ports.0["rotation"]]
+        else {
+            panic!()
+        };
+        values[i]
+    };
+    assert_eq!(rotation(initial, 1), 30.);
     let origin = editor.overlay_for_viewport(modeling).bones[1].origin;
     let token = press(&mut editor, modeling, grip(origin, 30.))?
         .capture
@@ -273,12 +273,13 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     };
     editor.execute_timeline(document, write_vertex(26.))?;
     let baseline = editor.document().unwrap().skeletal_document();
-    let Some(zipzi_core::state::SceneFunction::Bone(source)) = baseline.scene_function(&id(101))
+    let Some(zipzi_core::state::SceneFunction::Properties(source)) =
+        baseline.scene_function(&id(101))
     else {
         panic!("expected a local bone pose function");
     };
     assert_eq!(
-        source.call.arguments[&source.definition.table.axes[0].id]
+        source.call.arguments[&source.definition.axes[0].id]
             .input()
             .unwrap(),
         id(100)
@@ -288,12 +289,9 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         posed.scene_function(&id(101))
     );
     assert_eq!(source.call, initial.call);
-    assert_eq!(
-        source.definition.table.rows[0],
-        initial.definition.table.rows[0]
-    );
-    assert!((source.definition.table.rows[1].local.rotation - 45.).abs() < 1e-4);
-    assert!(source.definition.table.rows[1].keys.is_empty());
+    assert_eq!(rotation(source, 0), rotation(initial, 0));
+    assert!((rotation(source, 1) - 45.).abs() < 1e-4);
+    assert_eq!(source.definition.axes, initial.definition.axes);
     let before = baseline.motion(&clip).unwrap();
     let channels = &before.skeletal.as_ref().unwrap().channels;
     assert_eq!(channels.scalars[0].keys().count(), 2);
@@ -316,7 +314,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     );
     assert_eq!(
         payload["document"]["scene"]["meshes"][0]["parent_id"],
-        serde_json::json!({"kind": "transform", "value": id(102)})
+        serde_json::json!({"kind": "warp", "value": id(102)})
     );
 
     let reopened = Document::open(&path)?;

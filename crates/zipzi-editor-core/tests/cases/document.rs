@@ -469,7 +469,7 @@ fn assert_no_selection(document: &Document) {
 #[test]
 fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Result<()> {
     use uuid::Uuid;
-    use zipzi_core::{Part, RotationTransform, Transform, TransformData, Vec2, WarpTransform};
+    use zipzi_core::{Part, Transform, Vec2, WarpTransform};
 
     let output = tempfile::tempdir()?;
     let (mut source, _texture) = support::sample_document_with_two_layers()?;
@@ -499,13 +499,13 @@ fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Resu
                 ..Default::default()
             },
         )?;
-        crate::support::insert_transform(
-            edit,
-            Transform {
+        edit.create_bone(
+            Some(root_part.clone().into()),
+            zipzi_core::skeleton::Bone {
                 id: rotation.clone(),
                 name: "Head turn".into(),
-                part_id: Some(root_part.clone().into()),
-                data: TransformData::Rotation(RotationTransform::default()),
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
@@ -515,8 +515,8 @@ fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Resu
                 id: warp.clone(),
                 name: "Eye bend".into(),
                 part_id: Some(child_part.clone().into()),
-                parent_id: Some(rotation.clone().into()),
-                data: TransformData::Warp(WarpTransform {
+                parent_id: zipzi_core::SpaceParentId::bone(rotation.clone()),
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -527,7 +527,7 @@ fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Resu
                         Vec2::new(0., 1.),
                         Vec2::new(1., 1.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -552,7 +552,10 @@ fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Resu
     let deformers = document.deformer_tree();
     assert_eq!(deformers.len(), 2);
     assert_eq!(deformers[0].id, rotation);
-    assert_eq!(deformers[0].kind, TreeNodeKind::RotationDeformer);
+    assert_eq!(
+        deformers[0].kind,
+        TreeNodeKind::Skeletal(zipzi_editor_core::ObjectKind::Bone)
+    );
     assert_eq!(deformers[0].children[0].id, warp);
     assert_eq!(deformers[0].children[0].kind, TreeNodeKind::WarpDeformer);
     assert_eq!(deformers[0].children[0].children[0].id, mesh);

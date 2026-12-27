@@ -14,7 +14,6 @@ pub enum SceneObjectType {
     Part,
     Mesh,
     Warp,
-    Rotation,
     Bone,
     Slot,
     Skin,
@@ -30,7 +29,7 @@ impl SceneObjectType {
             Self::Placeholder => ObjectKind::Placeholder,
             Self::Part => ObjectKind::Part,
             Self::Mesh => ObjectKind::Mesh,
-            Self::Warp | Self::Rotation => ObjectKind::Deformer,
+            Self::Warp => ObjectKind::Deformer,
             Self::Offscreen => ObjectKind::Offscreen,
         }
     }
@@ -92,7 +91,12 @@ impl Document {
             self.rig_creation_owner(projection, kind, selection)?;
             return Ok(());
         }
-        if kind == SceneObjectType::Bone {
+        if kind == SceneObjectType::Bone
+            && (projection == PaletteProjection::Skeleton
+                || (projection == PaletteProjection::Organization
+                    && !matches!(selection,[o] if o.kind==ObjectKind::Deformer)
+                    && selection.len() <= 1))
+        {
             self.bone_placement(projection, selection)?;
             return Ok(());
         }
@@ -120,7 +124,10 @@ impl Document {
             projection != PaletteProjection::Skeleton,
             AuthoringPlanningError::new("SELECT_MESH_BONE_OR_SLOT")
         );
-        if matches!(kind, SceneObjectType::Warp | SceneObjectType::Rotation) {
+        if kind == SceneObjectType::Warp
+            || (kind == SceneObjectType::Bone
+                && !matches!(selection,[o] if o.kind==ObjectKind::Deformer))
+        {
             self.ensure_editable(&self.deformer_creation_members(selection)?)?;
         }
         let (part_id, parent_id) = match projection {
@@ -129,7 +136,7 @@ impl Document {
                 anyhow::ensure!(
                     matches!(
                         kind,
-                        SceneObjectType::Mesh | SceneObjectType::Warp | SceneObjectType::Rotation
+                        SceneObjectType::Mesh | SceneObjectType::Warp | SceneObjectType::Bone
                     ),
                     AuthoringPlanningError::new("NO_DEFORMATION_COLLECTION")
                 );
@@ -257,7 +264,12 @@ impl Document {
                 plan: CreationPlan::Object(plan),
             });
         }
-        if kind == SceneObjectType::Bone {
+        if kind == SceneObjectType::Bone
+            && (projection == PaletteProjection::Skeleton
+                || (projection == PaletteProjection::Organization
+                    && !matches!(selection,[o] if o.kind==ObjectKind::Deformer)
+                    && selection.len() <= 1))
+        {
             return self.plan_bone_creation(projection, name, selection, empty_origin, None, &[]);
         }
         if kind == SceneObjectType::Mesh
@@ -278,7 +290,10 @@ impl Document {
                 AuthoringPlanningError::new("EXPECTED_DEFORMATION_MEMBERS")
             );
         }
-        if matches!(kind, SceneObjectType::Warp | SceneObjectType::Rotation) {
+        if kind == SceneObjectType::Warp
+            || (kind == SceneObjectType::Bone
+                && !matches!(selection,[o] if o.kind==ObjectKind::Deformer))
+        {
             let members = self.deformer_creation_members(selection)?;
             if !members.is_empty() {
                 self.ensure_editable(&members)?;
@@ -290,7 +305,7 @@ impl Document {
                     object: if kind == SceneObjectType::Warp {
                         SceneCreate::Warp { bounds: None }
                     } else {
-                        SceneCreate::Rotation { origin: None }
+                        SceneCreate::Bone { origin: None }
                     },
                     part_id,
                     parent_id: None,
@@ -328,7 +343,7 @@ impl Document {
                 anyhow::ensure!(
                     matches!(
                         kind,
-                        SceneObjectType::Mesh | SceneObjectType::Warp | SceneObjectType::Rotation
+                        SceneObjectType::Mesh | SceneObjectType::Warp | SceneObjectType::Bone
                     ),
                     AuthoringPlanningError::new("NO_DEFORMATION_COLLECTION")
                 );
@@ -343,7 +358,8 @@ impl Document {
                         .iter()
                         .filter(|object| {
                             parent.is_some()
-                                || self.model().transform(object).is_some()
+                                || (self.model().transform(object).is_some()
+                                    || self.model().bone(object).is_some())
                                     == (kind != SceneObjectType::Mesh)
                         })
                         .collect();
@@ -388,14 +404,13 @@ impl Document {
                             texture: Default::default(),
                         },
                         SceneObjectType::Warp => SceneCreate::Warp { bounds: None },
-                        SceneObjectType::Rotation => SceneCreate::Rotation {
+                        SceneObjectType::Bone => SceneCreate::Bone {
                             origin: empty_origin.map(|p| {
                                 zipzi_core::PreciseVec2::new(f64::from(p.x), f64::from(p.y))
                             }),
                         },
                         SceneObjectType::Offscreen => SceneCreate::Offscreen,
                         SceneObjectType::Part
-                        | SceneObjectType::Bone
                         | SceneObjectType::Slot
                         | SceneObjectType::Skin
                         | SceneObjectType::Placeholder => unreachable!(),
@@ -414,6 +429,10 @@ impl Document {
         kind: SceneObjectType,
         selection: &[ObjectRef],
     ) -> PaletteProjection {
+        if kind == SceneObjectType::Bone && matches!(selection,[o] if o.kind==ObjectKind::Deformer)
+        {
+            return PaletteProjection::Deformation;
+        }
         if matches!(
             kind,
             SceneObjectType::Bone | SceneObjectType::Slot | SceneObjectType::Placeholder
@@ -440,7 +459,11 @@ impl Document {
             | (PaletteProjection::Deformation, ObjectKind::Bone) => object.clone(),
             (PaletteProjection::Organization, ObjectKind::Bone) => ObjectRef::new(
                 ObjectKind::Part,
-                self.model().bone_record(&object.id)?.part_id.as_str(),
+                self.model()
+                    .bone_record(&object.id)?
+                    .part_id
+                    .as_ref()?
+                    .as_str(),
             ),
             (PaletteProjection::Skeleton, ObjectKind::Mesh) => {
                 let model = self.model();
@@ -559,11 +582,13 @@ impl Document {
                 ..Default::default()
             },
         };
+        let id = Uuid::new_v4().to_string();
         let bone = zipzi_core::skeleton::Bone {
-            id: Uuid::new_v4().to_string(),
+            runtime_id: id.clone(),
+            id,
             name: display_name,
-            parent_id: parent.map(|(id, _)| id),
-            length: crate::deformer::ROTATION_BONE_LENGTH,
+            parent_id: (parent.map(|(id, _)| id)).map(zipzi_core::SpaceParentId::Bone),
+            length: zipzi_core::skeleton::Bone::DEFAULT_CREATION_LENGTH,
             surface_anchor: None,
             motion_space: None,
             inherit: Default::default(),
@@ -609,7 +634,7 @@ impl Document {
                         Default::default(),
                         &Default::default(),
                     )?,
-                    None => commands.create_bone(part_id.into(), bone)?,
+                    None => commands.create_bone(Some(part_id.into()), bone)?,
                 }
                 Ok(object)
             })?;
@@ -676,7 +701,7 @@ impl Document {
                     .bone_order()
                     .first()
                     .and_then(|id| model.bone_record(id))
-                    .map(|record| record.part_id.as_str());
+                    .and_then(|record| record.part_id.as_ref().map(|p| p.as_str()));
                 if let Some(id) = part {
                     self.ensure_editable(&[ObjectRef::new(ObjectKind::Part, id)])?;
                 }
@@ -692,7 +717,7 @@ impl Document {
                     .ok_or_else(|| AuthoringPlanningError::new("EXPECTED_BONE_OR_PART"))?;
                 self.ensure_editable(selection)?;
                 Ok((
-                    Some(record.part_id.as_str().to_owned()),
+                    record.part_id.as_ref().map(|p| p.as_str().to_owned()),
                     (projection == PaletteProjection::Skeleton)
                         .then(|| (o.id.clone(), record.bone.length)),
                 ))
@@ -710,15 +735,18 @@ impl Document {
             && object.kind == ObjectKind::Bone
         {
             anyhow::ensure!(
-                matches!(kind, SceneObjectType::Mesh | SceneObjectType::Warp),
-                "A bone can parent a mesh or warp"
+                matches!(
+                    kind,
+                    SceneObjectType::Mesh | SceneObjectType::Warp | SceneObjectType::Bone
+                ),
+                "Choose a Mesh, Warp or Bone"
             );
             let model = self.model();
             let bone = model
                 .bone_record(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Missing bone"))?;
             return Ok((
-                Some(bone.part_id.as_str().to_owned()),
+                bone.part_id.as_ref().map(|p| p.as_str().to_owned()),
                 Some(object.id.clone()),
                 false,
             ));
@@ -727,7 +755,10 @@ impl Document {
         let mut owners = Vec::new();
         for object in selection {
             anyhow::ensure!(
-                matches!(object.kind, ObjectKind::Mesh | ObjectKind::Deformer),
+                matches!(
+                    object.kind,
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+                ),
                 AuthoringPlanningError::new("EXPECTED_DEFORMATION_MEMBERS")
             );
             // Only validate identity here. Full capabilities also scan deletion
@@ -780,8 +811,10 @@ impl Document {
                     .ok_or_else(|| anyhow::anyhow!("Expected a scene object"))?,
                 &object.id,
             )?;
-            if matches!(object.kind, ObjectKind::Mesh | ObjectKind::Deformer)
-                && seen.insert(object.id.clone())
+            if matches!(
+                object.kind,
+                ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+            ) && seen.insert(object.id.clone())
             {
                 members.push(object.clone());
             } else if object.kind == ObjectKind::Part {
@@ -848,6 +881,7 @@ impl Document {
                     ObjectKind::Part
                         | ObjectKind::Mesh
                         | ObjectKind::Deformer
+                        | ObjectKind::Bone
                         | ObjectKind::Offscreen
                 ),
                 "Expected organization tree members"

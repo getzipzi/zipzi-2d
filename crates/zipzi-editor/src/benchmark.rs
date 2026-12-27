@@ -64,7 +64,7 @@ struct Config {
     vertices: usize,
     mesh: Option<String>,
     warp: Option<String>,
-    rotation: Option<String>,
+    bone: Option<String>,
 }
 
 #[cfg(target_os = "windows")]
@@ -256,7 +256,7 @@ pub fn init() -> anyhow::Result<()> {
                 vertices,
                 mesh: std::env::var("ZIPZI_BENCH_MESH").ok(),
                 warp: std::env::var("ZIPZI_BENCH_WARP").ok(),
-                rotation: std::env::var("ZIPZI_BENCH_ROTATION").ok(),
+                bone: std::env::var("ZIPZI_BENCH_BONE").ok(),
             })
             .ok();
     }
@@ -555,7 +555,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                     let binding = view.modeling_frame().context("no displayed canvas")?.canvas.version.binding;
                     let history = view.editor.document().context("no document")?.history_lengths();
                     let evaluations = view.editor.evaluation_count();
-                    for kind in [zipzi_editor_core::ControlKind::Warp, zipzi_editor_core::ControlKind::Rotation] {
+                    for kind in [zipzi_editor_core::ControlLayer::Warps, zipzi_editor_core::ControlLayer::Bones] {
                         view.editor.set_regular_deformers_visible(binding, kind, visible);
                         ensure!(view.editor.regular_deformers_visible(binding, kind) == visible,
                             "deformer visibility did not change");
@@ -571,7 +571,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                         "mesh_boundary_edges": overlay.accent_lines.len(),
                         "unselected_warp_outlines": overlay.deformers.iter().filter(|d|
                             d.kind == zipzi_editor_core::ControlKind::Warp && !d.selected).count(),
-                        "unselected_rotation_bones": overlay.rotation_bones.iter().filter(|b| !b.selected).count(),
+                        "unselected_bones": overlay.bones.iter().filter(|b| !b.selected).count(),
                     });
                     let trace = PathBuf::from(std::env::var_os("ZIPZI_FRAME_TRACE").unwrap());
                     std::fs::write(trace.with_file_name("deformer-audit.json"), serde_json::to_vec_pretty(&audit)?)?;

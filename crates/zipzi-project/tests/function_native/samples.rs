@@ -833,49 +833,54 @@ fn model_opacity_composes_once_in_static_and_player_frames() {
 #[test]
 fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
     use zipzi_core::{
-        document::{MotionKey, MotionTrack, MotionTrackTarget},
-        function::{
-            FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, RotationChannel as R,
-            Unit,
-        },
-        Transform,
+        document::MotionPoint,
+        function::{FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, Unit},
+        skeleton::{Bone, BoneChannel as R},
+        skeleton::{BoundChannel, Channel, NumericCurve, SkeletalMotion},
     };
     let base = load_native_with_resources(BLINK).unwrap();
     let next = || uuid::Uuid::new_v4().to_string();
     let deformer = next();
-    let channel = |channel| K::Rotation {
-        deformer: deformer.clone(),
+    let channel = |channel| K::Bone {
+        bone: deformer.clone(),
         channel,
     };
     let id = base.document.motion_order()[0].clone();
     let mut clip = base.document.motion(&id).unwrap().clone();
     let track = next();
-    clip.push_curve_track(MotionTrack {
-        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
-        id: track.clone(),
-        target: MotionTrackTarget::Property {
-            key: channel(R::Scale),
-        },
-        initial: MotionKey {
-            id: next(),
-            time: 0.,
-            value: 2.,
-        },
-        segments: Default::default(),
-        fade_in: None,
-        fade_out: None,
-        extensions: Default::default(),
+    let motion = clip.skeletal.get_or_insert_with(|| SkeletalMotion {
+        binding_name: clip.name.clone(),
+        channels: Default::default(),
     });
+    std::sync::Arc::make_mut(&mut motion.channels)
+        .scalars
+        .push(BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+            id: track.clone(),
+            initial_key_id: next(),
+            target: deformer.clone(),
+            channel: Channel::Bone(R::ScaleX),
+            curve: NumericCurve {
+                initial: MotionPoint {
+                    time: 0.,
+                    value: 2.,
+                },
+                segments: Default::default(),
+            },
+        });
     let mut state = prepare(&base.document, |b| {
-        b.create_transform(Transform {
-            id: deformer.clone(),
-            runtime_id: "Rotation".into(),
-            ..Default::default()
-        })?;
+        b.create_bone(
+            None,
+            Bone {
+                id: deformer.clone(),
+                runtime_id: "Pose".into(),
+                ..Default::default()
+            },
+        )?;
         b.replace_motion(clip.clone())?;
         b.edit_function(FunctionEdit::SetProperty {
             address: PropertyAddress::State {
-                key: channel(R::Angle),
+                key: channel(R::Rotation),
                 application: None,
                 blend: None,
             },
@@ -899,34 +904,37 @@ fn scene_motion_and_character_properties_keep_addresses_on_reopen() {
             .contributions
             .iter()
             .any(
-                |c| trace.sources[c.source].property == Some(channel(R::Angle))
+                |c| trace.sources[c.source].property == Some(channel(R::Rotation))
                     && c.value == Some(45.)
                     && c.weight == Some(1.)
             ));
         let mut preview = zipzi_animation::MotionEditingPreview::new(&state);
-        assert_eq!(
-            preview.sample(Some(&id), 0.).unwrap().scene_offsets[&deformer].scale,
-            2.
-        );
-        let frame = preview.evaluate_drawables().unwrap();
+        preview.sample(Some(&id), 0.).unwrap();
+        let (frame, pose) = preview.evaluate_drawables_with_pose().unwrap();
+        let slot = state
+            .bone_order()
+            .iter()
+            .position(|id| id == &deformer)
+            .unwrap();
+        assert_eq!(pose.locals[slot].scale_x, 2.);
+        assert_eq!(pose.locals[slot].scale_y, 1.);
         let axis = frame
-            .deformers
+            .bones
             .iter()
             .find(|d| d.id == deformer)
             .unwrap()
-            .rotation_basis
-            .unwrap()[0];
-        assert!((axis.x.abs() - std::f32::consts::SQRT_2).abs() < 1e-5);
-        assert!((axis.y.abs() - std::f32::consts::SQRT_2).abs() < 1e-5);
+            .x_axis;
+        assert!((axis[0].abs() - std::f64::consts::SQRT_2).abs() < 1e-5);
+        assert!((axis[1].abs() - std::f64::consts::SQRT_2).abs() < 1e-5);
     }
 }
 
 #[test]
 fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
     use zipzi_core::{
-        document::MeshAppearanceChannel,
-        function::{FunctionEdit, PropertyKey as K, RotationChannel as R},
-        BindingAxis, BindingSample, RotationKeyform, SceneBinding, SceneTrack, Transform,
+        function::{FunctionEdit, PropertyKey as K},
+        skeleton::{Bone, BoneChannel as R},
+        BindingAxis, BindingSample, SceneBinding, SceneTrack, ShapeSamples,
     };
     let base = load_native_with_resources(FACE).unwrap();
     let next = || uuid::Uuid::new_v4().to_string();
@@ -935,11 +943,14 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
     let axis = next();
     let samples = [next(), next()];
     let state = prepare(&base.document, |b| {
-        b.create_transform(Transform {
-            id: deformer.clone(),
-            runtime_id: "Precision".into(),
-            ..Default::default()
-        })?;
+        b.create_bone(
+            None,
+            Bone {
+                id: deformer.clone(),
+                runtime_id: "Precision".into(),
+                ..Default::default()
+            },
+        )?;
         b.create_scene_binding(SceneBinding {
             id: id.clone(),
             axes: vec![BindingAxis {
@@ -955,20 +966,14 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
                     .collect(),
                 ..Default::default()
             }],
-            track: SceneTrack::Rotation {
-                target_id: deformer.clone().into(),
-                keyforms: samples
-                    .iter()
-                    .map(|s| RotationKeyform {
-                        samples: vec![s.clone()],
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(ShapeSamples::uniform_bone(
+                deformer.clone(),
+                &[Default::default(); 2],
+            )),
         })
     });
-    let rotation = |channel| K::Rotation {
-        deformer: deformer.clone(),
+    let rotation = |channel| K::Bone {
+        bone: deformer.clone(),
         channel,
     };
     let address = |i: usize| std::collections::BTreeMap::from([(axis.clone(), samples[i].clone())]);
@@ -978,14 +983,11 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
         samples: address(0),
         value,
     };
-    let opacity = K::DeformerAppearance {
-        deformer: deformer.clone(),
-        channel: MeshAppearanceChannel::Opacity,
-    };
+    let opacity = rotation(R::Opacity);
     let x = 10.0000000000123;
     let edited = prepare(&state, |b| {
         b.edit_function_batch(vec![
-            write(rotation(R::OriginX), x),
+            write(rotation(R::X), x),
             write(rotation(R::ReflectX), 1.),
             write(opacity.clone(), 0.25),
         ])
@@ -995,8 +997,7 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
         .document;
     for doc in [&edited, &saved] {
         assert_eq!(
-            doc.shape_scalar(&id, &rotation(R::OriginX), &address(0))
-                .unwrap(),
+            doc.shape_scalar(&id, &rotation(R::X), &address(0)).unwrap(),
             x
         );
         assert_eq!(

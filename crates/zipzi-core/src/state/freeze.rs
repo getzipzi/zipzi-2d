@@ -360,7 +360,7 @@ impl FreezeImpact {
         base: &DocumentState,
         writes: &mut WriteSet,
         mode: FreezeMode<'_>,
-        edited_mesh_sources: &HashMap<String, Arc<MeshFunction>>,
+        edited_mesh_sources: &HashMap<String, Arc<PropertyFunction>>,
     ) -> Result<(), Status> {
         let scoped_motion = self.functions == FunctionUpdate::ScopedMotion;
         // The first sample can introduce a track. Subsequent samples may use

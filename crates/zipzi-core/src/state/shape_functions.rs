@@ -2,7 +2,8 @@
 //! controls and the application owns the target.
 use super::*;
 use crate::function::{
-    Application, Call, Export, GridAxis, MappedAppearance, OrdinaryGrid, Target,
+    Application, Call, Export, GridAxis, MappedAppearance, OrdinaryGrid, PropertyPorts,
+    SampleTable, Sampling, Target,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,150 +116,155 @@ pub(super) fn coordinates(axes: &[BindingAxis], slot: usize) -> Vec<f32> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SceneFunction {
     Part(ShapeFunction<OrdinaryGrid<PartKeyform>>),
-    Warp(ShapeFunction<OrdinaryGrid<WarpKeyform>>),
-    Rotation(ShapeFunction<OrdinaryGrid<RotationKeyform>>),
-    Bone(ShapeFunction<OrdinaryGrid<BoneKeyform>>),
+    Properties(PropertyFunction),
 }
-
 impl SceneFunction {
     pub fn application(&self) -> &Application {
         match self {
             Self::Part(f) => &f.application,
-            Self::Warp(f) => &f.application,
-            Self::Rotation(f) => &f.application,
-            Self::Bone(f) => &f.application,
+            Self::Properties(f) => &f.application,
         }
     }
-
+    pub fn call(&self) -> &Call {
+        match self {
+            Self::Part(f) => &f.call,
+            Self::Properties(f) => &f.call,
+        }
+    }
     pub(crate) fn layout(&self) -> crate::evaluation::SceneLayout<'_> {
         use crate::evaluation::{GridAxes, SceneLayout};
-        let target = match &self.application().target {
-            Target::Part { part_id } => part_id,
-            Target::Warp { transform_id } | Target::Rotation { transform_id } => transform_id,
-            Target::Bone { bone_id } => bone_id,
-            _ => unreachable!("validated scene function target"),
+        let (target, bone) = match &self.application().target {
+            Target::Part { part_id } => (part_id.as_str(), false),
+            Target::ShapeDomain { target, .. } => {
+                (target.as_str(), matches!(target, SpaceParentId::Bone(_)))
+            }
+            _ => unreachable!("validated scene target"),
         };
         let axes = match self {
             Self::Part(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
-            Self::Warp(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
-            Self::Rotation(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
-            Self::Bone(f) => GridAxes::Function(&f.definition.table.axes, &f.call),
+            Self::Properties(f) => GridAxes::Function(&f.definition.axes, &f.call),
         };
-        SceneLayout {
-            target,
-            bone: matches!(self, Self::Bone(_)),
-            axes,
-        }
+        SceneLayout { target, bone, axes }
     }
-
     pub(super) fn samples(&self) -> SceneSamples<'_> {
         match self {
             Self::Part(f) => SceneSamples::Part(&f.definition.table.rows),
-            Self::Warp(f) => SceneSamples::Warp(&f.definition.table.rows),
-            Self::Rotation(f) => SceneSamples::Rotation(&f.definition.table.rows),
-            Self::Bone(f) => SceneSamples::Bone(&f.definition.table.rows),
+            Self::Properties(f) => SceneSamples::Properties(zipzi_eval::shape::ShapeColumns {
+                domain: matches!(
+                    f.application.target,
+                    Target::ShapeDomain { enable: true, .. }
+                ),
+                ports: &f.ports.0,
+                outputs: &f.definition.outputs,
+            }),
         }
     }
 }
-
 impl FunctionPayload for SceneBinding {
     type Source = SceneFunction;
-
     type Layout = Option<Arc<Self::Source>>;
     fn into_source(self, previous: Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
-        macro_rules! publish {
-            ($kind:ident, $output:literal, $forms:ident, $target:expr) => {{
-                for form in &mut $forms {
-                    form.keys = Vec::new();
-                }
-                let old = match previous.as_deref() {
-                    Some(SceneFunction::$kind(f)) => Some(f),
-                    _ => None,
-                };
-                let grid = OrdinaryGrid {
-                    output_id: old
-                        .map_or_else(|| $output.into(), |f| f.definition.output_id.clone()),
-                    table: crate::function::Grid { axes, rows: $forms },
-                };
-                SceneFunction::$kind(ShapeFunction::new(
-                    old, "scene", self.id, grid, inputs, $target,
-                ))
-            }};
-        }
         match self.track {
             SceneTrack::Part {
                 target_id,
                 mut keyforms,
-            } => publish!(
-                Part,
-                "draw_order",
-                keyforms,
-                Target::Part {
-                    part_id: target_id.as_str().to_owned()
+            } => {
+                for k in &mut keyforms {
+                    k.keys.clear();
                 }
-            ),
-            SceneTrack::Warp {
-                target_id,
-                mut keyforms,
-            } => publish!(
-                Warp,
-                "warp",
-                keyforms,
-                Target::Warp {
-                    transform_id: target_id.as_str().to_owned()
-                }
-            ),
-            SceneTrack::Rotation {
-                target_id,
-                mut keyforms,
-            } => publish!(
-                Rotation,
-                "rotation",
-                keyforms,
-                Target::Rotation {
-                    transform_id: target_id.as_str().to_owned()
-                }
-            ),
-            SceneTrack::Bone {
-                target_id,
-                mut keyforms,
-            } => publish!(Bone, "local", keyforms, Target::Bone { bone_id: target_id }),
+                let old = match previous.as_deref() {
+                    Some(SceneFunction::Part(f)) => Some(f),
+                    _ => None,
+                };
+                let grid = OrdinaryGrid {
+                    output_id: old
+                        .map_or_else(|| "draw_order".into(), |f| f.definition.output_id.clone()),
+                    table: crate::function::Grid {
+                        axes,
+                        rows: keyforms,
+                    },
+                };
+                SceneFunction::Part(ShapeFunction::new(
+                    old,
+                    "scene",
+                    self.id,
+                    grid,
+                    inputs,
+                    Target::Part {
+                        part_id: target_id.as_str().to_owned(),
+                    },
+                ))
+            }
+            SceneTrack::Properties(s) => {
+                let old = match previous.as_deref() {
+                    Some(SceneFunction::Properties(f)) => Some(f),
+                    _ => None,
+                };
+                let axes = old
+                    .filter(|f| *f.definition.axes == axes)
+                    .map_or_else(|| Arc::new(axes), |f| f.definition.axes.clone());
+                let definition = SampleTable {
+                    axes,
+                    sampling: Sampling::Ordinary,
+                    outputs: s.outputs,
+                };
+                let call = Call {
+                    id: self.id.clone(),
+                    weights: None,
+                    function_id: old.map_or_else(
+                        || format!("scene/{}", self.id),
+                        |f| f.call.function_id.clone(),
+                    ),
+                    arguments: inputs.into_iter().map(|(k, v)| (k, v.into())).collect(),
+                };
+                let application = Application {
+                    id: self.id.clone(),
+                    output_id: self.id,
+                    weight: None,
+                    target: Target::ShapeDomain {
+                        target: s.target,
+                        enable: s.domain,
+                    },
+                };
+                SceneFunction::Properties(PropertyFunction {
+                    call,
+                    application,
+                    definition,
+                    ports: PropertyPorts(s.ports),
+                })
+            }
         }
     }
-
     fn project(source: &Self::Source) -> Self {
-        macro_rules! project {
-            ($f:ident, $kind:ident, $target:expr) => {{
-                let axes = project_axes(&$f.definition.table.axes, &$f.call);
-                let mut keyforms = $f.definition.table.rows.clone();
-                for (slot, form) in keyforms.iter_mut().enumerate() {
-                    form.keys = coordinates(&axes, slot);
+        let id = source.application().id.clone();
+        match (source, &source.application().target) {
+            (SceneFunction::Part(f), Target::Part { part_id }) => {
+                let axes = project_axes(&f.definition.table.axes, &f.call);
+                let mut keyforms = f.definition.table.rows.clone();
+                for (i, k) in keyforms.iter_mut().enumerate() {
+                    k.keys = coordinates(&axes, i);
                 }
                 Self {
-                    id: $f.application.id.clone(),
+                    id,
                     axes,
-                    track: SceneTrack::$kind {
-                        target_id: $target,
+                    track: SceneTrack::Part {
+                        target_id: part_id.clone().into(),
                         keyforms,
                     },
                 }
-            }};
-        }
-        match (source, &source.application().target) {
-            (SceneFunction::Part(f), Target::Part { part_id }) => {
-                project!(f, Part, part_id.clone().into())
             }
-            (SceneFunction::Warp(f), Target::Warp { transform_id }) => {
-                project!(f, Warp, transform_id.clone().into())
-            }
-            (SceneFunction::Rotation(f), Target::Rotation { transform_id }) => {
-                project!(f, Rotation, transform_id.clone().into())
-            }
-            (SceneFunction::Bone(f), Target::Bone { bone_id }) => {
-                project!(f, Bone, bone_id.clone())
-            }
-            _ => unreachable!("validated scene function target"),
+            (SceneFunction::Properties(f), Target::ShapeDomain { target, enable }) => Self {
+                id,
+                axes: project_axes(&f.definition.axes, &f.call),
+                track: SceneTrack::Properties(ShapeSamples {
+                    target: target.clone(),
+                    domain: *enable,
+                    ports: f.ports.0.clone(),
+                    outputs: f.definition.outputs.clone(),
+                }),
+            },
+            _ => unreachable!("validated scene target"),
         }
     }
 }
@@ -331,8 +337,8 @@ impl FunctionPayload for Offscreen {
 }
 
 impl DocumentState {
-    pub(crate) fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
-        let source = self.scene_function(self.scene_binding_id(target)?)?;
+    pub(crate) fn scene_samples(&self, binding: &str) -> Option<SceneSamples<'_>> {
+        let source = self.scene_function(binding)?;
         Some(source.samples()).filter(|s| !s.is_empty())
     }
 

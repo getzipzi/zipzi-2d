@@ -18,7 +18,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.DeformerOriginalActionAutoUpdate](values-scene.md#zipzi-values-deformeroriginalactionautoupdate)
 - [zipzi.values.DeformerOriginalShape](values-scene.md#zipzi-values-deformeroriginalshape)
 - [zipzi.values.DeformerOriginalShapeWarp](values-scene.md#zipzi-values-deformeroriginalshapewarp)
-- [zipzi.values.DeformerOriginalShapeRotation](values-scene.md#zipzi-values-deformeroriginalshaperotation)
+- [zipzi.values.DeformerOriginalShapeBone](values-scene.md#zipzi-values-deformeroriginalshapebone)
 - [zipzi.values.DeformerOriginalSnapshot](values-scene.md#zipzi-values-deformeroriginalsnapshot)
 - [zipzi.values.DeformerOriginalSource](values-scene.md#zipzi-values-deformeroriginalsource)
 - [zipzi.values.EditorState](values-scene.md#zipzi-values-editorstate)
@@ -27,22 +27,14 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.ObjectEditorState](values-scene.md#zipzi-values-objecteditorstate)
 - [zipzi.values.Part](values-scene.md#zipzi-values-part)
 - [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
-- [zipzi.values.RotationChannel](values-scene.md#zipzi-values-rotationchannel)
-- [zipzi.values.RotationOutput](values-scene.md#zipzi-values-rotationoutput)
-- [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
-- [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform)
 - [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference)
 - [zipzi.values.SceneReferenceUnspecified](values-scene.md#zipzi-values-scenereferenceunspecified)
 - [zipzi.values.SceneReferenceResolved](values-scene.md#zipzi-values-scenereferenceresolved)
 - [zipzi.values.SceneReferenceUnresolved](values-scene.md#zipzi-values-scenereferenceunresolved)
 - [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
-- [zipzi.values.SpaceParentIdTransform](values-scene.md#zipzi-values-spaceparentidtransform)
+- [zipzi.values.SpaceParentIdWarp](values-scene.md#zipzi-values-spaceparentidwarp)
 - [zipzi.values.SpaceParentIdBone](values-scene.md#zipzi-values-spaceparentidbone)
 - [zipzi.values.Transform](values-scene.md#zipzi-values-transform)
-- [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata)
-- [zipzi.values.TransformDataWarp](values-scene.md#zipzi-values-transformdatawarp)
-- [zipzi.values.TransformDataRotation](values-scene.md#zipzi-values-transformdatarotation)
-- [zipzi.values.TransformId](values-scene.md#zipzi-values-transformid)
 - [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings)
 - [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
 - [zipzi.values.WarpBezierControlPatch](values-scene.md#zipzi-values-warpbeziercontrolpatch)
@@ -52,6 +44,7 @@ Import from `zipzi.values.scene` or `zipzi.values`; both expose the same classes
 - [zipzi.values.WarpGridPreviewMetrics](values-scene.md#zipzi-values-warpgridpreviewmetrics)
 - [zipzi.values.WarpKey](values-scene.md#zipzi-values-warpkey)
 - [zipzi.values.WarpPointPatch](values-scene.md#zipzi-values-warppointpatch)
+- [zipzi.values.WarpShape](values-scene.md#zipzi-values-warpshape)
 - [zipzi.values.WarpShapeAction](values-scene.md#zipzi-values-warpshapeaction)
 - [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
 - [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
@@ -195,9 +188,9 @@ Related: [zipzi.values.DeformerOriginalAction](values-scene.md#zipzi-values-defo
 class DeformerOriginalShape(Value)
 ```
 
-Independent canvas-space Warp or Rotation original shape.
+Independent canvas-space Warp or Bone original shape.
 
-Variants: [DeformerOriginalShapeWarp](values-scene.md#zipzi-values-deformeroriginalshapewarp), [DeformerOriginalShapeRotation](values-scene.md#zipzi-values-deformeroriginalshaperotation)
+Variants: [DeformerOriginalShapeWarp](values-scene.md#zipzi-values-deformeroriginalshapewarp), [DeformerOriginalShapeBone](values-scene.md#zipzi-values-deformeroriginalshapebone)
 
 <a id="zipzi-values-deformeroriginalshapewarp"></a>
 
@@ -216,21 +209,21 @@ Store a baked Warp lattice and controller in canvas space.
 
 Related: [zipzi.values.DeformerOriginalShape](values-scene.md#zipzi-values-deformeroriginalshape), [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
 
-<a id="zipzi-values-deformeroriginalshaperotation"></a>
+<a id="zipzi-values-deformeroriginalshapebone"></a>
 
-## zipzi.values.DeformerOriginalShapeRotation
+## zipzi.values.DeformerOriginalShapeBone
 
 ```python
-class DeformerOriginalShapeRotation(DeformerOriginalShape)
+class DeformerOriginalShapeBone(DeformerOriginalShape)
 ```
 
-Store a Rotation pose in canvas space.
+Store a bone pose in canvas space.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `pose` | `RotationPose` | Required | Canvas origin, absolute direction (including reference angle), inherited scale and reflections. |
+| `pose` | `rig.BoneLocal` | Required | Canvas origin, absolute direction (including reference angle), inherited scale and reflections. |
 
-Related: [zipzi.values.DeformerOriginalShape](values-scene.md#zipzi-values-deformeroriginalshape), [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.DeformerOriginalShape](values-scene.md#zipzi-values-deformeroriginalshape)
 
 <a id="zipzi-values-deformeroriginalsnapshot"></a>
 
@@ -278,9 +271,6 @@ Persistent Editor preferences, independent of runtime deformation.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `objects` | `Mapping[str, ObjectEditorState]` | `{}` | Explicit editor state keyed by globally unique object ID. Defaults are omitted. |
-| `rotation_bone_lengths` | `Mapping[str, float]` | `{}` | Rotation control lengths in model pixels at their display reference scale, keyed by transform ID. |
-| `rotation_bone_reference_scales` | `Mapping[str, float]` | `{}` | Evaluated Rotation scale at the display baseline, including inherited coordinate conversion. |
-| `rotation_bone_angle_offsets` | `Mapping[str, float]` | `{}` | Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0. |
 | `cursor_preview_bindings` | `Mapping[str, CursorPreviewBinding] \| None` | `null` (`None`) | Custom cursor mappings by parameter UUID. None uses standard parameter IDs. |
 | `breath_preview_parameters` | `tuple[str, ...] \| None` | `null` (`None`) | Interactive breath targets by parameter UUID. None uses ParamBreath if present. |
 | `breath_preset` | `common.BreathDef \| None` | `null` (`None`) | Optional interactive breath settings shared by all selected targets. |
@@ -373,77 +363,6 @@ Persistent scene object identifier.
 | --- | --- | --- | --- |
 | `value` | `str` | Required | Persistent scene object identifier. |
 
-<a id="zipzi-values-rotationchannel"></a>
-
-## zipzi.values.RotationChannel
-
-```python
-class RotationChannel(StrEnum)
-```
-
-RotationChannel choices.
-
-| Member | Value | Description |
-| --- | --- | --- |
-| `ORIGIN_X` | `'origin_x'` |  |
-| `ORIGIN_Y` | `'origin_y'` |  |
-| `ANGLE` | `'angle'` |  |
-| `SCALE` | `'scale'` |  |
-| `REFLECT_X` | `'reflect_x'` |  |
-| `REFLECT_Y` | `'reflect_y'` |  |
-
-<a id="zipzi-values-rotationoutput"></a>
-
-## zipzi.values.RotationOutput
-
-```python
-class RotationOutput(Value)
-```
-
-A local rotation offset applied to the corresponding driven bone.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `port` | `str` | Required |  |
-| `weight` | `float` | Required |  |
-
-<a id="zipzi-values-rotationpose"></a>
-
-## zipzi.values.RotationPose
-
-```python
-class RotationPose(Value)
-```
-
-Rotation origin, angle, scale and reflections in its parent space.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `origin` | `common.PreciseVec2` | Required | Rotation origin in parent authoring coordinates, stored at f64 precision; default is (0, 0). |
-| `angle` | `float` | Required | Rotation angle in degrees; not radians. |
-| `scale` | `float` | Required | Dimensionless rotation-transform scale; 1 is identity. |
-| `reflect_x` | `bool` | Required | Reflect the local X axis about the rotation origin when true. |
-| `reflect_y` | `bool` | Required | Reflect the local Y axis about the rotation origin when true. |
-
-Related: [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2)
-
-<a id="zipzi-values-rotationtransform"></a>
-
-## zipzi.values.RotationTransform
-
-```python
-class RotationTransform(Value)
-```
-
-Rotation reference angle and base pose.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `base_angle` | `float` | Required | Reference angle in degrees used to orient the rotation control. |
-| `pose` | `RotationPose` | Required | Base rotation pose; its origin is expressed in the parent authoring space. |
-
-Related: [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
-
 <a id="zipzi-values-scenereference"></a>
 
 ## zipzi.values.SceneReference
@@ -508,23 +427,23 @@ Related: [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereferen
 class SpaceParentId(Value)
 ```
 
-The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+The object whose local space contains a Mesh, Warp or Bone. An absent parent uses model space.
 
-Variants: [SpaceParentIdTransform](values-scene.md#zipzi-values-spaceparentidtransform), [SpaceParentIdBone](values-scene.md#zipzi-values-spaceparentidbone)
+Variants: [SpaceParentIdWarp](values-scene.md#zipzi-values-spaceparentidwarp), [SpaceParentIdBone](values-scene.md#zipzi-values-spaceparentidbone)
 
-<a id="zipzi-values-spaceparentidtransform"></a>
+<a id="zipzi-values-spaceparentidwarp"></a>
 
-## zipzi.values.SpaceParentIdTransform
+## zipzi.values.SpaceParentIdWarp
 
 ```python
-class SpaceParentIdTransform(SpaceParentId)
+class SpaceParentIdWarp(SpaceParentId)
 ```
 
-Transform variant of SpaceParentId.
+Lattice coordinates of the parent Warp.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `str` | Required |  |
+| `value` | `str` | Required | Stable Warp object ID. |
 
 Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
@@ -536,11 +455,11 @@ Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid
 class SpaceParentIdBone(SpaceParentId)
 ```
 
-Bone variant of SpaceParentId.
+Local XY coordinates of the parent Bone.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `str` | Required |  |
+| `value` | `str` | Required | Stable Bone object ID. |
 
 Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
@@ -552,7 +471,7 @@ Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid
 class Transform(Value)
 ```
 
-Document deformation transform with independent organization and deformation parents.
+Warp with independent organizational and geometric parents.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -560,74 +479,15 @@ Document deformation transform with independent organization and deformation par
 | `runtime_id` | `str` | Required | External format/runtime identifier retained for import/export; not the document object ID. |
 | `name` | `str` | Required | Human-readable display name; use the stable ID for identity because names can change. |
 | `part_id` | `PartId \| None` | `null` (`None`) | Organizational Part owner ID; independent of the deformation parent. None selects the<br>root/unassigned container. |
-| `parent_id` | `SpaceParentId \| None` | `null` (`None`) | Deformation parent ID. A Warp may reference a bone in its rig Part.<br>None expresses positions in model space. |
-| `data` | `TransformData` | Required | Typed Warp or Rotation deformation definition; its variant determines lattice versus<br>rotation-pose interpretation. |
+| `parent_id` | `SpaceParentId \| None` | `null` (`None`) | Geometric parent, independent of Part ownership.<br>None expresses positions in model space. |
+| `warp` | `WarpTransform` | Required | Local lattice and optional controller. |
 | `enabled` | `bool` | Required | Whether this object participates in evaluation; editor hiding is a separate state. |
 | `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
 | `warp_skinning` | `WarpSkinning \| None` | `null` (`None`) | Weighted lattice points evaluated before the geometric parent. Warp only. |
 | `warp_authoring` | `WarpAuthoringSettings \| None` | `null` (`None`) | Persistent Warp editing policy; never used for runtime deformation evaluation. |
-| `rotation_scale_unit` | `float \| None` | `null` (`None`) | Unit multiplier already applied to an imported Rotation's scale channel.<br>Retains its BlendShape clamp limits and export units without multiplying<br>the pose again. None uses native authoring units (1). |
 | `original_shape` | `DeformerOriginal \| None` | `null` (`None`) | Independent original shape and its first-key update policy, retained only by native projects. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings), [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning)
-
-<a id="zipzi-values-transformdata"></a>
-
-## zipzi.values.TransformData
-
-```python
-class TransformData(Value)
-```
-
-Typed Warp or Rotation deformation definition.
-
-Variants: [TransformDataWarp](values-scene.md#zipzi-values-transformdatawarp), [TransformDataRotation](values-scene.md#zipzi-values-transformdatarotation)
-
-<a id="zipzi-values-transformdatawarp"></a>
-
-## zipzi.values.TransformDataWarp
-
-```python
-class TransformDataWarp(TransformData)
-```
-
-Use a Warp lattice definition.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `WarpTransform` | Required | Warp deformation definition with its baked lattice and optional authoring controller. |
-
-Related: [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata), [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
-
-<a id="zipzi-values-transformdatarotation"></a>
-
-## zipzi.values.TransformDataRotation
-
-```python
-class TransformDataRotation(TransformData)
-```
-
-Use a Rotation definition.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `RotationTransform` | Required | Rotation deformation definition with its reference angle and base pose. |
-
-Related: [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform), [zipzi.values.TransformData](values-scene.md#zipzi-values-transformdata)
-
-<a id="zipzi-values-transformid"></a>
-
-## zipzi.values.TransformId
-
-```python
-class TransformId(Value)
-```
-
-Persistent scene object identifier.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `str` | Required | Persistent scene object identifier. |
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.WarpAuthoringSettings](values-scene.md#zipzi-values-warpauthoringsettings), [zipzi.values.WarpSkinning](values-scene.md#zipzi-values-warpskinning), [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
 
 <a id="zipzi-values-warpauthoringsettings"></a>
 
@@ -789,6 +649,24 @@ Replacement lattice point at a row and column in a selected Warp shape.
 | `point` | `common.Vec2` | Required | Replacement lattice XY value: absolute for Base/Ordinary, displacement for BlendShape. |
 
 Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-warpshape"></a>
+
+## zipzi.values.WarpShape
+
+```python
+class WarpShape(Value)
+```
+
+One absolute lattice. The optional authoring controller follows its
+geometry row through table edits, but is never interpolated for playback.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `positions` | `tuple[common.Vec2, ...]` | Required | Local lattice points, ordered by row and then column. |
+| `bezier` | `WarpBezier \| None` | `null` (`None`) | Optional control handles belonging to this lattice sample. |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2), [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
 
 <a id="zipzi-values-warpshapeaction"></a>
 

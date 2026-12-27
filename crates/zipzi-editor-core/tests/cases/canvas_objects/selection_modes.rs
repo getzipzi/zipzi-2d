@@ -105,10 +105,10 @@ fn bone_selection_uses_the_shaft_midpoint_and_never_falls_back_to_meshes() -> an
         editor.execute(EditorCommand::SelectObject(bones[0].clone()))?;
         assert_eq!(editor.canvas_object_target(), CanvasObjectTarget::Bone);
         let binding = editor.primary_viewport_binding().unwrap();
-        editor.set_regular_deformers_visible(binding, ControlKind::Rotation, false);
+        editor.set_regular_deformers_visible(binding, ControlLayer::Bones, false);
         editor.dispatch(editor.command(CommandId::SelectAll))?;
         assert_eq!(editor.document().unwrap().context().selections, bones[..1]);
-        editor.set_regular_deformers_visible(binding, ControlKind::Rotation, true);
+        editor.set_regular_deformers_visible(binding, ControlLayer::Bones, true);
         let overlay = editor.overlay();
         assert_eq!(overlay.bones.len(), 2);
         let b = &overlay.bones[0];
@@ -214,25 +214,17 @@ fn deformer_objects_and_warp_points_never_expand_into_each_other() -> anyhow::Re
         click(&mut editor, p(-100., -100.), false)?;
         assert_eq!(editor.canvas_object_target(), CanvasObjectTarget::Deformer);
         let binding = editor.primary_viewport_binding().unwrap();
-        editor.set_regular_deformers_visible(binding, ControlKind::Warp, false);
+        editor.set_regular_deformers_visible(binding, ControlLayer::Warps, false);
         select_area(&mut editor, p(-500., -500.), p(1200., 1200.), false, false)?;
         let objects = &editor.document().unwrap().context().selections;
-        assert_eq!(objects.len(), 1);
-        assert_ne!(objects[0], warp);
-        editor.set_regular_deformers_visible(binding, ControlKind::Warp, true);
+        assert!(objects.is_empty());
+        editor.set_regular_deformers_visible(binding, ControlLayer::Warps, true);
         select_area(&mut editor, p(-500., -500.), p(1200., 1200.), false, false)?;
         for _ in 0..2 {
             let objects = &editor.document().unwrap().context().selections;
-            assert_eq!(objects.len(), 2);
-            assert!(objects.iter().all(|o| o.kind == ObjectKind::Deformer));
+            assert_eq!(objects, std::slice::from_ref(&warp));
             assert!(editor.canvas_components().is_empty());
-            assert!(
-                editor
-                    .overlay()
-                    .vertices
-                    .iter()
-                    .all(|v| v.kind == OverlayVertexKind::RotationCenter)
-            );
+            assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
             editor.dispatch(editor.command(CommandId::SelectAll))?;
         }
     }

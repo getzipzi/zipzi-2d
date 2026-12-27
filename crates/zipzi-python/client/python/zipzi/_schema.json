@@ -1672,11 +1672,11 @@
           "rust_name": "Warp"
         },
         {
-          "doc": "Target a rotation transform.",
+          "doc": "Target a bone.",
           "fields": [],
           "form": "unit",
-          "name": "rotation",
-          "rust_name": "Rotation"
+          "name": "bone",
+          "rust_name": "Bone"
         },
         {
           "doc": "Target a Part.",
@@ -1846,7 +1846,7 @@
       ]
     },
     "Bone": {
-      "doc": "Setup transform and hierarchy of one bone in a Part.",
+      "doc": "Setup transform and hierarchy of a bone with optional Part ownership.",
       "fields": [
         {
           "default": "",
@@ -1918,12 +1918,27 @@
         },
         {
           "default": null,
-          "doc": "Parent bone ID in any Part. Omit for a root bone.",
+          "doc": "The geometric parent may be in any Part. Absent in model space.",
           "name": "parent_id",
           "rust_name": "parent_id",
           "shape": {
             "item": {
-              "kind": "string"
+              "kind": "ref",
+              "name": "SpaceParentId"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional original canvas pose, used only for editing.",
+          "name": "original_shape",
+          "rust_name": "original_shape",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "DeformerOriginal"
             },
             "kind": "optional"
           },
@@ -2000,14 +2015,14 @@
       "tag": null,
       "variants": [
         {
-          "doc": "Additive bone-local X translation offset in model units (neutral 0.0).",
+          "doc": "Additive local pivot offset along X or Warp U (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "X",
           "rust_name": "X"
         },
         {
-          "doc": "Additive bone-local Y translation offset in model units (neutral 0.0).",
+          "doc": "Additive local pivot offset along Y or Warp V (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "Y",
@@ -2049,54 +2064,63 @@
           "rust_name": "ShearY"
         },
         {
+          "doc": "Select X reflection with a stepped 0 or 1.",
           "fields": [],
           "form": "unit",
           "name": "ReflectX",
           "rust_name": "ReflectX"
         },
         {
+          "doc": "Select Y reflection with a stepped 0 or 1.",
           "fields": [],
           "form": "unit",
           "name": "ReflectY",
           "rust_name": "ReflectY"
         },
         {
+          "doc": "Local opacity before ancestor composition.",
           "fields": [],
           "form": "unit",
           "name": "Opacity",
           "rust_name": "Opacity"
         },
         {
+          "doc": "Red component of the local multiply color.",
           "fields": [],
           "form": "unit",
           "name": "MultiplyRed",
           "rust_name": "MultiplyRed"
         },
         {
+          "doc": "Green component of the local multiply color.",
           "fields": [],
           "form": "unit",
           "name": "MultiplyGreen",
           "rust_name": "MultiplyGreen"
         },
         {
+          "doc": "Blue component of the local multiply color.",
           "fields": [],
           "form": "unit",
           "name": "MultiplyBlue",
           "rust_name": "MultiplyBlue"
         },
         {
+          "doc": "Red component of the local screen color.",
           "fields": [],
           "form": "unit",
           "name": "ScreenRed",
           "rust_name": "ScreenRed"
         },
         {
+          "doc": "Green component of the local screen color.",
           "fields": [],
           "form": "unit",
           "name": "ScreenGreen",
           "rust_name": "ScreenGreen"
         },
         {
+          "doc": "Blue component of the local screen color.",
           "fields": [],
           "form": "unit",
           "name": "ScreenBlue",
@@ -2238,52 +2262,11 @@
       "transparent": false,
       "tuple": false
     },
-    "BoneKeyform": {
-      "doc": "Bone-local pose at one combination of ordinary parameter samples.",
-      "fields": [
-        {
-          "doc": "Numeric coordinates derived from samples when admitting the binding.",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "kind": "opaque",
-            "name": "__skipped"
-          },
-          "skip": true
-        },
-        {
-          "doc": "Stable sample IDs in active binding-axis order.",
-          "name": "samples",
-          "rust_name": "samples",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Absolute local pose evaluated before motion contributions and constraints.",
-          "name": "local",
-          "rust_name": "local",
-          "shape": {
-            "kind": "ref",
-            "name": "BoneLocal"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::BoneKeyform",
-      "transparent": false,
-      "tuple": false
-    },
     "BoneLocal": {
       "doc": "Translation in model units, angles in counterclockwise degrees, scales as factors.",
       "fields": [
         {
-          "doc": "Local pivot, or lattice coordinates directly below a Warp.",
+          "doc": "Local pivot X, or U directly below a Warp.",
           "name": "x",
           "rust_name": "x",
           "shape": {
@@ -2292,7 +2275,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Local pivot Y, or V directly below a Warp.",
           "name": "y",
           "rust_name": "y",
           "shape": {
@@ -2302,7 +2285,7 @@
         },
         {
           "default": false,
-          "doc": "Independent of continuous signed scales.",
+          "doc": "Mirror the X axis independently of the signed scale.",
           "name": "reflect_x",
           "rust_name": "reflect_x",
           "shape": {
@@ -2312,7 +2295,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Mirror the Y axis independently of the signed scale.",
           "name": "reflect_y",
           "rust_name": "reflect_y",
           "shape": {
@@ -2619,12 +2602,16 @@
       "doc": "A bone and its optional authored viewport appearance.",
       "fields": [
         {
-          "doc": "ID of the Part that owns this bone.",
+          "default": null,
+          "doc": "Optional Part owner. A geometric parent can have a different owner.",
           "name": "part_id",
           "rust_name": "part_id",
           "shape": {
-            "kind": "ref",
-            "name": "PartId"
+            "item": {
+              "kind": "ref",
+              "name": "PartId"
+            },
+            "kind": "optional"
           },
           "skip": false
         },
@@ -2691,12 +2678,13 @@
         },
         {
           "default": null,
-          "doc": "Parent bone ID, or None to create a root bone in the selected Part.",
+          "doc": "Bone or Warp parent, or None for model space.",
           "name": "parent",
           "rust_name": "parent",
           "shape": {
             "item": {
-              "kind": "string"
+              "kind": "ref",
+              "name": "SpaceParentId"
             },
             "kind": "optional"
           },
@@ -3593,6 +3581,240 @@
         }
       ]
     },
+    "Column": {
+      "content": null,
+      "doc": "One typed output of a sampled table. The first active axis varies fastest.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::table::Column",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Bone-local X or Y. A native round trip must not narrow a translated pivot.",
+          "fields": [
+            {
+              "doc": "Full-precision local pivot values in table order.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "f64"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "coordinate",
+          "rust_name": "Coordinate"
+        },
+        {
+          "doc": "Ordered selection, never a threshold applied to a continuous curve.",
+          "fields": [
+            {
+              "doc": "One reflection switch per cell.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "bool"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "reflection",
+          "rust_name": "Reflection"
+        },
+        {
+          "doc": "Absolute lattice and optional controller per cell.",
+          "fields": [
+            {
+              "doc": "Vertical cell count shared by all samples.",
+              "name": "rows",
+              "rust_name": "rows",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Horizontal cell count shared by all samples.",
+              "name": "columns",
+              "rust_name": "columns",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Absolute lattice and optional controller per cell.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "item": {
+                      "kind": "ref",
+                      "name": "WarpShape"
+                    },
+                    "kind": "shared"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "warp_points",
+          "rust_name": "WarpPoints"
+        },
+        {
+          "doc": "Scalar samples with a common unit.",
+          "fields": [
+            {
+              "doc": "Unit shared by all values of the output port.",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Scalar samples with a common unit.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "f32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "scalar",
+          "rust_name": "Scalar"
+        },
+        {
+          "doc": "Mesh positions in stable vertex order.",
+          "fields": [
+            {
+              "doc": "Stable mesh vertex identifiers in the order stored by each cell.",
+              "name": "vertex_ids",
+              "rust_name": "vertex_ids",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Mesh positions in stable vertex order.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "item": {
+                      "item": {
+                        "kind": "ref",
+                        "name": "Vec2"
+                      },
+                      "kind": "sequence"
+                    },
+                    "kind": "shared"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "positions",
+          "rust_name": "Positions"
+        },
+        {
+          "doc": "Sparse vertex displacement samples.",
+          "fields": [
+            {
+              "doc": "Sparse vertex displacement samples.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "item": {
+                      "item": {
+                        "kind": "ref",
+                        "name": "MeshVertexOffset"
+                      },
+                      "kind": "sequence"
+                    },
+                    "kind": "shared"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "vertex_offsets",
+          "rust_name": "VertexOffsets"
+        },
+        {
+          "doc": "Optional drawing priority per sample.",
+          "fields": [
+            {
+              "doc": "Optional drawing priority per sample.",
+              "name": "values",
+              "rust_name": "values",
+              "shape": {
+                "item": {
+                  "item": {
+                    "item": {
+                      "kind": "f32"
+                    },
+                    "kind": "optional"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "shared"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "optional_order",
+          "rust_name": "OptionalOrder"
+        }
+      ]
+    },
     "Command": {
       "content": null,
       "doc": "Commands run atomically in one Draft batch. Source checking is on the batch,\nso positional selectors cannot be replayed against a different query source.",
@@ -3707,12 +3929,16 @@
           "doc": "Add a bone to the model skeleton.",
           "fields": [
             {
-              "doc": "Part that owns the new bone. Its parent may belong to another Part.",
+              "default": null,
+              "doc": "Optional Part owner, independent of the geometry parent.",
               "name": "part_id",
               "rust_name": "part_id",
               "shape": {
-                "kind": "ref",
-                "name": "PartId"
+                "item": {
+                  "kind": "ref",
+                  "name": "PartId"
+                },
+                "kind": "optional"
               },
               "skip": false
             },
@@ -5503,12 +5729,13 @@
             },
             {
               "default": null,
-              "doc": "New parent bone ID in any Part. Omit to make the bone a root.",
+              "doc": "New Bone or Warp parent in any Part. Omit to make the bone a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
                 "item": {
-                  "kind": "string"
+                  "kind": "ref",
+                  "name": "SpaceParentId"
                 },
                 "kind": "optional"
               },
@@ -5560,12 +5787,13 @@
             },
             {
               "default": null,
-              "doc": "New parent in any Part. Omit to make the chain a root.",
+              "doc": "New Bone or Warp parent in any Part. Omit to make the chain a root.",
               "name": "parent",
               "rust_name": "parent",
               "shape": {
                 "item": {
-                  "kind": "string"
+                  "kind": "ref",
+                  "name": "SpaceParentId"
                 },
                 "kind": "optional"
               },
@@ -6596,7 +6824,7 @@
     },
     "DeformerOriginalShape": {
       "content": null,
-      "doc": "Independent canvas-space Warp or Rotation original shape.",
+      "doc": "Independent canvas-space Warp or Bone original shape.",
       "kind": "serde_enum",
       "name": "zipzi_contract::model::DeformerOriginalShape",
       "tag": "kind",
@@ -6629,7 +6857,7 @@
           "rust_name": "Warp"
         },
         {
-          "doc": "Store a Rotation pose in canvas space.",
+          "doc": "Store a bone pose in canvas space.",
           "fields": [
             {
               "doc": "Canvas origin, absolute direction (including reference angle), inherited scale and reflections.",
@@ -6637,14 +6865,14 @@
               "rust_name": "pose",
               "shape": {
                 "kind": "ref",
-                "name": "RotationPose"
+                "name": "BoneLocal"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "rotation",
-          "rust_name": "Rotation"
+          "name": "bone",
+          "rust_name": "Bone"
         }
       ]
     },
@@ -7343,7 +7571,41 @@
           "rust_name": "Part"
         },
         {
-          "doc": "Delete a deformation subtree, including meshes across Parts.",
+          "doc": "Delete this bone and its entire geometry subtree across Parts.",
+          "fields": [
+            {
+              "doc": "Root bone ID. The scope includes Warp descendants and their children.",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "BoneSubtree",
+          "rust_name": "BoneSubtree"
+        },
+        {
+          "doc": "Remove the bone and migrate retained geometry children.",
+          "fields": [
+            {
+              "doc": "Bone ID. Existing solver and skinning dependencies block removal.",
+              "name": "value",
+              "rust_name": "0",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "newtype",
+          "name": "RemoveBone",
+          "rust_name": "RemoveBone"
+        },
+        {
+          "doc": "Delete a Warp subtree, including meshes and bones across Parts.",
           "fields": [
             {
               "doc": "Delete this deformation subtree, including meshes across organization Parts.",
@@ -7525,6 +7787,112 @@
       "transparent": false,
       "tuple": false
     },
+    "DeltaBoneKeyform": {
+      "doc": "Bone-transform and appearance deltas at one BlendShape sample.",
+      "fields": [
+        {
+          "default": "",
+          "doc": "Stable sample ID in the referenced BlendShape key table, not a numeric parameter value.",
+          "name": "sample_id",
+          "rust_name": "sample_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Translation delta of the bone pivot in parent coordinates. None supplies no delta\nfor this channel.",
+          "name": "origin",
+          "rust_name": "origin",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Additive rotation-angle delta in degrees. None supplies no delta for this channel.",
+          "name": "angle",
+          "rust_name": "angle",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Additive scale delta; zero is neutral. None supplies no delta for this channel.",
+          "name": "scale",
+          "rust_name": "scale",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Additive opacity delta; zero is neutral. None supplies no delta for this channel.",
+          "name": "opacity",
+          "rust_name": "opacity",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this\nchannel.",
+          "name": "multiply",
+          "rust_name": "multiply",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "f32"
+              },
+              "kind": "array",
+              "length": 3
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this\nchannel.",
+          "name": "screen",
+          "rust_name": "screen",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "f32"
+              },
+              "kind": "array",
+              "length": 3
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::model::DeltaBoneKeyform",
+      "transparent": false,
+      "tuple": false
+    },
     "DeltaGlueKeyform": {
       "doc": "Glue intensity delta at one BlendShape sample.",
       "fields": [
@@ -7603,16 +7971,16 @@
           "rust_name": "Warp"
         },
         {
-          "doc": "Select rotation-transform delta samples.",
+          "doc": "Select bone pose and appearance deltas.",
           "fields": [
             {
-              "doc": "Rotation and appearance delta keyforms, each keyed by stable sample_id.",
+              "doc": "Bone and appearance delta keyforms, each keyed by stable sample_id.",
               "name": "value",
               "rust_name": "0",
               "shape": {
                 "item": {
                   "kind": "ref",
-                  "name": "DeltaRotationKeyform"
+                  "name": "DeltaBoneKeyform"
                 },
                 "kind": "sequence"
               },
@@ -7620,8 +7988,8 @@
             }
           ],
           "form": "newtype",
-          "name": "rotation",
-          "rust_name": "Rotation"
+          "name": "bone",
+          "rust_name": "Bone"
         },
         {
           "doc": "Select Part drawing-order delta samples.",
@@ -7867,112 +8235,6 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::DeltaPartKeyform",
-      "transparent": false,
-      "tuple": false
-    },
-    "DeltaRotationKeyform": {
-      "doc": "Rotation-transform and appearance deltas at one BlendShape sample.",
-      "fields": [
-        {
-          "default": "",
-          "doc": "Stable sample ID in the referenced BlendShape key table, not a numeric parameter value.",
-          "name": "sample_id",
-          "rust_name": "sample_id",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Translation delta of the rotation origin in parent coordinates. None supplies no delta\nfor this channel.",
-          "name": "origin",
-          "rust_name": "origin",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "Vec2"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Additive rotation-angle delta in degrees. None supplies no delta for this channel.",
-          "name": "angle",
-          "rust_name": "angle",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Additive scale delta; zero is neutral. None supplies no delta for this channel.",
-          "name": "scale",
-          "rust_name": "scale",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Additive opacity delta; zero is neutral. None supplies no delta for this channel.",
-          "name": "opacity",
-          "rust_name": "opacity",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this\nchannel.",
-          "name": "multiply",
-          "rust_name": "multiply",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "f32"
-              },
-              "kind": "array",
-              "length": 3
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
-          "doc": "Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this\nchannel.",
-          "name": "screen",
-          "rust_name": "screen",
-          "shape": {
-            "item": {
-              "item": {
-                "kind": "f32"
-              },
-              "kind": "array",
-              "length": 3
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::DeltaRotationKeyform",
       "transparent": false,
       "tuple": false
     },
@@ -8836,45 +9098,6 @@
             "value": {
               "kind": "ref",
               "name": "ObjectEditorState"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "Rotation control lengths in model pixels at their display reference scale, keyed by transform ID.",
-          "name": "rotation_bone_lengths",
-          "rust_name": "rotation_bone_lengths",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "f32"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "Evaluated Rotation scale at the display baseline, including inherited coordinate conversion.",
-          "name": "rotation_bone_reference_scales",
-          "rust_name": "rotation_bone_reference_scales",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "f32"
-            }
-          },
-          "skip": false
-        },
-        {
-          "default": {},
-          "doc": "Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.",
-          "name": "rotation_bone_angle_offsets",
-          "rust_name": "rotation_bone_angle_offsets",
-          "shape": {
-            "kind": "string_map",
-            "value": {
-              "kind": "f32"
             }
           },
           "skip": false
@@ -25761,34 +25984,8 @@
             }
           ],
           "form": "record",
-          "name": "deformer_appearance",
-          "rust_name": "DeformerAppearance"
-        },
-        {
-          "fields": [
-            {
-              "doc": "",
-              "name": "deformer",
-              "rust_name": "deformer",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "",
-              "name": "channel",
-              "rust_name": "channel",
-              "shape": {
-                "kind": "ref",
-                "name": "RotationChannel"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "rotation",
-          "rust_name": "Rotation"
+          "name": "warp_appearance",
+          "rust_name": "WarpAppearance"
         },
         {
           "fields": [
@@ -30380,107 +30577,11 @@
         }
       ]
     },
-    "RotationChannel": {
-      "content": null,
-      "kind": "serde_enum",
-      "name": "zipzi_contract::function::property::RotationChannel",
-      "tag": null,
-      "variants": [
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "origin_x",
-          "rust_name": "OriginX"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "origin_y",
-          "rust_name": "OriginY"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "angle",
-          "rust_name": "Angle"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "scale",
-          "rust_name": "Scale"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "reflect_x",
-          "rust_name": "ReflectX"
-        },
-        {
-          "fields": [],
-          "form": "unit",
-          "name": "reflect_y",
-          "rust_name": "ReflectY"
-        }
-      ]
-    },
-    "RotationKeyform": {
-      "doc": "Ordinary rotation pose at a binding sample combination.",
-      "fields": [
-        {
-          "doc": "Import-only numeric coordinates; canonical documents derive these from samples.",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "kind": "opaque",
-            "name": "__skipped"
-          },
-          "skip": true
-        },
-        {
-          "default": [],
-          "doc": "Stable sample IDs in active binding-axis order; not numeric coordinates.",
-          "name": "samples",
-          "rust_name": "samples",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Rotation pose containing origin, angle in degrees, scale and axis reflections.",
-          "name": "rotation",
-          "rust_name": "rotation",
-          "shape": {
-            "kind": "ref",
-            "name": "RotationPose"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Opacity and multiply/screen color factors for this object or shape.",
-          "name": "appearance",
-          "rust_name": "appearance",
-          "shape": {
-            "kind": "ref",
-            "name": "Appearance"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::RotationKeyform",
-      "transparent": false,
-      "tuple": false
-    },
     "RotationOutput": {
       "doc": "A local rotation offset applied to the corresponding driven bone.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Function output port providing an angle in degrees.",
           "name": "port",
           "rust_name": "port",
           "shape": {
@@ -30489,7 +30590,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Multiplier applied to the angle before adding it to the local rotation.",
           "name": "weight",
           "rust_name": "weight",
           "shape": {
@@ -30500,89 +30601,6 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::constraints::RotationOutput",
-      "transparent": false,
-      "tuple": false
-    },
-    "RotationPose": {
-      "doc": "Rotation origin, angle, scale and reflections in its parent space.",
-      "fields": [
-        {
-          "doc": "Rotation origin in parent authoring coordinates, stored at f64 precision; default is (0, 0).",
-          "name": "origin",
-          "rust_name": "origin",
-          "shape": {
-            "kind": "ref",
-            "name": "PreciseVec2"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Rotation angle in degrees; not radians.",
-          "name": "angle",
-          "rust_name": "angle",
-          "shape": {
-            "kind": "f32"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Dimensionless rotation-transform scale; 1 is identity.",
-          "name": "scale",
-          "rust_name": "scale",
-          "shape": {
-            "kind": "f32"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Reflect the local X axis about the rotation origin when true.",
-          "name": "reflect_x",
-          "rust_name": "reflect_x",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Reflect the local Y axis about the rotation origin when true.",
-          "name": "reflect_y",
-          "rust_name": "reflect_y",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::RotationPose",
-      "transparent": false,
-      "tuple": false
-    },
-    "RotationTransform": {
-      "doc": "Rotation reference angle and base pose.",
-      "fields": [
-        {
-          "doc": "Reference angle in degrees used to orient the rotation control.",
-          "name": "base_angle",
-          "rust_name": "base_angle",
-          "shape": {
-            "kind": "f32"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Base rotation pose; its origin is expressed in the parent authoring space.",
-          "name": "pose",
-          "rust_name": "pose",
-          "shape": {
-            "kind": "ref",
-            "name": "RotationPose"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::RotationTransform",
       "transparent": false,
       "tuple": false
     },
@@ -31209,7 +31227,7 @@
       ]
     },
     "SceneBinding": {
-      "doc": "Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.",
+      "doc": "Ordinary parameter grid driving a Warp, Part or Bone track.",
       "fields": [
         {
           "doc": "Stable document object ID used by references; it is distinct from the exported runtime_id.",
@@ -31342,7 +31360,7 @@
           "doc": "Capture, restore or configure the stored original deformer shape.",
           "fields": [
             {
-              "doc": "Stable Warp or Rotation transform ID.",
+              "doc": "Stable Warp or Bone ID.",
               "name": "transform_id",
               "rust_name": "transform_id",
               "shape": {
@@ -31924,31 +31942,31 @@
           "rust_name": "WarpKeepChildren"
         },
         {
-          "doc": "Replace a static Rotation while compensating child shapes.",
+          "doc": "Edit a static bone while preserving its children's geometry.",
           "fields": [
             {
-              "doc": "Stable ID of a static Rotation. Driven maps and ancestors are unsupported.",
-              "name": "transform_id",
-              "rust_name": "transform_id",
+              "doc": "",
+              "name": "bone_id",
+              "rust_name": "bone_id",
               "shape": {
                 "kind": "string"
               },
               "skip": false
             },
             {
-              "doc": "Complete replacement rotation; the shared plan compensates every\nstored child shape channel atomically while retaining the hierarchy.",
-              "name": "rotation",
-              "rust_name": "rotation",
+              "doc": "",
+              "name": "setup",
+              "rust_name": "setup",
               "shape": {
                 "kind": "ref",
-                "name": "RotationTransform"
+                "name": "BoneLocal"
               },
               "skip": false
             }
           ],
           "form": "record",
-          "name": "rotation_keep_children",
-          "rust_name": "RotationKeepChildren"
+          "name": "bone_keep_children",
+          "rust_name": "BoneKeepChildren"
         },
         {
           "doc": "Change the Warp lattice conversion density.",
@@ -32800,6 +32818,28 @@
           "rust_name": "Mesh"
         },
         {
+          "doc": "Insert a new bone into the organization and deformation orders.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "Local pivot, or the content center when grouping a selection.",
+              "name": "origin",
+              "rust_name": "origin",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "PreciseVec2"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bone",
+          "rust_name": "Bone"
+        },
+        {
           "doc": "Create a warp transform with optional parent-space bounds.",
           "fields": [
             {
@@ -32823,28 +32863,6 @@
           "form": "record",
           "name": "warp",
           "rust_name": "Warp"
-        },
-        {
-          "doc": "Create a rotation transform with optional parent-space origin.",
-          "fields": [
-            {
-              "default": null,
-              "doc": "Optional rotation origin in parent coordinates. None uses (0, 0) for an empty\ndeformer, or the current content center when grouping a selection.",
-              "name": "origin",
-              "rust_name": "origin",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "PreciseVec2"
-                },
-                "kind": "optional"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "rotation",
-          "rust_name": "Rotation"
         },
         {
           "doc": "Create an Offscreen group.",
@@ -32968,7 +32986,7 @@
             },
             {
               "default": null,
-              "doc": "Independent stable anchor in the deformation collection (`parent_id`).\nOnly Mesh/Warp/Rotation support this position; None appends.",
+              "doc": "Independent stable anchor in the deformation collection (`parent_id`).\nOnly Mesh/Warp support this position; None appends.",
               "name": "deformation_before",
               "rust_name": "deformation_before",
               "shape": {
@@ -33541,24 +33559,6 @@
           "rust_name": "Warp"
         },
         {
-          "doc": "Select a complete Rotation definition.",
-          "fields": [
-            {
-              "doc": "Complete replacement rotation definition.",
-              "name": "value",
-              "rust_name": "0",
-              "shape": {
-                "kind": "ref",
-                "name": "RotationTransform"
-              },
-              "skip": false
-            }
-          ],
-          "form": "newtype",
-          "name": "rotation",
-          "rust_name": "Rotation"
-        },
-        {
           "doc": "Select both Glue endpoint references.",
           "fields": [
             {
@@ -33698,40 +33698,44 @@
       "tag": null,
       "variants": [
         {
-          "doc": "Replace a Warp track sample.",
+          "doc": "Write one property at a combination of axis sample IDs.",
           "fields": [
             {
-              "doc": "Complete Warp ordinary-binding keyform; samples identify the active axis combination.",
-              "name": "value",
-              "rust_name": "0",
+              "doc": "Exact Bone or Warp property linked to this table.",
+              "name": "key",
+              "rust_name": "key",
               "shape": {
                 "kind": "ref",
-                "name": "WarpKeyform"
+                "name": "PropertyKey"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Stable sample IDs in active axis order.",
+              "name": "samples",
+              "rust_name": "samples",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Absolute value compatible with the property's column type.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "ref",
+                "name": "ShapeValue"
               },
               "skip": false
             }
           ],
-          "form": "newtype",
-          "name": "Warp",
-          "rust_name": "Warp"
-        },
-        {
-          "doc": "Replace a Rotation track sample.",
-          "fields": [
-            {
-              "doc": "Complete Rotation ordinary-binding keyform; samples identify the active axis\ncombination.",
-              "name": "value",
-              "rust_name": "0",
-              "shape": {
-                "kind": "ref",
-                "name": "RotationKeyform"
-              },
-              "skip": false
-            }
-          ],
-          "form": "newtype",
-          "name": "Rotation",
-          "rust_name": "Rotation"
+          "form": "record",
+          "name": "Property",
+          "rust_name": "Property"
         },
         {
           "doc": "Replace a Part track sample.",
@@ -33750,24 +33754,6 @@
           "form": "newtype",
           "name": "Part",
           "rust_name": "Part"
-        },
-        {
-          "doc": "Replace a Bone track sample.",
-          "fields": [
-            {
-              "doc": "",
-              "name": "value",
-              "rust_name": "0",
-              "shape": {
-                "kind": "ref",
-                "name": "BoneKeyform"
-              },
-              "skip": false
-            }
-          ],
-          "form": "newtype",
-          "name": "Bone",
-          "rust_name": "Bone"
         }
       ]
     },
@@ -33829,66 +33815,22 @@
       "tag": null,
       "variants": [
         {
-          "doc": "Drive a warp transform with ordinary lattice shapes.",
+          "doc": "One ordinary table call. Sample identity belongs to the axes.",
           "fields": [
             {
-              "doc": "Stable warp transform ID driven by this ordinary binding.",
-              "name": "target_id",
-              "rust_name": "target_id",
+              "doc": "Linked properties, output columns and visibility policy for this call.",
+              "name": "value",
+              "rust_name": "0",
               "shape": {
                 "kind": "ref",
-                "name": "TransformId"
-              },
-              "skip": false
-            },
-            {
-              "doc": "Ordered Warp shape records whose samples refer to this binding's active axes.",
-              "name": "keyforms",
-              "rust_name": "keyforms",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "WarpKeyform"
-                },
-                "kind": "sequence"
+                "name": "ShapeSamples"
               },
               "skip": false
             }
           ],
-          "form": "record",
-          "name": "Warp",
-          "rust_name": "Warp"
-        },
-        {
-          "doc": "Drive a rotation transform with ordinary poses.",
-          "fields": [
-            {
-              "doc": "Stable rotation transform ID driven by this ordinary binding.",
-              "name": "target_id",
-              "rust_name": "target_id",
-              "shape": {
-                "kind": "ref",
-                "name": "TransformId"
-              },
-              "skip": false
-            },
-            {
-              "doc": "Ordered Rotation shape records whose samples refer to this binding's active axes.",
-              "name": "keyforms",
-              "rust_name": "keyforms",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "RotationKeyform"
-                },
-                "kind": "sequence"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "Rotation",
-          "rust_name": "Rotation"
+          "form": "newtype",
+          "name": "Properties",
+          "rust_name": "Properties"
         },
         {
           "doc": "Drive a Part with ordinary drawing-order samples.",
@@ -33920,36 +33862,6 @@
           "form": "record",
           "name": "Part",
           "rust_name": "Part"
-        },
-        {
-          "doc": "Drive a bone's local pose before animation and constraints.",
-          "fields": [
-            {
-              "doc": "Stable ID of the bone driven by this ordinary binding.",
-              "name": "target_id",
-              "rust_name": "target_id",
-              "shape": {
-                "kind": "string"
-              },
-              "skip": false
-            },
-            {
-              "doc": "Ordered local poses whose samples refer to this binding's active axes.",
-              "name": "keyforms",
-              "rust_name": "keyforms",
-              "shape": {
-                "item": {
-                  "kind": "ref",
-                  "name": "BoneKeyform"
-                },
-                "kind": "sequence"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "Bone",
-          "rust_name": "Bone"
         }
       ]
     },
@@ -34115,6 +34027,59 @@
         }
       ]
     },
+    "ShapeSamples": {
+      "doc": "Property wiring and outputs for one ordinary Bone or Warp table call.",
+      "fields": [
+        {
+          "doc": "Bone or Warp whose local properties read these ports.",
+          "name": "target",
+          "rust_name": "target",
+          "shape": {
+            "kind": "ref",
+            "name": "SpaceParentId"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Only the original range application may disable this branch.",
+          "name": "domain",
+          "rust_name": "domain",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Canonical property name -> local output port of the table call.",
+          "name": "ports",
+          "rust_name": "ports",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "string"
+            }
+          },
+          "skip": false
+        },
+        {
+          "doc": "Table columns by output port. A port may feed several properties.",
+          "name": "outputs",
+          "rust_name": "outputs",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "ref",
+              "name": "Column"
+            }
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::shape::ShapeSamples",
+      "transparent": false,
+      "tuple": false
+    },
     "ShapeTarget": {
       "content": null,
       "doc": "Select the base, an ordinary binding sample or a BlendShape sample for a content edit.",
@@ -34183,6 +34148,84 @@
           "form": "record",
           "name": "blend",
           "rust_name": "Blend"
+        }
+      ]
+    },
+    "ShapeValue": {
+      "content": null,
+      "doc": "A cell edit always names just one column. Coordinates and reflection\nswitches keep their own representations up to the evaluation boundary.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::shape::ShapeValue",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Set a local pivot coordinate.",
+          "fields": [
+            {
+              "doc": "Local X or Y, or U or V when the immediate parent is a Warp.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "coordinate",
+          "rust_name": "Coordinate"
+        },
+        {
+          "doc": "Set a continuous property.",
+          "fields": [
+            {
+              "doc": "Absolute sample in the property’s unit.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "scalar",
+          "rust_name": "Scalar"
+        },
+        {
+          "doc": "Set a discrete axis reflection.",
+          "fields": [
+            {
+              "doc": "True mirrors the corresponding local axis.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "reflection",
+          "rust_name": "Reflection"
+        },
+        {
+          "doc": "Replace one sampled lattice.",
+          "fields": [
+            {
+              "doc": "Local positions and optional Bezier control points for this sample.",
+              "name": "shape",
+              "rust_name": "shape",
+              "shape": {
+                "kind": "ref",
+                "name": "WarpShape"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "lattice",
+          "rust_name": "Lattice"
         }
       ]
     },
@@ -34885,15 +34928,16 @@
     },
     "SpaceParentId": {
       "content": "value",
-      "doc": "The object whose local space contains a Mesh or Warp. An absent parent uses model space.",
+      "doc": "The object whose local space contains a Mesh, Warp or Bone. An absent parent uses model space.",
       "kind": "serde_enum",
       "name": "zipzi_contract::model::SpaceParentId",
       "tag": "kind",
       "variants": [
         {
+          "doc": "Lattice coordinates of the parent Warp.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable Warp object ID.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -34903,13 +34947,14 @@
             }
           ],
           "form": "newtype",
-          "name": "transform",
-          "rust_name": "Transform"
+          "name": "warp",
+          "rust_name": "Warp"
         },
         {
+          "doc": "Local XY coordinates of the parent Bone.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable Bone object ID.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -35266,16 +35311,17 @@
       "doc": "Sample the displacement of a point from the source's unanimated setup.",
       "fields": [
         {
-          "doc": "Independent Warp or Rotation. All ancestors must also be independent of bones.",
-          "name": "transform_id",
-          "rust_name": "transform_id",
+          "doc": "Read the setup and ordinary parameter chain of an independent source.",
+          "name": "source",
+          "rust_name": "source",
           "shape": {
-            "kind": "string"
+            "kind": "ref",
+            "name": "SpaceParentId"
           },
           "skip": false
         },
         {
-          "doc": "Warp UV or Rotation-local XY.",
+          "doc": "Warp parameters or bone-local XY.",
           "name": "point",
           "rust_name": "point",
           "shape": {
@@ -36005,7 +36051,7 @@
       ]
     },
     "Transform": {
-      "doc": "Document deformation transform with independent organization and deformation parents.",
+      "doc": "Warp with independent organizational and geometric parents.",
       "fields": [
         {
           "doc": "Stable document object ID used by references; it is distinct from the exported runtime_id.",
@@ -36050,7 +36096,7 @@
         },
         {
           "default": null,
-          "doc": "Deformation parent ID. A Warp may reference a bone in its rig Part.\nNone expresses positions in model space.",
+          "doc": "Geometric parent, independent of Part ownership.\nNone expresses positions in model space.",
           "name": "parent_id",
           "rust_name": "parent_id",
           "shape": {
@@ -36063,12 +36109,12 @@
           "skip": false
         },
         {
-          "doc": "Typed Warp or Rotation deformation definition; its variant determines lattice versus\nrotation-pose interpretation.",
-          "name": "data",
-          "rust_name": "data",
+          "doc": "Local lattice and optional controller.",
+          "name": "warp",
+          "rust_name": "warp",
           "shape": {
             "kind": "ref",
-            "name": "TransformData"
+            "name": "WarpTransform"
           },
           "skip": false
         },
@@ -36124,19 +36170,6 @@
         },
         {
           "default": null,
-          "doc": "Unit multiplier already applied to an imported Rotation's scale channel.\nRetains its BlendShape clamp limits and export units without multiplying\nthe pose again. None uses native authoring units (1).",
-          "name": "rotation_scale_unit",
-          "rust_name": "rotation_scale_unit",
-          "shape": {
-            "item": {
-              "kind": "f32"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "default": null,
           "doc": "Independent original shape and its first-key update policy, retained only by native projects.",
           "name": "original_shape",
           "rust_name": "original_shape",
@@ -36154,69 +36187,6 @@
       "name": "zipzi_contract::model::Transform",
       "transparent": false,
       "tuple": false
-    },
-    "TransformData": {
-      "content": null,
-      "doc": "Typed Warp or Rotation deformation definition.",
-      "kind": "serde_enum",
-      "name": "zipzi_contract::model::TransformData",
-      "tag": null,
-      "variants": [
-        {
-          "doc": "Use a Warp lattice definition.",
-          "fields": [
-            {
-              "doc": "Warp deformation definition with its baked lattice and optional authoring controller.",
-              "name": "value",
-              "rust_name": "0",
-              "shape": {
-                "kind": "ref",
-                "name": "WarpTransform"
-              },
-              "skip": false
-            }
-          ],
-          "form": "newtype",
-          "name": "Warp",
-          "rust_name": "Warp"
-        },
-        {
-          "doc": "Use a Rotation definition.",
-          "fields": [
-            {
-              "doc": "Rotation deformation definition with its reference angle and base pose.",
-              "name": "value",
-              "rust_name": "0",
-              "shape": {
-                "kind": "ref",
-                "name": "RotationTransform"
-              },
-              "skip": false
-            }
-          ],
-          "form": "newtype",
-          "name": "Rotation",
-          "rust_name": "Rotation"
-        }
-      ]
-    },
-    "TransformId": {
-      "doc": "Persistent scene object identifier.",
-      "fields": [
-        {
-          "doc": "Persistent scene object identifier.",
-          "name": "value",
-          "rust_name": "0",
-          "shape": {
-            "kind": "string"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::TransformId",
-      "transparent": true,
-      "tuple": true
     },
     "TransformMapping": {
       "doc": "Maps a source component to a driven component as offset + (source - origin) × scale.",
@@ -36926,75 +36896,6 @@
       "transparent": false,
       "tuple": false
     },
-    "WarpKeyform": {
-      "doc": "Ordinary absolute warp lattice shape at a binding sample combination.",
-      "fields": [
-        {
-          "default": null,
-          "doc": "Optional Bezier controller for this warp shape; None means this shape has no controller.",
-          "name": "bezier",
-          "rust_name": "bezier",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "WarpBezier"
-            },
-            "kind": "optional"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Import-only numeric coordinates; canonical documents derive these from samples.",
-          "name": "keys",
-          "rust_name": "keys",
-          "shape": {
-            "kind": "opaque",
-            "name": "__skipped"
-          },
-          "skip": true
-        },
-        {
-          "default": [],
-          "doc": "Stable sample IDs in active binding-axis order.",
-          "name": "samples",
-          "rust_name": "samples",
-          "shape": {
-            "item": {
-              "kind": "string"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Absolute warp lattice positions in row-major point order; not displacement vectors.",
-          "name": "positions",
-          "rust_name": "positions",
-          "shape": {
-            "item": {
-              "kind": "ref",
-              "name": "Vec2"
-            },
-            "kind": "sequence"
-          },
-          "skip": false
-        },
-        {
-          "doc": "Opacity and multiply/screen color factors for this object or shape.",
-          "name": "appearance",
-          "rust_name": "appearance",
-          "shape": {
-            "kind": "ref",
-            "name": "Appearance"
-          },
-          "skip": false
-        }
-      ],
-      "kind": "serde_record",
-      "name": "zipzi_contract::model::WarpKeyform",
-      "transparent": false,
-      "tuple": false
-    },
     "WarpPointPatch": {
       "doc": "Replacement lattice point at a row and column in a selected Warp shape.",
       "fields": [
@@ -37029,6 +36930,42 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::document::WarpPointPatch",
+      "transparent": false,
+      "tuple": false
+    },
+    "WarpShape": {
+      "doc": "One absolute lattice. The optional authoring controller follows its\ngeometry row through table edits, but is never interpolated for playback.",
+      "fields": [
+        {
+          "doc": "Local lattice points, ordered by row and then column.",
+          "name": "positions",
+          "rust_name": "positions",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "Vec2"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional control handles belonging to this lattice sample.",
+          "name": "bezier",
+          "rust_name": "bezier",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "WarpBezier"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::table::WarpShape",
       "transparent": false,
       "tuple": false
     },

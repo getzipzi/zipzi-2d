@@ -1,5 +1,7 @@
 use super::*;
-use crate::{DeformerOriginalAction as Action, DeformerOriginalSource, SceneTrack, TransformData};
+use crate::{
+    DeformerOriginalAction as Action, DeformerOriginalShape as Shape, DeformerOriginalSource,
+};
 
 impl Model<'_> {
     pub(super) fn plan_deformer_original(
@@ -13,25 +15,35 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<(), Status> {
         self.content_unlocked(id)?;
-        let transform = self
-            .get_transform(id)
-            .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
-        let mut record =
-            transform
-                .original_shape
-                .clone()
-                .unwrap_or_else(|| crate::DeformerOriginal {
-                    first_key_seen: self.binding_for_scene(id).is_some_and(|b| {
-                        !b.track.is_empty() && b.axes.iter().any(|a| !a.parameter_id.is_empty())
-                    }),
-                    ..Default::default()
+        let transform = self.get_transform(id);
+        let bone = self.content.bones.get(id).map(|r| &r.bone);
+        let original = transform
+            .map(|t| &t.original_shape)
+            .or_else(|| bone.map(|b| &b.original_shape))
+            .ok_or_else(|| Status::error("MISSING_OBJECT", id))?;
+        let write = |plan: &mut ContentChanges, record| {
+            if let Some(t) = transform {
+                plan.domain.delta.transforms.push(Transform {
+                    original_shape: Some(record),
+                    ..t.clone()
                 });
+            } else {
+                plan.domain.delta.bones.push(crate::skeleton::Bone {
+                    original_shape: Some(record),
+                    ..bone.unwrap().clone()
+                });
+            }
+            plan.domain.affected.push(id.into());
+        };
+        let mut record = original.clone().unwrap_or_else(|| crate::DeformerOriginal {
+            first_key_seen: self
+                .bindings_for_scene(id)
+                .any(|b| !b.track.is_empty() && b.axes.iter().any(|a| !a.parameter_id.is_empty())),
+            ..Default::default()
+        });
         if let Action::AutoUpdate { enabled } = action {
             record.auto_update = enabled;
-            let mut t = transform.clone();
-            t.original_shape = Some(record);
-            plan.domain.delta.transforms.push(t);
-            plan.domain.affected.push(id.into());
+            write(plan, record);
             return Ok(());
         }
         for (id, value) in context {
@@ -69,29 +81,27 @@ impl Model<'_> {
                 "Return deformer BlendShapes to their base values before updating or restoring an original",
             ));
         }
-        let data = self.original_shape_data(transform, target)?;
+        let data = self.original_shape_data(id, target)?;
         if action == Action::Update {
             record.snapshot = Some(self.capture_deformer_original(
-                transform,
+                id,
                 &data,
                 DeformerOriginalSource::Manual,
                 context,
             )?);
             record.auto_update = false;
             record.capture_error = None;
-            let mut t = transform.clone();
-            t.original_shape = Some(record);
-            plan.domain.delta.transforms.push(t);
-            plan.domain.affected.push(id.into());
+            write(plan, record);
             return Ok(());
         }
         let Action::Restore { allow_resize } = action else {
             unreachable!()
         };
-        let restored = self.restored_original_data(transform, context)?;
+        let restored = self.restored_original_data(id, &record, &data, context)?;
         let mut candidate = SceneWorkspace::new(self);
-        if let TransformData::Warp(saved) = &restored {
-            let current = transform.warp().unwrap();
+        if let Shape::Warp { warp: saved, .. } = &restored {
+            let transform = transform.unwrap();
+            let current = &transform.warp;
             if (saved.rows, saved.columns, saved.quad)
                 != (current.rows, current.columns, current.quad)
             {
@@ -144,40 +154,48 @@ impl Model<'_> {
             }
         }
         match target {
-            ShapeTarget::Base => {
-                Arc::make_mut(candidate.transforms.get_mut(id).unwrap()).data = restored
-            }
+            ShapeTarget::Base => match restored {
+                Shape::Warp { warp, .. } => {
+                    Arc::make_mut(candidate.transforms.get_mut(id).unwrap()).warp = warp
+                }
+                Shape::Bone { pose } => {
+                    let base = bone.unwrap();
+                    plan.domain.delta.bones.push(crate::skeleton::Bone {
+                        setup: crate::skeleton::BoneLocal {
+                            appearance: base.setup.appearance,
+                            ..pose
+                        },
+                        ..base.clone()
+                    });
+                }
+            },
             ShapeTarget::Ordinary {
                 binding_id,
                 samples,
             } => {
                 let binding = Arc::make_mut(candidate.scene_bindings.get_mut(binding_id).unwrap());
-                match (&mut binding.track, restored) {
-                    (SceneTrack::Warp { keyforms, .. }, TransformData::Warp(w)) => {
-                        let form = crate::function::GridLayout::new(&binding.axes)
-                            .sample_slot(samples, keyforms)
-                            .and_then(|slot| keyforms.get_mut(slot))
-                            .unwrap();
-                        form.positions = w.points;
-                        form.bezier = w.bezier;
+                let slot = crate::function::GridLayout::new(&binding.axes)
+                    .column_slot(samples)
+                    .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
+                let group = binding.track.properties_mut().unwrap();
+                match restored {
+                    Shape::Warp { warp, .. } => {
+                        group.lattices_mut().unwrap()[slot] = Arc::new(crate::WarpShape {
+                            positions: warp.points,
+                            bezier: warp.bezier,
+                        });
                     }
-                    (SceneTrack::Rotation { keyforms, .. }, TransformData::Rotation(r)) => {
-                        let form = crate::function::GridLayout::new(&binding.axes)
-                            .sample_slot(samples, keyforms)
-                            .and_then(|slot| keyforms.get_mut(slot))
-                            .unwrap();
-                        form.rotation = r.pose;
-                    }
-                    _ => return Err(Status::error("WRONG_SHAPE_TARGET", binding_id)),
+                    Shape::Bone { pose } => group.write_bone_geometry(slot, pose)?,
                 }
             }
             ShapeTarget::Blend { .. } => unreachable!(),
         }
         let candidate = candidate.model();
-        let t = candidate.get_transform(id).unwrap().clone();
-        plan.domain.delta.transforms.push(t);
+        if let Some(t) = candidate.get_transform(id) {
+            plan.domain.delta.transforms.push(t.clone());
+        }
         plan.domain.affected.push(id.into());
-        if let Some(binding) = candidate.binding_for_scene(id) {
+        for binding in candidate.bindings_for_scene(id) {
             if self.get_scene_binding(&binding.id) != Some(binding) {
                 plan.domain.delta.scene_bindings.push(binding.clone());
                 plan.domain.affected.push(binding.id.clone());

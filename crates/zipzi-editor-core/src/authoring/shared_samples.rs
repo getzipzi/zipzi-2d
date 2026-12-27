@@ -60,7 +60,7 @@ impl Document {
             ) => {
                 let mut os = model.offscreen(&id).unwrap().clone();
                 let b = model
-                    .binding_for_scene(&os.part_id)
+                    .part_binding(&os.part_id)
                     .ok_or_else(|| anyhow!("Missing Part binding"))?;
                 self.ensure_editable(&[ObjectRef::new(ObjectKind::SceneBinding, &b.id)])?;
                 if os.part_keyform_indices.is_empty() {

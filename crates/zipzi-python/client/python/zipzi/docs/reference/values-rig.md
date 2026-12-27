@@ -62,6 +62,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 - [zipzi.values.RigEditCreateConstraint](values-rig.md#zipzi-values-rigeditcreateconstraint)
 - [zipzi.values.RigEditMoveConstraint](values-rig.md#zipzi-values-rigeditmoveconstraint)
 - [zipzi.values.RigEditRemoveConstraint](values-rig.md#zipzi-values-rigeditremoveconstraint)
+- [zipzi.values.RotationOutput](values-rig.md#zipzi-values-rotationoutput)
 - [zipzi.values.ScaleYMode](values-rig.md#zipzi-values-scaleymode)
 - [zipzi.values.SequenceFrame](values-rig.md#zipzi-values-sequenceframe)
 - [zipzi.values.Skin](values-rig.md#zipzi-values-skin)
@@ -102,7 +103,7 @@ Related: [zipzi.values.SequenceFrame](values-rig.md#zipzi-values-sequenceframe)
 class Bone(Value)
 ```
 
-Setup transform and hierarchy of one bone in a Part.
+Setup transform and hierarchy of a bone with optional Part ownership.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -113,14 +114,15 @@ Setup transform and hierarchy of one bone in a Part.
 | `part_visibility` | `bool` | `false` | When true, a disabled owner Part also hides this branch. |
 | `id` | `str` | Required | Stable bone ID used by children, slots, constraints and skinning influences. |
 | `name` | `str` | Required | Display name of the bone. |
-| `parent_id` | `str \| None` | `null` (`None`) | Parent bone ID in any Part. Omit for a root bone. |
+| `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | The geometric parent may be in any Part. Absent in model space. |
+| `original_shape` | `scene.DeformerOriginal \| None` | `null` (`None`) | Optional original canvas pose, used only for editing. |
 | `length` | `float` | Required | Setup length from the origin to the tip along local positive X, in model units. |
 | `inherit` | `Inherit` | Required | Selects which components of the parent transform affect the bone axes. |
 | `motion_space` | `motion.MotionSpace \| None` | `null` (`None`) | Frozen model-space parent for skinning only. Constraints keep the live parent. |
 | `surface_anchor` | `common.SurfaceAnchor \| None` | `null` (`None`) | Optional independent surface driver on a root bone. |
 | `setup` | `BoneLocal` | Required | Local transform before parameter bindings, motion and constraints are evaluated. |
 
-Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit), [zipzi.values.MotionSpace](values-motion.md#zipzi-values-motionspace), [zipzi.values.SurfaceAnchor](values-common.md#zipzi-values-surfaceanchor)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.DeformerOriginal](values-scene.md#zipzi-values-deformeroriginal), [zipzi.values.Inherit](values-rig.md#zipzi-values-inherit), [zipzi.values.MotionSpace](values-motion.md#zipzi-values-motionspace), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid), [zipzi.values.SurfaceAnchor](values-common.md#zipzi-values-surfaceanchor)
 
 <a id="zipzi-values-bonedependencyreport"></a>
 
@@ -169,10 +171,10 @@ Translation in model units, angles in counterclockwise degrees, scales as factor
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `x` | `float` | Required | Local pivot, or lattice coordinates directly below a Warp. |
-| `y` | `float` | Required |  |
-| `reflect_x` | `bool` | `false` | Independent of continuous signed scales. |
-| `reflect_y` | `bool` | `false` |  |
+| `x` | `float` | Required | Local pivot X, or U directly below a Warp. |
+| `y` | `float` | Required | Local pivot Y, or V directly below a Warp. |
+| `reflect_x` | `bool` | `false` | Mirror the X axis independently of the signed scale. |
+| `reflect_y` | `bool` | `false` | Mirror the Y axis independently of the signed scale. |
 | `appearance` | `common.Appearance` | `{"multiply": [1.0, 1.0, 1.0], "opacity": 1.0, "screen": [0.0, 0.0, 0.0]}` | Local appearance, before geometry ancestors are composed. |
 | `rotation` | `float` | Required | Counterclockwise rotation in degrees. |
 | `scale_x` | `float` | Required | Scale factor along the local X axis. |
@@ -194,7 +196,7 @@ A bone and its optional authored viewport appearance.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `part_id` | `scene.PartId` | Required | ID of the Part that owns this bone. |
+| `part_id` | `scene.PartId \| None` | `null` (`None`) | Optional Part owner. A geometric parent can have a different owner. |
 | `skin_required` | `bool` | `false` | This bone requires an active skin that lists its ID. |
 | `bone` | `Bone` | Required | Hierarchy and setup pose of the bone. |
 | `display` | `BoneDisplay \| None` | `null` (`None`) | Optional viewport styling for this bone. |
@@ -215,12 +217,12 @@ Create one bone from two model-space endpoints in the supplied parameter pose.
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable document ID to assign to the new bone. |
 | `name` | `str` | Required | Display name of the new bone. |
-| `parent` | `str \| None` | `null` (`None`) | Parent bone ID, or None to create a root bone in the selected Part. |
+| `parent` | `scene.SpaceParentId \| None` | `null` (`None`) | Bone or Warp parent, or None for model space. |
 | `endpoints` | `tuple[tuple[float, ...], ...]` | Required | Start and tip of the segment, in model-space (x, y) coordinates. |
 | `context` | `organization.ReparentContext` | Required | Reference pose for the endpoints and parameter domain to preserve when attaching meshes. |
 | `meshes` | `tuple[str, ...]` | Required | IDs of rigid meshes to attach to the new bone. An empty list creates only the bone. |
 
-Related: [zipzi.values.ReparentContext](values-organization.md#zipzi-values-reparentcontext)
+Related: [zipzi.values.ReparentContext](values-organization.md#zipzi-values-reparentcontext), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-values-constraintchannel"></a>
 
@@ -370,10 +372,10 @@ A stateless library call at this position in the constraint list.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `inputs` | `Mapping[str, common.SolverSource]` | Required | Inputs keyed by the library's formal port ID. |
-| `outputs` | `tuple[scene.RotationOutput, ...]` | Required | In driven bone order. No two outputs may write the same bone. |
+| `outputs` | `tuple[RotationOutput, ...]` | Required | In driven bone order. No two outputs may write the same bone. |
 | `after` | `str \| None` | `null` (`None`) | Optional required predecessor. None reads the current pose anywhere in the list. |
 
-Related: [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind), [zipzi.values.RotationOutput](values-scene.md#zipzi-values-rotationoutput), [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
+Related: [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind), [zipzi.values.RotationOutput](values-rig.md#zipzi-values-rotationoutput), [zipzi.values.SolverSource](values-common.md#zipzi-values-solversource)
 
 <a id="zipzi-values-controlkind"></a>
 
@@ -1043,6 +1045,21 @@ Remove a constraint and optionally its skin memberships and motion tracks.
 | `remove_references` | `bool` | Required | Allow removal of references. False rejects a referenced constraint. |
 
 Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit)
+
+<a id="zipzi-values-rotationoutput"></a>
+
+## zipzi.values.RotationOutput
+
+```python
+class RotationOutput(Value)
+```
+
+A local rotation offset applied to the corresponding driven bone.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `port` | `str` | Required | Function output port providing an angle in degrees. |
+| `weight` | `float` | Required | Multiplier applied to the angle before adding it to the local rotation. |
 
 <a id="zipzi-values-scaleymode"></a>
 

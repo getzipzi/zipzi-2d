@@ -96,6 +96,19 @@ pub struct ObjectRef {
     pub id: String,
 }
 impl ObjectRef {
+    pub(crate) fn from_parent(p: &zipzi_core::SpaceParentId) -> Self {
+        match p {
+            zipzi_core::SpaceParentId::Bone(id) => Self::new(ObjectKind::Bone, id),
+            zipzi_core::SpaceParentId::Warp(id) => Self::new(ObjectKind::Deformer, id),
+        }
+    }
+    pub(crate) fn space_parent(&self) -> zipzi_core::SpaceParentId {
+        match self.kind {
+            ObjectKind::Bone => zipzi_core::SpaceParentId::Bone(self.id.clone()),
+            ObjectKind::Deformer => zipzi_core::SpaceParentId::Warp(self.id.clone()),
+            _ => unreachable!("validated geometry parent"),
+        }
+    }
     pub fn new(kind: ObjectKind, id: impl Into<String>) -> Self {
         Self {
             kind,

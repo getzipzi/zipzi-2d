@@ -2,8 +2,8 @@
 //! These records are independent of sessions, evaluation caches and the SDK wire.
 use crate::document::{MotionKey, MotionSegment, MotionTrackTarget};
 use crate::model::{
-    BindingSample, BlendShapeTargetKind, BoneKeyform, ConstraintSample, DeltaKeyforms, GlueKeyform,
-    OffscreenKeyform, Parameter, ParameterKind, PartKeyform, RotationKeyform, WarpKeyform,
+    BindingSample, BlendShapeTargetKind, ConstraintSample, DeltaKeyforms, GlueKeyform,
+    OffscreenKeyform, Parameter, ParameterKind, PartKeyform,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -268,9 +268,6 @@ pub enum FunctionDef {
     Steps(StepTrack),
     PartGrid(OrdinaryGrid<PartKeyform>),
     GlueGrid(OrdinaryGrid<GlueKeyform>),
-    WarpGrid(OrdinaryGrid<WarpKeyform>),
-    RotationGrid(OrdinaryGrid<RotationKeyform>),
-    BoneGrid(OrdinaryGrid<BoneKeyform>),
     MappedAppearance(MappedAppearance),
     SampleWeights(SampleWeights),
     WeightConstraint(WeightConstraint),
@@ -709,14 +706,11 @@ pub enum Target {
         target_id: String,
         target_kind: BlendShapeTargetKind,
     },
-    Warp {
-        transform_id: String,
-    },
-    Rotation {
-        transform_id: String,
-    },
-    Bone {
-        bone_id: String,
+    /// One source per ordinary shape table. Only the original range can
+    /// affect branch visibility. A range is retained even without columns.
+    ShapeDomain {
+        target: crate::model::SpaceParentId,
+        enable: bool,
     },
     Part {
         part_id: String,

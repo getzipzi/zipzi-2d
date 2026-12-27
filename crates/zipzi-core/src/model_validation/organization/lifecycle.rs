@@ -243,6 +243,13 @@ impl Model<'_> {
             .transform_order()
             .iter()
             .map(|id| destination.get_transform(id).unwrap().runtime_id.clone())
+            .chain(
+                destination
+                    .content
+                    .bones
+                    .values()
+                    .map(|r| r.bone.runtime_id.clone()),
+            )
             .collect();
         let mut offscreen_runtime: HashSet<_> = destination
             .offscreen_order()
@@ -278,6 +285,9 @@ impl Model<'_> {
                 if let Some(parent) = &mut m.parent_id {
                     parent.remap(map);
                 }
+                if let Some(skin) = m.skinning.as_mut().filter(|s| copied_influence(s, map)) {
+                    remap_influences(std::sync::Arc::make_mut(skin), map);
+                }
                 m.remap_mask_targets(map);
                 if let Some(owner) = self.hierarchy_order().mesh_bone_owners.get(id) {
                     hierarchy
@@ -288,11 +298,6 @@ impl Model<'_> {
             } else if let Some(t) = self.get_transform(id) {
                 let mut t = t.clone();
                 t.id = map[id].clone();
-                if t.rotation().is_some() {
-                    plan.delta
-                        .rotation_bone_copies
-                        .push((id.clone(), t.id.clone()));
-                }
                 t.runtime_id = unique(&t.runtime_id, &mut transform_runtime);
                 t.part_id = if roots.contains(id) && parent.is_some() {
                     parent
@@ -304,7 +309,38 @@ impl Model<'_> {
                 if let Some(parent) = &mut t.parent_id {
                     parent.remap(map);
                 }
+                if let Some(skin) = t
+                    .warp_skinning
+                    .as_mut()
+                    .filter(|s| copied_influence(&s.binding, map))
+                {
+                    remap_influences(&mut std::sync::Arc::make_mut(skin).binding, map);
+                }
                 plan.delta.transforms.push(t);
+            } else if let Some(record) = self.content.bones.get(id) {
+                let mut record = record.clone();
+                let bone = &mut record.bone;
+                bone.id = map[id].clone();
+                if !bone.runtime_id.is_empty() {
+                    bone.runtime_id = unique(&bone.runtime_id, &mut transform_runtime);
+                }
+                if let Some(parent) = &mut bone.parent_id {
+                    parent.remap(map);
+                }
+                if let Some(anchor) = &mut bone.surface_anchor {
+                    anchor.source.remap(map);
+                }
+                record.part_id = if roots.contains(id) && parent.is_some() {
+                    parent
+                        .filter(|p| !p.is_empty())
+                        .map(|p| p.to_owned().into())
+                } else {
+                    record
+                        .part_id
+                        .as_ref()
+                        .map(|part| mapped(map, part.as_str()).into())
+                };
+                plan.delta.created_bones.push(record);
             } else if let Some(o) = self.get_offscreen(id) {
                 let mut o = o.clone();
                 o.id = map[id].clone();
@@ -341,28 +377,7 @@ impl Model<'_> {
             b.id = map[id].clone();
             copy_axes(&mut b.axes, map);
             match &mut b.track {
-                SceneTrack::Warp {
-                    target_id,
-                    keyforms,
-                } => {
-                    *target_id = mapped(map, target_id.as_str()).into();
-                    for f in keyforms {
-                        for s in &mut f.samples {
-                            *s = mapped(map, s);
-                        }
-                    }
-                }
-                SceneTrack::Rotation {
-                    target_id,
-                    keyforms,
-                } => {
-                    *target_id = mapped(map, target_id.as_str()).into();
-                    for f in keyforms {
-                        for s in &mut f.samples {
-                            *s = mapped(map, s);
-                        }
-                    }
-                }
+                SceneTrack::Properties(samples) => samples.target.remap(map),
                 SceneTrack::Part {
                     target_id,
                     keyforms,
@@ -371,17 +386,6 @@ impl Model<'_> {
                     for f in keyforms {
                         for s in &mut f.samples {
                             *s = mapped(map, s);
-                        }
-                    }
-                }
-                SceneTrack::Bone {
-                    target_id,
-                    keyforms,
-                } => {
-                    *target_id = mapped(map, target_id);
-                    for form in keyforms {
-                        for sample in &mut form.samples {
-                            *sample = mapped(map, sample);
                         }
                     }
                 }
@@ -669,7 +673,7 @@ impl Model<'_> {
         self.get_part(id).is_some_and(|p| {
             p.enabled
                 && !self
-                    .binding_for_scene(id)
+                    .part_binding(id)
                     .is_some_and(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                 && self.offscreen_for_part(id).is_none()
                 && self
@@ -766,8 +770,8 @@ impl Model<'_> {
     }
     fn static_draw_item(&self, id: &str) -> Option<(i32, bool)> {
         let dynamic = |id: &str| {
-            self.binding_for_scene(id)
-                .is_some_and(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+            self.bindings_for_scene(id)
+                .any(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                 || self
                     .iter_active_blend_bindings_for_target(id)
                     .next()
@@ -808,7 +812,7 @@ impl Model<'_> {
             if dynamic(id) {
                 return None;
             }
-            if self.bone_part(id).is_some() {
+            if self.content.bones.contains_key(id) {
                 break;
             }
             let t = self.get_transform(id)?;
@@ -840,6 +844,23 @@ impl Model<'_> {
         Some(items.into_iter().map(|(_, _, id)| id).collect())
     }
 }
+fn copied_influence(skin: &crate::skeleton::MeshSkinning, map: &BTreeMap<String, String>) -> bool {
+    skin.vertices
+        .iter()
+        .flat_map(|v| &v.influences)
+        .any(|i| map.contains_key(&i.bind.bone_id))
+}
+
+fn remap_influences(skin: &mut crate::skeleton::MeshSkinning, map: &BTreeMap<String, String>) {
+    for vertex in skin.vertices.iter_mut() {
+        for influence in &mut vertex.influences {
+            if let Some(id) = map.get(&influence.bind.bone_id) {
+                influence.bind.bone_id.clone_from(id);
+            }
+        }
+    }
+}
+
 pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }

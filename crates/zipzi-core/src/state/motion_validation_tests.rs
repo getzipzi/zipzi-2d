@@ -315,7 +315,7 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
     })
     .unwrap();
     d.create_bone(
-        id(40).into(),
+        Some(id(40).into()),
         Bone {
             id: id(41),
             name: "Root".into(),

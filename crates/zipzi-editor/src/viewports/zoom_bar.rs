@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::rc::Rc;
-use zipzi_editor_core::{CommandId, CommandSource, ControlKind, ViewportBinding};
+use zipzi_editor_core::{CommandId, CommandSource, ControlLayer, ViewportBinding};
 
 use super::cursor_preview;
 
@@ -71,9 +71,9 @@ pub(super) fn state(
         }),
         show_transparency_grid: display.transparency_grid,
         show_warp_deformers: binding
-            .is_some_and(|b| editor.regular_deformers_visible(b, ControlKind::Warp)),
+            .is_some_and(|b| editor.regular_deformers_visible(b, ControlLayer::Warps)),
         show_bone_controls: binding
-            .is_some_and(|b| editor.regular_deformers_visible(b, ControlKind::Rotation)),
+            .is_some_and(|b| editor.regular_deformers_visible(b, ControlLayer::Bones)),
         display_enabled: !modal && binding.is_some(),
         show_origin_crosshair: display.origin_crosshair && crosshair,
         origin_crosshair_enabled: !modal && crosshair,
@@ -160,25 +160,24 @@ impl RenderOnce for ZoomControl {
 
 fn deformer_toggle(
     canvas: Entity<super::ViewportSurface>,
-    kind: ControlKind,
+    kind: ControlLayer,
     visible: bool,
     enabled: bool,
 ) -> Button {
-    let (id, label, icon): (_, _, &[u8]) = match kind {
-        ControlKind::Warp => (
+    let (id, label, icon) = match kind {
+        ControlLayer::Warps => (
             "btn_warp_deformers",
             "dock.warp_deformers",
-            include_bytes!("../../assets/icons/warp-visible.svg"),
+            Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg")),
         ),
-        ControlKind::Rotation => (
-            "btn_bone_rotation",
+        ControlLayer::Bones => (
+            "btn_bones",
             "editor.show_bone_controls",
-            include_bytes!("../../assets/icons/rotation-visible.svg"),
+            Icon::new(IconName::Bone),
         ),
-        ControlKind::Glue => unreachable!("Glue has no deformer display toggle"),
     };
     compact::header_button(compact::toggle(Button::new(id), visible))
-        .icon(Icon::default().data(icon))
+        .icon(icon)
         .accessibility_label(t!(label).into_owned())
         .tooltip(t!(label))
         .disabled(!enabled)
@@ -323,13 +322,13 @@ impl CanvasZoomBar {
         let origin_canvas = self.canvas.clone();
         let warp_toggle = deformer_toggle(
             self.canvas.clone(),
-            ControlKind::Warp,
+            ControlLayer::Warps,
             header.show_warp_deformers,
             header.display_enabled,
         );
         let bone_toggle = deformer_toggle(
             self.canvas.clone(),
-            ControlKind::Rotation,
+            ControlLayer::Bones,
             header.show_bone_controls,
             header.display_enabled,
         );

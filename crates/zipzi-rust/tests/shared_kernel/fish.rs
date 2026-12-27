@@ -107,7 +107,7 @@ fn fish_corrected_cursor() {
                 .transform(id)
                 .map(|t| t.parent())
                 .unwrap_or_else(|| doc.mesh(id).unwrap().parent());
-            let warp = doc.transform(parent).unwrap().warp().unwrap();
+            let warp = &doc.transform(parent).unwrap().warp;
             let deformer = full.deformers.iter().find(|d| d.id == parent).unwrap();
             let points = deformer
                 .points

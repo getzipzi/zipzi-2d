@@ -233,8 +233,8 @@ fields! {
     crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
-    crate::skeleton::Bone => [id, runtime_id,name, parent_id, surface_anchor];
-    crate::skeleton::SurfaceAnchor => [transform_id];
+    crate::skeleton::Bone => [id, runtime_id,name, parent_id, surface_anchor,original_shape];
+    crate::skeleton::SurfaceAnchor => [source];
     crate::skeleton::Slot => [members, id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];
     crate::skeleton::Skin => [id, name, entries];
@@ -349,9 +349,9 @@ fields! {
     ];
     BindingAxis => [id, samples, parameter_id, keys];
     MeshBinding => [id, mesh_id, axes, columns];
-    RotationKeyform => [samples, keys];
+
     PartKeyform => [samples, keys];
-    BoneKeyform => [samples, keys];
+
     SceneBinding => [id, axes, track];
     DrawOrderGroup => [owner, items];
     BlendShapeKeyTable => [samples, base_sample_id, id, parameter_id, keys];
@@ -366,7 +366,7 @@ fields! {
     crate::BindingSample => [id];
     crate::ConstraintSample => [id];
     GlueKeyform => [samples];
-    DeltaRotationKeyform => [sample_id];
+    DeltaBoneKeyform => [sample_id];
     DeltaPartKeyform => [sample_id];
     DeltaGlueKeyform => [sample_id];
     DeltaOffscreenKeyform => [sample_id];
@@ -374,18 +374,18 @@ fields! {
  AssetRecord=>[id,name,content];
  interactive_source::CursorUse=>[application];
  interactive_source::InteractiveSource=>[preferences,breath,cursor];
- EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
+ EditorState=>[objects,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
  Mesh=>[id,name,texture_asset_id,sequence,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
  crate::MeshMeshing=>[boundary,constraints];
- Transform=>[id,runtime_id,name,part_id,parent_id,data,original_shape,warp_skinning];
+ Transform=>[id,runtime_id,name,part_id,parent_id,warp,original_shape,warp_skinning];
  crate::WarpSkinning=>[setup,binding];
  crate::WarpTransform=>[points,bezier];
  crate::WarpBezier=>[nodes];
  crate::function::WarpShape=>[positions,bezier];
  crate::DeformerOriginal=>[capture_error,snapshot];
  crate::DeformerOriginalSnapshot=>[shape];
- WarpKeyform=>[samples,keys,positions,bezier];
+
  PackageAttachment=>[id,path,bytes];
  OwnedDocument=>[
      id, assets, parameters, parts, transforms, meshes, bindings, scene_bindings,
@@ -462,7 +462,7 @@ impl Retained for crate::SceneReference {
 impl Retained for crate::SpaceParentId {
     fn retained(&self, cost: &mut Footprint) {
         match self {
-            Self::Transform(id) | Self::Bone(id) => id.retained(cost),
+            Self::Warp(id) | Self::Bone(id) => id.retained(cost),
         }
     }
 }
@@ -480,13 +480,6 @@ impl Retained for AssetContent {
     fn retained(&self, cost: &mut Footprint) {
         if let Self::Unresolved { source } = self {
             source.retained(cost);
-        }
-    }
-}
-impl Retained for TransformData {
-    fn retained(&self, cost: &mut Footprint) {
-        if let Self::Warp(w) = self {
-            w.retained(cost);
         }
     }
 }
@@ -508,28 +501,12 @@ impl Retained for MotionSegment {
 impl Retained for SceneTrack {
     fn retained(&self, cost: &mut Footprint) {
         match self {
-            Self::Warp {
-                target_id,
-                keyforms,
-            } => {
-                target_id.retained(cost);
-                keyforms.retained(cost);
-            }
-            Self::Rotation {
-                target_id,
-                keyforms,
-            } => {
-                target_id.retained(cost);
-                keyforms.retained(cost);
+            Self::Properties(s) => {
+                s.target.retained(cost);
+                s.ports.retained(cost);
+                s.outputs.retained(cost);
             }
             Self::Part {
-                target_id,
-                keyforms,
-            } => {
-                target_id.retained(cost);
-                keyforms.retained(cost);
-            }
-            Self::Bone {
                 target_id,
                 keyforms,
             } => {
@@ -544,7 +521,7 @@ impl Retained for DeltaKeyforms {
         match self {
             Self::Mesh(v) => v.retained(cost),
             Self::Warp(v) => v.retained(cost),
-            Self::Rotation(v) => v.retained(cost),
+            Self::Bone(v) => v.retained(cost),
             Self::Part(v) => v.retained(cost),
             Self::Glue(v) => v.retained(cost),
             Self::Offscreen(v) => v.retained(cost),
@@ -1168,7 +1145,7 @@ fields! {
     crate::function::Application => [id, output_id, target, weight];
 
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
-    MeshFunction => [call,application,definition,ports];
+    PropertyFunction => [call,application,definition,ports];
     crate::function::SampleTable => [axes,outputs];
     crate::function::ScalarCell => [samples];
     crate::function::GridAxis => [id, samples];
@@ -1247,9 +1224,6 @@ impl Retained for crate::function::FunctionDef {
 
             Self::PartGrid(v) => v.retained(cost),
             Self::GlueGrid(v) => v.retained(cost),
-            Self::WarpGrid(v) => v.retained(cost),
-            Self::RotationGrid(v) => v.retained(cost),
-            Self::BoneGrid(v) => v.retained(cost),
             Self::MappedAppearance(v) => v.retained(cost),
             Self::SampleWeights(v) => v.retained(cost),
             Self::WeightConstraint(v) => v.retained(cost),
@@ -1307,10 +1281,7 @@ impl Retained for crate::function::Target {
             }
             Target::MeshDomain { mesh_id } => mesh_id.retained(cost),
             Target::Glue { glue_id } => glue_id.retained(cost),
-            Target::Warp { transform_id } | Target::Rotation { transform_id } => {
-                transform_id.retained(cost)
-            }
-            Target::Bone { bone_id } => bone_id.retained(cost),
+            Target::ShapeDomain { target, .. } => target.retained(cost),
             Target::Part { part_id } => part_id.retained(cost),
             Target::Offscreen {
                 offscreen_id,
@@ -1341,9 +1312,7 @@ impl Retained for SceneFunction {
     fn retained(&self, cost: &mut Footprint) {
         match self {
             Self::Part(f) => f.retained(cost),
-            Self::Rotation(f) => f.retained(cost),
-            Self::Warp(f) => f.retained(cost),
-            Self::Bone(f) => f.retained(cost),
+            Self::Properties(f) => f.retained(cost),
         }
     }
 }
@@ -1354,7 +1323,7 @@ impl<F: Retained> Retained for WeightFunction<F> {
         self.call.retained(cost);
     }
 }
-impl Retained for crate::function::MeshPorts {
+impl Retained for crate::function::PropertyPorts {
     fn retained(&self, cost: &mut Footprint) {
         self.0.retained(cost);
     }

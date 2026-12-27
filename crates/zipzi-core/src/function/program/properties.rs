@@ -571,7 +571,7 @@ impl DocumentState {
                         |_| false,
                         |id| self.part(id).is_some(),
                         |_| false,
-                        |id| self.transform(id).map(|t| t.kind()),
+                        |id| self.transform(id).is_some(),
                         |id| self.glue(id).is_some(),
                     ) {
                         return Err(Status::error(code, object));

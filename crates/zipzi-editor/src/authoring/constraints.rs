@@ -506,7 +506,7 @@ impl EditorView {
             for id in &bones {
                 if let Some(parent) = model
                     .bone(id)
-                    .and_then(|b| b.parent_id.as_deref())
+                    .and_then(|b| b.parent_bone())
                     .filter(|id| selected.contains(id))
                 {
                     children.insert(parent, id.as_str());

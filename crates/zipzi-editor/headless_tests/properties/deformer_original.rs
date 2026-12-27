@@ -111,3 +111,62 @@ fn deformer_properties_original_restore_reviews_shared_density_and_cancel_is_unc
         });
     }
 }
+
+#[gpui_kit::test]
+fn bone_original_actions_restore_setup_and_undo_without_changing_length(cx: &mut TestAppContext) {
+    let (mut document, assets, object) = bone_document();
+    document.navigate(object.clone()).unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let pose = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            let model = view.editor.document().unwrap().skeletal_document();
+            let bone = model.bone(&object.id).unwrap();
+            (bone.setup, bone.length)
+        })
+    };
+    let original = pose(cx);
+    press(&h, "property-original-update", cx);
+    assert_eq!(
+        h.view.read_with(cx, |view, _| view
+            .editor
+            .document()
+            .unwrap()
+            .deformer_original_info(&object)
+            .unwrap()
+            .source),
+        Some(zipzi_core::DeformerOriginalSource::Manual)
+    );
+    let automatic = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            view.editor
+                .document()
+                .unwrap()
+                .property_values(&object)
+                .unwrap()[&schema::bone::ORIGINAL_AUTO.key]
+                .clone()
+        })
+    };
+    assert_eq!(automatic(cx), PropertyValue::Bool(false));
+    press(&h, "property-toggle-original_auto_update", cx);
+    assert_eq!(automatic(cx), PropertyValue::Bool(true));
+    h.view.update(cx, |view, cx| {
+        view.editor.execute(EditorCommand::Undo).unwrap();
+        view.redraw(cx);
+    });
+    assert_eq!(automatic(cx), PropertyValue::Bool(false));
+    super::super::scene_creation_commands::expand_bone_section(
+        &h,
+        crate::properties::bone::TRANSFORM_SECTION,
+        cx,
+    );
+    fill(&h, "property-input-rotation", "37", cx);
+    h.in_window(cx, |window, cx| window.press("enter", cx));
+    cx.run_until_parked();
+    let changed = pose(cx);
+    assert_eq!(changed.0.rotation, 37.);
+    press(&h, "property-original-restore", cx);
+    assert_eq!(pose(cx), original);
+    h.view
+        .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+    assert_eq!(pose(cx), changed);
+}

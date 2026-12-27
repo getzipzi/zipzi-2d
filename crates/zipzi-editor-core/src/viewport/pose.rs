@@ -152,10 +152,7 @@ impl Editor {
             }
             ensure!(
                 self.property_target_writable(scope)
-                    && matches!(
-                        scope,
-                        PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-                    ),
+                    && matches!(scope, PropertyScope::Object | PropertyScope::Shape { .. }),
                 "Select the matching edit target"
             );
             Ok(None)
@@ -271,24 +268,20 @@ impl Editor {
         }
         ensure!(
             self.property_target_writable(&scope)
-                && matches!(
-                    scope,
-                    PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-                ),
+                && matches!(scope, PropertyScope::Object | PropertyScope::Shape { .. }),
             "Select the matching edit target"
         );
         let expected: PropertyValues = handle
             .properties()
             .iter()
             .zip(handle.baseline(bone))
-            .enumerate()
-            .map(|(axis, (spec, value))| {
+            .map(|(spec, value)| {
                 (
                     spec.key,
                     if handle == BoneHandle::Joint {
-                        PropertyValue::Double([bone.local.x, bone.local.y][axis])
+                        PropertyValue::Double(value)
                     } else {
-                        PropertyValue::Float(value)
+                        PropertyValue::Float(value as f32)
                     },
                 )
             })
@@ -601,7 +594,7 @@ impl PoseDrag {
             let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
             preview.sample(Some(motion), *time)?;
             let (frame, pose) = preview.evaluate_drawables_with_pose()?;
-            let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, &pose);
+            let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, &pose, &frame);
             match &mut self.control {
                 PoseControl::Bone { handle, drag } => {
                     let bone = skeleton
@@ -684,7 +677,7 @@ impl PoseDrag {
         &mut self,
         editor: &mut Editor,
         handle: BoneHandle,
-        values: [Option<f32>; 2],
+        values: [Option<f64>; 2],
         finish: bool,
     ) -> Result<bool> {
         if values.iter().all(Option::is_none) {
@@ -711,10 +704,8 @@ impl PoseDrag {
                     .filter_map(|(spec, value)| {
                         let value = value?;
                         let new = match patch.expected.get(&spec.key) {
-                            Some(PropertyValue::Double(baseline)) => PropertyValue::Double(
-                                *baseline + f64::from(value - *baseline as f32),
-                            ),
-                            _ => PropertyValue::Float(value),
+                            Some(PropertyValue::Double(_)) => PropertyValue::Double(value),
+                            _ => PropertyValue::Float(value as f32),
                         };
                         Some((spec.key, new))
                     })
@@ -737,7 +728,7 @@ impl PoseDrag {
                     BoneHandle::Joint => TimelineCommand::WriteBoneTranslation {
                         bone: self.object.id.clone(),
                         selected_keys: keys.clone(),
-                        values,
+                        values: values.map(|v| v.map(|n| n as f32)),
                     },
                     _ => TimelineCommand::WriteValue {
                         channel: TimelineChannelId::Property(StateProperty::Bone {
@@ -746,7 +737,7 @@ impl PoseDrag {
                         }),
                         track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
                         selected_key: keys[0].clone(),
-                        value: values[0].unwrap(),
+                        value: values[0].unwrap() as f32,
                     },
                 };
                 return self.write_motion(editor, command, finish);

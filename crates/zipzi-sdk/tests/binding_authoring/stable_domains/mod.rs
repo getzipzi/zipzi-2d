@@ -131,9 +131,9 @@ fn shared() -> AuthoringSession {
     s
 }
 
+mod bone;
 mod identity;
 mod offscreen_blend;
-mod rotation;
 mod shared_rebase;
 mod shared_tables;
 mod shared_validation;

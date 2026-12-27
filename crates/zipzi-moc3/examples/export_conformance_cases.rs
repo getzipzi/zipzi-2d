@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use zipzi_core::state::*;
-use zipzi_core::{RotationTransform, TransformData, WarpTransform};
+use zipzi_core::WarpTransform;
 
 use serde::Serialize;
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame};
 use zipzi_core::types::{
-    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose,
-    SceneBinding, Transform, Vec2,
+    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, SceneBinding,
+    Transform, Vec2,
 };
 
 use zipzi_moc3::encode_moc3;
@@ -392,25 +392,27 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
     .unwrap();
 
     let rot_id = id(50);
-    let rot = Transform {
+    let rot = zipzi_core::skeleton::Bone {
         id: rot_id.clone(),
         runtime_id: "Rot_Parent".to_string(),
         name: "Rot Parent".to_string(),
-        part_id: zipzi_core::PartId::optional(part_id.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
-        data: TransformData::Rotation(RotationTransform {
-            base_angle: 0.0,
-            pose: RotationPose {
-                origin: Vec2::new(271.0, 193.0).into(),
-                angle: 0.0,
-                scale: 1.0,
-                reflect_x: false,
-                reflect_y: false,
-            },
-        }),
+        base_angle: 0.0,
+        setup: zipzi_core::skeleton::BoneLocal {
+            x: f64::from(271.0f32),
+            y: f64::from(193.0f32),
+            rotation: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            reflect_x: false,
+            reflect_y: false,
+            ..Default::default()
+        },
+        inherit: zipzi_core::skeleton::Inherit::Direction,
+        part_visibility: true,
         ..Default::default()
     };
-    doc.create_transform(rot).unwrap();
+    doc.create_bone(zipzi_core::PartId::optional(part_id.clone()), rot)
+        .unwrap();
 
     let warp_id = id(51);
     let mut warp = Transform {
@@ -418,20 +420,19 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
         runtime_id: "Warp_Child".to_string(),
         name: "Warp Child".to_string(),
         part_id: zipzi_core::PartId::optional(part_id.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(rot_id.clone()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::bone(rot_id.clone()),
+        warp: WarpTransform {
             bezier: None,
             rows: 2,
             columns: 2,
             quad: true,
             points: Vec::new(),
-        }),
+        },
         ..Default::default()
     };
     for r in 0..=2 {
         for c in 0..=2 {
-            warp.warp_mut()
-                .unwrap()
+            warp.warp
                 .points
                 .push(Vec2::new(c as f32 * 40.0 - 40.0, r as f32 * 40.0 - 40.0));
         }
@@ -445,7 +446,7 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
         name: "Deformed Mesh".to_string(),
         texture_asset_id: (id(2)).into(),
         part_id,
-        parent_id: zipzi_core::SpaceParentId::transform(warp_id),
+        parent_id: zipzi_core::SpaceParentId::warp(warp_id),
         vertex_ids: vec![1, 2, 3, 4],
         base_positions: vec![
             Vec2::new(-20.0, 20.0),
@@ -474,44 +475,19 @@ fn build_nested_deformers_case() -> (DocumentState, Vec<Vec<f32>>) {
             parameter_id: p_id,
             keys: vec![-1.0, 0.0, 1.0],
         }],
-        track: zipzi_core::SceneTrack::Rotation {
-            target_id: (rot_id).into(),
-            keyforms: vec![
-                zipzi_core::RotationKeyform {
-                    keys: vec![-1.0],
-                    rotation: RotationPose {
-                        origin: Vec2::new(271.0, 193.0).into(),
-                        angle: -30.0,
-                        scale: 0.8,
-                        reflect_x: false,
-                        reflect_y: false,
-                    },
+        track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+            rot_id,
+            &[(-30., 0.8), (0., 1.), (30., 1.2)].map(|(rotation, scale)| {
+                zipzi_core::skeleton::BoneLocal {
+                    x: 271.,
+                    y: 193.,
+                    rotation,
+                    scale_x: scale,
+                    scale_y: scale,
                     ..Default::default()
-                },
-                zipzi_core::RotationKeyform {
-                    keys: vec![0.0],
-                    rotation: RotationPose {
-                        origin: Vec2::new(271.0, 193.0).into(),
-                        angle: 0.0,
-                        scale: 1.0,
-                        reflect_x: false,
-                        reflect_y: false,
-                    },
-                    ..Default::default()
-                },
-                zipzi_core::RotationKeyform {
-                    keys: vec![1.0],
-                    rotation: RotationPose {
-                        origin: Vec2::new(271.0, 193.0).into(),
-                        angle: 30.0,
-                        scale: 1.2,
-                        reflect_x: false,
-                        reflect_y: false,
-                    },
-                    ..Default::default()
-                },
-            ],
-        },
+                }
+            }),
+        )),
     })
     .unwrap();
 

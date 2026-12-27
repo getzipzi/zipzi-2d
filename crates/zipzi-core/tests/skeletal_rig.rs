@@ -15,7 +15,7 @@ fn bone(n: u32, parent: Option<u32>, x: f32) -> Bone {
     Bone {
         id: id(n),
         name: format!("bone{n}"),
-        parent_id: parent.map(id),
+        parent_id: (parent.map(id)).map(zipzi_core::SpaceParentId::Bone),
         length: 5.,
         surface_anchor: None,
         motion_space: None,
@@ -50,7 +50,7 @@ fn two_bone_ik(
             bones: [upper, lower, target_bone]
                 .into_iter()
                 .map(|bone| BoneRecord {
-                    part_id: id(2).into(),
+                    part_id: Some(id(2).into()),
                     bone,
                     display: None,
                     skin_required: false,
@@ -260,7 +260,7 @@ fn entry(slot: u32, key: u32, target: u32) -> SkinEntry {
 fn bone_record(bone: Bone) -> BoneRecord {
     BoneRecord {
         bone,
-        part_id: id(2).into(),
+        part_id: Some(id(2).into()),
         skin_required: false,
         display: None,
     }
@@ -712,7 +712,10 @@ fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication()
     let mut builder = doc.builder();
     let copy = builder.duplicate_bone_subtree(&id(7)).unwrap();
     let duplicated = builder.freeze().unwrap().state;
-    assert_eq!(duplicated.bone(&copy).unwrap().parent_id, Some(id(6)));
+    assert_eq!(
+        duplicated.bone(&copy).unwrap().parent_id,
+        zipzi_core::SpaceParentId::bone(id(6))
+    );
 }
 
 #[test]
@@ -797,7 +800,7 @@ fn deletion_reports_bone_users_and_removes_an_unreferenced_leaf() {
         .any(|b| b.code == "BONE_IN_USE" && b.object_id == id(6)));
 
     let mut edit = doc.builder();
-    edit.create_bone(id(2).into(), bone(7, Some(6), 0.))
+    edit.create_bone(Some(id(2).into()), bone(7, Some(6), 0.))
         .unwrap();
     let with_leaf = edit.freeze().unwrap().state;
     let mut edit = with_leaf.builder();
@@ -913,7 +916,7 @@ fn skin_activation_checks_only_parts_of_changed_members() {
         ..Default::default()
     });
     input.skeletal.bones.push(BoneRecord {
-        part_id: id(40).into(),
+        part_id: Some(id(40).into()),
         bone: bone(41, None, 0.),
         display: None,
         skin_required: true,
@@ -986,7 +989,7 @@ fn invalid_graph_edits_fail_before_publication() {
         "DUPLICATE_SLOT_MEMBER"
     );
     let mut input = setup();
-    input.skeletal.bones[0].bone.parent_id = Some(id(6));
+    input.skeletal.bones[0].bone.parent_id = zipzi_core::SpaceParentId::bone(id(6));
     assert_eq!(
         DocumentState::from_owned(input).unwrap_err().code,
         "BONE_CYCLE"
@@ -1015,7 +1018,7 @@ fn bind_preserving(
 
 #[test]
 fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_frame() {
-    use zipzi_core::{Transform, TransformData, WarpTransform};
+    use zipzi_core::{Transform, WarpTransform};
     let mut owned = setup();
     let rig = &mut owned.skeletal;
     rig.bones[0].bone.setup = BoneLocal {
@@ -1052,18 +1055,18 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         id: id(40),
         runtime_id: "warp".into(),
         part_id: Some(id(2).into()),
-        data: TransformData::Warp(WarpTransform {
+        warp: WarpTransform {
             rows: 1,
             columns: 1,
             quad: false,
             points: grid.clone(),
             bezier: None,
-        }),
+        },
         ..Default::default()
     });
     owned.meshes.push(mesh(30));
     let mut nested = mesh(31);
-    nested.parent_id = zipzi_core::SpaceParentId::transform(id(40));
+    nested.parent_id = zipzi_core::SpaceParentId::warp(id(40));
     nested.base_positions = vec![
         Vec2::new(0., 0.),
         Vec2::new(0.6, 0.4),
@@ -1141,9 +1144,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
     use zipzi_core::document::{
         ConversionDomain, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit,
     };
-    use zipzi_core::{
-        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-    };
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack};
 
     let mut owned = setup();
     owned.meshes.push(mesh(30));
@@ -1152,7 +1153,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         runtime_id: "sleeve".into(),
         part_id: Some(id(2).into()),
         parent_id: Some(zipzi_core::SpaceParentId::Bone(id(6))),
-        data: zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
+        warp: zipzi_core::WarpTransform {
             rows: 1,
             columns: 1,
             quad: false,
@@ -1163,7 +1164,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
                 Vec2::new(0., 1.),
                 Vec2::new(1., 1.),
             ],
-        }),
+        },
         ..Default::default()
     });
     let rig = &mut owned.skeletal;
@@ -1197,25 +1198,23 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
             .unwrap()
             .bone
             .setup;
-        let keyforms = axis
+        let poses = axis
             .samples
             .iter()
-            .map(|sample| BoneKeyform {
-                samples: vec![sample.id.clone()],
-                local: BoneLocal {
-                    y: setup.y + f64::from(sample.value) * 10.,
-                    ..setup
-                },
-                ..Default::default()
+            .map(|sample| BoneLocal {
+                y: setup.y + f64::from(sample.value) * 10.,
+                ..setup
             })
-            .collect();
+            .collect::<Vec<_>>();
         owned.scene_bindings.push(SceneBinding {
             id: id(binding),
             axes: vec![axis],
-            track: SceneTrack::Bone {
-                target_id: id(bone),
-                keyforms,
-            },
+            track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                id(bone),
+                false,
+                &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                &poses,
+            )),
         });
     }
     let source = DocumentState::from_owned(owned).unwrap();
@@ -1339,8 +1338,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
 }
 
 #[test]
-fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_scale() {
-    use zipzi_core::{RotationPose, RotationTransform, Transform, TransformData};
+fn matrix_and_direction_bones_agree_with_reflection_and_small_scale() {
     for (scale, mirror_x, mirror_y) in [
         (1.75, false, false),
         (0.8, true, false),
@@ -1357,25 +1355,36 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
             scale_y: if mirror_y { -scale } else { scale },
             ..parent
         };
-        owned.transforms.push(Transform {
-            id: id(40),
-            runtime_id: "joint".into(),
+        owned.skeletal.bones.push(zipzi_core::skeleton::BoneRecord {
             part_id: Some(id(2).into()),
-            data: TransformData::Rotation(RotationTransform {
+            bone: zipzi_core::skeleton::Bone {
+                id: id(40),
+                runtime_id: "joint".into(),
                 base_angle: 0.,
-                pose: RotationPose {
-                    angle: rotation,
-                    origin: zipzi_core::PreciseVec2::new(parent.x.into(), parent.y.into()),
-                    scale,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: f64::from(
+                        (zipzi_core::PreciseVec2::new(parent.x.into(), parent.y.into())).x,
+                    ),
+                    y: f64::from(
+                        (zipzi_core::PreciseVec2::new(parent.x.into(), parent.y.into())).y,
+                    ),
+                    rotation,
+                    scale_x: scale,
+                    scale_y: scale,
                     reflect_x: mirror_x,
                     reflect_y: mirror_y,
+                    ..Default::default()
                 },
-            }),
-            ..Default::default()
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
+                ..Default::default()
+            },
+            skin_required: false,
+            display: None,
         });
         for (n, space) in [
             (30, zipzi_core::SpaceParentId::Bone(id(5))),
-            (31, zipzi_core::SpaceParentId::Transform(id(40))),
+            (31, zipzi_core::SpaceParentId::Bone(id(40))),
         ] {
             let mut m = mesh(n);
             m.base_positions = vec![Vec2::new(-3., 9.), Vec2::new(0.3, 0.4), Vec2::new(13., -2.)];
@@ -1617,7 +1626,7 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
 #[test]
 fn invalid_space_parent_kinds_cannot_resolve_as_another_object_kind() {
     let mut owned = setup();
-    owned.meshes[0].parent_id = Some(zipzi_core::SpaceParentId::Transform(id(6)));
+    owned.meshes[0].parent_id = Some(zipzi_core::SpaceParentId::Warp(id(6)));
     assert_eq!(
         DocumentState::from_owned(owned).unwrap_err().code,
         "MISSING_TRANSFORM"
@@ -1626,6 +1635,18 @@ fn invalid_space_parent_kinds_cannot_resolve_as_another_object_kind() {
     owned.transforms.push(zipzi_core::Transform {
         id: id(40),
         runtime_id: "warp".into(),
+        warp: zipzi_core::WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: false,
+            bezier: None,
+            points: vec![
+                Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(0., 1.),
+                Vec2::new(1., 1.),
+            ],
+        },
         ..Default::default()
     });
     owned.meshes[0].parent_id = Some(zipzi_core::SpaceParentId::Bone(id(40)));
@@ -1711,7 +1732,7 @@ fn slot_drawing_ownership_is_independent_of_cross_part_geometry_drivers() {
     let doc = DocumentState::from_owned(input).unwrap();
     let mut draft = doc.builder();
     draft
-        .create_bone(id(40).into(), bone(41, Some(5), 2.))
+        .create_bone(Some(id(40).into()), bone(41, Some(5), 2.))
         .unwrap();
     for n in 42..=44 {
         let mut empty = slot(n, None);
@@ -1730,10 +1751,7 @@ fn slot_drawing_ownership_is_independent_of_cross_part_geometry_drivers() {
     let attached = draft.freeze().unwrap().state;
     assert_eq!(attached.mesh(&id(30)).unwrap().parent(), id(5));
     assert_eq!(attached.slot_for_mesh(&id(30)).unwrap().bone_id, id(41));
-    assert_eq!(
-        attached.bone_record(&id(41)).unwrap().part_id.as_str(),
-        id(40)
-    );
+    assert_eq!(attached.bone_record(&id(41)).unwrap().part(), id(40));
 
     let mut weighted = doc.mesh(&id(30)).unwrap().clone();
     weighted.skinning = Some(std::sync::Arc::new(MeshSkinning::from(
@@ -1859,7 +1877,9 @@ fn deleting_the_last_bone_keeps_an_independent_mesh_and_empty_skin() {
         .unwrap();
     let with_skin = draft.freeze().unwrap().state;
     let mut draft = with_skin.builder();
-    draft.create_bone(id(2).into(), bone(5, None, 0.)).unwrap();
+    draft
+        .create_bone(Some(id(2).into()), bone(5, None, 0.))
+        .unwrap();
     let with_bone = draft.freeze().unwrap().state;
     let mut draft = with_bone.builder();
     draft

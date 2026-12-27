@@ -34,7 +34,7 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
         for mesh in &meshes {
             let bone = uuid::Uuid::new_v4().to_string();
             edit.create_bone(
-                mesh.part_id.clone().into(),
+                Some(mesh.part_id.clone().into()),
                 Bone {
                     id: bone.clone(),
                     name: mesh.name.clone(),
@@ -51,14 +51,14 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
                 },
             )?;
             if warp {
-                use zipzi_core::{SpaceParentId, Transform, TransformData, Vec2, WarpTransform};
+                use zipzi_core::{SpaceParentId, Transform, Vec2, WarpTransform};
                 let parent = uuid::Uuid::new_v4().to_string();
                 document_fixture::insert_transform(
                     edit,
                     Transform {
                         id: parent.clone(),
                         part_id: Some(mesh.part_id.clone().into()),
-                        data: TransformData::Warp(WarpTransform {
+                        warp: WarpTransform {
                             rows: 1,
                             columns: 1,
                             quad: true,
@@ -69,12 +69,12 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
                                 Vec2::new(0., 256.),
                                 Vec2::new(256., 256.),
                             ],
-                        }),
+                        },
                         ..Default::default()
                     },
                 )?;
                 let mut child = (*mesh).clone();
-                child.parent_id = SpaceParentId::transform(parent);
+                child.parent_id = SpaceParentId::warp(parent);
                 for p in &mut child.base_positions {
                     p.x /= 256.;
                     p.y /= 256.;

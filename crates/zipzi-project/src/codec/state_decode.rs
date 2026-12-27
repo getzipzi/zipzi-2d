@@ -1,13 +1,13 @@
+use super::legacy_geometry::Parents;
 use std::sync::Arc;
 use zipzi_core::document::MotionClipView;
 use zipzi_core::state::{AssetContent, AssetRecord, OwnedDocument};
 use zipzi_core::types::{
     Appearance, BindingAxis, BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable,
-    BlendShapeTargetKind, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform,
-    DeltaPartKeyform, DeltaRotationKeyform, DeltaWarpKeyform, Glue, GlueVertexPair, MeshBinding,
-    Offscreen, OffscreenKeyform, SceneBinding, Status, TransformKind, Vec2,
+    BlendShapeTargetKind, DeltaBoneKeyform, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform,
+    DeltaOffscreenKeyform, DeltaPartKeyform, DeltaWarpKeyform, Glue, GlueVertexPair, MeshBinding,
+    Offscreen, OffscreenKeyform, Status, Vec2,
 };
-use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
 
 use crate::resources::is_valid_asset_path;
 
@@ -70,7 +70,12 @@ pub(super) fn decode_wire<
     let mut input = OwnedDocument {
         id: doc.id,
         skeletal: zipzi_core::skeleton::SkeletalRecords {
-            bones: doc.skeletal.bones,
+            bones: doc
+                .skeletal
+                .bones
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
             skins: doc.skeletal.skins,
             skin_settings: doc.skeletal.skin_settings,
             skeletal_constraints: doc.skeletal.skeletal_constraints,
@@ -86,7 +91,7 @@ pub(super) fn decode_wire<
         hierarchy_order: doc.hierarchy_order,
         display_info,
         editor_state: match doc.editor_state {
-            Present::Present(value) => value,
+            Present::Present(value) => value.current,
             Present::Absent => Default::default(),
         },
         expressions: doc
@@ -202,33 +207,7 @@ pub(super) fn decode_wire<
             ));
         }
     }
-    for t in doc.transforms {
-        input
-            .transforms
-            .push(super::decode::transform_from_wire(t, version)?);
-    }
-    let bones: std::collections::HashSet<_> = input
-        .skeletal
-        .bones
-        .iter()
-        .map(|record| record.bone.id.as_str())
-        .collect();
-    for parent in input
-        .meshes
-        .iter()
-        .filter_map(|m| m.parent_id.as_ref())
-        .chain(input.transforms.iter().filter_map(|t| t.parent_id.as_ref()))
-    {
-        let id = parent.as_str();
-        if id.is_empty()
-            || matches!(parent, zipzi_core::SpaceParentId::Bone(_)) != bones.contains(id)
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                format!("Invalid geometry parent: {id}"),
-            ));
-        }
-    }
+    let parents = Parents::admit(&mut input, doc.transforms, version)?;
     input.assets = asset_records(&doc.assets)?;
     for b in doc.bindings {
         let axes: Vec<_> = b.axes.into_iter().map(BindingAxis::from).collect();
@@ -268,85 +247,7 @@ pub(super) fn decode_wire<
     }
 
     for sb in doc.scene_bindings {
-        let axes = sb.axes.into_iter().map(BindingAxis::from).collect();
-        let bone = bones.contains(sb.target_id.as_str());
-        if sb
-            .keyforms
-            .iter()
-            .any(|form| form.bone_local.is_some() != bone)
-        {
-            return Err(Status::error(
-                "INVALID_PROJECT",
-                format!("Invalid bone keyforms for {}", sb.target_id),
-            ));
-        }
-        let track = match input
-            .transforms
-            .iter()
-            .find(|t| t.id == sb.target_id)
-            .map(|t| t.kind())
-        {
-            Some(TransformKind::Warp) => SceneTrack::Warp {
-                target_id: sb.target_id.into(),
-                keyforms: sb
-                    .keyforms
-                    .into_iter()
-                    .map(|f| WarpKeyform {
-                        samples: f.samples,
-                        bezier: f.bezier.clone(),
-                        keys: vec![],
-                        positions: f
-                            .positions
-                            .into_iter()
-                            .map(|p| Vec2::new(p[0], p[1]))
-                            .collect(),
-                        appearance: f.appearance.map(Appearance::from).unwrap_or_default(),
-                    })
-                    .collect(),
-            },
-            Some(TransformKind::Rotation) => SceneTrack::Rotation {
-                target_id: sb.target_id.into(),
-                keyforms: sb
-                    .keyforms
-                    .into_iter()
-                    .map(|f| RotationKeyform {
-                        samples: f.samples,
-                        keys: vec![],
-                        rotation: f.rotation.into(),
-                        appearance: f.appearance.map(Appearance::from).unwrap_or_default(),
-                    })
-                    .collect(),
-            },
-            None if bone => SceneTrack::Bone {
-                target_id: sb.target_id,
-                keyforms: sb
-                    .keyforms
-                    .into_iter()
-                    .map(|form| zipzi_core::BoneKeyform {
-                        samples: form.samples,
-                        keys: vec![],
-                        local: form.bone_local.expect("admitted bone keyform"),
-                    })
-                    .collect(),
-            },
-            None => SceneTrack::Part {
-                target_id: sb.target_id.into(),
-                keyforms: sb
-                    .keyforms
-                    .into_iter()
-                    .map(|f| PartKeyform {
-                        samples: f.samples,
-                        keys: vec![],
-                        draw_order: f.draw_order,
-                    })
-                    .collect(),
-            },
-        };
-        input.scene_bindings.push(SceneBinding {
-            id: sb.id,
-            axes,
-            track,
-        });
+        input.scene_bindings.push(parents.binding(sb)?);
     }
 
     for t in doc.blend_key_tables {
@@ -429,7 +330,7 @@ pub(super) fn decode_wire<
                 f.iter().any(|f| !valid(&f.sample_id)),
             ),
             DeltaKeyformsWire::Rotation(f) => (
-                BlendShapeTargetKind::Rotation,
+                BlendShapeTargetKind::Bone,
                 f.iter().any(|f| !valid(&f.sample_id)),
             ),
             DeltaKeyformsWire::Part(f) => (
@@ -485,10 +386,10 @@ pub(super) fn decode_wire<
                     })
                     .collect(),
             ),
-            DeltaKeyformsWire::Rotation(forms) => DeltaKeyforms::Rotation(
+            DeltaKeyformsWire::Rotation(forms) => DeltaKeyforms::Bone(
                 forms
                     .into_iter()
-                    .map(|f| DeltaRotationKeyform {
+                    .map(|f| DeltaBoneKeyform {
                         sample_id: f.sample_id,
                         origin: f.origin.map(|p| Vec2::new(p[0], p[1])),
                         angle: f.angle,

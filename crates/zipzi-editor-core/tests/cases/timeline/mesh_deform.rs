@@ -212,11 +212,11 @@ fn weighted_mesh_editor(
     crate::support::publish_host(&host, client, session, "Skin Mesh", |commands| {
         for n in [110, 111] {
             commands.create_bone(
-                mesh.part_id.clone().into(),
+                Some(mesh.part_id.clone().into()),
                 Bone {
                     id: id(n),
                     name: format!("Bind {n}"),
-                    parent_id: (n != 110).then(|| id(110)),
+                    parent_id: ((n != 110).then(|| id(110))).map(zipzi_core::SpaceParentId::Bone),
                     length: 1.,
                     surface_anchor: None,
                     motion_space: None,
@@ -227,24 +227,24 @@ fn weighted_mesh_editor(
             )?;
         }
         if let Some(points) = warp {
-            use zipzi_core::{SpaceParentId, Transform, TransformData, WarpTransform};
+            use zipzi_core::{SpaceParentId, Transform, WarpTransform};
             crate::support::insert_transform(
                 commands,
                 Transform {
                     id: id(112),
                     part_id: Some(mesh.part_id.clone().into()),
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 1,
                         columns: 1,
                         quad: true,
                         bezier: None,
                         points: points.to_vec(),
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
             let mut child = mesh.clone();
-            child.parent_id = SpaceParentId::transform(id(112));
+            child.parent_id = SpaceParentId::warp(id(112));
             for point in &mut child.base_positions {
                 point.x /= 256.;
                 point.y /= 256.;

@@ -146,26 +146,47 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
         old["format_version"] = version.into();
         let loaded = load_native_with_resources(&replace_project_json(archive, &old)).unwrap();
         let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-        let wire = legacy_wire::v48(&saved);
+        assert_eq!(old["document"]["transforms"][0]["kind"], 1);
+        assert_eq!(old["document"]["transforms"][1]["parent_id"], rotation);
+        let wire = project_json(&saved);
         assert_eq!(
-            project_json(&saved)["format_version"],
+            wire["format_version"],
             zipzi_project::codec::CURRENT_DOCUMENT_VERSION
         );
-        let transforms = wire["document"]["transforms"].as_array().unwrap();
-        assert!(transforms.iter().all(|t| t.get("parent_id").is_none()));
-        assert!(transforms[0].get("geometry_parent").is_none());
+        let scene = &wire["document"]["scene"];
+        let transforms = scene["transforms"].as_array().unwrap();
+        assert_eq!(transforms.len(), 1);
+        assert_eq!(transforms[0]["id"], warp);
         assert_eq!(
-            transforms[1]["geometry_parent"],
+            transforms[0]["parent_id"],
+            json!({"kind":"bone","value":rotation})
+        );
+        let bone = &scene["skeletal"]["bones"][0]["bone"];
+        assert_eq!(bone["id"], rotation);
+        assert!(bone["parent_id"].is_null());
+        assert_eq!(bone["length"], 0.);
+        assert_eq!(bone["original_shape"]["snapshot"]["shape"]["kind"], "bone");
+        assert_eq!(
+            scene["meshes"][0]["parent_id"],
+            json!({"kind":"warp","value":warp})
+        );
+        let reopened = load_native(&saved).unwrap();
+        let id = rotation.as_str().unwrap();
+        assert_eq!(reopened.bone(id), loaded.document.bone(id));
+        assert_eq!(reopened.bone(id).unwrap().setup.rotation, 25.);
+        let v48 = legacy_wire::v48(&saved);
+        let parents = v48["document"]["transforms"].as_array().unwrap();
+        assert!(parents.iter().all(|t| t.get("parent_id").is_none()));
+        assert_eq!(
+            parents.iter().find(|t| t["id"] == warp).unwrap()["geometry_parent"],
             json!({"kind":"transform","id":rotation})
         );
-        let properties = &wire["document"]["meshes"][0];
-        assert!(properties.get("properties").is_none());
-        assert!(properties.get("deformer_id").is_none());
+        let properties = &v48["document"]["meshes"][0];
+        assert!(properties.get("properties").is_none() && properties.get("deformer_id").is_none());
         assert_eq!(
             properties["geometry_parent"],
             json!({"kind":"transform","id":warp})
         );
-        let reopened = load_native(&saved).unwrap();
         for id in loaded.document.transform_order() {
             assert_eq!(reopened.transform(id), loaded.document.transform(id));
         }
@@ -197,6 +218,171 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
             (points, vertices)
         };
         assert_eq!(geometry(&loaded.document), geometry(&reopened));
+    }
+}
+
+#[test]
+fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_lengths() {
+    use zipzi_core::{
+        skeleton::{Bone, BoneChannel, BoneLocal},
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, ShapeSamples,
+        WarpShape,
+    };
+    let archive =
+        include_bytes!("../../../fixtures/observe_inspection/projects/rotated-warp.zipzi");
+    let base = load_native_with_resources(archive).unwrap();
+    let id = |n| uuid::Uuid::from_u128(n).to_string();
+    let pivot = base.document.bone_order()[0].clone();
+    let warp = base.document.transform_order()[0].clone();
+    let native = id(8000);
+    let param = id(8001);
+    let bone = base.document.bone(&pivot).unwrap();
+    let mut pose = bone.setup;
+    pose.x += 12.125;
+    pose.reflect_x = true;
+    pose.appearance.opacity = 0.45;
+    let native_setup = BoneLocal {
+        x: 9.,
+        shear_y: 5.,
+        ..Default::default()
+    };
+    let source = prepare(&base.document, |edit| {
+        edit.create_bone(
+            base.document.bone_record(&pivot).unwrap().part_id.clone(),
+            Bone {
+                id: native.clone(),
+                name: "Arm".into(),
+                setup: native_setup,
+                length: 33.,
+                ..Default::default()
+            },
+        )?;
+        edit.create_parameter(Parameter {
+            id: param.clone(),
+            maximum: 1.,
+            name: "Bend".into(),
+            ..Default::default()
+        })?;
+        let lattice = &base.document.transform(&warp).unwrap().warp;
+        for (n, s) in [
+            (
+                8002,
+                ShapeSamples::bone(
+                    native.clone(),
+                    false,
+                    &BoneChannel::ALL[..7],
+                    &[
+                        native_setup,
+                        BoneLocal {
+                            rotation: 28.,
+                            scale_y: 0.7,
+                            ..native_setup
+                        },
+                    ],
+                ),
+            ),
+            (
+                8003,
+                ShapeSamples::uniform_bone(pivot.clone(), &[bone.setup, pose]),
+            ),
+            (
+                8004,
+                ShapeSamples::warp(
+                    warp.clone(),
+                    lattice.rows,
+                    lattice.columns,
+                    [0., 3.].map(|dx| {
+                        let mut positions = lattice.points.clone();
+                        positions[0].x += dx;
+                        (
+                            WarpShape {
+                                positions,
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+                ),
+            ),
+        ] {
+            edit.create_scene_binding(SceneBinding {
+                id: id(n),
+                axes: vec![BindingAxis::new(&param, vec![0., 1.])],
+                track: SceneTrack::Properties(s),
+            })?;
+        }
+        Ok(())
+    });
+    let playback = |doc: &DocumentState| {
+        [0., 0.25, 0.5, 0.75, 1.].map(|v| {
+            let mut frame = zipzi_core::DrawableFrame::default();
+            zipzi_core::evaluation::evaluate_frame_including_hidden(
+                doc,
+                &zipzi_core::PreviewValues::from([(param.clone(), v)]),
+                &mut frame,
+            )
+            .into_result()
+            .unwrap();
+            let pose = |id: &str| frame.bones.iter().find(|b| b.id == id).unwrap().clone();
+            (
+                pose(&native),
+                pose(&pivot),
+                frame.deformers[0].points.clone(),
+                frame.drawables[0].positions.clone(),
+                frame.drawables[0].opacity,
+            )
+        })
+    };
+    let expected = playback(&source);
+    assert_ne!(expected[0].3, expected[4].3);
+    let current = native_bytes_with_resources(&source, &base.resources);
+    let old = legacy_wire::v48(&current);
+    assert_eq!(old["document"]["bones"].as_array().unwrap().len(), 1);
+    assert_eq!(old["document"]["transforms"].as_array().unwrap().len(), 2);
+    let preferences = [
+        "rotation_bone_lengths",
+        "rotation_bone_reference_scales",
+        "rotation_bone_angle_offsets",
+    ];
+    for version in [47, 48] {
+        for settings in [None, Some([64., 1., 0.]), Some([123., 1.75, -41.])] {
+            let mut input = old.clone();
+            input["format_version"] = version.into();
+            if let Some(values) = settings {
+                for (field, value) in preferences.into_iter().zip(values) {
+                    input["document"]["editor_state"][field] = json!({(pivot.as_str()):value});
+                }
+            }
+            let loaded =
+                load_native_with_resources(&replace_project_json(&current, &input)).unwrap();
+            assert_eq!(loaded.document.bone(&pivot).unwrap().length, 0.);
+            assert_eq!(loaded.document.bone(&native).unwrap().length, 33.);
+            assert_eq!(playback(&loaded.document), expected);
+            let changed = prepare(&loaded.document, |e| {
+                let mut b = loaded.document.bone(&pivot).unwrap().clone();
+                b.length = 8.5;
+                e.replace_bone(b, None)
+            });
+            let bytes = native_bytes_with_resources(&changed, &loaded.resources);
+            let json = project_json(&bytes);
+            let text = json.to_string();
+            for field in preferences {
+                assert!(!text.contains(field));
+            }
+            let reopened = load_native(&bytes).unwrap();
+            assert_eq!(reopened.bone(&native).unwrap().length, 33.);
+            assert_eq!(reopened.bone(&pivot).unwrap().length, 8.5);
+            for n in 8002..=8004 {
+                let binding = reopened.scene_binding(&id(n)).unwrap();
+                assert_eq!(binding, source.scene_binding(&id(n)).unwrap());
+                let samples = binding.track.properties().unwrap();
+                assert_eq!(samples.outputs.len(), [7, 13, 8][(n - 8002) as usize]);
+                if n == 8003 {
+                    assert_eq!(samples.ports["scale_x"], samples.ports["scale_y"]);
+                }
+            }
+            assert_eq!(playback(&reopened), expected);
+        }
     }
 }
 
@@ -801,7 +987,7 @@ fn slot_editor_state_opens_from_v47_and_survives_current_save() {
 fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
     let actor = actor_without_slot_members("timed-tracks.json");
     let bone = &actor.document.bone_order()[0];
-    let part = actor.document.bone_record(bone).unwrap().part_id.as_str();
+    let part = actor.document.bone_record(bone).unwrap().part();
     let slot = &actor.document.slot_order()[0];
     let placeholder = actor
         .document

@@ -159,17 +159,15 @@ impl Sources {
                 let kind = match target_kind {
                     Kind::Mesh => K::Mesh,
                     Kind::Part => K::Part,
-                    Kind::Rotation | Kind::Warp => K::Deformer,
+                    Kind::Warp => K::Deformer,
+                    Kind::Bone => K::Bone,
                     Kind::Glue => K::Glue,
                     Kind::Offscreen => K::Offscreen,
                 };
                 self.roots.push(ObjectRef::new(kind, target_id));
             }
-            Target::Bone { bone_id } => self.roots.push(ObjectRef::new(K::Bone, bone_id)),
             Target::MeshDomain { mesh_id } => self.roots.push(ObjectRef::new(K::Mesh, mesh_id)),
-            Target::Rotation { transform_id } | Target::Warp { transform_id } => {
-                self.roots.push(ObjectRef::new(K::Deformer, transform_id))
-            }
+            Target::ShapeDomain { target, .. } => self.roots.push(ObjectRef::from_parent(target)),
             _ => {}
         }
         if self.collect_keys
@@ -462,7 +460,7 @@ impl Editor {
         if settings.deformers {
             let model = doc.skeletal_document();
             for id in model.transform_order() {
-                if let Some(warp) = model.transform(id).and_then(|t| t.warp()) {
+                if let Some(warp) = model.transform(id).map(|t| &t.warp) {
                     widths.insert(id.clone(), warp.columns as usize + 1);
                 }
             }

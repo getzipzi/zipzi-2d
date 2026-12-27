@@ -24,13 +24,9 @@ pub enum PropertyKey {
     GlueIntensity {
         glue: String,
     },
-    DeformerAppearance {
+    WarpAppearance {
         deformer: String,
         channel: MeshAppearanceChannel,
-    },
-    Rotation {
-        deformer: String,
-        channel: RotationChannel,
     },
     WarpPoints {
         deformer: String,
@@ -81,9 +77,7 @@ impl PropertyKey {
             Self::Constraint { constraint, .. } => constraint,
             Self::PartOrder { part } | Self::PartOpacity { part } => part,
             Self::GlueIntensity { glue } => glue,
-            Self::DeformerAppearance { deformer, .. }
-            | Self::Rotation { deformer, .. }
-            | Self::WarpPoints { deformer } => deformer,
+            Self::WarpAppearance { deformer, .. } | Self::WarpPoints { deformer } => deformer,
             Self::Selection { member } => member.object(),
             Self::ModelOpacity => return None,
         })
@@ -94,7 +88,7 @@ impl Contribution {
     pub fn bone(channel: BoneChannel) -> Self {
         match channel {
             BoneChannel::ScaleX | BoneChannel::ScaleY => Self::Factor,
-            BoneChannel::ReflectX | BoneChannel::ReflectY => Self::Absolute,
+            BoneChannel::ReflectX | BoneChannel::ReflectY => Self::Selection,
             _ => Self::Offset,
         }
     }
@@ -173,6 +167,15 @@ impl Target {
         }
     }
 
+    pub fn table_property(&self) -> Option<&PropertyKey> {
+        match self {
+            Self::Property {
+                key,
+                contribution: Contribution::Absolute,
+            } if key.shape_field().is_some() => Some(key),
+            _ => self.mesh_absolute(),
+        }
+    }
     pub fn mesh_absolute(&self) -> Option<&PropertyKey> {
         match self {
             Self::Property {
@@ -270,41 +273,6 @@ pub enum Contribution {
     Selection,
 }
 
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum RotationChannel {
-    OriginX,
-    OriginY,
-    Angle,
-    Scale,
-    ReflectX,
-    ReflectY,
-}
-
-impl RotationChannel {
-    pub const ALL: [Self; 6] = [
-        Self::OriginX,
-        Self::OriginY,
-        Self::Angle,
-        Self::Scale,
-        Self::ReflectX,
-        Self::ReflectY,
-    ];
-}
-
 pub struct SceneScalar {
     pub unit: Unit,
     pub neutral: f32,
@@ -315,8 +283,8 @@ impl PropertyKey {
     pub fn is_reflection(&self) -> bool {
         matches!(
             self,
-            Self::Rotation {
-                channel: RotationChannel::ReflectX | RotationChannel::ReflectY,
+            Self::Bone {
+                channel: BoneChannel::ReflectX | BoneChannel::ReflectY,
                 ..
             }
         )
@@ -326,19 +294,10 @@ impl PropertyKey {
     }
     pub fn scene_scalar(&self) -> Option<SceneScalar> {
         use Contribution::*;
-        use RotationChannel as R;
         let (unit, contribution, label) = match self {
-            Self::Rotation { channel, .. } => match channel {
-                R::OriginX => (Unit::Distance, Offset, "Origin X"),
-                R::OriginY => (Unit::Distance, Offset, "Origin Y"),
-                R::Angle => (Unit::Degrees, Offset, "Angle"),
-                R::Scale => (Unit::Ratio, Factor, "Scale"),
-                R::ReflectX => (Unit::Weight, Selection, "Reflect X"),
-                R::ReflectY => (Unit::Weight, Selection, "Reflect Y"),
-            },
             Self::PartOrder { .. } => (Unit::Control, Offset, "Draw order"),
             Self::GlueIntensity { .. } => (Unit::Ratio, Offset, "Intensity"),
-            Self::DeformerAppearance { channel, .. } => (Unit::Ratio, Offset, channel.label()),
+            Self::WarpAppearance { channel, .. } => (Unit::Ratio, Offset, channel.label()),
             _ => return None,
         };
         Some(SceneScalar {

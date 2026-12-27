@@ -42,9 +42,9 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
         "AUTHORING_CANCELLED" => "reparent.cancelled",
         "EXPECTED_DEFORMATION_MEMBERS" => "authoring.deformation_context",
         "DEFORMER_GROUP_DIFFERENT_PARENTS" => "authoring.deformer_group_parents",
-        "ROTATION_GROUP_UNDER_WARP_UNPROVEN" => "authoring.deformer_group_rotation_warp",
-        "ROTATION_GROUP_REFLECTION_UNPROVEN" => "authoring.deformer_group_reflection",
-        "ROTATION_SCALE_CLAMP_UNPROVEN" => "reparent.rotation_scale_clamp",
+        "BONE_GROUP_UNDER_WARP_UNPROVEN" => "authoring.bone_group_under_warp",
+        "BONE_GROUP_REFLECTION_UNPROVEN" => "authoring.bone_group_reflection",
+        "BONE_SCALE_CLAMP_UNPROVEN" => "reparent.bone_scale_clamp",
         _ => return None,
     };
     Some(t!(key).into_owned())

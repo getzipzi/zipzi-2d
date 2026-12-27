@@ -304,7 +304,7 @@ impl Editor {
                 scope,
                 S::MeshCell { .. }
                     | S::DeformerKeyform { .. }
-                    | S::BoneKeyform { .. }
+                    | S::Shape { .. }
                     | S::OffscreenKeyform { .. }
                     | S::GlueKeyform { .. }
                     | S::GlueBlendShape { .. }

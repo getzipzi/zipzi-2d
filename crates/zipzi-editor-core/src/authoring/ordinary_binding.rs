@@ -252,7 +252,7 @@ impl Document {
         self.model()
             .require_object(object.kind.sdk_kind().unwrap(), &object.id)?;
         if self.model().binding_for_mesh(&object.id).is_some()
-            || self.model().binding_for_scene(&object.id).is_some()
+            || !self.model().scene_binding_ids(&object.id).is_empty()
         {
             return Ok(zipzi_contract::authoring::CapabilityState::Unavailable {
                 code: "BINDING_CONFLICT",

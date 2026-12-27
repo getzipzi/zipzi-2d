@@ -49,6 +49,7 @@ impl Document {
                     | ObjectKind::Part
                     | ObjectKind::Mesh
                     | ObjectKind::Deformer
+                    | ObjectKind::Bone
                     | ObjectKind::Offscreen
             ),
             "Expected an organization object"

@@ -93,13 +93,13 @@ impl DocumentState {
             if self.part(id).is_some()
                 || self.mesh(id).is_some()
                 || self.transform(id).is_some()
+                || self.bone(id).is_some()
                 || self.offscreen(id).is_some()
                 || self.parameter_group(id).is_some()
                 || self.parameter(id).is_some()
             {
                 roots.insert(id.clone());
             } else if self.glue(id).is_some()
-                || self.bone(id).is_some()
                 || self.slot(id).is_some()
                 || self.skin(id).is_some()
                 || self.asset(id).is_some()
@@ -138,11 +138,6 @@ impl DocumentState {
             .collect();
         let mut nested = HashSet::new();
         let ranked_len = owned.len();
-        for record in self.content.bones.ordered() {
-            if parts.contains(record.part_id.as_str()) {
-                independent.insert(record.bone.id.clone());
-            }
-        }
         for slot in self.content.slots.ordered() {
             if model
                 .bone_part(&slot.bone_id)
@@ -169,9 +164,8 @@ impl DocumentState {
             owned = model.organization_subtree(&owned)?;
         }
         owned.extend(
-            self.bone_order()
+            self.slot_order()
                 .iter()
-                .chain(self.slot_order())
                 .chain(self.skin_order())
                 .chain(model.ordered_glue_ids().iter())
                 .chain(self.asset_order())
@@ -206,7 +200,7 @@ impl DocumentState {
             if let Some(binding) = model.binding_for_mesh(id) {
                 nested.insert(binding.id.clone());
             }
-            if let Some(binding) = model.binding_for_scene(id) {
+            for binding in model.bindings_for_scene(id) {
                 nested.insert(binding.id.clone());
             }
             nested.extend(
@@ -292,8 +286,27 @@ impl ObjectClipboard {
         if let PasteDestination::Each(targets) = destination {
             return self.install_each(builder, targets, previous, suffix);
         }
-        if self.domain == Domain::Modeling && matches!(destination, PasteDestination::Deformer(_)) {
-            return self.install_deformation(builder, destination, previous, suffix);
+        if self.domain == Domain::Modeling {
+            let geometry = match destination {
+                PasteDestination::Deformer(_) => true,
+                PasteDestination::Bone(parent)
+                    if !self.objects.iter().any(|id| source.slot(id).is_some()) =>
+                {
+                    // Pure rig copies must additionally preserve the bind and
+                    // solver poses. Mixed and driven geometry uses scene space.
+                    self.objects.iter().any(|id| {
+                        source.bone(id).is_none_or(|b| {
+                            b.inherit == crate::skeleton::Inherit::Direction
+                                || !source.scene_binding_ids(id).is_empty()
+                                || source.bone_capabilities(id).is_ok_and(|s| !s.solver)
+                        })
+                    }) || !builder.preview()?.bone_capabilities(parent)?.solver
+                }
+                _ => false,
+            };
+            if geometry {
+                return self.install_deformation(builder, destination, previous, suffix);
+            }
         }
         match self.domain {
             Domain::Special => return self.install_special(builder, destination, suffix),
@@ -346,11 +359,7 @@ impl ObjectClipboard {
                     || builder.content.parts.ordered().any(|p| &p.parent_id == id)
                     || builder.content.meshes.ordered().any(|m| &m.part_id == id)
                     || builder.content.transforms.ordered().any(|t| t.part() == id)
-                    || builder
-                        .content
-                        .bones
-                        .ordered()
-                        .any(|b| b.part_id.as_str() == id)
+                    || builder.content.bones.ordered().any(|b| b.part() == id)
                 {
                     return Err(Status::error("DRAWING_TARGET_NOT_EMPTY", id));
                 }
@@ -450,7 +459,7 @@ impl ObjectClipboard {
                     .organization_owner(id)
                     .or_else(|| frozen.bone_part(id));
                 if !owner.is_some_and(|p| plan.copied.contains_key(p)) {
-                    if let Some(parent) = owner.filter(|_| part.is_none()) {
+                    if let Some(parent) = owner.filter(|p| !p.is_empty() && part.is_none()) {
                         if builder.part(parent).is_none() {
                             return Err(Status::error("MISSING_PART", parent));
                         }
@@ -517,16 +526,18 @@ impl ObjectClipboard {
         self.copy_drawing(builder, &mut plan, previous, &mut outcome, destination)?;
         let map = &plan.copied;
         let delta = &mut plan.delta;
-        delta.rotation_bone_copies.clear();
         let mut names = Names::new(builder, suffix);
         for p in &mut delta.parts {
             names.assign(&p.parent_id, &mut p.name);
         }
         for t in &mut delta.transforms {
             t.name = names.next(t.part(), &t.name);
-            if let Some(skin) = &mut t.warp_skinning {
-                remap_weights(&mut Arc::make_mut(skin).binding, map);
-            }
+        }
+        for r in &mut delta.created_bones {
+            names.assign(
+                r.part_id.as_ref().map_or("", |p| p.as_str()),
+                &mut r.bone.name,
+            );
         }
         for o in &mut delta.offscreens {
             if self.objects.len() == 1 {
@@ -580,7 +591,7 @@ impl ObjectClipboard {
                     ));
                 }
             }
-            if let Some(skinning) = &mut m.skinning {
+            if let Some(skinning) = &source.mesh(old).unwrap().skinning {
                 for influence in skinning.vertices.iter().flat_map(|v| &v.influences) {
                     let bone = &influence.bind.bone_id;
                     if !map.contains_key(bone) && builder.bone(bone).is_none() {
@@ -594,7 +605,6 @@ impl ObjectClipboard {
                         ));
                     }
                 }
-                remap_weights(Arc::make_mut(skinning), map);
             }
             if let Some(owner) = source.hierarchy_order().mesh_bone_owners.get(old) {
                 hierarchy
@@ -668,21 +678,6 @@ impl ObjectClipboard {
             if let Some(state) = old.objects.get(id) {
                 next.objects.insert(new.clone(), *state);
             }
-            for (src, dest) in [
-                (&old.rotation_bone_lengths, &mut next.rotation_bone_lengths),
-                (
-                    &old.rotation_bone_reference_scales,
-                    &mut next.rotation_bone_reference_scales,
-                ),
-                (
-                    &old.rotation_bone_angle_offsets,
-                    &mut next.rotation_bone_angle_offsets,
-                ),
-            ] {
-                if let Some(v) = src.get(id) {
-                    dest.insert(new.clone(), *v);
-                }
-            }
         }
         if &next != builder.editor_state() {
             builder.set_editor_state(next)?;
@@ -736,7 +731,7 @@ impl<'a> Names<'a> {
             add("glues", &g.name);
         }
         for b in c.bones.ordered() {
-            add(b.part_id.as_str(), &b.bone.name);
+            add(b.part(), &b.bone.name);
         }
         for s in c.slots.ordered() {
             add(&s.bone_id, &s.name);

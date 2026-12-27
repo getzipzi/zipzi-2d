@@ -49,4 +49,4 @@ cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/functio
 shasum -a 256 fixtures/function/properties/look-at-v53.zipzi
 ```
 
-提交文件的 SHA-256 为 `3b160fb92c75b63e8e3b1c0181ae19723ab93da5ef725746f218302f0990f901`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。
+提交文件的 SHA-256 为 `93b4530424cc0ece754605bbe41797e35777acbe825d726c2c69b01b6b6f3021`。[SDK 测试](../../../crates/zipzi-sdk/tests/function_properties.rs)同时检查前置步骤、跨部件引用、镜像父骨、非活动读数与追踪一致性。

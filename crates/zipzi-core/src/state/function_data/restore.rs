@@ -272,7 +272,7 @@ impl FunctionData {
     fn install_character(
         &mut self,
         builder: &mut DocumentBuilder,
-        mut memberships: BTreeMap<String, MeshPorts>,
+        mut memberships: BTreeMap<String, PropertyPorts>,
     ) -> Result<(), Status> {
         let graph = &mut self.function_graph;
         let mut root = Root::take(graph, &self.character_instance)?;
@@ -306,13 +306,23 @@ impl FunctionData {
                     return Err(invalid(&call.function_id));
                 };
                 let application = root.application(&call)?;
-                let shape = MeshFunction {
+                let shape = PropertyFunction {
                     definition,
                     call,
                     application,
                     ports,
                 };
-                install!(builder, bindings, Binding, id, shape);
+                if matches!(shape.application.target, Target::ShapeDomain { .. }) {
+                    install!(
+                        builder,
+                        scene_bindings,
+                        SceneBinding,
+                        id,
+                        SceneFunction::Properties(shape)
+                    );
+                } else {
+                    install!(builder, bindings, Binding, id, shape);
+                }
                 continue;
             }
             let body = graph
@@ -336,27 +346,6 @@ impl FunctionData {
                     SceneBinding,
                     id,
                     SceneFunction::Part(shape!(definition))
-                ),
-                FunctionDef::WarpGrid(definition) => install!(
-                    builder,
-                    scene_bindings,
-                    SceneBinding,
-                    id,
-                    SceneFunction::Warp(shape!(definition))
-                ),
-                FunctionDef::RotationGrid(definition) => install!(
-                    builder,
-                    scene_bindings,
-                    SceneBinding,
-                    id,
-                    SceneFunction::Rotation(shape!(definition))
-                ),
-                FunctionDef::BoneGrid(definition) => install!(
-                    builder,
-                    scene_bindings,
-                    SceneBinding,
-                    id,
-                    SceneFunction::Bone(shape!(definition))
                 ),
                 FunctionDef::SampleWeights(definition) => install!(
                     builder,

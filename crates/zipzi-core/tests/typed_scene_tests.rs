@@ -2,7 +2,7 @@ mod support;
 
 use support::prepare;
 use zipzi_core::state::{DocumentState, RecordDomain};
-use zipzi_core::SceneTrackEvaluation;
+
 use zipzi_core::*;
 
 fn id(n: u32) -> String {
@@ -22,7 +22,7 @@ fn document() -> DocumentState {
         .create_transform(Transform {
             id: id(3),
             runtime_id: "Warp".into(),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 bezier: None,
                 rows: 1,
                 columns: 1,
@@ -33,7 +33,7 @@ fn document() -> DocumentState {
                     Vec2::new(0., 1.),
                     Vec2::new(1., 1.),
                 ],
-            }),
+            },
             ..Default::default()
         })
         .unwrap();
@@ -53,9 +53,7 @@ fn warp_shape_changes_record_one_transform_and_keep_context() {
     use zipzi_core::document::{SceneField as F, SceneFieldValue as V};
     let before = document();
     let mut warp = before.transform(&id(3)).unwrap().clone();
-    let TransformData::Warp(grid) = &mut warp.data else {
-        unreachable!()
-    };
+    let grid = &mut warp.warp;
     grid.points[0].x = -1.;
     let edited = prepare(&before, |builder| builder.replace_transform(warp)).unwrap();
     assert_eq!(edited.writes.records().len(), 1);
@@ -68,15 +66,13 @@ fn warp_shape_changes_record_one_transform_and_keep_context() {
     );
 
     let mut warp = after.transform(&id(3)).unwrap().clone();
-    let TransformData::Warp(grid) = &mut warp.data else {
-        unreachable!()
-    };
+    let grid = &mut warp.warp;
     grid.columns = 2;
     grid.points = vec![Vec2::default(); 6];
     let after = prepare(&after, |builder| builder.replace_transform(warp))
         .unwrap()
         .state;
-    assert_eq!(after.transform(&id(3)).unwrap().warp().unwrap().columns, 2);
+    assert_eq!(after.transform(&id(3)).unwrap().warp.columns, 2);
     assert_eq!(
         before.scene_field(&id(3), F::Context),
         after.scene_field(&id(3), F::Context)
@@ -100,19 +96,7 @@ fn wrong_track_and_single_form_types_fail_without_mutation() {
     let invalid = SceneBinding {
         id: id(4),
         axes: axes(),
-        track: SceneTrack::Rotation {
-            target_id: id(3).into(),
-            keyforms: vec![
-                RotationKeyform {
-                    keys: vec![-1.],
-                    ..Default::default()
-                },
-                RotationKeyform {
-                    keys: vec![1.],
-                    ..Default::default()
-                },
-            ],
-        },
+        track: SceneTrack::Properties(ShapeSamples::uniform_bone(id(3), &[Default::default(); 2])),
     };
     assert_eq!(
         prepare(&doc, |builder| builder.create_scene_binding(invalid))
@@ -121,36 +105,38 @@ fn wrong_track_and_single_form_types_fail_without_mutation() {
         "INVALID_BINDING_TARGET"
     );
     assert!(doc.scene_binding_order().is_empty());
-    let positions = doc
-        .transform(&id(3))
-        .unwrap()
-        .warp()
-        .unwrap()
-        .points
-        .clone();
+    let positions = doc.transform(&id(3)).unwrap().warp.points.clone();
     let doc = prepare(&doc, |builder| {
         builder.create_scene_binding(SceneBinding {
             id: id(4),
             axes: axes(),
-            track: SceneTrack::Warp {
-                target_id: id(3).into(),
-                keyforms: [1., -1.]
-                    .into_iter()
-                    .map(|key| WarpKeyform {
-                        bezier: None,
-                        keys: vec![key],
-                        positions: positions.clone(),
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(ShapeSamples::warp(
+                id(3),
+                1,
+                1,
+                (0..2).map(|_| {
+                    (
+                        WarpShape {
+                            positions: positions.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })
     })
     .unwrap()
     .state;
     let binding = doc.scene_binding(&id(4)).unwrap();
-    assert_eq!(binding.track.sample(0).keys, [-1.]);
-    assert_eq!(binding.track.sample(1).keys, [1.]);
+    let layout = zipzi_core::function::GridLayout::new(&binding.axes);
+    for i in 0..2 {
+        assert_eq!(
+            layout.sample_ids(i).unwrap(),
+            [binding.axes[0].samples[i].id.clone()]
+        );
+        assert_eq!(binding.axes[0].samples[i].value, [-1., 1.][i]);
+    }
     let before = doc.content_id();
     let mut builder = doc.builder();
     assert_eq!(
@@ -175,44 +161,46 @@ fn wrong_track_and_single_form_types_fail_without_mutation() {
 fn typed_parent_references_and_rotation_precision_survive_edits() {
     let doc = document();
     let origin = PreciseVec2::new(16777217.125, -16777217.375);
-    let rotation = Transform {
+    let rotation = zipzi_core::skeleton::Bone {
         id: id(5),
         runtime_id: "Rotation".into(),
-        parent_id: Some(id(3).into()),
-        data: TransformData::Rotation(RotationTransform {
-            base_angle: 12.,
-            pose: RotationPose {
-                origin,
-                ..Default::default()
-            },
-        }),
+        parent_id: Some(zipzi_core::SpaceParentId::Warp(id(3).into())),
+        base_angle: 12.,
+        setup: zipzi_core::skeleton::BoneLocal {
+            x: f64::from((origin).x),
+            y: f64::from((origin).y),
+            ..Default::default()
+        },
+        inherit: zipzi_core::skeleton::Inherit::Direction,
+        part_visibility: true,
         ..Default::default()
     };
-    let doc = prepare(&doc, |builder| builder.create_transform(rotation))
+    let doc = prepare(&doc, |builder| builder.create_bone(None, rotation))
         .unwrap()
         .state;
-    let mut changed = doc.transform(&id(5)).unwrap().clone();
-    assert_eq!(changed.rotation().unwrap().pose.origin, origin);
-    changed.parent_id = Some("".into());
+    let mut changed = doc.bone(&id(5)).unwrap().clone();
+    assert_eq!([changed.setup.x, changed.setup.y], [origin.x, origin.y]);
+    changed.parent_id = Some(SpaceParentId::Warp(String::new()));
     assert_eq!(
-        prepare(&doc, |builder| builder.replace_transform(changed))
+        prepare(&doc, |builder| builder.replace_bone(changed, None))
             .unwrap_err()
             .code,
-        "INVALID_ID"
+        "BONE_PARENT_CHANGED"
     );
-    let mut changed = doc.transform(&id(5)).unwrap().clone();
-    changed.parent_id = None;
-    let doc = prepare(&doc, |builder| builder.replace_transform(changed))
-        .unwrap()
-        .state;
-    assert_eq!(
-        doc.transform(&id(5))
-            .unwrap()
-            .rotation()
-            .unwrap()
-            .pose
-            .origin,
-        origin
-    );
-    assert!(doc.transform(&id(5)).unwrap().parent_id.is_none());
+    let doc = prepare(&doc, |builder| {
+        builder
+            .edit_scene(
+                document::SceneEdit::Reparent {
+                    edit: document::ReparentEdit::keep_local(vec![id(5)], String::new()),
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+    })
+    .unwrap()
+    .state;
+    let changed = doc.bone(&id(5)).unwrap();
+    assert_eq!([changed.setup.x, changed.setup.y], [origin.x, origin.y]);
+    assert!(changed.parent_id.is_none());
 }

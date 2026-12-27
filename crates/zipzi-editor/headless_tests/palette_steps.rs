@@ -209,10 +209,7 @@ fn deformation_parent_mismatch_rejects_the_batch_with_localized_reason(cx: &mut 
         });
         window.render_frame(cx);
         window.click(
-            format!(
-                "deformer-item-RotationDeformer:{}",
-                uuid::Uuid::from_u128(501)
-            ),
+            format!("deformer-item-WarpDeformer:{}", uuid::Uuid::from_u128(501)),
             cx,
         );
         window.click_with_modifiers(

@@ -85,46 +85,38 @@ impl ObjectClipboard {
         names: &mut Names<'_>,
         outcome: &mut PasteOutcome,
     ) -> Result<(), Status> {
-        for (slot, record) in self.source.content.bones.ordered().enumerate() {
-            let Some(copy) = map.get(&record.bone.id) else {
-                continue;
-            };
-            let mut record = record.clone();
-            record.bone.id = copy.clone();
-            if let Some(anchor) = &mut record.bone.surface_anchor {
-                anchor.transform_id = mapped(map, &anchor.transform_id);
-            }
-            record.part_id = mapped(map, record.part_id.as_str()).into();
-            let root = record
-                .bone
-                .parent_id
-                .as_ref()
-                .is_none_or(|id| !map.contains_key(id));
-            if let Some(target) = target.filter(|_| root) {
-                record.bone.setup = target.source.bind_worlds()[slot]
-                    .setup_under(Some(target.world), record.bone.inherit, record.bone.setup)
+        if let Some(target) = target {
+            for (slot, record) in self.source.content.bones.ordered().enumerate() {
+                let Some(copy) = map.get(&record.bone.id) else {
+                    continue;
+                };
+                if record
+                    .bone
+                    .parent_id
+                    .as_ref()
+                    .is_some_and(|id| map.contains_key(id.as_str()))
+                {
+                    continue;
+                }
+                let mut bone = builder
+                    .bone(copy)
+                    .ok_or_else(|| Status::error("MISSING_BONE", copy))?
+                    .clone();
+                bone.setup = target.source.bind_worlds()[slot]
+                    .setup_under(Some(target.world), bone.inherit, bone.setup)
                     .ok_or_else(|| {
                         Status::error("BONE_SETUP_NOT_PRESERVED", &target.order[slot])
                     })?;
                 if let Some(parent) = target.source.bone_tree().parent(slot) {
                     crate::state::bones::rebase_motion_space(
-                        &mut record.bone,
+                        &mut bone,
                         target.source.bind_worlds()[parent],
                         target.world,
                     )?;
                 }
-                record.bone.parent_id = Some(target.id.to_owned());
-            } else if let Some(parent) = &mut record.bone.parent_id {
-                if !map.contains_key(parent) {
-                    if builder.bone(parent).is_none() {
-                        return Err(Status::error("MISSING_BONE", &*parent));
-                    }
-                    builder.authoring_unlocked(parent)?;
-                }
-                *parent = mapped(map, parent);
+                bone.parent_id = crate::SpaceParentId::bone(target.id);
+                builder.update_spatial_bone(bone)?;
             }
-            names.assign(record.part_id.as_str(), &mut record.bone.name);
-            builder.put_bone_record(record);
         }
         // Allocate all placeholder and control IDs before reconnecting any
         // member, including timeline sources owned by another selected Slot.

@@ -48,7 +48,7 @@ if "--combined" in sys.argv[2:]:
 if "--anchors" in sys.argv[2:]:
     CASES = [
         ("A1", "Warp anchor", "Static Point Tangent", 30),
-        ("A2", "Rotation anchor", "Static Point Tangent", 30),
+        ("A2", "Bone anchor", "Static Point Tangent", 30),
     ]
 
 W, H = 1200, 720

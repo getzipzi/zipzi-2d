@@ -7,6 +7,8 @@ pub(crate) struct SceneWorkspace<'a> {
     part_order: Vec<String>,
     pub meshes: HashMap<String, Arc<Mesh>>,
     mesh_order: Vec<String>,
+    bones: Option<HashMap<String, Arc<crate::skeleton::BoneRecord>>>,
+    rig: Option<crate::skeleton::Skeleton>,
     pub transforms: HashMap<String, Arc<Transform>>,
     transform_order: Vec<String>,
     pub offscreens: HashMap<String, Arc<Offscreen>>,
@@ -36,6 +38,8 @@ impl<'a> SceneWorkspace<'a> {
             part_order: model.content.part_order.clone(),
             meshes: model.content.meshes.shared_clones(),
             mesh_order: model.content.mesh_order.clone(),
+            bones: None,
+            rig: None,
             transforms: model.content.transforms.shared_clones(),
             transform_order: model.content.transform_order.clone(),
             offscreens: model.content.offscreens.shared_clones(),
@@ -62,6 +66,10 @@ impl<'a> SceneWorkspace<'a> {
         c.part_order = &self.part_order;
         c.meshes = RecordView::Shared(&self.meshes);
         c.mesh_order = &self.mesh_order;
+        if let Some(bones) = &self.bones {
+            c.bones = RecordView::Shared(bones);
+            c.rig = self.rig.as_ref();
+        }
         c.transforms = RecordView::Shared(&self.transforms);
         c.transform_order = &self.transform_order;
         c.offscreens = RecordView::Shared(&self.offscreens);
@@ -106,6 +114,67 @@ impl<'a> SceneWorkspace<'a> {
         update!(parts, part_order, parts);
         update!(meshes, mesh_order, meshes);
         update!(transforms, transform_order, transforms);
+        let exists = |id: &String| {
+            self.bones.as_ref().map_or_else(
+                || self.source.bones.contains_key(id),
+                |b| b.contains_key(id),
+            )
+        };
+        if !delta.bones.is_empty()
+            || !delta.created_bones.is_empty()
+            || delta.removed.iter().any(exists)
+            || delta.parents.iter().any(|(id, _)| exists(id))
+        {
+            let records = self
+                .bones
+                .get_or_insert_with(|| self.source.bones.shared_clones());
+            let rig = self
+                .rig
+                .get_or_insert_with(|| self.source.rig.cloned().unwrap_or_default());
+            if !removed.is_empty() {
+                rig.bones.retain(|b| !removed.contains(&b.id));
+                rig.skin_required.retain(|id| !removed.contains(id));
+                for id in &delta.removed {
+                    records.remove(id);
+                    rig.bone_display.remove(id);
+                    rig.bone_parts.remove(id);
+                }
+            }
+            for record in &delta.created_bones {
+                let id = &record.bone.id;
+                records.insert(id.clone(), Arc::new(record.clone()));
+                rig.bones.push(record.bone.clone());
+                if let Some(part) = &record.part_id {
+                    rig.bone_parts.insert(id.clone(), part.clone());
+                }
+                if record.skin_required {
+                    rig.skin_required.push(id.clone());
+                }
+                if let Some(display) = &record.display {
+                    rig.bone_display.insert(id.clone(), display.clone());
+                }
+            }
+            for (id, part) in &delta.parents {
+                if let Some(record) = records.get_mut(id) {
+                    let record = Arc::make_mut(record);
+                    record.part_id = (!part.is_empty()).then(|| part.clone().into());
+                    if let Some(part) = &record.part_id {
+                        rig.bone_parts.insert(id.clone(), part.clone());
+                    } else {
+                        rig.bone_parts.remove(id);
+                    }
+                }
+            }
+            let index: HashMap<_, _> = delta.bones.iter().map(|b| (b.id.as_str(), b)).collect();
+            for b in &mut rig.bones {
+                if let Some(value) = index.get(b.id.as_str()) {
+                    Arc::make_mut(records.get_mut(&b.id).unwrap())
+                        .bone
+                        .clone_from(value);
+                    b.clone_from(value);
+                }
+            }
+        }
         update!(offscreens, offscreen_order, offscreens);
         update!(bindings, binding_order, bindings);
         update!(scene_bindings, scene_binding_order, scene_bindings);

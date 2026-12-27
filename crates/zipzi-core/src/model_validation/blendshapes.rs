@@ -177,7 +177,7 @@ impl Model<'_> {
             }
             (BlendShapeTargetKind::Warp, DeltaKeyforms::Warp(_)) => {
                 let warp = match self.get_transform(&b.target_id) {
-                    Some(w) if w.kind() == TransformKind::Warp => w,
+                    Some(w) => w,
                     _ => {
                         return Status::error(
                             "MISSING_OBJECT",
@@ -185,18 +185,15 @@ impl Model<'_> {
                         )
                     }
                 };
-                Some(warp.warp().unwrap().points.len())
+                Some(warp.warp.points.len())
             }
-            (BlendShapeTargetKind::Rotation, DeltaKeyforms::Rotation(_)) => {
-                match self.get_transform(&b.target_id) {
-                    Some(r) if r.kind() == TransformKind::Rotation => r,
-                    _ => {
-                        return Status::error(
-                            "MISSING_OBJECT",
-                            format!("{}: expected Rotation transform", b.target_id),
-                        )
-                    }
-                };
+            (BlendShapeTargetKind::Bone, DeltaKeyforms::Bone(_)) => {
+                if !self.content.bones.contains_key(&b.target_id) {
+                    return Status::error(
+                        "MISSING_OBJECT",
+                        format!("{}: expected Bone", b.target_id),
+                    );
+                }
                 None
             }
             (BlendShapeTargetKind::Part, DeltaKeyforms::Part(_)) => {
@@ -244,7 +241,7 @@ pub(crate) fn delta_sample_ids(rows: &DeltaKeyforms) -> Vec<&str> {
     match rows {
         DeltaKeyforms::Mesh(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
         DeltaKeyforms::Warp(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-        DeltaKeyforms::Rotation(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Bone(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
         DeltaKeyforms::Part(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
         DeltaKeyforms::Glue(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
         DeltaKeyforms::Offscreen(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
@@ -348,7 +345,7 @@ pub(crate) fn validate_delta_rows(
                 }
             }
         }
-        DeltaKeyforms::Rotation(forms) => {
+        DeltaKeyforms::Bone(forms) => {
             for f in forms {
                 if let Some(orig) = f.origin {
                     if !orig.x.is_finite() || !orig.y.is_finite() {

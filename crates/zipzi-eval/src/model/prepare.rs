@@ -87,12 +87,16 @@ impl ModelInput {
         let previous_topology = prior.map(|m| &m.0).filter(|p| {
             p.namespace == namespace
                 && p.rig == rig
+                && p.topology
+                    .tree
+                    .geometry()
+                    .matches_warps(&controls.transforms)
                 && p.meshes
                     .iter()
                     .map(|g| &g.data.mesh.id)
                     .eq(meshes.iter().map(|m| &m.mesh.id))
         });
-        let prepared = prepared.filter(|p| p.accepts(&rig, &meshes));
+        let prepared = prepared.filter(|p| p.accepts(&rig, &meshes, &controls.transforms));
         let topology = if let Some(previous) = previous_topology {
             previous.topology.clone()
         } else if let Some(binding) = prepared {
@@ -100,7 +104,10 @@ impl ModelInput {
         } else {
             Arc::new(Topology::build(
                 &rig,
-                BoneTree::runtime(&rig.bones)?,
+                BoneTree::from_geometry(
+                    &rig.bones,
+                    GeometryOrder::from_model(rig.bones.iter(), controls.transforms.iter())?,
+                )?,
                 meshes.len(),
                 |id| mesh_ids.get(id).copied(),
             )?)
@@ -131,9 +138,7 @@ impl ModelInput {
                 for t in &data.scalars {
                     match t.channel {
                         Channel::Bone(_) => {
-                            let i = *bones
-                                .get(t.target.as_str())
-                                .ok_or_else(|| invalid(&t.target))?;
+                            let i = tree.geometry().require_early(&c.id, &t.target)?;
                             if !touched.contains(&i) {
                                 touched.push(i);
                             }
@@ -168,7 +173,7 @@ impl ModelInput {
                         if let Statement::Write { target, .. } = s {
                             match target {
                                 PropertyKey::Bone { bone, .. } => {
-                                    let i = *bones.get(bone).ok_or_else(|| invalid(bone))?;
+                                    let i = tree.geometry().require_early(&c.id, bone)?;
                                     if !touched.contains(&i) {
                                         touched.push(i);
                                     }
@@ -304,11 +309,14 @@ impl ModelInput {
                     images.push(texture(m.texture_asset_id.as_str())?)
                 }
                 PreparedSkinning::validate_parent(m)?;
+                if let Some(s) = &m.skinning {
+                    tree.geometry().validate_skinning(&m.id, s)?;
+                }
                 let parent = match &m.parent_id {
                     Some(SpaceParentId::Bone(id)) => {
                         Some(*bones.get(id.as_str()).ok_or_else(|| invalid(id))?)
                     }
-                    Some(SpaceParentId::Transform(id)) => {
+                    Some(SpaceParentId::Warp(id)) => {
                         if controls.is_none() {
                             return Err(invalid(id));
                         }

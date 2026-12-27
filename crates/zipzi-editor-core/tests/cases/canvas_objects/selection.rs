@@ -521,7 +521,7 @@ fn surface_marquee_uses_original_component_selection_and_shift() -> anyhow::Resu
 }
 #[test]
 fn object_miss_clears_selection_even_with_shift() -> anyhow::Result<()> {
-    let (doc, _dir, warp, rotation, _) = rich_document()?;
+    let (doc, _dir, warp, bone, _) = rich_document()?;
     let mesh = doc.context().selection.clone().unwrap();
     let mut editor = crate::support::editor_from_document(doc);
     editor.reset_view();
@@ -535,7 +535,7 @@ fn object_miss_clears_selection_even_with_shift() -> anyhow::Result<()> {
     for object in [
         mesh,
         ObjectRef::new(ObjectKind::Deformer, warp),
-        ObjectRef::new(ObjectKind::Deformer, rotation),
+        ObjectRef::new(ObjectKind::Bone, bone),
     ] {
         for shift in [false, true] {
             editor.execute(EditorCommand::SelectObject(object.clone()))?;

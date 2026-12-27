@@ -100,7 +100,7 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
         format!("00000000-0000-4000-8000-{n:012x}")
     }
     let mut s = bound();
-    rotation(&mut s, 1.0);
+    direction_bone(&mut s, 1.0);
     s.edit("dependencies", |e| {
         e.create_scene_binding(SceneBinding {
             id: T.into(),
@@ -110,19 +110,13 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
                 parameter_id: PARAMETER_ID.into(),
                 keys: vec![0.0, 1.0],
             }],
-            track: SceneTrack::Rotation {
-                target_id: R.into(),
-                keyforms: vec![
-                    RotationKeyform {
-                        keys: vec![0.0],
-                        ..Default::default()
-                    },
-                    RotationKeyform {
-                        keys: vec![1.0],
-                        ..Default::default()
-                    },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                R.into(),
+                &[
+                    zipzi_core::skeleton::BoneLocal::default(),
+                    zipzi_core::skeleton::BoneLocal::default(),
                 ],
-            },
+            )),
         })?;
         crate::support::insert_glue(
             e,
@@ -347,14 +341,8 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
         .iter()
         .any(|w| w.id == PARAMETER_ID));
     assert_eq!(
-        s.snapshot()
-            .document()
-            .scene_binding(T)
-            .unwrap()
-            .track
-            .sample(1)
-            .keys,
-        &[20.0]
+        s.snapshot().document().scene_binding(T).unwrap().axes[0].keys[1],
+        20.0
     );
     assert_eq!(
         s.snapshot()
@@ -393,10 +381,9 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
             .document()
             .scene_binding(&id(531))
             .unwrap()
-            .track
-            .sample(1)
-            .keys,
-        &[20.0]
+            .axes[0]
+            .keys[1],
+        20.0
     );
     assert_eq!(
         s.snapshot()
@@ -418,14 +405,8 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
     s.undo(s.version()).unwrap();
     s.undo(s.version()).unwrap();
     assert_eq!(
-        s.snapshot()
-            .document()
-            .scene_binding(T)
-            .unwrap()
-            .track
-            .sample(1)
-            .keys,
-        &[1.0]
+        s.snapshot().document().scene_binding(T).unwrap().axes[0].keys[1],
+        1.0
     );
     s.redo(s.version()).unwrap();
     s.redo(s.version()).unwrap();

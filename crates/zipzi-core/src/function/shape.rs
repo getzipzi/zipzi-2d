@@ -1,83 +1,6 @@
-//! Validate the destinations of an ordinary table independently from its
-//! axes. Several properties may share a port. Only a domain may have no ports.
+//! Property-cell edits and shape validation shared with the player.
 use super::*;
-use crate::{document::MeshAppearanceChannel, skeleton::BoneChannel, SpaceParentId};
-
-pub fn validate_shape_column(
-    key: &PropertyKey,
-    column: &Column,
-    warp_size: Option<(u32, u32)>,
-) -> Result<(), Status> {
-    let invalid = || Status::error("INCOMPATIBLE_FUNCTION_TARGET", format!("{key:?}"));
-    let color = match (key, column) {
-        (
-            PropertyKey::Bone {
-                channel: BoneChannel::X | BoneChannel::Y,
-                ..
-            },
-            Column::Coordinate { .. },
-        ) => return Ok(()),
-        (PropertyKey::Bone { channel, .. }, Column::Reflection { .. }) if channel.discrete() => {
-            return Ok(())
-        }
-        (PropertyKey::Bone { channel, .. }, Column::Scalar { unit, .. })
-            if !matches!(channel, BoneChannel::X | BoneChannel::Y)
-                && !channel.discrete()
-                && *unit == channel.unit() =>
-        {
-            channel.appearance()
-        }
-        (
-            PropertyKey::DeformerAppearance { channel, .. },
-            Column::Scalar {
-                unit: Unit::Ratio, ..
-            },
-        ) => Some(*channel),
-        (PropertyKey::WarpPoints { .. }, Column::WarpPoints { rows, columns, .. }) => {
-            if warp_size != Some((*rows, *columns)) {
-                return Err(Status::error(
-                    "INCOMPATIBLE_WARP_LAYOUT",
-                    key.object().unwrap(),
-                ));
-            }
-            return Ok(());
-        }
-        _ => return Err(invalid()),
-    };
-    if let (Some(ch), Column::Scalar { values, .. }) = (color, column) {
-        if values
-            .iter()
-            .any(|&v| v < 0. || (ch != MeshAppearanceChannel::Opacity && v > 1.))
-        {
-            return Err(Status::error("INVALID_APPEARANCE", format!("{key:?}")));
-        }
-    }
-    Ok(())
-}
-
-pub fn validate_shape_samples(
-    id: &str,
-    samples: &ShapeSamples,
-    warp_size: Option<(u32, u32)>,
-) -> Result<(), Status> {
-    if samples.target.as_str().is_empty()
-        || (matches!(samples.target, SpaceParentId::Transform(_)) != warp_size.is_some())
-        || (samples.ports.is_empty() && !samples.domain)
-    {
-        return Err(Status::error("INVALID_SHAPE_TARGET", id));
-    }
-    for (field, port) in &samples.ports {
-        let key = samples
-            .property(field)
-            .ok_or_else(|| Status::error("INVALID_SHAPE_PROPERTY", field))?;
-        let column = samples
-            .outputs
-            .get(port)
-            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
-        validate_shape_column(&key, column, warp_size)?;
-    }
-    Ok(())
-}
+pub use zipzi_eval::shape::{validate_shape_column, validate_shape_samples};
 
 /// Property-only edit addressed by definition-local axis and sample IDs.
 /// Resolve and check before taking ownership of a shared buffer.
@@ -100,7 +23,7 @@ mod tests {
     use super::*;
     use crate::{
         document::{AxisReduction, GridInsertion, GridOperation},
-        skeleton::BoneLocal,
+        skeleton::{BoneChannel, BoneLocal},
         Appearance, BindingSample, Vec2, WarpBezier, WarpBezierNode,
     };
     use std::sync::Arc;

@@ -182,11 +182,7 @@ fn compatible(t: &MotionTrack, dest: &MotionTrack) -> Result<(), Status> {
                 | (K::ModelOpacity, K::ModelOpacity) => true,
                 (K::PartOrder { .. }, K::PartOrder { .. })
                 | (K::GlueIntensity { .. }, K::GlueIntensity { .. }) => true,
-                (K::Rotation { channel: a, .. }, K::Rotation { channel: b, .. }) => a == b,
-                (
-                    K::DeformerAppearance { channel: a, .. },
-                    K::DeformerAppearance { channel: b, .. },
-                )
+                (K::WarpAppearance { channel: a, .. }, K::WarpAppearance { channel: b, .. })
                 | (K::MeshAppearance { channel: a, .. }, K::MeshAppearance { channel: b, .. }) => {
                     a == b
                 }

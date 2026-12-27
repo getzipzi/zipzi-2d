@@ -7,7 +7,7 @@ fn scene(id: &str, name: &str) -> SceneEdit {
     SceneEdit::Create {
         id: id.into(),
         name: name.into(),
-        object: SceneCreate::Rotation { origin: None },
+        object: SceneCreate::Bone { origin: None },
         part_id: None,
         parent_id: None,
         before: None,
@@ -26,13 +26,13 @@ fn version(document: &Document) -> zipzi_sdk::Version {
 fn confirmation_publishes_the_displayed_candidate_once() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
     let id = uuid::Uuid::new_v4().to_string();
-    let plan = document.plan_scene_authoring(scene(&id, "rotation"))?;
+    let plan = document.plan_scene_authoring(scene(&id, "pivot"))?;
     let cloned = plan.clone();
     let content = plan.snapshot().snapshot.content_id();
     assert!(
         document
             .object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &id))
+            .get(&ObjectRef::new(ObjectKind::Bone, &id))
             .is_none()
     );
     let receipt = document.execute_scene_authoring(&plan)?.receipt;
@@ -49,21 +49,21 @@ fn confirmation_publishes_the_displayed_candidate_once() -> anyhow::Result<()> {
     assert!(
         document
             .object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &id))
+            .get(&ObjectRef::new(ObjectKind::Bone, &id))
             .is_some()
     );
     document.undo()?;
     assert!(
         document
             .object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &id))
+            .get(&ObjectRef::new(ObjectKind::Bone, &id))
             .is_none()
     );
     document.redo()?;
     assert!(
         document
             .object_index()
-            .get(&ObjectRef::new(ObjectKind::Deformer, &id))
+            .get(&ObjectRef::new(ObjectKind::Bone, &id))
             .is_some()
     );
     Ok(())
@@ -73,7 +73,7 @@ fn confirmation_publishes_the_displayed_candidate_once() -> anyhow::Result<()> {
 fn returning_to_equal_content_does_not_revive_a_field_capture() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
     let id = uuid::Uuid::new_v4().to_string();
-    let plan = document.plan_scene_authoring(scene(&id, "rotation"))?;
+    let plan = document.plan_scene_authoring(scene(&id, "pivot"))?;
     document.execute_scene_authoring(&plan)?;
     let field = document.scene_field_address(&id, SceneField::Label)?;
     let rename =
@@ -93,7 +93,7 @@ fn returning_to_equal_content_does_not_revive_a_field_capture() -> anyhow::Resul
 fn save_admission_preserves_a_confirmation_for_retry() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
     let id = uuid::Uuid::new_v4().to_string();
-    let plan = document.plan_scene_authoring(scene(&id, "rotation"))?;
+    let plan = document.plan_scene_authoring(scene(&id, "pivot"))?;
     let host = document.runtime_host();
     let client = host.client_id();
     let io = host.read().project_io().clone();
@@ -124,9 +124,9 @@ fn save_admission_preserves_a_confirmation_for_retry() -> anyhow::Result<()> {
 fn deletion_worker_preserves_live_content_until_confirmation() -> anyhow::Result<()> {
     let mut document = Document::new_blank()?;
     let id = uuid::Uuid::new_v4().to_string();
-    let create = document.plan_scene_authoring(scene(&id, "rotation"))?;
+    let create = document.plan_scene_authoring(scene(&id, "pivot"))?;
     document.execute_scene_authoring(&create)?;
-    let object = ObjectRef::new(ObjectKind::Deformer, &id);
+    let object = ObjectRef::new(ObjectKind::Bone, &id);
     let intent = document.deletion_intent(std::slice::from_ref(&object))?;
     let original = version(&document);
     let task = document.start_tree_deletion(intent)?;

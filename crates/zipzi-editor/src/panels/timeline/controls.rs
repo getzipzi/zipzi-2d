@@ -639,7 +639,7 @@ impl FunctionEditor {
                     && let Some(target) = editor.inspection_context_token()
                     && let Some(document) = editor.active_id()
                     && let Some(model) = editor.call_curve_model()
-                    && let Some(warp) = model.transform(deformer).and_then(|t| t.warp())
+                    && let Some(warp) = model.transform(deformer).map(|t| &t.warp)
                 {
                     let addr = calls::Address {
                         parameter_source: None,

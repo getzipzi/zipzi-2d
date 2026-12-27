@@ -13,7 +13,8 @@ use zipzi_core::{
 #[derive(Debug, Serialize)]
 pub struct ObservedBone<'a> {
     pub bone_id: &'a str,
-    pub parent_id: Option<&'a str>,
+    pub parent_id: Option<&'a zipzi_core::SpaceParentId>,
+    pub capabilities: zipzi_core::skeleton::BoneCapabilities,
     pub name: &'a str,
     pub local_before_constraints: BoneLocal,
     pub world: BoneWorld,
@@ -39,7 +40,12 @@ pub fn sample<'a>(
         if selection.include_descendants {
             for bone in bones {
                 if let Some(parent) = &bone.parent_id {
-                    children.entry(parent).or_default().push(&bone.id);
+                    children.entry(parent.as_str()).or_default().push(&bone.id);
+                }
+            }
+            for id in document.transform_order() {
+                if let Some(parent) = document.transform(id).and_then(|t| t.parent_id.as_ref()) {
+                    children.entry(parent.as_str()).or_default().push(id);
                 }
             }
         }
@@ -61,7 +67,10 @@ pub fn sample<'a>(
     let count = if selection.ids.is_none() {
         bones.len()
     } else {
-        selected.len()
+        bones
+            .iter()
+            .filter(|b| selected.contains(b.id.as_str()))
+            .count()
     };
     if count > 4096 {
         return Err(Status::error(
@@ -79,24 +88,27 @@ pub fn sample<'a>(
             "Pose does not match the sampled skeleton",
         ));
     }
-    Ok(bones
+    bones
         .iter()
         .enumerate()
         .filter(|(_, b)| selection.ids.is_none() || selected.contains(b.id.as_str()))
-        .map(|(i, b)| ObservedBone {
-            bone_id: &b.id,
-            parent_id: b.parent_id.as_deref(),
-            name: &b.name,
-            local_before_constraints: pose.locals[i],
-            world: pose.worlds[i],
-            tip: pose.worlds[i].point([f64::from(b.length), 0.]),
-            active: pose.active[i],
-            directly_constrained: pose.constraint_effects[i].active,
-            hidden: rig
-                .and_then(|r| r.bone_display.get(&b.id))
-                .is_some_and(|d| d.hidden),
+        .map(|(i, b)| {
+            Ok(ObservedBone {
+                bone_id: &b.id,
+                parent_id: b.parent_id.as_ref(),
+                capabilities: document.bone_capabilities(&b.id)?,
+                name: &b.name,
+                local_before_constraints: pose.locals[i],
+                world: pose.worlds[i],
+                tip: pose.worlds[i].point([f64::from(b.length), 0.]),
+                active: pose.active[i],
+                directly_constrained: pose.constraint_effects[i].active,
+                hidden: rig
+                    .and_then(|r| r.bone_display.get(&b.id))
+                    .is_some_and(|d| d.hidden),
+            })
         })
-        .collect())
+        .collect()
 }
 
 pub fn bounds(bones: &[ObservedBone<'_>]) -> Option<[f64; 4]> {

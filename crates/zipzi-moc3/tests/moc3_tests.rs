@@ -1,6 +1,9 @@
 use common::prepare;
-use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
-use zipzi_core::{RotationTransform, TransformData, WarpTransform};
+use zipzi_core::{
+    skeleton::{Bone, BoneLocal, Inherit},
+    SpaceParentId, WarpTransform,
+};
+use zipzi_core::{PartKeyform, SceneTrack, ShapeSamples, WarpShape};
 mod common;
 use common::purism::*;
 
@@ -10,8 +13,8 @@ use std::os::raw::c_void;
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame, PreviewValues};
 use zipzi_core::state::*;
 use zipzi_core::types::{
-    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose,
-    SceneBinding, Transform, TransformKind, Vec2,
+    Appearance, BindingAxis, BlendMode, Canvas, Mesh, MeshBinding, Parameter, Part, SceneBinding,
+    Transform, Vec2,
 };
 use zipzi_moc3::{encode_moc3, Moc3Artifact};
 
@@ -506,27 +509,35 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
         })
     });
 
-    let root = Transform {
-        id: sid(3),
-        runtime_id: "RootTransform".to_string(),
-        name: "root_tfm".to_string(),
-        part_id: zipzi_core::PartId::optional(sid(1)),
-        appearance: Appearance {
-            opacity: 0.83,
-            multiply: [0.9, 0.8, 0.95],
-            screen: [0.1, 0.2, 0.05],
-        },
-        data: match if warp_root {
-            TransformKind::Warp
+    let mut parent = None;
+    for root in [true, false] {
+        let warp = root == warp_root;
+        let target = if root { sid(3) } else { sid(4) };
+        let runtime_id = if root {
+            "RootTransform"
         } else {
-            TransformKind::Rotation
-        } {
-            TransformKind::Warp => TransformData::Warp(WarpTransform {
-                bezier: None,
-                rows: 2,
-                columns: 2,
-                quad,
-                points: vec![
+            "ChildTransform"
+        }
+        .to_string();
+        let name = if root { "root_tfm" } else { "child_tfm" }.to_string();
+        let part_id = zipzi_core::PartId::optional(if root { sid(1) } else { sid(2) });
+        let appearance = if root {
+            Appearance {
+                opacity: 0.83,
+                multiply: [0.9, 0.8, 0.95],
+                screen: [0.1, 0.2, 0.05],
+            }
+        } else {
+            Appearance {
+                opacity: 0.77,
+                multiply: [0.8, 1., 0.9],
+                screen: [0.05, 0.1, 0.2],
+            }
+        };
+        let keys = [-1.0f32, 0., 1.];
+        let samples = if warp {
+            let points = if root {
+                vec![
                     Vec2::new(100.0, 390.0),
                     Vec2::new(290.0, 380.0),
                     Vec2::new(500.0, 370.0),
@@ -536,45 +547,9 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
                     Vec2::new(70.0, 40.0),
                     Vec2::new(305.0, 35.0),
                     Vec2::new(530.0, 20.0),
-                ],
-            }),
-            TransformKind::Rotation => TransformData::Rotation(RotationTransform {
-                base_angle: 7.0,
-                pose: RotationPose {
-                    origin: Vec2::new(312.0, 207.0).into(),
-                    angle: 13.0,
-                    scale: 1.17,
-                    reflect_x: true,
-                    reflect_y: false,
-                },
-            }),
-        },
-        ..Default::default()
-    };
-    doc = prepare(&doc, |builder| builder.create_transform(root.clone()));
-
-    let child = Transform {
-        id: sid(4),
-        runtime_id: "ChildTransform".to_string(),
-        name: "child_tfm".to_string(),
-        parent_id: zipzi_core::SpaceParentId::transform(root.id.clone()),
-        part_id: zipzi_core::PartId::optional(sid(2)),
-        appearance: Appearance {
-            opacity: 0.77,
-            multiply: [0.8, 1.0, 0.9],
-            screen: [0.05, 0.1, 0.2],
-        },
-        data: match if warp_root {
-            TransformKind::Rotation
-        } else {
-            TransformKind::Warp
-        } {
-            TransformKind::Warp => TransformData::Warp(WarpTransform {
-                bezier: None,
-                rows: 2,
-                columns: 2,
-                quad,
-                points: vec![
+                ]
+            } else {
+                vec![
                     Vec2::new(-1.0, -1.0),
                     Vec2::new(0.1, -1.1),
                     Vec2::new(1.2, -1.0),
@@ -584,90 +559,115 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
                     Vec2::new(-0.9, 1.2),
                     Vec2::new(0.0, 1.1),
                     Vec2::new(1.1, 1.4),
-                ],
-            }),
-            TransformKind::Rotation => TransformData::Rotation(RotationTransform {
-                base_angle: -9.0,
-                pose: RotationPose {
-                    origin: Vec2::new(0.37, 0.63).into(),
-                    angle: -24.0,
-                    scale: 0.86,
-                    reflect_x: false,
-                    reflect_y: true,
-                },
-            }),
-        },
-        ..Default::default()
-    };
-    doc = prepare(&doc, |builder| builder.create_transform(child.clone()));
-
-    for t in [&root, &child] {
-        let track = match &t.data {
-            TransformData::Warp(w) => SceneTrack::Warp {
-                target_id: t.id.clone().into(),
-                keyforms: [-1.0f32, 0.0, 1.0]
-                    .into_iter()
-                    .map(|key| {
-                        let mut positions = w.points.clone();
-                        for (i, p) in positions.iter_mut().enumerate() {
-                            p.x += key
-                                * (i % 3) as f32
-                                * if t.parent_id.is_none() { 7.0 } else { 0.09 };
-                            p.y += key
-                                * (i / 3) as f32
-                                * if t.parent_id.is_none() { 3.0 } else { 0.03 };
-                        }
-                        let mut appearance = t.appearance;
-                        appearance.opacity += key * 0.05;
-                        WarpKeyform {
-                            samples: Default::default(),
-                            bezier: None,
-                            keys: vec![key],
+                ]
+            };
+            let samples = ShapeSamples::warp(
+                target.clone(),
+                2,
+                2,
+                keys.map(|key| {
+                    let mut positions = points.clone();
+                    for (i, p) in positions.iter_mut().enumerate() {
+                        p.x += key * (i % 3) as f32 * if root { 7. } else { 0.09 };
+                        p.y += key * (i / 3) as f32 * if root { 3. } else { 0.03 };
+                    }
+                    (
+                        WarpShape {
                             positions,
-                            appearance,
-                        }
-                    })
-                    .collect(),
-            },
-            TransformData::Rotation(r) => SceneTrack::Rotation {
-                target_id: t.id.clone().into(),
-                keyforms: [-1.0f32, 0.0, 1.0]
-                    .into_iter()
-                    .map(|key| {
-                        let mut rotation = r.pose;
-                        rotation.angle += key * 17.0;
-                        rotation.scale += key * 0.13;
-                        rotation.origin.x +=
-                            key as f64 * if t.parent_id.is_none() { 11.0 } else { 0.07 };
-                        let mut appearance = t.appearance;
-                        appearance.opacity += key * 0.05;
-                        RotationKeyform {
-                            samples: Default::default(),
-                            keys: vec![key],
-                            rotation,
-                            appearance,
-                        }
-                    })
-                    .collect(),
-            },
+                            bezier: None,
+                        },
+                        Appearance {
+                            opacity: appearance.opacity + key * 0.05,
+                            ..appearance
+                        },
+                    )
+                }),
+            );
+            doc = prepare(&doc, |builder| {
+                builder.create_transform(Transform {
+                    id: target.clone(),
+                    runtime_id,
+                    name,
+                    part_id,
+                    parent_id: parent.clone(),
+                    appearance,
+                    warp: WarpTransform {
+                        rows: 2,
+                        columns: 2,
+                        quad,
+                        bezier: None,
+                        points,
+                    },
+                    ..Default::default()
+                })
+            });
+            parent = SpaceParentId::warp(target);
+            samples
+        } else {
+            let (x, y, rotation, scale, base_angle) = if root {
+                (312., 207., 13., 1.17, 7.)
+            } else {
+                (f64::from(0.37f32), f64::from(0.63f32), -24., 0.86, -9.)
+            };
+            let setup = BoneLocal {
+                x,
+                y,
+                rotation,
+                scale_x: scale,
+                scale_y: scale,
+                reflect_x: root,
+                reflect_y: !root,
+                appearance,
+                ..Default::default()
+            };
+            let samples = ShapeSamples::uniform_bone(
+                target.clone(),
+                &keys.map(|key| BoneLocal {
+                    rotation: rotation + key * 17.,
+                    scale_x: scale + key * 0.13,
+                    scale_y: scale + key * 0.13,
+                    x: x + f64::from(key) * if root { 11. } else { 0.07 },
+                    appearance: Appearance {
+                        opacity: appearance.opacity + key * 0.05,
+                        ..appearance
+                    },
+                    ..setup
+                }),
+            );
+            doc = prepare(&doc, |builder| {
+                builder.create_bone(
+                    part_id,
+                    Bone {
+                        id: target.clone(),
+                        runtime_id,
+                        name,
+                        parent_id: parent.clone(),
+                        base_angle,
+                        part_visibility: true,
+                        inherit: Inherit::Direction,
+                        setup,
+                        ..Default::default()
+                    },
+                )
+            });
+            parent = SpaceParentId::bone(target);
+            samples
         };
         doc = prepare(&doc, |builder| {
             builder.create_scene_binding(SceneBinding {
-                id: sid(if t.id == root.id { 5 } else { 6 }),
+                id: sid(if root { 5 } else { 6 }),
                 axes: vec![BindingAxis {
-                    id: Default::default(),
-                    samples: Default::default(),
                     parameter_id: id(6),
-                    keys: vec![-1.0, 0.0, 1.0],
+                    keys: keys.to_vec(),
+                    ..Default::default()
                 }],
-                track,
+                track: SceneTrack::Properties(samples),
             })
         });
     }
-
     let mut mesh = doc.mesh(&id(4)).unwrap().clone();
     mesh.part_id = sid(2);
-    mesh.parent_id = zipzi_core::SpaceParentId::transform(child.id.clone());
+    mesh.parent_id = parent;
     mesh.base_positions = vec![
         Vec2::new(-0.25, 0.15),
         Vec2::new(1.23, 0.31),
@@ -810,5 +810,6 @@ fn source_ppu_only_changes_export_units_and_rejects_export_overflow() {
     assert!(evaluate_frame(&doc, &Default::default(), &mut after).is_ok());
     assert_eq!(before.drawables, after.drawables);
     assert_eq!(before.deformers, after.deformers);
+    assert_eq!(before.bones, after.bones);
     assert_eq!(encode_moc3(&doc).unwrap_err().code, "NON_FINITE");
 }

@@ -93,14 +93,14 @@ impl BrushSelectionBar {
                 .into_owned(),
             );
             if follow
-                && let Some(zipzi_core::SpaceParentId::Transform(id)) = parent
+                && let Some(zipzi_core::SpaceParentId::Warp(id)) = parent
                 && let Some(p) = model.transform(id)
             {
                 row = row.child(t!("editor.bone_replace", name = p.name.clone()).into_owned());
             } else if !follow && matches!(parent, Some(zipzi_core::SpaceParentId::Bone(_))) {
                 row = row.child(t!("editor.bone_replace_follow").into_owned());
             } else if !follow
-                && let Some(zipzi_core::SpaceParentId::Transform(id)) = parent
+                && let Some(zipzi_core::SpaceParentId::Warp(id)) = parent
                 && let Some(p) = model.transform(id)
             {
                 row = row.child(t!("editor.bone_keep", name = p.name.clone()).into_owned());

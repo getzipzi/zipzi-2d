@@ -265,10 +265,22 @@ impl ControlPlan {
         {
             return Err(invalid("Invalid control timing"));
         }
-        let surfaces = crate::surface::Surfaces::prepare(&rig.bones, |id| {
+        let surfaces = crate::surface::Surfaces::prepare(rig, |id| {
             input.transforms.iter().find(|t| t.id == id)
         })?;
         if input.transforms.is_empty()
+            && !rig.bones.iter().any(|b| {
+                !b.enabled || b.part_visibility || b.setup.appearance != Appearance::default()
+            })
+            && !geometry
+                .iter()
+                .any(|m| m.mesh.skinning.is_some() && m.mesh.parent_id.is_some())
+            && !motions.iter().any(|m| {
+                m.channels
+                    .scalars
+                    .iter()
+                    .any(|s| matches!(s.channel, Channel::Bone(c) if c.appearance().is_some()))
+            })
             && input.scene_bindings.is_empty()
             && input.glue.is_empty()
             && input.offscreens.is_empty()
@@ -358,7 +370,8 @@ impl ControlPlan {
         let scene = scene::Scene::prepare(
             &input,
             geometry,
-            bones,
+            topology,
+            rig,
             &parameters,
             &meshes,
             &parts,
@@ -859,6 +872,9 @@ impl Values {
                 .extend(self.scene.locals.iter().map(|&(_, local)| local));
         }
         for &(slot, ch, value, weight, mode) in &self.character.bones {
+            if weight == 0. {
+                continue;
+            }
             let local = &mut self.scene.locals[slot].1;
             let base = self.bone_bases[slot];
             let next = crate::function::character_bone(
@@ -873,6 +889,12 @@ impl Values {
                 return Err(invalid("Nonfinite character bone"));
             }
             ch.set(local, next);
+        }
+        for &(slot, _, _, weight, _) in &self.character.bones {
+            if weight > 0. {
+                let (i, local) = &mut self.scene.locals[slot];
+                crate::shape::finish_direct(&p.rig.bones[*i], local);
+            }
         }
         for (i, value) in self.parts.iter_mut().enumerate() {
             if let Some(v) = inputs.parts.get(&i) {

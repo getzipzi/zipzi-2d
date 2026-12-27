@@ -46,7 +46,7 @@ impl Skeleton {
     ) {
         use SkeletalNode::*;
         for bone in &self.bones {
-            if let Some(parent) = &bone.parent_id {
+            if let Some(parent) = bone.parent_bone() {
                 visit(Bone(&bone.id), Bone(parent));
             }
         }

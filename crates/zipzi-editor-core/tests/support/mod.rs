@@ -48,7 +48,11 @@ pub fn pointer_input_for(
     }
     if let Some(token) = editor.current_viewport_interaction().filter(|token| {
         token.binding == binding
-            && token.kind == zipzi_editor_core::ViewportInteractionKind::Modeling
+            && matches!(
+                token.kind,
+                zipzi_editor_core::ViewportInteractionKind::Modeling
+                    | zipzi_editor_core::ViewportInteractionKind::Pose
+            )
     }) {
         return editor
             .update_canvas_gesture(token, input)
@@ -136,7 +140,7 @@ pub fn sample_document_with_parts() -> anyhow::Result<(Document, TempDir)> {
 
 #[allow(dead_code)]
 pub fn sample_document_with_scene_objects() -> anyhow::Result<(Document, TempDir)> {
-    use zipzi_core::{Offscreen, Transform, TransformData, WarpTransform};
+    use zipzi_core::{Offscreen, Transform, WarpTransform};
     let (mut document, assets) = sample_document_with_parts()?;
     let saved = document.save(&assets.path().join("scene.zipzi"))?;
     let mut session = open_fixture(&saved.path)?;
@@ -147,7 +151,7 @@ pub fn sample_document_with_scene_objects() -> anyhow::Result<(Document, TempDir
             edit,
             Transform {
                 id: id(501),
-                name: "Rotation".into(),
+                name: "Parent".into(),
                 part_id: Some(id(101).into()),
                 ..Default::default()
             },
@@ -158,8 +162,8 @@ pub fn sample_document_with_scene_objects() -> anyhow::Result<(Document, TempDir
                 id: id(502),
                 name: "Warp".into(),
                 part_id: Some(id(103).into()),
-                parent_id: Some(id(501).into()),
-                data: TransformData::Warp(WarpTransform {
+                parent_id: zipzi_core::SpaceParentId::warp(id(501)),
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -170,7 +174,7 @@ pub fn sample_document_with_scene_objects() -> anyhow::Result<(Document, TempDir
                         Vec2::new(0., 256.),
                         Vec2::new(256., 256.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -752,7 +756,6 @@ pub fn empty_editor() -> Editor {
 /// Two nontrivial affine parent chains, optionally with a varying parent driver.
 #[allow(dead_code)]
 pub fn sample_document_for_reparent(driven: bool) -> anyhow::Result<(Document, TempDir)> {
-    use zipzi_core::{PreciseVec2, RotationPose, RotationTransform, Transform, TransformData};
     let (mut d, assets) = sample_document_with_two_layers()?;
     let saved = d.save(&assets.path().join("reparent.zipzi"))?;
     let mut session = open_fixture(&saved.path)?;
@@ -760,23 +763,25 @@ pub fn sample_document_for_reparent(driven: bool) -> anyhow::Result<(Document, T
     let id = |n| Uuid::from_u128(n).to_string();
     publish_fixture(&mut session, "Affine parents", |e| {
         for (n, name, angle, scale) in [
-            (501, "Source rotation", 25., 0.8),
-            (502, "Destination rotation", -18., 1.2),
+            (501, "Source bone", 25., 0.8),
+            (502, "Destination bone", -18., 1.2),
         ] {
-            insert_transform(
-                e,
-                Transform {
+            e.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
                     id: id(n),
                     name: name.into(),
-                    data: TransformData::Rotation(RotationTransform {
-                        base_angle: 0.,
-                        pose: RotationPose {
-                            angle,
-                            scale,
-                            origin: PreciseVec2::new(8., -3.),
-                            ..Default::default()
-                        },
-                    }),
+                    base_angle: 0.,
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        x: 8.,
+                        y: -3.,
+                        rotation: angle,
+                        scale_x: scale,
+                        scale_y: scale,
+                        ..Default::default()
+                    },
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )?;
@@ -795,21 +800,18 @@ pub fn sample_document_for_reparent(driven: bool) -> anyhow::Result<(Document, T
             e.create_scene_binding(zipzi_core::SceneBinding {
                 id: id(702),
                 axes: vec![zipzi_core::BindingAxis::new(id(701), vec![0., 1.])],
-                track: zipzi_core::SceneTrack::Rotation {
-                    target_id: id(502).into(),
-                    keyforms: [(-15., 0.), (35., 1.)]
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                    id(502),
+                    &[(-15., 0.), (35., 1.)]
                         .into_iter()
-                        .map(|(angle, key)| zipzi_core::RotationKeyform {
-                            keys: vec![key],
-                            rotation: RotationPose {
-                                angle,
-                                scale: 1.,
-                                ..Default::default()
-                            },
+                        .map(|(angle, _)| zipzi_core::skeleton::BoneLocal {
+                            rotation: angle,
+                            scale_x: 1.,
+                            scale_y: 1.,
                             ..Default::default()
                         })
-                        .collect(),
-                },
+                        .collect::<Vec<_>>(),
+                )),
             })?;
         }
         Ok(())

@@ -52,22 +52,23 @@ impl CapturedAuthoring {
         for binding in &mut self.scene_bindings {
             axes(&mut binding.axes);
             match &mut binding.track {
-                SceneTrack::Warp { keyforms, .. } => {
-                    for form in keyforms {
-                        form.keys = coordinates(&binding.axes, &form.samples)?;
-                    }
-                }
-                SceneTrack::Rotation { keyforms, .. } => {
-                    for form in keyforms {
-                        form.keys = coordinates(&binding.axes, &form.samples)?;
+                SceneTrack::Properties(table) => {
+                    let size = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .row_count()
+                        .map_err(|_| failure("SCENE_FORMAT", "Shape layout overflow"))?;
+                    if table.outputs.values().any(|v| v.cells() != size)
+                        || table
+                            .ports
+                            .values()
+                            .any(|port| !table.outputs.contains_key(port))
+                    {
+                        return Err(failure(
+                            "SCENE_FORMAT",
+                            "Invalid shape column or missing output",
+                        ));
                     }
                 }
                 SceneTrack::Part { keyforms, .. } => {
-                    for form in keyforms {
-                        form.keys = coordinates(&binding.axes, &form.samples)?;
-                    }
-                }
-                SceneTrack::Bone { keyforms, .. } => {
                     for form in keyforms {
                         form.keys = coordinates(&binding.axes, &form.samples)?;
                     }

@@ -176,9 +176,10 @@ impl Commands<'_> {
         // Reflection accepts stepped intervals only. A later interpolation
         // can erase an invalid intermediate curve before final validation.
         let reflections: HashSet<_> = clip
-            .tracks
+            .skeletal
             .iter()
-            .filter(|t| t.target.property().is_some_and(|key| key.is_reflection()))
+            .flat_map(|s| &s.channels.scalars)
+            .filter(|t| matches!(t.channel,Channel::Bone(channel) if channel.discrete()))
             .map(|t| t.id.as_str())
             .collect();
         let mut added = HashSet::new();

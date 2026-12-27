@@ -1066,8 +1066,9 @@ with more than 4096 vertex IDs. A tighter ROI separates nearby vertex markers.
 
 Use `SpatialQueryBoneConstraints` for active constraint channels and
 `SampleSkinWeights(trace=True)` with mesh and vertex IDs for deformation stages
-and contributing parameter values. Warp points and Rotation bases are available
-in `frame["geometry"]["deformers"]`.
+and contributing parameter values. Read Warp points in `frame["geometry"]["deformers"]`. Bone world origins, axes,
+visibility and appearance are in `frame["geometry"]["bones"]`. The optional
+parent reference has kind `bone` for local XY or `warp` for lattice UV.
 
 Use `ObservationPixels(region=(x,y,x+1,y+1), threshold=1)` in the diagnostics
 options to inspect a composited pixel. Coordinates start at the top left. The

@@ -118,20 +118,23 @@ fn workspace_reuses_geometry_and_preserves_output_on_late_failure() {
     let rotation_id = id(9999);
     let mut builder = doc.builder();
     builder
-        .create_transform(Transform {
-            id: rotation_id.clone(),
-            runtime_id: "OverflowRotation".into(),
-            data: TransformData::Rotation(RotationTransform {
-                pose: RotationPose {
-                    scale: 2.,
+        .create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
+                id: rotation_id.clone(),
+                runtime_id: "OverflowRotation".into(),
+                setup: zipzi_core::skeleton::BoneLocal {
+                    scale_x: 2.,
+                    scale_y: 2.,
                     ..Default::default()
                 },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
-            }),
-            ..Default::default()
-        })
+            },
+        )
         .unwrap();
-    overflow.parent_id = zipzi_core::SpaceParentId::transform(rotation_id);
+    overflow.parent_id = zipzi_core::SpaceParentId::bone(rotation_id);
     builder.replace_mesh(overflow).unwrap();
     let overflow_state = builder.freeze().unwrap().state;
     assert_eq!(
@@ -504,18 +507,21 @@ fn prepared_selection_tracks_precision_axes_and_restored_documents() {
 fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraints() {
     let mut builder = document(2).builder();
     builder
-        .create_transform(Transform {
-            id: id(30),
-            runtime_id: "Rotation".into(),
-            ..Default::default()
-        })
+        .create_bone(
+            None,
+            skeleton::Bone {
+                id: id(30),
+                runtime_id: "Rotation".into(),
+                ..Default::default()
+            },
+        )
         .unwrap();
     builder
         .create_transform(Transform {
             id: id(31),
             runtime_id: "Warp".into(),
-            parent_id: Some(id(30).into()),
-            data: TransformData::Warp(WarpTransform {
+            parent_id: SpaceParentId::bone(id(30)),
+            warp: WarpTransform {
                 rows: 1,
                 columns: 1,
                 quad: false,
@@ -526,7 +532,7 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
                     Vec2::new(0., 1.),
                     Vec2::new(1., 1.),
                 ],
-            }),
+            },
             ..Default::default()
         })
         .unwrap();
@@ -638,12 +644,14 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
         .is_ok());
     assert_eq!(frame.drawables, initial.drawables);
     assert_eq!(frame.deformers, initial.deformers);
+    assert_eq!(frame.bones, initial.bones);
     // Reusing the evaluator for another document must not retain graph slots.
     let other = document(1);
     assert!(evaluator
         .evaluate(&other, &PreviewValues::new(), &mut frame)
         .is_ok());
     assert!(frame.deformers.is_empty());
+    assert!(frame.bones.is_empty());
     assert_eq!(frame.drawables.len(), 1);
 }
 
@@ -676,7 +684,7 @@ fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
         }],
         ..Default::default()
     };
-    let binding = PreparedSkeleton::new(&rig, std::iter::empty()).unwrap();
+    let binding = PreparedSkeleton::new(&rig, std::iter::empty(), std::iter::empty()).unwrap();
     let point = |time, value| MotionPoint { time, value };
     let segment = |i: usize, curve| {
         MotionSegment::new(

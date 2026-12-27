@@ -108,7 +108,6 @@ enum Shape {
     Scene,
     Transforms,
     Transform,
-    TransformData,
     WarpData,
     WarpSkinning,
     Meshes,
@@ -162,12 +161,11 @@ impl Shape {
             (Project, b"document") => Document,
             (Document, b"scene") => Scene,
             (Scene, b"transforms") => Transforms,
-            (Transform, b"data") => TransformData,
             (Transform, b"warp_skinning") => WarpSkinning,
             (WarpSkinning, b"binding") => Skinning,
             (WarpSkinning, b"setup") => Vec2Array,
             (WarpSkinning, b"rows" | b"columns") => Scalar,
-            (TransformData, b"Warp") => WarpData,
+            (Transform, b"warp") => WarpData,
             (WarpData, b"points") => Vec2Array,
             (Scene, b"meshes") => Meshes,
             (Mesh, b"base_positions" | b"uvs") => Vec2Array,
@@ -192,6 +190,9 @@ impl Shape {
             (Definition, b"outputs") => TableOutputs,
             (TableOutputs, _) => TableColumn,
             (TableColumn, b"values") => TableMatrix,
+            // A WarpPoints sample is an object with a position array. Mesh
+            // columns instead hold an array of points directly in each row.
+            (TableRow, b"positions") => Vec2Array,
             (TableItem, b"x" | b"y" | b"vertex_id") => Scalar,
             (TableItem, b"offset") => Vec2,
             (Curve, b"interior") => ScalarPoints,
@@ -318,13 +319,13 @@ impl Scope {
                     | Shape::Document
                     | Shape::Scene
                     | Shape::Transform
-                    | Shape::TransformData
                     | Shape::WarpSkinning
                     | Shape::WarpData
                     | Shape::Mesh
                     | Shape::Skinning
                     | Shape::Vec2
                     | Shape::TableItem
+                    | Shape::TableRow
                     | Shape::AnimationAssets
                     | Shape::FunctionGraph
                     | Shape::Definitions

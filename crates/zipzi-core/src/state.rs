@@ -74,7 +74,7 @@ mod weight_sources;
 pub use weight_sources::WeightFunction;
 mod glue_functions;
 mod mesh_functions;
-pub use mesh_functions::MeshFunction;
+pub use mesh_functions::PropertyFunction;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};
@@ -376,7 +376,7 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     // Graph edits can change the ports before a later cell edit in the same draft.
-    edited_mesh_sources: HashMap<String, Arc<MeshFunction>>,
+    edited_mesh_sources: HashMap<String, Arc<PropertyFunction>>,
     validation: CandidateValidation,
     failure: Option<Status>,
 }
@@ -703,7 +703,5 @@ impl DocumentState {
 
 pub use crate::model_validation::physics_projection::PhysicsTargetProjection;
 
-#[cfg(test)]
-mod bone_display_tests;
 #[cfg(test)]
 mod motion_validation_tests;

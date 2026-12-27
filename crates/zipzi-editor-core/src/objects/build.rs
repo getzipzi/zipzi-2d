@@ -4,7 +4,7 @@ use super::{
     BindingInfo, ObjectIndex, ObjectInfo, ObjectKind as K, ObjectRef, Relation, RelationKind as R,
 };
 use std::sync::Arc;
-use zipzi_core::SceneTrackEvaluation;
+
 use zipzi_core::document::{CdiParameterEntry, ExpressionTarget, ModelTargetRef, PosePartRef};
 use zipzi_core::state::PhysicsTargetProjection;
 use zipzi_core::{BindingAxis, state::DocumentState as Model};
@@ -272,7 +272,18 @@ impl ObjectIndex {
                     reference: ObjectRef::new(K::SceneBinding, id),
                     target: dependencies::scene_binding_target(x).into(),
                     axes: x.axes.clone().into(),
-                    points: x.track.samples().map(|f| f.keys.to_vec()).collect(),
+                    points: {
+                        let layout = zipzi_core::function::GridLayout::new(&x.axes);
+                        (0..layout.row_count().unwrap())
+                            .map(|i| {
+                                layout
+                                    .coordinates(i)
+                                    .unwrap()
+                                    .map(|(_, s)| s.value)
+                                    .collect()
+                            })
+                            .collect()
+                    },
                     blend: false,
                 });
             }

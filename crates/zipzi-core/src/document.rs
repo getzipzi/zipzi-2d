@@ -23,7 +23,6 @@ pub use crate::model_validation::conversion::report::{
 };
 pub use crate::model_validation::organization::OrganizationEffects;
 pub use model3::*;
-pub const DEFAULT_ROTATION_BONE_LENGTH: f32 = 128.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureIssue {
     pub object_id: String,

@@ -21,7 +21,7 @@ fn mesh(n: u32) -> Mesh {
         id: id(n),
         runtime_id: format!("mesh{n}"),
         part_id: id(2),
-        parent_id: crate::SpaceParentId::transform(id(3)),
+        parent_id: crate::SpaceParentId::bone(id(3)),
         vertex_ids: vec![1, 2, 3],
         base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
@@ -97,11 +97,17 @@ fn owned() -> OwnedDocument {
         runtime_id: "part".into(),
         ..Default::default()
     });
-    input.transforms.push(Transform {
-        id: id(3),
-        runtime_id: "rotation".into(),
+    input.skeletal.bones.push(crate::skeleton::BoneRecord {
         part_id: Some(id(2).into()),
-        ..Default::default()
+        skin_required: false,
+        display: None,
+        bone: crate::skeleton::Bone {
+            id: id(3),
+            runtime_id: "joint".into(),
+            inherit: crate::skeleton::Inherit::Direction,
+            part_visibility: true,
+            ..Default::default()
+        },
     });
     input.parameters = vec![
         parameter(4, ParameterKind::Normal),
@@ -122,10 +128,7 @@ fn owned() -> OwnedDocument {
     input.scene_bindings.push(SceneBinding {
         id: id(9),
         axes: vec![],
-        track: SceneTrack::Rotation {
-            target_id: id(3).into(),
-            keyforms: vec![],
-        },
+        track: SceneTrack::Properties(crate::ShapeSamples::uniform_bone(id(3), &[])),
     });
     input.blend_key_tables.push(BlendShapeKeyTable {
         id: id(10),
@@ -243,7 +246,6 @@ fn owned() -> OwnedDocument {
             display_color: None,
         },
     );
-    input.editor_state.rotation_bone_lengths.insert(id(3), 128.);
     input.hierarchy_order.organization = vec![id(2), id(6), id(7)];
     input.hierarchy_order.deformation = vec![id(3), id(6)];
     input.hierarchy_order.glues = vec![id(13)];

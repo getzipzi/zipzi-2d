@@ -5,7 +5,7 @@ use zipzi_editor_core::*;
 #[test]
 fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidates()
 -> anyhow::Result<()> {
-    let (doc, _dir, warp, rotation, part) = rich_document()?;
+    let (doc, _dir, warp, joint, part) = rich_document()?;
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -80,27 +80,18 @@ fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidat
             .iter()
             .any(|c| c.object == ObjectRef::new(ObjectKind::Deformer, &warp))
     );
-    assert!(!candidates.iter().any(|c| c.object.id == rotation));
-    editor.set_regular_deformers_visible(f.version.binding, ControlKind::Warp, false);
+    assert!(!candidates.iter().any(|c| c.object.id == joint));
+    editor.set_regular_deformers_visible(f.version.binding, ControlLayer::Warps, false);
     let hidden = editor.pick_candidates(p(90., 90.), Some(f.version));
     assert!(!hidden.iter().any(|c| c.object.id == warp));
     assert!(hidden.iter().any(|c| c.object.kind == ObjectKind::Mesh));
-    editor.set_regular_deformers_visible(f.version.binding, ControlKind::Warp, true);
+    editor.set_regular_deformers_visible(f.version.binding, ControlLayer::Warps, true);
     editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
-    let rotation_control = scene
-        .controls
-        .iter()
-        .find(|c| c.object.id == rotation)
-        .unwrap();
-    let rotation_points = scene.control_points(rotation_control, f.transform);
-    let rotation_body = ViewportPoint {
-        x: (rotation_points[0].x + rotation_points[1].x) / 2.,
-        y: (rotation_points[0].y + rotation_points[1].y) / 2.,
-    };
+    let bone_body = p(160., 128.);
     for (point, name) in [
         (p(32., 90.), "Warp"),
         (p(90., 90.), "Mesh"),
-        (rotation_body, "Rotation"),
+        (bone_body, "Joint"),
     ] {
         editor.hover_canvas(f.version.binding, Some(point))?;
         assert_eq!(
@@ -128,9 +119,6 @@ fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidat
     scene.controls.push(ControlGeometry {
         object: glue.clone(),
         kind: ControlKind::Glue,
-        rotation_axis: None,
-        rotation_bone_length: 128.,
-        rotation_bone_reference_scale: 1.,
         points: vec![ModelPoint { x: 10., y: 10. }, ModelPoint { x: 20., y: 10. }],
         edges: vec![(0, 1)].into(),
         enabled: true,
@@ -208,7 +196,7 @@ fn mesh_selection_and_tool_changes_do_not_reveal_deformer_helpers() -> anyhow::R
 
 #[test]
 fn deformer_detail_is_opt_in_per_document_while_outlines_remain_pickable() -> anyhow::Result<()> {
-    let (doc, _dir, warp, rotation, _) = rich_document()?;
+    let (doc, _dir, warp, _, _) = rich_document()?;
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -234,9 +222,9 @@ fn deformer_detail_is_opt_in_per_document_while_outlines_remain_pickable() -> an
             .map(|c| c.object.id.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(visible(&editor), [warp.clone(), rotation.clone()]);
+    assert_eq!(visible(&editor), [warp.clone()]);
     editor.dispatch(editor.command(CommandId::ToggleAncestorDeformers))?;
-    assert_eq!(visible(&editor), [warp.clone(), rotation.clone()]);
+    assert_eq!(visible(&editor), [warp.clone()]);
     let point = frame.transform.to_viewport(ModelPoint { x: 32., y: 90. });
     assert!(
         editor
@@ -246,12 +234,12 @@ fn deformer_detail_is_opt_in_per_document_while_outlines_remain_pickable() -> an
     );
     editor.dispatch(editor.command(CommandId::ToggleDeformers))?;
     let all = visible(&editor);
-    assert_eq!(all.len(), 2);
-    assert!(all.contains(&warp) && all.contains(&rotation));
+    assert_eq!(all, [warp.clone()]);
+    assert_eq!(editor.overlay().bones.len(), 1);
     editor.dispatch(editor.command(CommandId::ToggleDeformers))?;
-    assert_eq!(visible(&editor), [warp.clone(), rotation.clone()]);
+    assert_eq!(visible(&editor), [warp.clone()]);
     editor.dispatch(editor.command(CommandId::ToggleAncestorDeformers))?;
-    assert_eq!(visible(&editor), [warp.clone(), rotation]);
+    assert_eq!(visible(&editor), [warp.clone()]);
     assert!(
         editor
             .pick_candidates(point, Some(frame.version))
@@ -360,81 +348,5 @@ fn root_warp_and_parent_local_mesh_controls_write_correct_spaces() -> anyhow::Re
             .abs()
             < 1e-5
     );
-    Ok(())
-}
-#[test]
-fn rotation_handle_edits_angle_and_escape_restores_pose() -> anyhow::Result<()> {
-    let (doc, _dir, _, rotation, _) = rich_document()?;
-    let mut editor = crate::support::editor_from_document(doc);
-    editor.set_canvas_metrics(ViewportMetrics {
-        width: 512.,
-        height: 512.,
-        scale_factor: 1.,
-    });
-    shown(&mut editor)?;
-    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
-        ObjectKind::Deformer,
-        &rotation,
-    )))?;
-    editor.execute(EditorCommand::SetTool(ToolId::Select))?;
-    let frame = editor.preview()?.canvas.unwrap();
-    let c = frame
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object.id == rotation)
-        .unwrap();
-    let points = frame.geometry.control_points(c, frame.transform);
-    let center = points[0];
-    let start = rotation_body_pointer(center, points[1]);
-    let end = ViewportPoint {
-        x: center.x,
-        y: center.y - (start.x - center.x).hypot(start.y - center.y),
-    };
-    assert!(editor.present_frame(frame));
-    crate::support::pointer_input(
-        &mut editor,
-        CanvasInput::Down {
-            primary: false,
-            point: start,
-            shift: false,
-            alt: false,
-        },
-    )?;
-    assert_eq!(
-        editor.overlay().feedback.active_handle,
-        Some(DeformerHandle::Rotate)
-    );
-    crate::support::pointer_input(
-        &mut editor,
-        CanvasInput::Move {
-            point: end,
-            left_down: true,
-        },
-    )?;
-    assert!(editor.document().unwrap().has_pending_edit());
-    editor.dispatch(editor.command(CommandId::CancelGesture))?;
-    assert!(!editor.document().unwrap().has_pending_edit());
-    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
-    shown(&mut editor)?;
-    assert!(
-        editor.overlay().vertices.iter().all(|v| !v.selected),
-        "cancel clears the active rotation tip"
-    );
-    crate::support::pointer_input(
-        &mut editor,
-        CanvasInput::Down {
-            primary: false,
-            point: start,
-            shift: false,
-            alt: false,
-        },
-    )?;
-    crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-    let index_view = editor.document().unwrap().view();
-    let properties = &index_view
-        .object_details_json(&ObjectRef::new(ObjectKind::Deformer, rotation))
-        .unwrap();
-    assert!((properties["rotation"]["pose"]["angle"].as_f64().unwrap() - 90.).abs() < 0.001);
     Ok(())
 }

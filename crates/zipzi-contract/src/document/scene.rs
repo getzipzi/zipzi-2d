@@ -48,19 +48,18 @@ pub enum SceneCreate {
         /// external texture identifiers.
         texture: SceneReference,
     },
+    /// Insert a new bone into the organization and deformation orders.
+    Bone {
+        /// Local pivot, or the content center when grouping a selection.
+        #[serde(default)]
+        origin: Option<crate::model::PreciseVec2>,
+    },
     /// Create a warp transform with optional parent-space bounds.
     Warp {
         #[serde(default)]
         /// Optional [left, bottom, right, top] warp bounds in parent coordinates; None requests
         /// native defaults.
         bounds: Option<[f32; 4]>,
-    },
-    /// Create a rotation transform with optional parent-space origin.
-    Rotation {
-        #[serde(default)]
-        /// Optional rotation origin in parent coordinates. None uses (0, 0) for an empty
-        /// deformer, or the current content center when grouping a selection.
-        origin: Option<PreciseVec2>,
     },
     /// Create an Offscreen group.
     Offscreen,
@@ -97,8 +96,6 @@ pub enum SceneField {
     MeshDrawing,
     /// Warp transform definition.
     Warp,
-    /// Rotation transform definition.
-    Rotation,
     /// Glue endpoint mesh references.
     GlueEndpoints,
     /// Glue influence factor.
@@ -160,8 +157,6 @@ pub enum SceneFieldValue {
     },
     /// Select a complete Warp definition.
     Warp(#[doc = "Complete replacement warp lattice and controller definition."] WarpTransform),
-    /// Select a complete Rotation definition.
-    Rotation(#[doc = "Complete replacement rotation definition."] RotationTransform),
     /// Select both Glue endpoint references.
     GlueEndpoints {
         /// Mesh A endpoint of the Glue; resolved references use stable mesh IDs and unresolved
@@ -220,7 +215,6 @@ impl SceneFieldValue {
             Self::Masks(_) => SceneField::Masks,
             Self::MeshDrawing { .. } => SceneField::MeshDrawing,
             Self::Warp(_) => SceneField::Warp,
-            Self::Rotation(_) => SceneField::Rotation,
             Self::GlueEndpoints { .. } => SceneField::GlueEndpoints,
             Self::GlueIntensity(_) => SceneField::GlueIntensity,
             Self::Offscreen { .. } => SceneField::Offscreen,
@@ -254,7 +248,7 @@ pub enum SceneEdit {
         #[serde(default)]
         before: Option<String>,
         /// Independent stable anchor in the deformation collection (`parent_id`).
-        /// Only Mesh/Warp/Rotation support this position; None appends.
+        /// Only Mesh/Warp support this position; None appends.
         #[serde(default)]
         deformation_before: Option<String>,
     },

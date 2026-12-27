@@ -1,8 +1,6 @@
 //! Screen-space manipulators. Painting and picking share the same geometry.
 use crate::{CanvasScene, ControlGeometry, ControlKind, ViewportPoint, ViewportTransform};
 
-// Model-space display length, independent of the authored deformation.
-pub(crate) const ROTATION_BONE_LENGTH: f32 = zipzi_core::document::DEFAULT_ROTATION_BONE_LENGTH;
 // Fixed logical-pixel gap between editable geometry and its transform frame.
 use crate::canvas_style::FRAME_PADDING;
 const FRAME_HANDLE_OFFSET: f32 = 24.;
@@ -12,7 +10,6 @@ pub enum DeformerHandle {
     Move,
     Rotate,
     Scale(u8),
-    RotationScale,
 }
 
 #[derive(Clone, Debug)]
@@ -40,18 +37,6 @@ pub(crate) struct WarpGizmos {
 }
 
 impl CanvasScene {
-    pub(crate) fn rotation_screen_length(&self, c: &ControlGeometry, t: ViewportTransform) -> f32 {
-        let scale = self
-            .source
-            .viewport_frame
-            .deformers
-            .iter()
-            .find(|d| d.id == c.object.id)
-            .and_then(|d| d.rotation_basis)
-            .map_or(1., |[x, _]| x.x.hypot(x.y));
-        c.rotation_bone_length * (scale / c.rotation_bone_reference_scale) * t.scale
-    }
-
     pub(crate) fn object_gizmo(
         &self,
         object: &crate::ObjectRef,
@@ -74,46 +59,6 @@ impl CanvasScene {
         let points = self.control_points(c, t);
         let b =
             crate::picking::bounds(points.iter().map(|p| crate::ModelPoint { x: p.x, y: p.y }))?;
-        let p = |x, y| ViewportPoint { x, y };
-        if c.kind == ControlKind::Rotation {
-            let [o, axis, ..] = points.as_slice() else {
-                return None;
-            };
-            let length = self.rotation_screen_length(c, t);
-            // Recover direction before adding screen coordinates: a subpixel
-            // bone at a large origin must not lose its authored angle.
-            let axis_vector = c.rotation_axis.unwrap_or(crate::ModelVector {
-                x: c.points[1].x - c.points[0].x,
-                y: c.points[1].y - c.points[0].y,
-            });
-            let magnitude = axis_vector.x.hypot(axis_vector.y);
-            if magnitude <= 1e-6 {
-                return None;
-            }
-            let direction = p(axis_vector.x / magnitude, -axis_vector.y / magnitude);
-            let scale = length / c.rotation_bone_length;
-            let shoulder = (c.rotation_bone_length * 0.18).min(24.) * scale;
-            let width = 8. * scale;
-            let a = p(
-                o.x + direction.x * shoulder - direction.y * width,
-                o.y + direction.y * shoulder + direction.x * width,
-            );
-            let b = p(
-                o.x + direction.x * shoulder + direction.y * width,
-                o.y + direction.y * shoulder - direction.x * width,
-            );
-            let outline = vec![(*o, a), (a, *axis), (*axis, b), (b, *o)];
-            return Some(DeformerGizmo {
-                center: *o,
-                frame_angle: direction.y.atan2(direction.x),
-                bounds: crate::picking::bounds(
-                    [*o, a, *axis, b].map(|p| crate::ModelPoint { x: p.x, y: p.y }),
-                )
-                .unwrap(),
-                outline,
-                handles: vec![(DeformerHandle::RotationScale, *axis)],
-            });
-        }
         Some(DeformerGizmo::warp(b))
     }
 
@@ -180,21 +125,6 @@ impl CanvasScene {
 }
 
 impl DeformerGizmo {
-    /// Bone surfaces use their exact convex polygon, with no extra edge tolerance.
-    pub(crate) fn bone_hit(&self, point: ViewportPoint) -> bool {
-        let mut positive = false;
-        let mut negative = false;
-        for &(a, b) in &self.outline {
-            if crate::picking::segment_distance2(point, a, b) == 0. {
-                return true;
-            }
-            let cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
-            positive |= cross > 0.;
-            negative |= cross < 0.;
-        }
-        (positive || negative) && !(positive && negative)
-    }
-
     pub(crate) fn warp(b: [f32; 4]) -> Self {
         Self::warp_oriented(b, 0.)
     }
@@ -381,7 +311,7 @@ impl crate::tools::ToolController {
         object: &crate::ObjectRef,
     ) -> Option<WarpTransformTarget> {
         let model = document.model();
-        model.transform(&object.id)?.warp()?;
+        model.transform(&object.id)?;
         let components = if self.warp.whole && !self.has_selected_points() {
             vec![]
         } else {
@@ -389,9 +319,7 @@ impl crate::tools::ToolController {
                 .iter()
                 .filter(|c| {
                     document.context().selections.contains(&c.object)
-                        && model
-                            .transform(&c.object.id)
-                            .is_some_and(|t| t.warp().is_some())
+                        && model.transform(&c.object.id).is_some()
                 })
                 .cloned()
                 .collect::<Vec<_>>()
@@ -576,24 +504,16 @@ impl crate::Document {
             .ok_or_else(|| anyhow::anyhow!("Deformer is unavailable"))?;
         let b = crate::picking::bounds(control.points.iter().copied())
             .ok_or_else(|| anyhow::anyhow!("Deformer has no points"))?;
-        let change = if targets[0].is_rotation() {
-            ControlChange::Rotation {
-                angle: adjustment.angle,
-                scale: adjustment.scale,
-                translation: adjustment.translation,
-            }
-        } else {
-            ControlChange::Transform {
-                axes: 0.,
-                scope: crate::control_edit::ControlScope::Whole,
-                pivot: crate::ModelPoint {
-                    x: (b[0] + b[2]) / 2.,
-                    y: (b[1] + b[3]) / 2.,
-                },
-                scale: [adjustment.scale; 2],
-                radians: adjustment.angle.to_radians(),
-                translation: adjustment.translation,
-            }
+        let change = ControlChange::Transform {
+            axes: 0.,
+            scope: crate::control_edit::ControlScope::Whole,
+            pivot: crate::ModelPoint {
+                x: (b[0] + b[2]) / 2.,
+                y: (b[1] + b[3]) / 2.,
+            },
+            scale: [adjustment.scale; 2],
+            radians: adjustment.angle.to_radians(),
+            translation: adjustment.translation,
         };
         self.begin_sampled_control_edit(&targets, sampled)?;
         if let Err(error) = self

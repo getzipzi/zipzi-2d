@@ -12,7 +12,7 @@ pub(super) struct LegacyRecords {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<NativeSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bones: Vec<zipzi_core::skeleton::BoneRecord>,
+    pub bones: Vec<super::legacy_geometry::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skins: Vec<zipzi_core::skeleton::SkinRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

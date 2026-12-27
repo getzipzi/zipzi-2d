@@ -120,7 +120,7 @@ fn fixture_with_setup(
                 Transform {
                     id: id(12),
                     name: "Parent".into(),
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 1,
                         columns: 1,
                         quad: false,
@@ -131,7 +131,7 @@ fn fixture_with_setup(
                             Vec2::new(0., 100.),
                             Vec2::new(250., 220.),
                         ],
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
@@ -158,7 +158,7 @@ fn fixture_with_setup(
                     } else {
                         positions.clone()
                     },
-                    parent_id: zipzi_core::SpaceParentId::transform(if parent && n == 1 {
+                    parent_id: zipzi_core::SpaceParentId::warp(if parent && n == 1 {
                         id(12)
                     } else {
                         String::new()
@@ -691,8 +691,8 @@ fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<
 }
 
 #[test]
-fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Result<()> {
-    for rotation in [false, true] {
+fn blend_zero_base_keyform_allows_warp_and_bone_base_edits() -> anyhow::Result<()> {
+    for is_bone in [false, true] {
         let (mut doc, _dir) = fixture_with_setup(0., true, false, |e| {
             let points = vec![
                 Vec2::new(10., 10.),
@@ -700,25 +700,32 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
                 Vec2::new(10., 110.),
                 Vec2::new(110., 110.),
             ];
-            crate::test_sdk::insert_transform(
-                e,
-                Transform {
-                    id: id(20),
-                    name: "Blend deformer".into(),
-                    data: if rotation {
-                        TransformData::Rotation(RotationTransform::default())
-                    } else {
-                        TransformData::Warp(WarpTransform {
+            if is_bone {
+                e.create_bone(
+                    None,
+                    skeleton::Bone {
+                        id: id(20),
+                        name: "Joint".into(),
+                        ..Default::default()
+                    },
+                )?;
+            } else {
+                crate::test_sdk::insert_transform(
+                    e,
+                    Transform {
+                        id: id(20),
+                        name: "Blend deformer".into(),
+                        warp: WarpTransform {
                             rows: 1,
                             columns: 1,
                             quad: true,
                             bezier: None,
                             points: points.clone(),
-                        })
+                        },
+                        ..Default::default()
                     },
-                    ..Default::default()
-                },
-            )?;
+                )?;
+            }
             crate::test_sdk::insert_blend_binding(
                 e,
                 BlendShapeBinding {
@@ -727,15 +734,15 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
                     target_id: id(20),
                     key_table_id: id(6),
                     constraint_ids: vec![],
-                    target_kind: if rotation {
-                        BlendShapeTargetKind::Rotation
+                    target_kind: if is_bone {
+                        BlendShapeTargetKind::Bone
                     } else {
                         BlendShapeTargetKind::Warp
                     },
-                    keyforms: if rotation {
-                        DeltaKeyforms::Rotation(vec![
-                            DeltaRotationKeyform::default(),
-                            DeltaRotationKeyform {
+                    keyforms: if is_bone {
+                        DeltaKeyforms::Bone(vec![
+                            DeltaBoneKeyform::default(),
+                            DeltaBoneKeyform {
                                 origin: Some(Vec2::new(2., 3.)),
                                 ..Default::default()
                             },
@@ -756,7 +763,29 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
             )
         })?;
         doc.tabs.mode = crate::timeline::TargetMode::Setup;
-        let object = ObjectRef::new(ObjectKind::Deformer, id(20));
+        let object = ObjectRef::new(
+            if is_bone {
+                ObjectKind::Bone
+            } else {
+                ObjectKind::Deformer
+            },
+            id(20),
+        );
+        if is_bone {
+            doc.set_preview_parameter(&id(5), 0.)?;
+            let old = doc.model().bone(&id(20)).unwrap().clone();
+            let blend = doc.model().blend_binding(&id(21)).unwrap().clone();
+            doc.set_object_property(
+                &object,
+                crate::property::bone::X.path,
+                serde_json::json!(10.),
+            )?;
+            assert_eq!(doc.model().bone(&id(20)).unwrap().setup.x, 10.);
+            assert_eq!(doc.model().blend_binding(&id(21)), Some(&blend));
+            doc.undo()?;
+            assert_eq!(doc.model().bone(&id(20)), Some(&old));
+            continue;
+        }
         doc.select_object(object.clone())?;
         doc.focus_parameter(&id(5))?;
         doc.set_preview_parameter(&id(5), 0.)?;
@@ -780,7 +809,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
         assert_eq!(doc.history_lengths(), (1, 0));
         doc.undo()?;
         assert_eq!(doc.model().transform(&id(20)), Some(&base));
-        if !rotation {
+        if !is_bone {
             // Bezier handles refine the conversion lattice. Existing blend
             // deltas must follow that topology, including undo/cancel.
             for cancel in [true, false] {
@@ -797,7 +826,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
                     ControlChange::Translate(d(10., 4.)),
                 )?;
                 let model = doc.model();
-                let warp = model.transform(&id(20)).unwrap().warp().unwrap();
+                let warp = &model.transform(&id(20)).unwrap().warp;
                 assert_eq!((warp.rows, warp.columns), (1, 1));
                 let DeltaKeyforms::Warp(forms) = &model.blend_binding(&id(21)).unwrap().keyforms
                 else {

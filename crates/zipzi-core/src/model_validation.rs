@@ -3,13 +3,12 @@
 use crate::document::*;
 use crate::geometry::{validate_positions, validate_render_mesh};
 use crate::types::*;
-use crate::SceneTrackEvaluation;
+
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{Arc, OnceLock},
 };
-pub(crate) mod bone_display;
 pub(crate) mod conversion;
 mod export_projection;
 mod motion_projection;

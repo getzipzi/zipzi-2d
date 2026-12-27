@@ -92,6 +92,17 @@ pub enum Channel {
     SlotDarkBlue,
 }
 
+impl Channel {
+    /// Switches use stepped segments, even when a key is inserted between equal values.
+    pub fn is_discrete(self) -> bool {
+        match self {
+            Self::Bone(channel) => channel.discrete(),
+            Self::Constraint(channel) => channel.is_discrete(),
+            _ => false,
+        }
+    }
+}
+
 /// Color or dark-tint channel written on a Slot.
 #[derive(
     Clone,
@@ -570,9 +581,9 @@ pub fn spine_bezier_samples(
     zipzi_api_derive::BinaryWire,
 )]
 pub enum BoneChannel {
-    /// Additive bone-local X translation offset in model units (neutral 0.0).
+    /// Additive local pivot offset along X or Warp U (neutral 0.0).
     X,
-    /// Additive bone-local Y translation offset in model units (neutral 0.0).
+    /// Additive local pivot offset along Y or Warp V (neutral 0.0).
     Y,
     /// Additive bone-local rotation offset in degrees (neutral 0.0).
     Rotation,
@@ -584,14 +595,23 @@ pub enum BoneChannel {
     ShearX,
     /// Additive bone-local Y shear offset in degrees (neutral 0.0).
     ShearY,
+    /// Select X reflection with a stepped 0 or 1.
     ReflectX,
+    /// Select Y reflection with a stepped 0 or 1.
     ReflectY,
+    /// Local opacity before ancestor composition.
     Opacity,
+    /// Red component of the local multiply color.
     MultiplyRed,
+    /// Green component of the local multiply color.
     MultiplyGreen,
+    /// Blue component of the local multiply color.
     MultiplyBlue,
+    /// Red component of the local screen color.
     ScreenRed,
+    /// Green component of the local screen color.
     ScreenGreen,
+    /// Blue component of the local screen color.
     ScreenBlue,
 }
 
@@ -673,7 +693,11 @@ impl BoneChannel {
     }
 
     pub fn neutral(self) -> f32 {
-        self.mix_mode().neutral()
+        if self.discrete() {
+            0.
+        } else {
+            self.mix_mode().neutral()
+        }
     }
 
     pub fn compose(self, base: f32, contribution: f32) -> f32 {
@@ -689,6 +713,9 @@ impl BoneChannel {
 
     pub fn contribution(self, base: f32, local: f32) -> Option<f32> {
         use crate::function::MixMode;
+        if self.discrete() {
+            return (local == 0. || local == 1.).then_some(local);
+        }
         let raw = match self.mix_mode() {
             MixMode::Multiply => local / base,
             MixMode::Additive => local - base,

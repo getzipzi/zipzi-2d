@@ -11,7 +11,7 @@ impl<'a> Moc3EncoderContext<'a> {
         if self.export_version >= 6 {
             for os_id in self.doc.offscreen_order() {
                 let os = self.doc.offscreen(os_id).unwrap();
-                let binding = self.doc.binding_for_scene(&os.part_id);
+                let binding = self.doc.part_binding(&os.part_id);
                 let count = binding.map_or(1, |b| b.track.len());
                 let stored = binding.map_or(1, |b| count.max(1usize << b.axes.len()));
                 self.os_key_bases.insert(

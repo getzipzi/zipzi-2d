@@ -2,11 +2,7 @@
 //! model rules borrow the candidate without constructing a legacy Document.
 use super::*;
 use crate::model_validation::binding_coordinates::coordinates;
-use crate::model_validation::bindings::{
-    validate_rotation_keyform_payload, validate_warp_keyform_payload,
-};
-use crate::SceneTrackEvaluation;
-
+use crate::model_validation::bindings::validate_warp_shape;
 impl DocumentBuilder {
     /// Check the object, its organizational owners and owned binding identities.
     pub fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
@@ -123,7 +119,7 @@ impl DocumentBuilder {
         // A fresh gesture candidate starts from the admitted document. Its existing
         // sample grid and identities remain valid when only a keyform payload changes.
         let mut validation = std::mem::take(&mut self.validation);
-        if matches!(&form, SceneKeyform::Bone(_))
+        if matches!(&form, SceneKeyform::Property { .. })
             && matches!(validation, CandidateValidation::NeedsValidation)
             && self.is_unmodified()
         {
@@ -139,41 +135,43 @@ impl DocumentBuilder {
                 .scene_binding(id)
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_BINDING", id))?;
-            let (keys, samples) = match &mut form {
-                SceneKeyform::Warp(f) => (&mut f.keys, &mut f.samples),
-                SceneKeyform::Rotation(f) => (&mut f.keys, &mut f.samples),
-                SceneKeyform::Part(f) => (&mut f.keys, &mut f.samples),
-                SceneKeyform::Bone(f) => (&mut f.keys, &mut f.samples),
-            };
-            coordinates(&binding.axes, keys, samples)?;
-            let slot = crate::function::GridLayout::new(&binding.axes).ordered_slot(samples)?;
-
-            // Coordinates resolve to an existing slot in the admitted grid.
-            // Pose payload edits leave that grid and its layout intact.
-            if matches!(validation, CandidateValidation::Validated(_)) {
-                let payload = match (&binding.track, &form) {
-                    (SceneTrack::Warp { target_id, .. }, SceneKeyform::Warp(form)) => {
-                        let target = this.transform(target_id.as_str()).unwrap();
-                        Some(validate_warp_keyform_payload(id, target, form))
-                    }
-                    (SceneTrack::Rotation { .. }, SceneKeyform::Rotation(form)) => {
-                        Some(validate_rotation_keyform_payload(id, form))
-                    }
-                    (SceneTrack::Bone { .. }, SceneKeyform::Bone(form)) => {
-                        Some(if form.local.is_finite() {
-                            Status::ok()
-                        } else {
-                            Status::error("INVALID_BONE_KEYFORM", id)
-                        })
-                    }
-                    _ => None,
-                };
-                if let Some(status) = payload {
-                    status.into_result()?;
-                    preserve_validation = true;
+            this.authoring_unlocked(binding.target_id())?;
+            let layout = crate::function::GridLayout::new(&binding.axes);
+            match (&mut binding.track, &mut form) {
+                (SceneTrack::Part { keyforms, .. }, SceneKeyform::Part(key)) => {
+                    coordinates(&binding.axes, &mut key.keys, &mut key.samples)?;
+                    let slot = layout
+                        .sample_slot(&key.samples, keyforms)
+                        .ok_or_else(|| Status::error("INVALID_KEY_COMBINATION", id))?;
+                    keyforms[slot] = std::mem::take(key);
                 }
+                (
+                    SceneTrack::Properties(s),
+                    SceneKeyform::Property {
+                        samples,
+                        key: _,
+                        value,
+                    },
+                ) => {
+                    let slot = layout.ordered_slot(samples)?;
+                    if let crate::ShapeValue::Lattice { shape } = value {
+                        let t = this
+                            .transform(s.target.as_str())
+                            .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", id))?;
+                        validate_warp_shape(id, t, shape).into_result()?;
+                    }
+                    let size = this
+                        .transform(s.target.as_str())
+                        .map(|t| (t.warp.rows, t.warp.columns));
+                    let SceneKeyform::Property { value, key, .. } = form else {
+                        unreachable!()
+                    };
+                    s.set(slot, &key, value)?;
+                    crate::function::validate_shape_samples(id, s, size)?;
+                    preserve_validation = matches!(validation, CandidateValidation::Validated(_));
+                }
+                _ => return Err(Status::error("INVALID_KEYFORM_TYPE", id)),
             }
-            binding.track.replace(slot, form).into_result()?;
             if !preserve_validation {
                 this.canonicalize_scene_binding(&mut binding)?;
             }

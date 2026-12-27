@@ -175,7 +175,7 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
         ..Default::default()
     };
     owned.skeletal.bones.push(zipzi_core::skeleton::BoneRecord {
-        part_id: part.clone().into(),
+        part_id: Some(part.clone().into()),
         bone: Bone {
             id: bone.clone(),
             name: "Root".into(),
@@ -276,13 +276,13 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
         (&tip, Some(branch.clone())),
     ] {
         input.skeletal.bones.push(BoneRecord {
-            part_id: source.clone().into(),
+            part_id: Some(source.clone().into()),
             skin_required: false,
             display: None,
             bone: Bone {
                 id: bone.clone(),
                 name: bone.clone(),
-                parent_id: parent,
+                parent_id: (Option::<String>::from(parent)).map(zipzi_core::SpaceParentId::Bone),
                 length: 3.,
                 surface_anchor: None,
                 motion_space: None,
@@ -333,7 +333,7 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
     })?;
     session.publish(move_chain.prepare("Move with mesh")?)?;
     let doc = session.snapshot().document();
-    assert_eq!(doc.bone_record(&tip).unwrap().part_id.as_str(), target);
+    assert_eq!(doc.bone_record(&tip).unwrap().part(), target);
     assert_eq!(doc.mesh(&mesh).unwrap().part_id, target);
     assert_eq!(doc.slot(&slot).unwrap().draw_order, 7);
     let builder = doc.builder();
@@ -362,8 +362,7 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
             .document()
             .bone(&tip)
             .unwrap()
-            .parent_id
-            .as_deref(),
+            .parent_bone(),
         Some(branch.as_str())
     );
     session.undo(session.version())?;
@@ -460,11 +459,11 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
     })?;
     for (id, parent_id) in [(&root, None), (&tip, Some(root.clone()))] {
         builder.create_bone(
-            source.clone().into(),
+            Some(source.clone().into()),
             Bone {
                 id: id.clone(),
                 name: id.clone(),
-                parent_id,
+                parent_id: (Option::<String>::from(parent_id)).map(zipzi_core::SpaceParentId::Bone),
                 length: 1.,
                 surface_anchor: None,
                 motion_space: None,
@@ -510,7 +509,11 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
         );
     }
     session.edit("Move one influence", |c| {
-        c.move_bone_subtree(&tip, target.clone().into(), Some(root.clone()))?;
+        c.move_bone_subtree(
+            &tip,
+            target.clone().into(),
+            zipzi_core::SpaceParentId::bone(root.clone()),
+        )?;
         c.set_mesh_attachment(&mesh, &tip, Default::default())
     })?;
     let moved = session.snapshot().document();
@@ -519,11 +522,8 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
         assert_eq!(doc.mesh(&mesh).unwrap().part_id, source);
         assert_eq!(doc.mesh(&mesh).unwrap().skinning, binding);
         assert_eq!(doc.mesh_attachment(&mesh), Some(tip.as_str()));
-        assert_eq!(doc.bone_record(&tip).unwrap().part_id.as_str(), target);
-        assert_eq!(
-            doc.bone(&tip).unwrap().parent_id.as_deref(),
-            Some(root.as_str())
-        );
+        assert_eq!(doc.bone_record(&tip).unwrap().part(), target);
+        assert_eq!(doc.bone(&tip).unwrap().parent_bone(), Some(root.as_str()));
     }
     session.undo(session.version())?;
     let mut complete = session.begin_draft();

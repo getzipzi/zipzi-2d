@@ -22,12 +22,11 @@ fn create(s: &mut AuthoringSession, n: u32, parent: Option<u32>) {
     s.publish(plan.1).unwrap();
 }
 fn original(s: &AuthoringSession, n: u32) -> DeformerOriginal {
-    s.snapshot()
-        .document()
+    let model = s.snapshot().document();
+    model
         .transform(&id(n))
-        .unwrap()
-        .original_shape
-        .clone()
+        .and_then(|t| t.original_shape.clone())
+        .or_else(|| model.bone(&id(n)).and_then(|b| b.original_shape.clone()))
         .unwrap()
 }
 fn apply(s: &mut AuthoringSession, n: u32, target: ShapeTarget, action: DeformerOriginalAction) {
@@ -43,19 +42,20 @@ fn apply(s: &mut AuthoringSession, n: u32, target: ShapeTarget, action: Deformer
 }
 fn offset(s: &mut AuthoringSession, n: u32, dx: f32) {
     let mut t = s.snapshot().document().transform(&id(n)).unwrap().clone();
-    for p in &mut t.warp_mut().unwrap().points {
+    for p in &mut t.warp.points {
         p.x += dx;
     }
     s.edit("Move", |e| e.replace_transform(t)).unwrap();
 }
 fn bind(s: &mut AuthoringSession, n: u32, b: u32) {
+    let grid = &s.snapshot().document().transform(&id(n)).unwrap().warp;
+    let (grid_rows, grid_columns) = (grid.rows, grid.columns);
     let points = s
         .snapshot()
         .document()
         .transform(&id(n))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .points
         .clone();
     s.edit("First keys", |e| {
@@ -68,17 +68,20 @@ fn bind(s: &mut AuthoringSession, n: u32, b: u32) {
         e.create_scene_binding(SceneBinding {
             id: id(b),
             axes: vec![BindingAxis::new(id(100), vec![-1., 1.])],
-            track: SceneTrack::Warp {
-                target_id: id(n).into(),
-                keyforms: [-1., 1.]
-                    .iter()
-                    .map(|&v| WarpKeyform {
-                        keys: vec![v],
-                        positions: points.iter().map(|p| Vec2::new(p.x + v, p.y)).collect(),
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(n),
+                grid_rows,
+                grid_columns,
+                [-1., 1.].iter().map(|&v| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points.iter().map(|p| Vec2::new(p.x + v, p.y)).collect(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })
     })
     .unwrap();
@@ -98,8 +101,7 @@ fn creation_original_is_independent_of_edits_history_and_current_parameter_defau
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .clone();
     offset(&mut s, 2, 9.);
     assert_eq!(original(&s, 2), record);
@@ -112,19 +114,19 @@ fn creation_original_is_independent_of_edits_history_and_current_parameter_defau
         },
     );
     assert_eq!(
-        s.snapshot().document().transform(&id(2)).unwrap().warp(),
-        Some(&initial)
+        s.snapshot().document().transform(&id(2)).unwrap().warp,
+        initial
     );
     assert_eq!(original(&s, 2), record);
     s.undo(s.version()).unwrap();
     assert_ne!(
-        s.snapshot().document().transform(&id(2)).unwrap().warp(),
-        Some(&initial)
+        s.snapshot().document().transform(&id(2)).unwrap().warp,
+        initial
     );
     s.redo(s.version()).unwrap();
     assert_eq!(
-        s.snapshot().document().transform(&id(2)).unwrap().warp(),
-        Some(&initial)
+        s.snapshot().document().transform(&id(2)).unwrap().warp,
+        initial
     );
 }
 
@@ -231,7 +233,7 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
         let mut s = session();
         create(&mut s, 20, None);
         let mut parent = s.snapshot().document().transform(&id(20)).unwrap().clone();
-        parent.warp_mut().unwrap().points[3].x += 7.;
+        parent.warp.points[3].x += 7.;
         s.edit("Nonlinear parent", |e| e.replace_transform(parent))
             .unwrap();
         let mut warp = WarpTransform {
@@ -251,8 +253,8 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
                 e,
                 Transform {
                     id: id(2),
-                    parent_id: Some(id(20).into()),
-                    data: TransformData::Warp(warp),
+                    parent_id: SpaceParentId::warp(id(20)),
+                    warp: warp,
                     ..Default::default()
                 },
             )
@@ -301,8 +303,7 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
                     .document()
                     .transform(&id(2))
                     .unwrap()
-                    .warp()
-                    .unwrap()
+                    .warp
                     .points,
                 saved.points
             );
@@ -311,7 +312,7 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
 }
 
 #[test]
-fn restore_under_changed_rotation_parent_keeps_its_current_pose_and_uses_canvas_coordinates() {
+fn restore_under_changed_bone_parent_keeps_its_current_pose_and_uses_canvas_coordinates() {
     let mut s = session();
     create(&mut s, 2, None);
     let record = original(&s, 2);
@@ -320,19 +321,21 @@ fn restore_under_changed_rotation_parent_keeps_its_current_pose_and_uses_canvas_
         panic!()
     };
     s.edit("Parent", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: id(3),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 11.,
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(12., 9.),
-                        angle: 27.,
-                        scale: 1.7,
-                        ..Default::default()
-                    },
-                }),
+                base_angle: 11.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 12.,
+                    y: 9.,
+                    rotation: 27.,
+                    scale_x: 1.7,
+                    scale_y: 1.7,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )
@@ -349,7 +352,7 @@ fn restore_under_changed_rotation_parent_keeps_its_current_pose_and_uses_canvas_
     })
     .unwrap();
     s.publish(plan.1).unwrap();
-    let parent = s.snapshot().document().transform(&id(3)).unwrap().clone();
+    let parent = s.snapshot().document().bone(&id(3)).unwrap().clone();
     apply(
         &mut s,
         2,
@@ -374,7 +377,7 @@ fn restore_under_changed_rotation_parent_keeps_its_current_pose_and_uses_canvas_
     for (a, b) in canvas.points.iter().zip(restored) {
         assert!((a.x - b.x).hypot(a.y - b.y) < 0.0001);
     }
-    assert_eq!(s.snapshot().document().transform(&id(3)), Some(&parent));
+    assert_eq!(s.snapshot().document().bone(&id(3)), Some(&parent));
     assert_eq!(original(&s, 2), record);
 }
 
@@ -390,12 +393,12 @@ fn ordinary_restore_changes_only_the_explicit_stored_shape() {
         .scene_binding(&id(3))
         .unwrap()
         .clone();
-    let SceneTrack::Warp { keyforms, .. } = &binding.track else {
-        panic!()
-    };
+    let keyforms = binding.track.properties().unwrap().lattices().unwrap();
     let target = ShapeTarget::Ordinary {
         binding_id: id(3),
-        samples: keyforms[0].samples.clone(),
+        samples: function::GridLayout::new(&binding.axes)
+            .sample_ids(0)
+            .unwrap(),
     };
     let other = keyforms[1].clone();
     apply(
@@ -407,13 +410,18 @@ fn ordinary_restore_changes_only_the_explicit_stored_shape() {
         },
     );
     assert_eq!(s.snapshot().document().transform(&id(2)), Some(&base));
-    let SceneTrack::Warp { keyforms, .. } =
-        &s.snapshot().document().scene_binding(&id(3)).unwrap().track
-    else {
-        panic!()
-    };
+    let keyforms = s
+        .snapshot()
+        .document()
+        .scene_binding(&id(3))
+        .unwrap()
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap();
     assert_eq!(keyforms[1], other);
-    assert_eq!(keyforms[0].positions, base.warp().unwrap().points);
+    assert_eq!(keyforms[0].positions, base.warp.points);
 }
 
 #[test]
@@ -566,20 +574,19 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
     .unwrap();
     assert!(plan.0.report.resampled_shapes >= 5);
     s.publish(plan.1).unwrap();
-    let warp = s
-        .snapshot()
-        .document()
-        .transform(&id(2))
-        .unwrap()
-        .warp()
-        .unwrap();
+    let warp = &s.snapshot().document().transform(&id(2)).unwrap().warp;
     assert_eq!((warp.rows, warp.columns), (1, 1));
     assert_eq!(warp.bezier.as_ref().unwrap().rows, 1);
-    let SceneTrack::Warp { keyforms, .. } =
-        &s.snapshot().document().scene_binding(&id(3)).unwrap().track
-    else {
-        panic!()
-    };
+    let keyforms = s
+        .snapshot()
+        .document()
+        .scene_binding(&id(3))
+        .unwrap()
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap();
     assert!(keyforms.iter().all(|f| f.positions.len() == 4));
     let DeltaKeyforms::Warp(forms) = &s
         .snapshot()
@@ -613,36 +620,38 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
 }
 
 #[test]
-fn rotation_original_retains_f64_origin_and_restores_against_the_current_reference_angle() {
+fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_angle() {
     let mut s = session();
     let origin = PreciseVec2::new(12.1234567890123, 4.987654321098);
     s.edit("Rotation", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: id(2),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 17.,
-                    pose: RotationPose {
-                        origin,
-                        angle: 721.25,
-                        scale: 0.75,
-                        reflect_x: true,
-                        ..Default::default()
-                    },
-                }),
+                base_angle: 17.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: f64::from((origin).x),
+                    y: f64::from((origin).y),
+                    rotation: 721.25,
+                    scale_x: 0.75,
+                    scale_y: 0.75,
+                    reflect_x: true,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )
     })
     .unwrap();
     let record = original(&s, 2);
-    let mut t = s.snapshot().document().transform(&id(2)).unwrap().clone();
-    let r = t.rotation_mut().unwrap();
-    r.base_angle = 37.;
-    r.pose.angle = -49.;
-    r.pose.origin = PreciseVec2::new(20., 30.);
-    s.edit("Change pose and reference", |e| e.replace_transform(t))
+    let mut t = s.snapshot().document().bone(&id(2)).unwrap().clone();
+    t.base_angle = 37.;
+    t.setup.rotation = -49.;
+    t.setup.x = 20.;
+    t.setup.y = 30.;
+    s.edit("Change pose and reference", |e| e.set_bone_definition(t))
         .unwrap();
     apply(
         &mut s,
@@ -652,17 +661,11 @@ fn rotation_original_retains_f64_origin_and_restores_against_the_current_referen
             allow_resize: false,
         },
     );
-    let r = s
-        .snapshot()
-        .document()
-        .transform(&id(2))
-        .unwrap()
-        .rotation()
-        .unwrap();
-    assert_eq!(r.pose.origin, origin);
+    let r = s.snapshot().document().bone(&id(2)).unwrap();
+    assert_eq!(PreciseVec2::new(r.setup.x, r.setup.y), origin);
     assert_eq!(r.base_angle, 37.);
-    assert_eq!(r.pose.angle, 701.25);
-    assert!(r.pose.reflect_x);
+    assert_eq!(r.setup.rotation, 701.25);
+    assert!(r.setup.reflect_x);
     assert_eq!(original(&s, 2), record);
 }
 
@@ -728,9 +731,9 @@ fn creation_and_first_key_capture_the_frozen_authoring_parent_pose() {
             id: id(30),
             ..Default::default()
         })?;
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            skeleton::Bone {
                 id: id(20),
                 ..Default::default()
             },
@@ -738,20 +741,16 @@ fn creation_and_first_key_capture_the_frozen_authoring_parent_pose() {
         e.create_scene_binding(SceneBinding {
             id: id(21),
             axes: vec![BindingAxis::new(id(30), vec![-1., 1.])],
-            track: SceneTrack::Rotation {
-                target_id: id(20).into(),
-                keyforms: [-1., 1.]
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                id(20),
+                &[-1., 1.]
                     .iter()
-                    .map(|&v| RotationKeyform {
-                        keys: vec![v],
-                        rotation: RotationPose {
-                            angle: v * 45.,
-                            ..Default::default()
-                        },
+                    .map(|&v| zipzi_core::skeleton::BoneLocal {
+                        rotation: v * 45.,
                         ..Default::default()
                     })
-                    .collect(),
-            },
+                    .collect::<Vec<_>>(),
+            )),
         })
     })
     .unwrap();
@@ -797,9 +796,9 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
             create(&mut s, 3, None);
             let mut t = s.snapshot().document().transform(&id(3)).unwrap().clone();
             if case == "nonlinear" {
-                t.warp_mut().unwrap().points[3].x += 4.;
+                t.warp.points[3].x += 4.;
             } else {
-                for p in &mut t.warp_mut().unwrap().points {
+                for p in &mut t.warp.points {
                     p.y = 0.;
                 }
             }
@@ -807,13 +806,20 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
             parent = Some(id(3));
         }
         let mut t = s.snapshot().document().transform(&id(2)).unwrap().clone();
-        t.parent_id = parent.map(Into::into);
+        t.parent_id = parent.map(SpaceParentId::Warp);
         if case == "missing" {
             t.original_shape = None;
         }
         if case == "type" {
-            t.data = TransformData::Rotation(Default::default());
-            t.warp_authoring = None;
+            t.original_shape
+                .as_mut()
+                .unwrap()
+                .snapshot
+                .as_mut()
+                .unwrap()
+                .shape = DeformerOriginalShape::Bone {
+                pose: Default::default(),
+            };
         }
         s.edit("Context change", |e| e.replace_transform(t))
             .unwrap();

@@ -23,8 +23,13 @@ impl Model<'_> {
                         controller.validate().into_result()?;
                     }
                 }
-                DeformerOriginalShape::Rotation { pose } => {
-                    pose_valid(pose, "original shape").into_result()?
+                DeformerOriginalShape::Bone { pose } => {
+                    if !pose.is_finite() {
+                        return Err(Status::error(
+                            "INVALID_DEFORMER_ORIGINAL",
+                            "Invalid saved bone pose",
+                        ));
+                    }
                 }
             }
         }

@@ -24,17 +24,6 @@ pub(crate) struct Mixed {
 impl Workspace {
     pub(super) fn override_bones(&mut self, state: &InstanceState) {
         if let Some(values) = &self.output.controls {
-            for &(i, base) in &values.scene.locals {
-                for c in BoneChannel::ALL {
-                    let setup = c.value(state.model.0.topology.tree.setup()[i]);
-                    let current = c.value(self.locals[i]);
-                    let value = c.compose(
-                        c.value(base),
-                        c.contribution(setup, current).unwrap_or(c.neutral()),
-                    );
-                    c.set(&mut self.locals[i], value);
-                }
-            }
             // Authored constraint keys, including zero, take precedence.
             for &(i, ch, value) in values.character.constraints.iter().rev() {
                 if self.channels[i].get(ch).is_none() {
@@ -81,8 +70,19 @@ impl Workspace {
             match channel {
                 Channel::Bone(c) => {
                     let x = c.value(self.locals[i]);
-                    let y = c.compose(c.value(p.topology.tree.setup()[i]), v);
+                    let base = self
+                        .output
+                        .controls
+                        .as_ref()
+                        .and_then(|a| a.scene.local_base(i))
+                        .unwrap_or(p.topology.tree.setup()[i]);
+                    let y = c.compose(c.value(base), v);
                     c.set(&mut self.locals[i], mix.bone(c, x, y, v));
+                    if p.rig.bones[i].inherit == crate::Inherit::Direction
+                        || c.appearance().is_some()
+                    {
+                        self.direct_bones.push(i);
+                    }
                 }
                 Channel::Constraint(c) => {
                     let Some(&base) = p.rig.constraints[i].setup.get(&c) else {
@@ -349,9 +349,11 @@ impl Instance {
             )?;
             &owned
         };
+        w.finish_direct_bones(p);
         w.override_bones(&self.state);
         if let (Some(c), Some(v)) = (&p.controls, &w.output.controls) {
-            v.scene.anchor(c, &mut w.locals)?;
+            v.scene.finish_bones(c, p, &mut w.locals);
+            v.scene.anchor(c, &p.rig, &mut w.locals)?;
         }
         // Manual channels override the complete driven pose, including surface motion.
         for &(i, c, value) in &self.state.bones {

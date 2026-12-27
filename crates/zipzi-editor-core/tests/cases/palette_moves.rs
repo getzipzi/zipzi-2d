@@ -214,10 +214,10 @@ fn destination_metadata_uses_typed_containers_in_native_preorder_without_history
 fn deformation_destinations_follow_native_order_after_moves_renames_and_undo() -> anyhow::Result<()>
 {
     let (mut d, _assets) = support::sample_document_with_scene_objects()?;
-    let rotation = object(K::Deformer, 501);
+    let parent = object(K::Deformer, 501);
     let warp = object(K::Deformer, 502);
     let plan = d.plan_scene_object_creation(
-        zipzi_editor_core::SceneObjectType::Rotation,
+        zipzi_editor_core::SceneObjectType::Bone,
         "Sibling".into(),
         &[],
     )?;
@@ -230,7 +230,7 @@ fn deformation_destinations_follow_native_order_after_moves_renames_and_undo() -
     };
     let original = vec![
         None,
-        Some(rotation.clone()),
+        Some(parent.clone()),
         Some(warp.clone()),
         Some(sibling.clone()),
     ];
@@ -239,7 +239,7 @@ fn deformation_destinations_follow_native_order_after_moves_renames_and_undo() -
         &mut d,
         V::Deformation,
         vec![sibling.clone()],
-        Some(rotation.clone()),
+        Some(parent.clone()),
         P::Before,
     )?;
     assert_eq!(
@@ -247,7 +247,7 @@ fn deformation_destinations_follow_native_order_after_moves_renames_and_undo() -
         [
             None,
             Some(sibling.clone()),
-            Some(rotation.clone()),
+            Some(parent.clone()),
             Some(warp.clone())
         ]
     );
@@ -260,14 +260,14 @@ fn deformation_destinations_follow_native_order_after_moves_renames_and_undo() -
         &mut d,
         V::Deformation,
         vec![sibling.clone()],
-        Some(rotation.clone()),
+        Some(parent.clone()),
         P::Inside,
     )?;
     assert_eq!(
         ids(&d)?,
         [
             None,
-            Some(rotation.clone()),
+            Some(parent.clone()),
             Some(warp.clone()),
             Some(sibling.clone())
         ]

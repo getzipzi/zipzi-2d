@@ -7,8 +7,7 @@ use std::{fs, path::Path, sync::atomic::Ordering::Relaxed, time::Instant};
 use zipzi_core::{
     skeleton::*,
     state::{DocumentState, OwnedDocument},
-    DrawableFrame, FrameEvaluator, Part, Transform, TransformData, Vec2, WarpSkinning,
-    WarpTransform,
+    DrawableFrame, FrameEvaluator, Part, Transform, Vec2, WarpSkinning, WarpTransform,
 };
 
 fn id(i: usize) -> String {
@@ -27,11 +26,11 @@ fn chain(weighted: bool) -> DocumentState {
     };
     for i in 0..128 {
         doc.skeletal.bones.push(BoneRecord {
-            part_id: id(2).into(),
+            part_id: Some(id(2).into()),
             bone: Bone {
                 id: id(10 + i),
                 name: format!("b{i}"),
-                parent_id: (i != 0).then(|| id(9 + i)),
+                parent_id: ((i != 0).then(|| id(9 + i))).map(zipzi_core::SpaceParentId::Bone),
                 length: 1.,
                 inherit: Inherit::Normal,
                 surface_anchor: None,
@@ -72,13 +71,13 @@ fn chain(weighted: bool) -> DocumentState {
             id: id(3),
             runtime_id: "lattice".into(),
             part_id: Some(id(2).into()),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 rows: 32,
                 columns: 32,
                 quad: true,
                 points: points.clone(),
                 bezier: None,
-            }),
+            },
             warp_skinning: Some(
                 WarpSkinning {
                     columns: 32,

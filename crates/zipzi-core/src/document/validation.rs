@@ -1,4 +1,4 @@
-use crate::types::{Appearance, RotationPose, Status};
+use crate::types::{Appearance, Status};
 
 pub fn validate_appearance(a: &Appearance, id: &str) -> Status {
     // MOC3 keyform opacity can exceed 1 (e.g. authored 1.00005).
@@ -20,18 +20,6 @@ pub fn validate_draw_order(order: f32, id: &str) -> Status {
             "INVALID_DRAW_ORDER",
             format!("{}: supported order range -32768..32767", id),
         );
-    }
-    Status::ok()
-}
-
-pub fn pose_valid(p: &RotationPose, id: &str) -> Status {
-    // Cubism interpolates rotation scale as a signed scalar.
-    if !p.origin.x.is_finite()
-        || !p.origin.y.is_finite()
-        || !p.angle.is_finite()
-        || !p.scale.is_finite()
-    {
-        return Status::error("INVALID_ROTATION", id);
     }
     Status::ok()
 }

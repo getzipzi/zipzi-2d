@@ -1,22 +1,28 @@
-//! Research comparison of existing Rotation/Warp frames with a proposed affine Bone parent.
+//! Compare direction and matrix inheritance on lattice and reflected hierarchies.
 use zipzi_core::{
     deformers::warp_points,
     skeleton::{skin_vertex, Bone, BoneLocal, BoneTree, Inherit},
     state::{AssetContent, AssetRecord, DocumentState, OwnedDocument, ResourceKey},
-    DrawableFrame, FrameEvaluator, Mesh, RotationPose, RotationTransform, Transform, TransformData,
-    Vec2, WarpTransform,
+    DrawableFrame, FrameEvaluator, Mesh, Transform, Vec2, WarpTransform,
 };
 
 fn id(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
 }
 
-fn evaluate(transforms: Vec<Transform>, samples: &[Vec2]) -> DrawableFrame {
+fn evaluate(bones: Vec<Bone>, transforms: Vec<Transform>, samples: &[Vec2]) -> DrawableFrame {
     let mesh = Mesh {
         id: id(3),
         runtime_id: "surface".into(),
         texture_asset_id: id(2).into(),
-        parent_id: zipzi_core::SpaceParentId::transform(transforms.last().unwrap().id.clone()),
+        parent_id: transforms
+            .last()
+            .map(|t| zipzi_core::SpaceParentId::Warp(t.id.clone()))
+            .or_else(|| {
+                bones
+                    .last()
+                    .map(|b| zipzi_core::SpaceParentId::Bone(b.id.clone()))
+            }),
         base_positions: samples.to_vec(),
         uvs: vec![Vec2::default(); samples.len()],
         vertex_ids: (1..=samples.len() as u32).collect(),
@@ -36,6 +42,18 @@ fn evaluate(transforms: Vec<Transform>, samples: &[Vec2]) -> DrawableFrame {
         }],
         meshes: vec![mesh],
         transforms,
+        skeletal: zipzi_core::skeleton::SkeletalRecords {
+            bones: bones
+                .into_iter()
+                .map(|bone| zipzi_core::skeleton::BoneRecord {
+                    part_id: None,
+                    bone,
+                    skin_required: false,
+                    display: None,
+                })
+                .collect(),
+            ..Default::default()
+        },
         ..Default::default()
     })
     .unwrap();
@@ -49,7 +67,7 @@ fn bone(n: u32, parent: Option<u32>, setup: BoneLocal) -> Bone {
     Bone {
         id: id(n),
         name: format!("bone{n}"),
-        parent_id: parent.map(id),
+        parent_id: (parent.map(id)).map(zipzi_core::SpaceParentId::Bone),
         length: 1.,
         surface_anchor: None,
         motion_space: None,
@@ -59,13 +77,11 @@ fn bone(n: u32, parent: Option<u32>, setup: BoneLocal) -> Bone {
     }
 }
 
-fn rotation(n: u32, parent: Option<u32>, base_angle: f32, pose: RotationPose) -> Transform {
-    Transform {
-        id: id(n),
-        runtime_id: format!("rotation{n}"),
-        parent_id: parent.map(|n| id(n).into()),
-        data: TransformData::Rotation(RotationTransform { base_angle, pose }),
-        ..Default::default()
+fn directional(n: u32, parent: Option<u32>, base_angle: f32, setup: BoneLocal) -> Bone {
+    Bone {
+        base_angle,
+        inherit: Inherit::Direction,
+        ..bone(n, parent, setup)
     }
 }
 
@@ -83,14 +99,17 @@ fn compare_warp_vertices() {
             for (rx, ry) in [(false, false), (true, false), (false, true), (true, true)] {
                 let base = 17.;
                 let origin = Vec2::new(32., -19.);
-                let pose = RotationPose {
-                    origin: origin.into(),
-                    angle,
-                    scale,
+                let pose = BoneLocal {
+                    x: origin.x.into(),
+                    y: origin.y.into(),
+                    rotation: angle,
+                    scale_x: scale,
+                    scale_y: scale,
                     reflect_x: rx,
                     reflect_y: ry,
+                    ..Default::default()
                 };
-                let root = rotation(4, None, base, pose);
+                let root = directional(4, None, base, pose);
                 let local = BoneLocal {
                     x: origin.x.into(),
                     y: origin.y.into(),
@@ -117,17 +136,17 @@ fn compare_warp_vertices() {
                         let warp = Transform {
                             id: id(5),
                             runtime_id: "warp".into(),
-                            parent_id: Some(id(4).into()),
-                            data: TransformData::Warp(WarpTransform {
+                            parent_id: zipzi_core::SpaceParentId::bone(id(4)),
+                            warp: WarpTransform {
                                 rows: 2,
                                 columns: 2,
                                 quad,
                                 points: grid.clone(),
                                 bezier: None,
-                            }),
+                            },
                             ..Default::default()
                         };
-                        let frame = evaluate(vec![root.clone(), warp], &samples);
+                        let frame = evaluate(vec![root.clone()], vec![warp], &samples);
                         let controls = &frame
                             .deformers
                             .iter()
@@ -149,15 +168,16 @@ fn compare_warp_vertices() {
 }
 
 fn compare_mirrored_chain() {
-    let mirrored = RotationPose {
+    let mirrored = BoneLocal {
         reflect_x: true,
         ..Default::default()
     };
     let frame = evaluate(
         vec![
-            rotation(4, None, 0., mirrored),
-            rotation(5, Some(4), 0., Default::default()),
+            directional(4, None, 0., mirrored),
+            directional(5, Some(4), 0., Default::default()),
         ],
+        vec![],
         &[Vec2::new(1., 0.), Vec2::new(0., 1.), Vec2::new(0., 0.)],
     );
     let tree = BoneTree::prepare(&[

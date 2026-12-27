@@ -1303,13 +1303,13 @@ fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_paramete
     };
     for n in 1..=5 {
         scene.skeletal.bones.push(BoneRecord {
-            part_id: id(if n == 5 { 9 } else { 0 }).into(),
+            part_id: Some(id(if n == 5 { 9 } else { 0 }).into()),
             skin_required: n == 2,
             display: None,
             bone: Bone {
                 id: id(n),
                 name: format!("B{n}"),
-                parent_id: matches!(n, 2..=4).then(|| id(1)),
+                parent_id: (matches!(n, 2..=4).then(|| id(1))).map(zipzi_core::SpaceParentId::Bone),
                 length: 1.,
                 surface_anchor: None,
                 motion_space: None,
@@ -1777,7 +1777,7 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
     let (_, change) = prepared(&session, |c| {
         smile::turn(c)?;
         c.create_bone(
-            "59000000-0000-4000-8000-000000000001".into(),
+            Some("59000000-0000-4000-8000-000000000001".into()),
             Bone {
                 id: bone.into(),
                 name: "Pose".into(),

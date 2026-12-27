@@ -144,9 +144,13 @@ impl<'a> HierarchyLayout<'a> {
         for record in content.bones.ordered() {
             let bone = &record.bone;
             let owner = if projection == Part {
-                record.part_id.as_str()
+                record.part_id.as_ref().map_or(UNASSIGNED, |p| p.as_str())
             } else {
-                bone.parent_id.as_deref().unwrap_or(ROOT)
+                if projection == Bone {
+                    bone.parent_bone().unwrap_or(ROOT)
+                } else {
+                    bone.parent()
+                }
             };
             add(&bone.id, owner, K::Bone, &bone.name);
         }
@@ -360,70 +364,6 @@ fn natural_name(name: &str) -> Vec<(bool, usize, Vec<u8>)> {
 }
 
 impl DocumentBuilder {
-    /// Older scene commands operate on Part/Transform/Mesh collections. Refill those
-    /// rows in their new order while preserving the positions of intervening bones.
-    pub(super) fn reconcile_scene_sibling_order(&self, next: &mut HierarchyOrder) {
-        if self.content.bones.order().is_empty() {
-            return;
-        }
-        for projection in [HierarchyProjection::Part, HierarchyProjection::Deformer] {
-            let ranks = next.ranks_mut(projection);
-            if ranks == self.hierarchy_order().ranks(projection) {
-                continue;
-            }
-            let layout = HierarchyLayout::new(&self.content, projection);
-            let incoming: HashMap<_, _> = ranks
-                .iter()
-                .enumerate()
-                .map(|(i, id)| (id.as_str(), i))
-                .collect();
-            let previous: HashSet<_> = self
-                .hierarchy_order()
-                .ranks(projection)
-                .iter()
-                .map(String::as_str)
-                .collect();
-            let mut replacements = BTreeMap::new();
-            for (&parent, group) in &layout.groups {
-                if !group.iter().any(|id| layout.rows[id].kind == RowKind::Bone) {
-                    continue;
-                }
-                let rank = |id: &&str| incoming.get(id).copied().unwrap_or(usize::MAX);
-                let mut proposed = group.clone();
-                proposed.sort_by_key(rank);
-                let mut regular = proposed
-                    .iter()
-                    .copied()
-                    .filter(|id| layout.rows[id].kind != RowKind::Bone);
-                let desired: Vec<_> = group
-                    .iter()
-                    .map(|&id| {
-                        if layout.rows[id].kind == RowKind::Bone {
-                            id
-                        } else {
-                            regular.next().unwrap()
-                        }
-                    })
-                    .collect();
-                let lost_bone_rank = group.iter().any(|id| {
-                    layout.rows[id].kind == RowKind::Bone
-                        && previous.contains(id)
-                        && !incoming.contains_key(id)
-                });
-                if proposed != desired || lost_bone_rank {
-                    replacements.insert(parent, desired);
-                }
-            }
-            ranks.retain(|id| {
-                !layout
-                    .rows
-                    .get(id.as_str())
-                    .is_some_and(|r| replacements.contains_key(r.parent))
-            });
-            ranks.extend(replacements.into_values().flatten().map(str::to_owned));
-        }
-    }
-
     pub(super) fn replace_sibling_ranks(
         &mut self,
         projection: HierarchyProjection,

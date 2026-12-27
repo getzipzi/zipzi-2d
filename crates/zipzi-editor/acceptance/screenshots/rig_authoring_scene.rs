@@ -152,7 +152,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             front.name = "IK control".into();
             front.length = 0.;
             front.setup.x += 3.;
-            commands.create_bone(mesh.part_id.clone().into(), front.clone())?;
+            commands.create_bone(Some(mesh.part_id.clone().into()), front.clone())?;
             commands.set_bone_properties(
                 front,
                 Some(zipzi_core::skeleton::BoneDisplay {

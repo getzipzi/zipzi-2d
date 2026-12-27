@@ -346,7 +346,9 @@ fn scene_keyform_edit_uses_stable_samples_and_rejects_wrong_track_kind() {
             c.set_scene_keyform(
                 &id(11),
                 SceneKeyform::Part(PartKeyform {
-                    samples: old.track.sample_ids(1).to_vec(),
+                    samples: zipzi_core::function::GridLayout::new(&old.axes)
+                        .sample_ids(1)
+                        .unwrap(),
                     draw_order: 500.,
                     ..Default::default()
                 }),
@@ -371,10 +373,16 @@ fn scene_keyform_edit_uses_stable_samples_and_rejects_wrong_track_kind() {
     assert!(draft
         .batch(draft.source(), |c| c.set_scene_keyform(
             &id(11),
-            SceneKeyform::Rotation(zipzi_core::RotationKeyform {
-                keys: vec![1.],
-                ..Default::default()
-            })
+            SceneKeyform::Property {
+                samples: zipzi_core::function::GridLayout::new(&old.axes)
+                    .sample_ids(1)
+                    .unwrap(),
+                key: zipzi_core::function::PropertyKey::Bone {
+                    bone: id(2),
+                    channel: zipzi_core::skeleton::BoneChannel::X
+                },
+                value: zipzi_core::ShapeValue::Coordinate { value: 1. }
+            }
         ))
         .is_err());
     session.undo(session.version()).unwrap();

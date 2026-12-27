@@ -119,22 +119,22 @@ class Parameters(Names[Parameter]):
 
 @dataclass(frozen=True)
 class Bone(Named):
-    parent_id: str | None
+    parent_id: v.SpaceParentId | None
     setup: v.BoneLocal
     _records: tuple[v.Bone, ...] = field(repr=False)
 
     @property
     def parent(self) -> Bone | None:
-        return (
-            None
-            if self.parent_id is None
-            else _bones(self._model, self._records).by_id(self.parent_id)
-        )
+        """Immediate Bone parent, or None in model or Warp UV space."""
+        if isinstance(self.parent_id, v.SpaceParentIdBone):
+            return _bones(self._model, self._records).by_id(self.parent_id.value)
+        return None
 
     @property
     def children(self) -> tuple[Bone, ...]:
         return tuple(
-            b for b in _bones(self._model, self._records) if b.parent_id == self.id
+            b for b in _bones(self._model, self._records)
+            if b.parent_id == v.SpaceParentIdBone(value=self.id)
         )
 
     def descendants(self) -> tuple[Bone, ...]:
@@ -151,7 +151,8 @@ class Bones(Names[Bone]):
     def _tree(self, parent: str | None) -> tuple[Bone, ...]:
         children: dict[str | None, list[Bone]] = {}
         for b in self:
-            children.setdefault(b.parent_id, []).append(b)
+            parent_id = b.parent_id.value if isinstance(b.parent_id, v.SpaceParentIdBone) else None
+            children.setdefault(parent_id, []).append(b)
         stack = list(reversed(children.get(parent, [])))
         result: list[Bone] = []
         while stack:

@@ -7,34 +7,22 @@ pub fn id(n: u32) -> String {
 #[allow(dead_code)]
 pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
     {
-        let mut value = Transform {
+        let mut value = zipzi_core::skeleton::Bone {
             id: id(3),
-            data: TransformData::Rotation(RotationTransform {
-                pose: RotationPose {
-                    origin: Vec2::new(11., 7.).into(),
-                    angle: 27.,
-                    scale: 1.3,
-                    ..Default::default()
-                },
+            setup: zipzi_core::skeleton::BoneLocal {
+                x: f64::from(11.0f32),
+                y: f64::from(7.0f32),
+                rotation: 27.,
+                scale_x: 1.3,
+                scale_y: 1.3,
                 ..Default::default()
-            }),
+            },
+            inherit: zipzi_core::skeleton::Inherit::Direction,
+            part_visibility: true,
             ..Default::default()
         };
         value.runtime_id = value.id.clone();
-        e.edit_scene(
-            document::SceneEdit::Create {
-                id: value.id.clone(),
-                name: value.name.clone(),
-                object: document::SceneCreate::Rotation { origin: None },
-                part_id: None,
-                parent_id: None,
-                before: None,
-                deformation_before: None,
-            },
-            Default::default(),
-            &Default::default(),
-        )?;
-        e.replace_transform(value)
+        e.create_bone(None, value)
     }?;
     let mut mesh =
         zipzi_sdk::rectangle_mesh(&id(2), "Mixed mesh", "", Vec2::default(), Vec2::new(1., 1.))?;
@@ -55,7 +43,7 @@ pub fn install(e: &mut Commands<'_>) -> Result<(), Status> {
         Vec2::new(1.8, 1.7),
     ];
     mesh.triangles = vec![[10, 30, 120], [30, 70, 120], [70, 90, 120], [90, 10, 120]];
-    mesh.parent_id = zipzi_core::SpaceParentId::transform(id(3));
+    mesh.parent_id = zipzi_core::SpaceParentId::bone(id(3));
     e.create_mesh(mesh.clone())?;
     mesh.id = id(4);
     mesh.runtime_id = id(4);

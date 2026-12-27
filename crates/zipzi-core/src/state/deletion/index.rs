@@ -168,9 +168,7 @@ impl IndexBuilder {
         use crate::function::PropertyKey as P;
         if let MotionTrackTarget::Property { key } = &track.target {
             let target = match key {
-                P::Rotation { deformer, .. }
-                | P::DeformerAppearance { deformer, .. }
-                | P::WarpPoints { deformer } => Some((
+                P::WarpAppearance { deformer, .. } | P::WarpPoints { deformer } => Some((
                     DeletionField::MotionDeformer,
                     DeletionKind::Deformer,
                     deformer,
@@ -264,10 +262,6 @@ impl IndexBuilder {
             }
         }
         if let Some(rig) = d.content.rig {
-            for bone in &rig.bones {
-                index.checkpoint(control)?;
-                index.record(object(DeletionKind::Bone, &bone.id));
-            }
             for skin in &rig.skins {
                 for (entry, mapping) in skin.entries.iter().enumerate() {
                     index.checkpoint(control)?;

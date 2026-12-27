@@ -48,3 +48,42 @@ cargo run --locked --release -p zipzi-rust --features authoring --example bone_c
 - Spine 回归发现版本标签参与了骨架内容哈希。哈希现在按实际编码的版本生成，再写入用户指定的标签。独立播放的四个开发夹具按新逻辑记录从各自输入重新导出。
 
 本批复验通过 Core 单元 179 项、Eval 单元 36 项、Spine 47 项、Project 五个目标 110 项、SDK authoring 582 项、Editor Core 单元和集成 1,096 项、Rust 播放与共享内核 111 项。仅计实际通过的用例，各入口默认忽略的用例未计入。
+
+## 第 3 批 · 文档与求值统一
+
+Bone、Warp、Mesh 都用有类型的几何父级。当前文档的 Deformer 集合只含 Warp。导入的 596 个旋转支点全部成为零长度 Bone。新建骨骼按编辑器默认骨长或用户画出的线段创建。已移除旋转手柄长度、参考缩放、显示偏移的存储和交互，历史值仅由旧版读取器接收。
+
+### 三种独立对照
+
+| 对照 | 输入 | 实测 |
+| --- | --- | --- |
+| Zipzi 完整求值与第 0 批 | 12 个含旋转支点的文件，固定 432 帧加各轴键和中点，共 4,401 帧 | 支点、Warp 格点、顶点和外观最大差均为 0，启用、显隐、绘制顺序和渲染计划一致 |
+| Zipzi Metal 与第 0 批 | Haru、Mao、Ren 各 2 帧，含原贴图、遮罩和颜色 | 6 张 RGBA8 逐字节一致 |
+| 官方 Core 与旧导出结果 | 13 份 Model3 各 36 帧，含零骨模型。改造前后都先保存重开原生工程再导出 MOC3 | Core `0x06000001` 比较 468 帧、4,172,364 个顶点。位置、外观最大差为 0。绘制、渲染、显隐、遮罩索引、几何索引和离屏记录一致 |
+
+官方 Core 另测原始 MOC3 与回导文件，量化原有往返误差。这组包含单位换算和坐标轴规范化。最大距离为 0.197420 模型单位，位于 `v3a9_315702_nxss` 所有参数取最大值时的隐藏对象 `heye2_suizhu20` 第 2 号顶点。两份 Mao 的 `ArtMesh174` 第 15 号顶点在同一输入下相差 0.138053。外观最大差为 5.37 × 10⁻⁷。两份 Mao 的 `ArtMesh202` 原始遮罩列表中索引 9 出现两次，现有导入器去重后保留一次。对 `1d44ac547` 运行同一导出流程，逐帧复现了这些差异。
+
+[往返测试](../../crates/zipzi-moc3/tests/bone_reference.rs)逐项核对裸文件与配套 Model3、原生重开、回导再导入的外部 ID、父级、Part 和参数轴。下列命令将额外的回导文件与输入写到本地构建目录，供[官方 Core 对照](../../tools/validation/compare_bone_exports.py)使用。已有一份旧导出目录时，可给最后一条命令追加 `--previous <旧导出目录>`，超过阈值时返回非零状态。
+
+```sh
+out="$PWD/target/bone-unification"
+ZIPZI_BONE_CORE_INPUT="$out/core-input" cargo test --locked -p zipzi-moc3 --test bone_reference model3_native_and_moc3_roundtrip -- --ignored
+cmake -S tools/validation/probes -B "$out/probes" -DCMAKE_BUILD_TYPE=Release -DZIPZI_CUBISM_ROOT="$PWD/third_party/CubismSdkForNative-5-r.5"
+cmake --build "$out/probes" --target zipzi_document_official_probe
+uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zipzi_document_official_probe" "$out/core-input"
+```
+
+### 格式和宿主
+
+- [原生兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)覆盖 v22、v23、v24、v47、v48 及当前 v53 的读取、当前格式另存和重开。v47/v48 混合样本验证显示设置缺失、默认和自定义三种情况，已有骨长、导入后的手动骨长、七列姿势和有效域都在重开后核对。当前格式只保留一份布局。
+- [播放包](../../crates/zipzi-rust/README.md)沿用实验包按 schema 校验、从可编辑源重新生成的约定。四个开发包重新生成，变更不复用旧签名。共享内核 42 项通过，覆盖直接骨轨、嵌套动作时钟、限幅、独立表面锚定与绑定平面。SDK 单元 143 项、创作 578 项通过。
+- 工作区所有目标检查通过。编辑器界面测试通过 1,104 项，默认忽略 5 项。Editor Core 创作内核 6 项通过，Metal 叠加层 22 项、原生渲染 24 项通过。检查了三种语言下的 Warp 子骨和原形操作。平台为 macOS arm64，未运行 Windows 专用渲染。
+- Python Local/Connected 合同测试 311 项，生成器测试 18 项，GPU 观察测试 30 项通过。安装版 Connected 运行两组共 186 项通过。零权重的应用保留来源和诊断，同时不修改姿势。
+
+### 改造前已失败的额外回归项
+
+在单独检出的 `1d44ac547` 与本批使用相同的 debug 测试入口复现。下列用例没有计入通过数，也未改动其阈值或删除断言。
+
+- `zipzi-project --test function_bindings` 的 `bad_domains_and_dangling_connections_are_rejected_before_sampling` 对未使用曲线等时键的预期与现有稀疏键规则冲突。
+- `zipzi-project --test function_costs` 的 `joy`、`smile` 和 `grid_scalar_playback_reuses_the_workspace` 在播放回滚快照和物理状态复制时记录到分配。最后一项新旧均为 45 次、4,024 字节。
+- `zipzi-runtime --test attached_upload` 的最大网格测试传入非规范 UV。`--test collections` 的网格摘要响应超出用例设置的 360 字节上限。

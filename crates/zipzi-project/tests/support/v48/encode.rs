@@ -1,6 +1,65 @@
-use zipzi_core::types::{BlendMode, DeltaKeyforms, Status, TransformKind};
+use zipzi_core::types::{BlendMode, DeltaKeyforms, Status};
 
-use zipzi_core::SceneTrackEvaluation;
+use super::legacy_geometry as old;
+use zipzi_core::{
+    skeleton::{BoneLocal, Inherit},
+    DeformerOriginalShape, SceneTrack, SpaceParentId,
+};
+
+impl From<BoneLocal> for RotationPoseWire {
+    fn from(p: BoneLocal) -> Self {
+        Self {
+            origin: [p.x, p.y],
+            angle: p.rotation,
+            scale: p.scale_x,
+            reflect_x: p.reflect_x,
+            reflect_y: p.reflect_y,
+        }
+    }
+}
+impl From<BoneLocal> for old::Local {
+    fn from(p: BoneLocal) -> Self {
+        Self {
+            x: p.x,
+            y: p.y,
+            rotation: p.rotation,
+            scale_x: p.scale_x,
+            scale_y: p.scale_y,
+            shear_x: p.shear_x,
+            shear_y: p.shear_y,
+        }
+    }
+}
+impl From<zipzi_core::DeformerOriginal> for old::Original {
+    fn from(o: zipzi_core::DeformerOriginal) -> Self {
+        Self {
+            auto_update: o.auto_update,
+            first_key_seen: o.first_key_seen,
+            capture_error: o.capture_error,
+            snapshot: o.snapshot.map(|s| old::Snapshot {
+                source: s.source,
+                shape: match s.shape {
+                    DeformerOriginalShape::Warp {
+                        warp,
+                        controller_canvas_exact,
+                    } => old::Shape::Warp {
+                        warp,
+                        controller_canvas_exact,
+                    },
+                    DeformerOriginalShape::Bone { pose: p } => old::Shape::Rotation {
+                        pose: old::CanvasPose {
+                            origin: zipzi_core::PreciseVec2::new(p.x, p.y),
+                            angle: p.rotation,
+                            scale: p.scale_x,
+                            reflect_x: p.reflect_x,
+                            reflect_y: p.reflect_y,
+                        },
+                    },
+                },
+            }),
+        }
+    }
+}
 
 use super::types::*;
 
@@ -12,6 +71,44 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         ));
     }
 
+    let mut rest = document.skeletal();
+    let mut rotations = std::collections::BTreeMap::new();
+    let mut native = Vec::new();
+    for r in std::mem::take(&mut rest.bones) {
+        let b = r.bone;
+        if b.inherit == Inherit::Direction {
+            rotations.insert(b.id.clone(), (r.part_id, b));
+            continue;
+        }
+        native.push(old::Record {
+            part_id: r.part_id.expect("v48 requires a Part"),
+            skin_required: r.skin_required,
+            display: r.display,
+            bone: old::NativeBone {
+                id: b.id,
+                name: b.name,
+                parent_id: b.parent_id.map(|p| p.as_str().to_owned()),
+                length: b.length,
+                inherit: b.inherit,
+                motion_space: b.motion_space,
+                surface_anchor: b.surface_anchor.map(|a| old::Anchor {
+                    transform_id: a.source.as_str().to_owned(),
+                    point: a.point,
+                    orient: a.orient,
+                }),
+                setup: b.setup.into(),
+            },
+        });
+    }
+    let parent = |p: Option<&SpaceParentId>| match p {
+        Some(SpaceParentId::Bone(id)) if rotations.contains_key(id) => {
+            Present::Present(GeometryParentWire::Reference {
+                kind: "transform".into(),
+                id: id.clone(),
+            })
+        }
+        _ => Present::from_parent(p),
+    };
     let mut meshes_wire = Vec::with_capacity(document.mesh_order().len());
     for id in document.mesh_order() {
         let m = document.get_mesh(id).unwrap();
@@ -39,7 +136,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             }),
             skinning: m.skinning.clone(),
             part_id: m.part_id.clone(),
-            geometry_parent: Present::from_parent(m.parent_id.as_ref()),
+            geometry_parent: parent(m.parent_id.as_ref()),
             legacy_parent: Present::Absent,
             appearance: AppearanceWire::from(&m.appearance),
             blend_mode: match m.blend_mode {
@@ -66,36 +163,58 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
     for id in document.transform_order() {
         let t = document.get_transform(id).unwrap();
         transforms_wire.push(TransformWire {
-            rotation_scale_unit: t.rotation_scale_unit,
-            original_shape: t.original_shape.clone(),
-            bezier: t.warp().and_then(|w| w.bezier.clone()),
+            rotation_scale_unit: None,
+            original_shape: t.original_shape.clone().map(Into::into),
+            bezier: t.warp.bezier.clone(),
             warp_authoring: t.warp_authoring.clone(),
             id: t.id.clone(),
             runtime_id: t.runtime_id.clone(),
             name: t.name.clone(),
             part_id: t.part().to_owned(),
-            geometry_parent: Present::from_parent(t.parent_id.as_ref()),
+            geometry_parent: parent(t.parent_id.as_ref()),
             legacy_parent: Present::Absent,
-            kind: match t.kind() {
-                TransformKind::Rotation => 1,
-                TransformKind::Warp => 0,
-            },
-            base_angle: t.rotation().map_or(0.0, |r| r.base_angle),
-            rotation: RotationPoseWire::from(&t.rotation().map(|r| r.pose).unwrap_or_default()),
-            rows: t.warp().map_or(1, |w| w.rows),
-            columns: t.warp().map_or(1, |w| w.columns),
-            quad: t.warp().is_none_or(|w| w.quad),
+            kind: 0,
+            base_angle: 0.,
+            rotation: BoneLocal::default().into(),
+            rows: t.warp.rows,
+            columns: t.warp.columns,
+            quad: t.warp.quad,
             enabled: t.enabled,
-            points: t
-                .warp()
-                .into_iter()
-                .flat_map(|w| w.points.iter())
-                .map(|p| [p.x, p.y])
-                .collect(),
+            points: t.warp.points.iter().map(|p| [p.x, p.y]).collect(),
             appearance: AppearanceWire::from(&t.appearance),
         });
     }
+    for (part, b) in rotations.values() {
+        transforms_wire.push(TransformWire {
+            rotation_scale_unit: (b.scale_unit != 1.).then_some(b.scale_unit),
+            original_shape: b.original_shape.clone().map(Into::into),
+            bezier: None,
+            warp_authoring: None,
+            id: b.id.clone(),
+            runtime_id: b.runtime_id.clone(),
+            name: b.name.clone(),
+            part_id: part.as_ref().map_or("", |p| p.as_str()).to_string(),
+            geometry_parent: parent(b.parent_id.as_ref()),
+            legacy_parent: Present::Absent,
+            kind: 1,
+            base_angle: b.base_angle,
+            rotation: b.setup.into(),
+            rows: 1,
+            columns: 1,
+            quad: true,
+            enabled: b.enabled,
+            points: vec![],
+            appearance: AppearanceWire::from(&b.setup.appearance),
+        });
+    }
 
+    let ranks: std::collections::HashMap<_, _> = document
+        .spatial_order()?
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| (id, i))
+        .collect();
+    transforms_wire.sort_by_key(|t| ranks[&t.id]);
     let mut params_wire = Vec::with_capacity(document.parameter_order().len());
     for id in document.parameter_order() {
         params_wire.push(document.parameter_for_v48(id)?);
@@ -132,26 +251,46 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
     let mut scene_bindings_wire = Vec::with_capacity(document.scene_binding_order().len());
     for id in document.scene_binding_order() {
         let sb = document.get_scene_binding(id).unwrap();
-        let keyforms_wire = sb
-            .track
-            .samples()
-            .enumerate()
-            .map(|(i, f)| SceneKeyformWire {
-                bone_local: match &sb.track {
-                    zipzi_core::SceneTrack::Bone { keyforms, .. } => Some(keyforms[i].local),
-                    _ => None,
-                },
-                bezier: match &sb.track {
-                    zipzi_core::SceneTrack::Warp { keyforms, .. } => keyforms[i].bezier.clone(),
-                    _ => None,
-                },
-                samples: sb.track.sample_ids(i).to_vec(),
-                positions: f.positions.iter().map(|p| [p.x, p.y]).collect(),
-                rotation: RotationPoseWire::from(&f.rotation),
-                appearance: Some(AppearanceWire::from(&f.appearance)),
-                draw_order: f.draw_order,
-            })
-            .collect();
+        let layout = zipzi_core::function::GridLayout::new(&sb.axes);
+        let mut keyforms_wire = Vec::new();
+        for i in 0..sb.track.len() {
+            let mut f = SceneKeyformWire {
+                samples: layout.sample_ids(i).unwrap(),
+                bone_local: None,
+                bezier: None,
+                positions: vec![],
+                rotation: BoneLocal::default().into(),
+                appearance: Some(AppearanceWire::from(&Default::default())),
+                draw_order: 0.,
+            };
+            match &sb.track {
+                SceneTrack::Part { keyforms, .. } => {
+                    f.samples = keyforms[i].samples.clone();
+                    f.draw_order = keyforms[i].draw_order;
+                }
+                SceneTrack::Properties(table) => {
+                    f.appearance = Some(AppearanceWire::from(
+                        &table.appearance(i, Default::default()),
+                    ));
+                    match &table.target {
+                        SpaceParentId::Bone(id) => {
+                            let p = table.bone_local(i, Default::default())?;
+                            if rotations.contains_key(id) {
+                                f.rotation = p.into();
+                            } else {
+                                f.bone_local = Some(p.into());
+                            }
+                        }
+                        SpaceParentId::Warp(_) => {
+                            let w = &table.lattices().unwrap()[i];
+                            f.bezier = w.bezier.clone();
+                            f.positions = w.positions.iter().map(|p| [p.x, p.y]).collect();
+                        }
+                    }
+                }
+            }
+            keyforms_wire.push(f);
+        }
         scene_bindings_wire.push(SceneBindingWire {
             id: sb.id.clone(),
             target_id: sb.target_id().to_owned(),
@@ -210,10 +349,10 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
                     })
                     .collect(),
             ),
-            DeltaKeyforms::Rotation(forms) => DeltaKeyformsWire::Rotation(
+            DeltaKeyforms::Bone(forms) => DeltaKeyformsWire::Rotation(
                 forms
                     .iter()
-                    .map(|f| DeltaRotationKeyformWire {
+                    .map(|f| DeltaBoneKeyformWire {
                         sample_id: f.sample_id.clone(),
                         origin: f.origin.map(|p| [p.x, p.y]),
                         angle: f.angle,
@@ -317,7 +456,6 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
         format_version: 48,
         document: DocumentWire {
             skeletal: {
-                let mut rest = document.skeletal();
                 let mut meshes: Vec<_> = document
                     .mesh_order()
                     .iter()
@@ -335,7 +473,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
                 let slots = super::sequence::encode(std::mem::take(&mut rest.slots), &mut meshes);
                 super::sequence::LegacyRecords {
                     slots,
-                    bones: rest.bones,
+                    bones: native,
                     skins: rest.skins,
                     skeletal_constraints: rest.skeletal_constraints,
                     skin_settings: rest.skin_settings,
@@ -362,7 +500,10 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
             editor_state: if document.editor_state().is_empty() {
                 Present::Absent
             } else {
-                Present::Present(document.editor_state().clone())
+                Present::Present(old::Preferences {
+                    current: document.editor_state().clone(),
+                    ..Default::default()
+                })
             },
             expressions: document
                 .expression_order()

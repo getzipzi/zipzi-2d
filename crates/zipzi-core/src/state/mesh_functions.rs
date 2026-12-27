@@ -4,19 +4,19 @@ use super::shape_functions::{project_axes, split_axes};
 use super::*;
 use crate::document::MeshAppearanceChannel as Channel;
 use crate::function::{
-    Application, Call, Column, Export, GridLayout, MeshPorts, SampleTable, Sampling, Target, Unit,
-    COMPONENTS, ORDER, POSITIONS,
+    Application, Call, Column, Export, GridLayout, PropertyPorts, SampleTable, Sampling, Target,
+    Unit, COMPONENTS, ORDER, POSITIONS,
 };
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct MeshFunction {
+pub struct PropertyFunction {
     pub call: Call,
     pub application: Application,
     pub definition: SampleTable,
-    pub ports: MeshPorts,
+    pub ports: PropertyPorts,
 }
 
-impl MeshFunction {
+impl PropertyFunction {
     pub(crate) fn convert(
         mut self,
         mesh: &Mesh,
@@ -104,13 +104,13 @@ impl MeshFunction {
 }
 
 impl FunctionPayload for MeshBinding {
-    type Source = MeshFunction;
+    type Source = PropertyFunction;
     type Layout = (Vec<VertexId>, Option<Arc<Self::Source>>);
 
     fn into_source(self, (vertex_ids, previous): Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
         let prev = previous.as_deref();
-        let mut ports = prev.map_or_else(MeshPorts::all, |old| old.ports.clone());
+        let mut ports = prev.map_or_else(PropertyPorts::all, |old| old.ports.clone());
         let mut outputs = prev.map_or_else(BTreeMap::new, |f| f.definition.outputs.clone());
         let columns = self.columns;
         ports.0.retain(|field, port| {
@@ -169,7 +169,7 @@ impl FunctionPayload for MeshBinding {
                 mesh_id: self.mesh_id,
             },
         };
-        MeshFunction {
+        PropertyFunction {
             call,
             application,
             definition,
@@ -207,11 +207,11 @@ impl FunctionPayload for MeshBinding {
 }
 
 impl DocumentState {
-    pub fn mesh_shape_for_target(&self, mesh: &str) -> Option<&MeshFunction> {
+    pub fn mesh_shape_for_target(&self, mesh: &str) -> Option<&PropertyFunction> {
         self.mesh_shape(self.mesh_binding_id(mesh)?)
     }
 
-    pub fn mesh_shape(&self, id: &str) -> Option<&MeshFunction> {
+    pub fn mesh_shape(&self, id: &str) -> Option<&PropertyFunction> {
         self.content.bindings.get(id)?.source()
     }
 }

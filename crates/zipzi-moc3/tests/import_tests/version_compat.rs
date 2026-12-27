@@ -22,7 +22,7 @@ fn v30_ignores_reserved_quad_offsets_when_reexporting_warps() {
     let warps = document
         .sorted_transforms()
         .iter()
-        .filter_map(|id| document.transform(id).unwrap().warp())
+        .map(|id| &document.transform(id).unwrap().warp)
         .collect::<Vec<_>>();
     assert_eq!(warps.len(), 15);
     assert!(warps.iter().all(|warp| !warp.quad));
@@ -60,7 +60,8 @@ fn test_import_external_v33_3d8e869a() {
     let doc = &res.document;
 
     assert_eq!(doc.sorted_parts().len(), 10);
-    assert_eq!(doc.sorted_transforms().len(), 17);
+    assert_eq!(doc.sorted_transforms().len(), 15);
+    assert_eq!(doc.bone_order().len(), 2);
     assert_eq!(doc.mesh_order().len(), 29);
     assert_eq!(doc.parameter_order().len(), 32);
 
@@ -138,12 +139,14 @@ fn test_import_external_v50() {
 
     // Verify topology
     assert_eq!(doc.parameter_order().len(), 2);
-    assert_eq!(doc.sorted_transforms().len(), 2); // 1 Warp, 1 Rotation
+    assert_eq!(doc.sorted_transforms().len(), 1);
+    assert_eq!(doc.bone_order().len(), 1); // 1 Warp, 1 Rotation
     assert_eq!(doc.mesh_order().len(), 1);
 
     // Verify nested deformer hierarchy: RotChild has parent WarpRoot
-    let rot_id = &doc.sorted_transforms()[1];
-    let rot = doc.transform(rot_id).unwrap();
+    let rot_id = &doc.bone_order()[0];
+    let rot = doc.bone(rot_id).unwrap();
+    assert_eq!(rot.length, 0.);
     assert_eq!(rot.runtime_id, "RotChild");
     let warp_id = &doc.sorted_transforms()[0];
     assert_eq!(rot.parent(), warp_id);
@@ -214,7 +217,8 @@ fn test_import_external_v42() {
 
     // Verify elements
     assert_eq!(doc.parameter_order().len(), 3);
-    assert_eq!(doc.sorted_transforms().len(), 2);
+    assert_eq!(doc.sorted_transforms().len(), 1);
+    assert_eq!(doc.bone_order().len(), 1);
     assert_eq!(doc.mesh_order().len(), 1);
     assert_eq!(doc.blend_key_table_order().len(), 1);
     assert_eq!(doc.blend_constraint_order().len(), 1);

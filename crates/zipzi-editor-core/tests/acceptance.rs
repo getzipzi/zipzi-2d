@@ -6,12 +6,12 @@ mod support;
 #[allow(dead_code)]
 #[path = "cases/animation/acceptance.rs"]
 mod animation;
+#[path = "cases/bone_project.rs"]
+mod bone_project;
 #[path = "cases/mao_canvas.rs"]
 mod mao_canvas;
 #[path = "cases/psd_import.rs"]
 mod psd_import;
-#[path = "cases/rotation_project.rs"]
-mod rotation_project;
 #[path = "cases/transfer.rs"]
 mod transfer;
 #[path = "cases/transfer_roundtrip/mod.rs"]

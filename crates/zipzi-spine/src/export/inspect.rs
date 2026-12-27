@@ -36,6 +36,14 @@ pub(super) fn collect(
     let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
     let bake_pose = "Enable final-pose baking or save a native project.";
     for bone in doc.rig().into_iter().flat_map(|rig| &rig.bones) {
+        if let Some(zipzi_core::SpaceParentId::Warp(id)) = &bone.parent_id {
+            add(
+                &bone.id,
+                "SPINE_BONE_WARP_PARENT",
+                format!("Bone '{}' has Warp parent '{id}'", bone.name),
+                author,
+            );
+        }
         if bone.inherit == Inherit::Direction {
             add(
                 &bone.id,
@@ -69,7 +77,8 @@ pub(super) fn collect(
                 "SPINE_SURFACE_ANCHOR",
                 format!(
                     "Bone '{}' follows surface {}",
-                    bone.name, anchor.transform_id
+                    bone.name,
+                    anchor.source.as_str()
                 ),
                 bake_pose,
             );
@@ -224,11 +233,8 @@ pub(super) fn collect(
                 id,
                 "SPINE_DEFORMER_PARENT",
                 format!(
-                    "Mesh '{}' depends on {:?} deformer '{}' ({})",
-                    m.name,
-                    t.kind(),
-                    t.name,
-                    t.id
+                    "Mesh '{}' depends on Warp deformer '{}' ({})",
+                    m.name, t.name, t.id
                 ),
                 author,
             );

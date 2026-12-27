@@ -95,17 +95,24 @@ impl FunctionEditor {
                             channel: C::Opacity,
                             ..
                         }
-                        | K::DeformerAppearance {
+                        | K::WarpAppearance {
                             channel: C::Opacity,
                             ..
                         } => Field::Number(value as f32, 0., f32::MAX),
-                        K::Rotation {
+                        K::Bone {
                             channel:
-                                zipzi_core::function::RotationChannel::OriginX
-                                | zipzi_core::function::RotationChannel::OriginY,
+                                zipzi_core::skeleton::BoneChannel::X
+                                | zipzi_core::skeleton::BoneChannel::Y,
                             ..
                         } => Field::Name(value.to_string()),
-                        K::Rotation { .. } | K::PartOrder { .. } if !property.is_reflection() => {
+                        K::Bone {
+                            channel: zipzi_core::skeleton::BoneChannel::Opacity,
+                            ..
+                        } => Field::Number(value as f32, 0., f32::MAX),
+                        K::Bone { channel, .. } if channel.appearance().is_some() => {
+                            Field::Number(value as f32, 0., 1.)
+                        }
+                        K::Bone { .. } | K::PartOrder { .. } if !property.is_reflection() => {
                             Field::Number(value as f32, f32::MIN, f32::MAX)
                         }
                         _ => Field::Number(value as f32, 0., 1.),

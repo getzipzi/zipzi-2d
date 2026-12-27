@@ -187,10 +187,10 @@ fn candidates<'a>(
         .filter_map(|id| model.bone(id))
         .collect();
     for bone in &candidates {
-        let mut parent = bone.parent_id.as_deref();
+        let mut parent = bone.parent_bone();
         while let Some(id) = parent {
             *descendants.entry(id).or_default() += 1;
-            parent = model.bone(id).and_then(|bone| bone.parent_id.as_deref());
+            parent = model.bone(id).and_then(|bone| bone.parent_bone());
         }
     }
     // Keep source order for ties so randomized import IDs cannot change the target.

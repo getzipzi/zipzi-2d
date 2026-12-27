@@ -3275,19 +3275,33 @@ fn parameter_canvas_bone_rotation_preserves_the_other_axis_weighted_offset() -> 
         editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
         assert!((angle(&editor) - 100.).abs() < 0.001);
         let after = state(&editor);
-        let grid = after.binding_for_scene(LID).unwrap();
-        assert_eq!(grid.axes[0].parameter_id, *active);
-        let zipzi_core::SceneTrack::Bone { keyforms, .. } = &grid.track else {
-            panic!()
+        let key = zipzi_core::function::PropertyKey::Bone {
+            bone: LID.into(),
+            channel: zipzi_core::skeleton::BoneChannel::Rotation,
         };
-        assert!((keyforms[0].local.rotation - 90.).abs() < 0.001);
+        let grid = after.binding_for_property(&key).unwrap();
+        assert_eq!(grid.axes[0].parameter_id, *active);
+        assert!(
+            (grid
+                .track
+                .properties()
+                .unwrap()
+                .bone_local(0, Default::default())?
+                .rotation
+                - 90.)
+                .abs()
+                < 0.001
+        );
         assert_eq!(
             before.function_definition(&row.source),
             after.function_definition(&row.source)
         );
         editor.execute(EditorCommand::Undo)?;
         assert_eq!(angle(&editor), 10.);
-        assert_eq!(state(&editor).binding_for_scene(LID).is_some(), key_first);
+        assert_eq!(
+            state(&editor).binding_for_property(&key).is_some(),
+            key_first
+        );
     }
     Ok(())
 }

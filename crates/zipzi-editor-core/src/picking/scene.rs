@@ -7,13 +7,14 @@ use std::{
     sync::Arc,
 };
 use zipzi_core::evaluation::{EvaluatedRigPose, GlueOperation, RenderCommand};
-use zipzi_core::skeleton::{BoneConstraintEffect, RigPoseInput};
+use zipzi_core::skeleton::BoneConstraintEffect;
 
 #[derive(Default, Debug)]
 pub(crate) struct CanvasSkeleton {
     pub(crate) paths: Vec<crate::constraint_paths::CanvasPath>,
     pub(crate) path_inputs: HashMap<String, HashMap<String, zipzi_core::skeleton::BoneWorld>>,
     pub(crate) skin_worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
+    pub(crate) warp_parents: HashMap<String, Arc<zipzi_core::evaluation::MeshParentSpace>>,
     pub(crate) worlds: HashMap<String, zipzi_core::skeleton::BoneWorld>,
     pub(crate) bones: Vec<CanvasBone>,
     pub(crate) hidden_locals: HashMap<String, zipzi_core::skeleton::BoneLocal>,
@@ -67,51 +68,42 @@ impl CanvasSkeleton {
         model: &zipzi_core::state::DocumentState,
         value: impl Fn(&str) -> Option<f32>,
     ) -> Self {
-        let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
+        if model.rig().is_none() {
             return Self::default();
-        };
-        let sampled = rig.bones.iter().any(|b| b.surface_anchor.is_some())
-            || model.scene_binding_order().iter().any(|id| {
-                matches!(
-                    model.scene_binding(id).map(|binding| &binding.track),
-                    Some(zipzi_core::SceneTrack::Bone { .. })
-                )
-            });
-        let locals = sampled
-            .then(|| zipzi_core::evaluation::sample_bone_base(model, value))
-            .and_then(Result::ok);
-        let pose = RigPoseInput {
-            locals: locals.as_deref(),
+        }
+        let parameters = model
+            .parameter_order()
+            .iter()
+            .filter_map(|id| value(id).map(|v| (id.clone(), v)))
+            .collect();
+        let mut pose = EvaluatedRigPose {
+            paths: Some(Vec::new()),
             ..Default::default()
         };
-        let Ok(displayed) = prepared.pose_with_paths(pose) else {
+        // Only the final mixed pass has the worlds of bones under Warps.
+        let mut frame = Default::default();
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            model,
+            &parameters,
+            Default::default(),
+            &mut frame,
+            &mut pose,
+        );
+        if !status.is_ok() {
             return Self::default();
-        };
-        let Ok(effects) = prepared.bone_constraint_effects(pose) else {
-            return Self::default();
-        };
-        Self::from_pose(
-            rig,
-            prepared,
-            &displayed.worlds,
-            &displayed.skin_worlds,
-            locals
-                .as_deref()
-                .unwrap_or_else(|| prepared.bone_tree().setup()),
-            &effects,
-            &displayed.slot_members,
-            displayed.paths,
-        )
+        }
+        Self::from_evaluated(model, &pose, &frame)
     }
 
     pub(crate) fn from_evaluated(
         model: &zipzi_core::state::DocumentState,
         pose: &EvaluatedRigPose,
+        frame: &zipzi_core::DrawableFrame,
     ) -> Self {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
-        Self::from_pose(
+        let mut skeleton = Self::from_pose(
             rig,
             prepared,
             &pose.worlds,
@@ -120,7 +112,26 @@ impl CanvasSkeleton {
             &pose.constraint_effects,
             &pose.slot_members,
             pose.paths.clone().unwrap_or_default(),
-        )
+        );
+        let parents: HashSet<_> = rig
+            .bones
+            .iter()
+            .filter_map(|b| b.parent_id.as_ref()?.warp_id())
+            .collect();
+        for warp in frame
+            .deformers
+            .iter()
+            .filter(|w| parents.contains(w.id.as_str()))
+        {
+            if let Some(t) = model.transform(&warp.id)
+                && let Ok(space) = zipzi_core::evaluation::MeshParentSpace::from_warp(&t.warp, warp)
+            {
+                skeleton
+                    .warp_parents
+                    .insert(warp.id.clone(), Arc::new(space));
+            }
+        }
+        skeleton
     }
 
     fn from_pose(
@@ -144,7 +155,18 @@ impl CanvasSkeleton {
             .map(|c| c.target.as_str())
             .collect();
         let mut icon_order = vec![0; rig.bones.len()];
-        for (rank, &index) in prepared.bone_tree().preorder().iter().rev().enumerate() {
+        for (rank, index) in prepared
+            .bone_tree()
+            .geometry()
+            .order()
+            .iter()
+            .rev()
+            .filter_map(|n| match n {
+                zipzi_core::skeleton::GeometryNode::Bone(i) => Some(*i),
+                _ => None,
+            })
+            .enumerate()
+        {
             icon_order[index] = rank;
         }
         let mut hidden_locals = HashMap::new();
@@ -180,7 +202,7 @@ impl CanvasSkeleton {
                             .x_axis
                     };
                 Some(CanvasBone {
-                    parent_id: bone.parent_id.clone(),
+                    parent_id: bone.parent_bone().map(str::to_owned),
                     object: ObjectRef::new(K::Bone, &bone.id),
                     local,
                     length: bone.length,
@@ -263,6 +285,7 @@ impl CanvasSkeleton {
             hidden_locals,
             slots,
             worlds,
+            warp_parents: HashMap::new(),
         }
     }
 }
@@ -546,31 +569,6 @@ impl CanvasScene {
                 object,
                 kind: t.kind,
                 points: evaluated.points.iter().copied().map(to_model).collect(),
-                rotation_axis: evaluated.rotation_axis.map(|axis| {
-                    // Rotate the scale-independent axis before any translation.
-                    // Imported Cubism handles use a vertical zero-angle reference.
-                    let angle = model
-                        .editor_state()
-                        .rotation_bone_angle_offsets
-                        .get(&evaluated.id)
-                        .copied()
-                        .unwrap_or(0.)
-                        .to_radians();
-                    let (sin, cos) = angle.sin_cos();
-                    crate::ModelVector {
-                        x: cos * axis.x - sin * axis.y,
-                        y: sin * axis.x + cos * axis.y,
-                    }
-                }),
-                rotation_bone_length: model
-                    .editor_state()
-                    .rotation_bone_lengths
-                    .get(&evaluated.id)
-                    .copied()
-                    .unwrap_or(crate::deformer::ROTATION_BONE_LENGTH),
-                rotation_bone_reference_scale: model
-                    .rotation_bone_reference_scale(&evaluated.id)
-                    .unwrap_or(1.),
                 edges: t.edges.clone(),
                 enabled: evaluated.enabled,
                 visible,
@@ -615,9 +613,6 @@ impl CanvasScene {
             controls.push(ControlGeometry {
                 object: g.object.clone(),
                 kind: ControlKind::Glue,
-                rotation_axis: None,
-                rotation_bone_length: crate::deformer::ROTATION_BONE_LENGTH,
-                rotation_bone_reference_scale: 1.,
                 points,
                 edges: edges.into(),
                 enabled: visible_meshes.contains(&g.mesh_a) && visible_meshes.contains(&g.mesh_b),
@@ -658,7 +653,11 @@ impl CanvasScene {
         .unwrap_or_default();
         let skeleton = skeleton.unwrap_or_else(|| {
             if let Some(pose) = &source.modeling_rig_pose {
-                Arc::new(CanvasSkeleton::from_evaluated(model, pose))
+                Arc::new(CanvasSkeleton::from_evaluated(
+                    model,
+                    pose,
+                    &source.viewport_frame,
+                ))
             } else {
                 Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame))
             }

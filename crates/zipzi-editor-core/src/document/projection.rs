@@ -108,10 +108,7 @@ fn object_node(
         K::Part => TreeNodeKind::Part,
         K::Bone | K::Slot | K::Placeholder | K::ControlShape => TreeNodeKind::Skeletal(object.kind),
         K::Mesh => TreeNodeKind::Mesh,
-        K::Deformer => match model.transform(&object.id).map(|t| t.kind()) {
-            Some(zipzi_core::TransformKind::Rotation) => TreeNodeKind::RotationDeformer,
-            _ => TreeNodeKind::WarpDeformer,
-        },
+        K::Deformer => TreeNodeKind::WarpDeformer,
         _ => return None,
     };
     let mut node = TreeNode::new(object.id.clone(), name, kind);

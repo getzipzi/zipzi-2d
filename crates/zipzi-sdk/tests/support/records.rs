@@ -1,5 +1,5 @@
 use zipzi_core::document::{SceneCreate, SceneEdit};
-use zipzi_core::{Glue, Offscreen, Transform, TransformData};
+use zipzi_core::{Glue, Offscreen, Transform};
 use zipzi_sdk::{Commands, Status};
 
 pub struct CapturedImage {
@@ -26,10 +26,7 @@ pub fn insert_image(c: &mut Commands<'_>, asset: CapturedImage) -> Result<(), St
     c.replace_image(&asset.id, asset.image)
 }
 pub fn insert_transform(c: &mut Commands<'_>, mut transform: Transform) -> Result<(), Status> {
-    let object = match transform.data {
-        TransformData::Warp(_) => SceneCreate::Warp { bounds: None },
-        TransformData::Rotation(_) => SceneCreate::Rotation { origin: None },
-    };
+    let object = SceneCreate::Warp { bounds: None };
     c.edit_scene(
         SceneEdit::Create {
             id: transform.id.clone(),

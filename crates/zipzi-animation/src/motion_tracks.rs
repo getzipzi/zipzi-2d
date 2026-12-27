@@ -24,6 +24,26 @@ pub(crate) fn motion_calls<'a>(
     )>,
     zipzi_core::Status,
 > {
+    // Reflection is a selection. Use the leaf's clock even if the curve
+    // also drives a continuous output before its first key.
+    let active = |(_, app, sample): &(
+        usize,
+        &zipzi_core::function::Application,
+        Cow<'_, zipzi_core::function::FunctionSample>,
+    )| {
+        if matches!(&app.target, Target::Property{key,..} if key.is_reflection()) {
+            if let Some(zipzi_core::function::FunctionDef::Curve(curve)) = document
+                .function_program()
+                .and_then(|p| p.definition(&sample.definition))
+            {
+                return !sample
+                    .arguments
+                    .get(&curve.input_id)
+                    .is_some_and(|t| *t < curve.initial.time);
+            }
+        }
+        true
+    };
     if let Some(samples) = overrides {
         return Ok(document
             .function_applications(clip)
@@ -31,6 +51,7 @@ pub(crate) fn motion_calls<'a>(
             // an earlier output from the same motion.
             .enumerate()
             .filter_map(|(i, app)| Some((i, app, Cow::Borrowed(samples.get(&app.output_id)?))))
+            .filter(active)
             .collect());
     }
     Ok(document
@@ -38,6 +59,7 @@ pub(crate) fn motion_calls<'a>(
         .into_iter()
         .enumerate()
         .map(|(i, (app, sample))| (i, app, Cow::Owned(sample)))
+        .filter(active)
         .collect())
 }
 
@@ -125,8 +147,7 @@ pub(crate) fn apply_motion_tracks(
     let direct = tracks().filter_map(|t| {
         let property = t.target.property();
         if time < t.initial.time
-            && (t.before_first == zipzi_contract::function::BeforeFirst::Inactive
-                || property.is_some_and(K::is_reflection))
+            && t.before_first == zipzi_contract::function::BeforeFirst::Inactive
         {
             return None;
         }
@@ -145,25 +166,7 @@ pub(crate) fn apply_motion_tracks(
         let value = sample.scalar()?;
         let (target, property) = match &app.target {
             Target::ModelEffect { runtime_id } => (Channel::model(runtime_id), None),
-            Target::Property { key, .. } => {
-                // Reflection is stepped even when another reader of this
-                // curve needs the continuous value before its first key.
-                if key.is_reflection() {
-                    if let Some(zipzi_core::function::FunctionDef::Curve(curve)) = document
-                        .function_program()
-                        .and_then(|p| p.definition(&sample.definition))
-                    {
-                        if sample
-                            .arguments
-                            .get(&curve.input_id)
-                            .is_some_and(|t| *t < curve.initial.time)
-                        {
-                            return None;
-                        }
-                    }
-                }
-                (Channel::property(key)?, Some(key))
-            }
+            Target::Property { key, .. } => (Channel::property(key)?, Some(key)),
             _ => return None,
         };
         Some(Input {

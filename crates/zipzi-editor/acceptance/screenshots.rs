@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::harness::Harness;
 
 mod animation_scene;
+mod bone_under_warp;
 mod brush_scene;
 mod common;
 mod curve_authoring_scene;
@@ -26,7 +27,6 @@ mod parameter_toolbar_scene;
 mod physics_scene;
 mod properties_scene;
 mod rig_authoring_scene;
-mod rotation_scene;
 mod themes_scene;
 mod timeline_scene;
 mod toolbar_scene;
@@ -78,9 +78,9 @@ pub(super) fn run() -> anyhow::Result<()> {
         println!("Weighted brush selection screenshots passed.");
         return Ok(());
     }
-    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("rotation") {
-        rotation_scene::run(&directory)?;
-        println!("Rotation interaction screenshots passed.");
+    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("bone-under-warp") {
+        bone_under_warp::run(&directory)?;
+        println!("Bone interaction screenshots passed.");
         return Ok(());
     }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("part-offscreen") {

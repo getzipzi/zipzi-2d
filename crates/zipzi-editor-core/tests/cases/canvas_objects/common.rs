@@ -110,10 +110,7 @@ pub(super) fn rich_document()
 pub(super) fn rich_document_with_canvas(
     canvas: zipzi_core::Canvas,
 ) -> anyhow::Result<(Document, tempfile::TempDir, String, String, String)> {
-    use zipzi_core::{
-        Mesh, Part, PreciseVec2, RotationPose, RotationTransform, Transform, TransformData,
-        WarpTransform,
-    };
+    use zipzi_core::{Mesh, Part, Transform, WarpTransform};
     let dir = tempfile::tempdir()?;
     let asset_path = dir.path().join("a.png");
     std::fs::write(&asset_path, include_bytes!("../../fixtures/accent.png"))?;
@@ -134,7 +131,7 @@ pub(super) fn rich_document_with_canvas(
             Transform {
                 id: id(4),
                 name: "Warp".into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -145,22 +142,23 @@ pub(super) fn rich_document_with_canvas(
                         Vec2::new(32., 224.),
                         Vec2::new(224., 224.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            Some(id(3).into()),
+            zipzi_core::skeleton::Bone {
                 id: id(5),
-                name: "Rotation".into(),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(128., 128.),
-                        ..Default::default()
-                    },
-                }),
+                name: "Joint".into(),
+                length: 64.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 128.,
+                    y: 128.,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
@@ -171,7 +169,7 @@ pub(super) fn rich_document_with_canvas(
                 name: "Mesh".into(),
                 texture_asset_id: (id(2)).into(),
                 part_id: id(3),
-                parent_id: zipzi_core::SpaceParentId::transform(id(4)),
+                parent_id: zipzi_core::SpaceParentId::warp(id(4)),
                 vertex_ids: vec![10, 11, 12, 13],
                 base_positions: vec![
                     Vec2::new(0.1, 0.1),
@@ -198,10 +196,14 @@ pub(super) fn rich_document_with_canvas(
 }
 
 pub(super) fn deformer_editor(
-    rotation: bool,
+    is_bone: bool,
 ) -> anyhow::Result<(Editor, tempfile::TempDir, ObjectRef)> {
-    let (doc, dir, warp, rotate, _) = rich_document()?;
-    let object = ObjectRef::new(ObjectKind::Deformer, if rotation { rotate } else { warp });
+    let (doc, dir, warp, bone, _) = rich_document()?;
+    let object = if is_bone {
+        ObjectRef::new(ObjectKind::Bone, bone)
+    } else {
+        ObjectRef::new(ObjectKind::Deformer, warp)
+    };
     let mut editor = crate::support::editor_from_document(doc);
     // Drag distances below are calibrated at 100% on a 2x display.
     editor.reset_view();
@@ -238,7 +240,28 @@ pub(super) fn control_points(
     editor: &mut Editor,
     object: &ObjectRef,
 ) -> anyhow::Result<Vec<ModelPoint>> {
-    Ok(shown(editor)?
+    let frame = shown(editor)?;
+    if object.kind == ObjectKind::Bone {
+        let bone = frame
+            .geometry
+            .source
+            .viewport_frame
+            .bones
+            .iter()
+            .find(|b| b.id == object.id)
+            .unwrap();
+        return Ok(vec![
+            ModelPoint {
+                x: bone.origin[0] as f32,
+                y: bone.origin[1] as f32,
+            },
+            ModelPoint {
+                x: bone.x_axis[0] as f32,
+                y: bone.x_axis[1] as f32,
+            },
+        ]);
+    }
+    Ok(frame
         .geometry
         .controls
         .iter()
@@ -248,31 +271,11 @@ pub(super) fn control_points(
         .clone())
 }
 
-pub(super) fn rotation_scale_pointer(
-    center: ViewportPoint,
-    start: ViewportPoint,
-    ratio: f32,
-) -> ViewportPoint {
-    let dx = start.x - center.x;
-    let dy = start.y - center.y;
-    ViewportPoint {
-        x: center.x + dx * ratio,
-        y: center.y + dy * ratio,
-    }
-}
-
-pub(super) fn rotation_body_pointer(center: ViewportPoint, tip: ViewportPoint) -> ViewportPoint {
-    rotation_scale_pointer(center, tip, 0.5)
-}
-
 pub(super) fn bound_deformer_editor(
-    rotation: bool,
+    is_bone: bool,
     reversed: bool,
 ) -> anyhow::Result<(Editor, tempfile::TempDir, ObjectRef, String)> {
-    use zipzi_core::{
-        BindingAxis, Parameter, RotationKeyform, RotationPose, RotationTransform, SceneBinding,
-        SceneTrack, Transform, TransformData, WarpKeyform, WarpTransform,
-    };
+    use zipzi_core::{BindingAxis, Parameter, SceneBinding, Transform, WarpTransform};
     let id = |n| uuid::Uuid::from_u128(n).to_string();
     let dir = tempfile::tempdir()?;
     let mut canvas = zipzi_core::Canvas::new(256., 256., Vec2::new(0., 0.), 1.);
@@ -288,8 +291,9 @@ pub(super) fn bound_deformer_editor(
         Vec2::new(0.1, 0.9),
         Vec2::new(0.9, 0.9),
     ];
-    let pose = RotationPose {
-        origin: zipzi_core::PreciseVec2::new(0.5123456789, 0.4123456789),
+    let pose = zipzi_core::skeleton::BoneLocal {
+        x: 0.5123456789,
+        y: 0.4123456789,
         ..Default::default()
     };
     crate::support::publish_fixture(&mut session, "fixture", |edit| {
@@ -297,7 +301,7 @@ pub(super) fn bound_deformer_editor(
             edit,
             Transform {
                 id: id(22),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -308,32 +312,38 @@ pub(super) fn bound_deformer_editor(
                         Vec2::new(20., 230.),
                         Vec2::new(220., 230.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
-        crate::support::insert_transform(
-            edit,
-            Transform {
-                id: id(23),
-                parent_id: Some(id(22).into()),
-                data: if rotation {
-                    TransformData::Rotation(RotationTransform {
-                        pose,
-                        ..Default::default()
-                    })
-                } else {
-                    TransformData::Warp(WarpTransform {
+        if is_bone {
+            edit.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: id(23),
+                    parent_id: zipzi_core::SpaceParentId::warp(id(22)),
+                    setup: pose,
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    ..Default::default()
+                },
+            )?;
+        } else {
+            crate::support::insert_transform(
+                edit,
+                Transform {
+                    id: id(23),
+                    parent_id: zipzi_core::SpaceParentId::warp(id(22)),
+                    warp: WarpTransform {
                         bezier: None,
                         rows: 1,
                         columns: 1,
                         quad: true,
                         points: positions.clone(),
-                    })
+                    },
+                    ..Default::default()
                 },
-                ..Default::default()
-            },
-        )?;
+            )?;
+        }
         edit.create_parameter(Parameter {
             id: id(24),
             minimum: 0.,
@@ -349,31 +359,26 @@ pub(super) fn bound_deformer_editor(
                 parameter_id: id(24),
                 keys: vec![0., 1.],
             }],
-            track: if rotation {
-                SceneTrack::Rotation {
-                    target_id: id(23).into(),
-                    keyforms: vec![0., 1.]
-                        .into_iter()
-                        .map(|v| RotationKeyform {
-                            keys: vec![v],
-                            rotation: pose,
-                            ..Default::default()
-                        })
-                        .collect(),
-                }
+            track: if is_bone {
+                zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                    id(23),
+                    &[pose; 2],
+                ))
             } else {
-                SceneTrack::Warp {
-                    target_id: id(23).into(),
-                    keyforms: vec![0., 1.]
-                        .into_iter()
-                        .map(|v| WarpKeyform {
-                            bezier: None,
-                            keys: vec![v],
-                            positions: positions.clone(),
-                            ..Default::default()
-                        })
-                        .collect(),
-                }
+                zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    id(23),
+                    1,
+                    1,
+                    [0., 1.].into_iter().map(|_| {
+                        (
+                            zipzi_core::WarpShape {
+                                positions: positions.clone(),
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+                ))
             },
         })?;
         Ok(())
@@ -381,7 +386,14 @@ pub(super) fn bound_deformer_editor(
     let saved = crate::support::save_fixture(&mut session, &dir.path().join("bound"))?;
     let mut editor = crate::support::editor_from_document(Document::open(&saved.path)?);
     editor.open_character_axis(editor.active_id().unwrap(), &id(24))?;
-    let object = ObjectRef::new(ObjectKind::Deformer, id(23));
+    let object = ObjectRef::new(
+        if is_bone {
+            ObjectKind::Bone
+        } else {
+            ObjectKind::Deformer
+        },
+        id(23),
+    );
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -442,7 +454,7 @@ pub(super) fn explicit_warp_grid(
         .document()
         .unwrap()
         .skeletal_document()
-        .binding_for_scene(&object.id)
+        .warp_binding(&object.id)
     {
         editor.open_character_axis(editor.active_id().unwrap(), &binding.axes[0].parameter_id)?;
     }

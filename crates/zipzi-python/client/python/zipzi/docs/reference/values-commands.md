@@ -192,7 +192,7 @@ Add a bone to the model skeleton.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `part_id` | `scene.PartId` | Required | Part that owns the new bone. Its parent may belong to another Part. |
+| `part_id` | `scene.PartId \| None` | `null` (`None`) | Optional Part owner, independent of the geometry parent. |
 | `bone` | `rig.Bone` | Required | New bone ID, hierarchy and setup pose. |
 
 Related: [zipzi.values.Bone](values-rig.md#zipzi-values-bone), [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
@@ -1315,9 +1315,9 @@ Change a bone's parent while preserving its Part and its bind and setup world tr
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Bone whose parent changes. |
-| `parent` | `str \| None` | `null` (`None`) | New parent bone ID in any Part. Omit to make the bone a root. |
+| `parent` | `scene.SpaceParentId \| None` | `null` (`None`) | New Bone or Warp parent in any Part. Omit to make the bone a root. |
 
-Related: [zipzi.values.Command](values-commands.md#zipzi-values-command)
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-values-commandduplicatebonesubtree"></a>
 
@@ -1349,9 +1349,9 @@ Move a bone subtree, its Slot attachments and exclusively local geometry to a Pa
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Root of the chain to move. |
 | `part_id` | `scene.PartId` | Required | Destination Part. |
-| `parent` | `str \| None` | `null` (`None`) | New parent in any Part. Omit to make the chain a root. |
+| `parent` | `scene.SpaceParentId \| None` | `null` (`None`) | New Bone or Warp parent in any Part. Omit to make the chain a root. |
 
-Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid)
+Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-values-commanddissolvebone"></a>
 

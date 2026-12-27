@@ -159,7 +159,7 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), S
         bones.push(Bone {
             id: names[&b.name].clone(),
             name: b.name,
-            parent_id,
+            parent_id: parent_id.map(zipzi_core::SpaceParentId::Bone),
             length: b.length,
             surface_anchor: None,
             motion_space: None,

@@ -201,13 +201,18 @@ impl PreparedRig {
         let invalid =
             |detail: &str, id: &str| Status::error("INVALID_RIG", format!("{detail}: {id}"));
         for bone in &rig.bones {
-            let part = rig.bone_part(&bone.id).expect("bone owner");
-            if doc.get_part(part).is_none() {
+            if let Some(part) = rig
+                .bone_part(&bone.id)
+                .filter(|id| doc.get_part(id).is_none())
+            {
                 return Err(invalid("Missing bone Part", part));
             }
         }
         let binding = PreparedSkeleton::new(
             rig,
+            doc.transform_order()
+                .iter()
+                .map(|id| doc.get_transform(id).expect("ordered Warp")),
             doc.mesh_order()
                 .iter()
                 .map(|id| doc.get_mesh(id).expect("ordered Mesh")),
@@ -268,7 +273,7 @@ impl PreparedRig {
                     .ok_or_else(|| invalid("Missing attachment mesh", id))?;
                 let part = rig
                     .bone_part(&rig.slots[slot].bone_id)
-                    .expect("slot bone owner");
+                    .ok_or_else(|| invalid("A slot with mesh attachments needs a Part", id))?;
                 if mesh.part_id != part {
                     return Err(invalid(
                         "Attachment needs its own mesh in the slot bone's Part",
@@ -360,7 +365,7 @@ impl PreparedRig {
             })
             .collect::<Result<_, _>>()?;
         Self::from_setup(
-            zipzi_eval::surface::Surfaces::prepare(&rig.bones, |id| doc.get_transform(id))?,
+            zipzi_eval::surface::Surfaces::prepare(rig, |id| doc.get_transform(id))?,
             Arc::new(RigLayout {
                 solvers,
                 has_clipping,
@@ -946,7 +951,7 @@ impl PreparedRig {
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
         appearance: &mut Option<RigPoseChannels>,
-    ) -> Result<&'a [BoneWorld], Status> {
+    ) -> Result<&'a mut [BoneWorld], Status> {
         if appearance.is_some() || self.layout.solvers.iter().any(|s| s.writes_appearance()) {
             let out = appearance.get_or_insert_with(Default::default);
             if let Some(input) = input.channels {
@@ -988,7 +993,8 @@ impl PreparedRig {
                 paths.is_some(),
             )
         {
-            return Ok(&self.setup_worlds);
+            worlds.clone_from(&self.setup_worlds);
+            return Ok(worlds);
         }
         self.solve(
             input,

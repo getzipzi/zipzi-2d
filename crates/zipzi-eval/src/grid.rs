@@ -77,7 +77,7 @@ pub fn inherit_appearance(child: &mut Appearance, parent: &Appearance) {
     }
 }
 
-// Mesh, warp and rotation keyforms store signed deltas. Accumulate all
+// Mesh, Warp and Bone BlendShapes store signed deltas. Accumulate all
 // bindings before clamping so that positive and negative changes can cancel.
 pub fn add_delta(
     appearance: &mut Appearance,
@@ -318,21 +318,6 @@ pub fn glue_pair(mut a: Vec2, mut b: Vec2, intensity: f32, wa: f32, wb: f32) -> 
     b.x -= d.x * (intensity * wb);
     b.y -= d.y * (intensity * wb);
     (a, b)
-}
-
-use zipzi_contract::skeleton::{BoneChannel, BoneLocal};
-pub fn blend_locals(poses: impl IntoIterator<Item = (BoneLocal, f32)>) -> BoneLocal {
-    let mut values = [0f64; BoneChannel::ALL.len()];
-    for (pose, weight) in poses {
-        for (channel, value) in BoneChannel::ALL.into_iter().zip(&mut values) {
-            *value += f64::from(channel.value(pose)) * f64::from(weight);
-        }
-    }
-    let mut local = BoneLocal::default();
-    for (channel, value) in BoneChannel::ALL.into_iter().zip(values) {
-        channel.set(&mut local, value as f32);
-    }
-    local
 }
 
 pub fn exact_segment<T>(

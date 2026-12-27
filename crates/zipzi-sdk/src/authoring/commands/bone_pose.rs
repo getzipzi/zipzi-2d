@@ -61,6 +61,9 @@ impl Commands<'_> {
                 .map_err(Clone::clone)?
                 .expect("validated targets")
                 .bone_tree();
+            for id in selected.keys() {
+                tree.geometry().require_early("FK pose", id)?;
+            }
             let mut locals = base.clone();
             if let Some(motion) = &clip.skeletal {
                 for track in &motion.channels.scalars {
@@ -79,7 +82,7 @@ impl Commands<'_> {
                 control.check()?;
                 let bone = &bones[i];
                 if let Some(target) = selected.get(bone.id.as_str()) {
-                    let parent = bone.parent_id.as_deref().map(|p| worlds[indices[p]]);
+                    let parent = bone.parent_bone().map(|p| worlds[indices[p]]);
                     let original = locals[i];
                     let current = tree.world_for_local(i, original, &worlds);
                     let axes = match target.space {

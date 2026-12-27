@@ -12,6 +12,7 @@ pub(crate) struct Writes {
     pub(crate) meshes: Vec<Mesh>,
     pub(crate) mesh_bindings: Vec<MeshBinding>,
     pub(crate) transforms: Vec<Transform>,
+    pub(crate) bones: Vec<crate::skeleton::Bone>,
     pub(crate) scene_bindings: Vec<SceneBinding>,
     pub(crate) parts: Vec<Part>,
     pub(crate) glues: Vec<Glue>,
@@ -295,7 +296,7 @@ impl Model<'_> {
                         if let Some(o) = self.binding_for_mesh(&b.target_id) {
                             report_sources.push(o.id.clone());
                         }
-                        if let Some(o) = self.binding_for_scene(&b.target_id) {
+                        for o in self.bindings_for_scene(&b.target_id) {
                             report_sources.push(o.id.clone());
                         }
                     }
@@ -358,6 +359,7 @@ impl Model<'_> {
         ids!(meshes);
         ids!(mesh_bindings);
         ids!(transforms);
+        ids!(bones);
         ids!(scene_bindings);
         ids!(parts);
         ids!(glues);
@@ -399,7 +401,7 @@ impl Model<'_> {
                     .scene_bindings
                     .iter()
                     .find(|b| b.target_id() == o.part_id)
-                    .or_else(|| self.binding_for_scene(&o.part_id)),
+                    .or_else(|| self.part_binding(&o.part_id)),
             );
         }
         let mut report = ConversionReport::between(before, after, &affected, "Shared sample correspondence and native delta channels; rebase compensates all users; changed placement/reset is not behavior preservation".into(), losses.clone());
@@ -424,7 +426,7 @@ impl Model<'_> {
                 self.authoring_unlocked(&binding.id)?;
             }
         }
-        if let Some(binding) = self.binding_for_scene(&b.target_id) {
+        for binding in self.bindings_for_scene(&b.target_id) {
             if check_locks {
                 self.authoring_unlocked(&binding.id)?;
             }
@@ -548,32 +550,45 @@ impl Model<'_> {
                     }
                 }
             }
-            BlendShapeTargetKind::Warp | BlendShapeTargetKind::Rotation => {
-                let old = self.get_transform(&b.target_id).unwrap();
-                let i = w
-                    .transforms
-                    .iter()
-                    .position(|t| t.id == b.target_id)
-                    .unwrap_or_else(|| {
-                        w.transforms.push(old.clone());
-                        w.transforms.len() - 1
-                    });
-                let t = &mut w.transforms[i];
-                if b.target_kind == BlendShapeTargetKind::Warp {
-                    let warp = t.warp_mut().unwrap();
-                    let n = warp.points.len();
-                    positions(&mut warp.points);
-                    controllers(&mut warp.bezier, n)?;
+            BlendShapeTargetKind::Warp | BlendShapeTargetKind::Bone => {
+                use crate::function::{Column, PropertyKey as K};
+                use crate::skeleton::BoneChannel as C;
+                let start = if b.target_kind == BlendShapeTargetKind::Warp {
+                    let i = w
+                        .transforms
+                        .iter()
+                        .position(|t| t.id == b.target_id)
+                        .unwrap_or_else(|| {
+                            w.transforms
+                                .push(self.get_transform(&b.target_id).unwrap().clone());
+                            w.transforms.len() - 1
+                        });
+                    let t = &mut w.transforms[i];
+                    let n = t.warp.points.len();
+                    positions(&mut t.warp.points);
+                    controllers(&mut t.warp.bezier, n)?;
                     appearance(&mut t.appearance, n * 2);
+                    n * 2
                 } else {
-                    let p = &mut t.rotation_mut().unwrap().pose;
-                    p.origin.x += f64::from(offset[0]);
-                    p.origin.y += f64::from(offset[1]);
-                    p.angle += offset[2];
-                    p.scale += offset[3];
-                    appearance(&mut t.appearance, 4);
-                }
-                if let Some(old) = self.binding_for_scene(&b.target_id) {
+                    let i = w
+                        .bones
+                        .iter()
+                        .position(|t| t.id == b.target_id)
+                        .unwrap_or_else(|| {
+                            w.bones
+                                .push(self.content.bones.get(&b.target_id).unwrap().bone.clone());
+                            w.bones.len() - 1
+                        });
+                    let p = &mut w.bones[i].setup;
+                    p.x += f64::from(offset[0]);
+                    p.y += f64::from(offset[1]);
+                    p.rotation += offset[2];
+                    p.scale_x += offset[3];
+                    p.scale_y += offset[3];
+                    appearance(&mut p.appearance, 4);
+                    4
+                };
+                for old in self.bindings_for_scene(&b.target_id) {
                     let i = w
                         .scene_bindings
                         .iter()
@@ -582,27 +597,58 @@ impl Model<'_> {
                             w.scene_bindings.push(old.clone());
                             w.scene_bindings.len() - 1
                         });
-                    match &mut w.scene_bindings[i].track {
-                        SceneTrack::Warp { keyforms, .. } => {
-                            for f in keyforms {
-                                control.checkpoint()?;
-                                let n = f.positions.len();
-                                positions(&mut f.positions);
-                                controllers(&mut f.bezier, n)?;
-                                appearance(&mut f.appearance, n * 2);
+                    let group = w.scene_bindings[i].track.properties_mut().unwrap();
+                    // Two attributes can share a port. Apply a given offset exactly once
+                    // and reject rebasing if the same output needs two distinct offsets.
+                    let mut shifts = std::collections::BTreeMap::new();
+                    for (field, port) in &group.ports.clone() {
+                        let delta = match group.property(field).unwrap() {
+                            K::Bone { channel, .. } => match channel {
+                                C::X => offset[0],
+                                C::Y => offset[1],
+                                C::Rotation => offset[2],
+                                C::ScaleX | C::ScaleY => offset[3],
+                                c => c.appearance().map_or(0., |a| offset[start + a as usize]),
+                            },
+                            K::WarpAppearance { channel, .. } => offset[start + channel as usize],
+                            K::WarpPoints { .. } => {
+                                for row in group.lattices_mut().unwrap() {
+                                    control.checkpoint()?;
+                                    let f = Arc::make_mut(row);
+                                    let n = f.positions.len();
+                                    positions(&mut f.positions);
+                                    controllers(&mut f.bezier, n)?;
+                                }
+                                continue;
                             }
+                            _ => unreachable!(),
+                        };
+                        if shifts
+                            .insert(port.clone(), delta)
+                            .is_some_and(|d| d != delta)
+                        {
+                            return Err(Status::error("SHARED_COLUMN_CONFLICT", port));
                         }
-                        SceneTrack::Rotation { keyforms, .. } => {
-                            for f in keyforms {
-                                control.checkpoint()?;
-                                f.rotation.origin.x += f64::from(offset[0]);
-                                f.rotation.origin.y += f64::from(offset[1]);
-                                f.rotation.angle += offset[2];
-                                f.rotation.scale += offset[3];
-                                appearance(&mut f.appearance, 4);
+                    }
+                    for (port, delta) in shifts {
+                        if delta == 0. {
+                            continue;
+                        }
+                        match group.outputs.get_mut(&port).unwrap() {
+                            Column::Coordinate { values } => {
+                                for v in Arc::make_mut(values) {
+                                    control.checkpoint()?;
+                                    *v += f64::from(delta)
+                                }
                             }
+                            Column::Scalar { values, .. } => {
+                                for v in Arc::make_mut(values) {
+                                    control.checkpoint()?;
+                                    *v += delta
+                                }
+                            }
+                            _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &port)),
                         }
-                        _ => unreachable!(),
                     }
                 }
             }
@@ -624,7 +670,7 @@ impl Model<'_> {
                     });
                 order_shift(w.parts[i].draw_order, offset[0])?;
                 w.parts[i].draw_order += offset[0];
-                if let Some(old) = self.binding_for_scene(&b.target_id) {
+                if let Some(old) = self.part_binding(&b.target_id) {
                     let i = w
                         .scene_bindings
                         .iter()
@@ -678,7 +724,7 @@ impl Model<'_> {
                     g.part_keyform_indices.fill(0);
                 }
                 let bound = self
-                    .binding_for_scene(&g.part_id)
+                    .part_binding(&g.part_id)
                     .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                     .map(|b| b.track.len());
                 if g.part_keyform_indices.iter().any(|i| *i < 0)

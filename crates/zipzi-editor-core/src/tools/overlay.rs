@@ -18,8 +18,6 @@ pub enum OverlayVertexKind {
     Mesh,
     WarpGrid,
     Warp,
-    RotationCenter,
-    RotationTip,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayDeformer {
@@ -51,19 +49,6 @@ pub struct OverlayBone {
     pub tip: ViewportPoint,
     pub selected: bool,
     pub hovered: bool,
-}
-#[derive(Clone, Debug, PartialEq)]
-pub struct OverlayRotationBone {
-    pub display_color: Option<[u8; 3]>,
-    pub points: [ViewportPoint; 4],
-    pub scale: f32,
-    pub selected: bool,
-    pub hovered: bool,
-}
-impl OverlayRotationBone {
-    pub fn outline(&self) -> [(ViewportPoint, ViewportPoint); 4] {
-        std::array::from_fn(|i| (self.points[i], self.points[(i + 1) % 4]))
-    }
 }
 /// Glue endpoints and the selectable binding controls shown during Mesh Edit.
 #[derive(Clone, Debug, PartialEq)]
@@ -169,7 +154,6 @@ pub struct OverlayGeometry {
     pub bones: Vec<OverlayBone>,
     /// From each visible child root to its visible parent tip in Create Bones.
     pub bone_parent_links: Vec<(ViewportPoint, ViewportPoint)>,
-    pub rotation_bones: Vec<OverlayRotationBone>,
     pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub handles: Vec<OverlayHandle>,
     pub origin_crosshair: Option<ViewportPoint>,
@@ -202,14 +186,13 @@ pub struct OverlayInteractionFeedback {
     pub deformer_keep_children: bool,
     /// Control supplying the hovered or captured handle/component's orientation.
     pub active_control_kind: Option<ControlKind>,
-    /// Screen-space frame orientation, or bone-axis direction for Rotation controls.
+    /// Screen-space frame orientation.
     pub active_handle_radians: f32,
     /// Context for a hovered control, separate from edit errors and parameter previews.
     pub point_unavailable: Option<String>,
     /// Operation available at the pointer on the selected bone.
     pub bone_handle_hint: Option<CanvasGestureKind>,
     pub bone_handle_restrictions: BoneHandleRestrictions,
-    pub rotation_length_adjusting: bool,
     pub interaction_label: Option<String>,
     pub pose_label: Option<String>,
     pub pose_handle_label: Option<(ViewportPoint, CanvasGestureKind)>,
@@ -303,7 +286,6 @@ pub struct OverlayHandle {
     pub movement: bool,
     /// A Bezier tangent endpoint, distinct from transform-frame handles.
     pub tangent: bool,
-    pub rotation: bool,
     pub position: ViewportPoint,
     pub round: bool,
     pub hovered: bool,
@@ -400,7 +382,7 @@ impl ToolController {
         if let Err(error) = document.ensure_editable(&selection) {
             return Some(error.to_string());
         }
-        if self.active == super::ToolId::BoneWeights || self.rotation_length_target().is_some() {
+        if self.active == super::ToolId::BoneWeights {
             return None;
         }
         let access = self.edit_access(document, scene, &selection);
@@ -440,17 +422,11 @@ impl ToolController {
             return None;
         }
         let target = self.hovered.as_ref()?;
-        if self.rotation_length_target() == Some(target.object()) {
-            return document
-                .ensure_editable(std::slice::from_ref(target.object()))
-                .err()
-                .map(|e| e.to_string());
-        }
         let selection = self.overlay_selection(document, &frame.geometry);
         let access = self.edit_access(document, &frame.geometry, &selection);
         match target {
             HitTarget::Component(component) => access.probe(component)?.err().map(str::to_owned),
-            HitTarget::DeformerHandle(..) | HitTarget::RotationHandle(..) => access
+            HitTarget::DeformerHandle(..) => access
                 .object_restriction(target.object())
                 .map(str::to_owned),
             _ => None,

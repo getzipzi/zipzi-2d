@@ -70,9 +70,9 @@ fn warp_selection(document: &Document) -> bool {
         return false;
     }
     let model = document.model();
-    selection.iter().all(|o| {
-        o.kind == ObjectKind::Deformer && model.transform(&o.id).is_some_and(|t| t.warp().is_some())
-    })
+    selection
+        .iter()
+        .all(|o| o.kind == ObjectKind::Deformer && model.transform(&o.id).is_some())
 }
 
 impl ToolController {

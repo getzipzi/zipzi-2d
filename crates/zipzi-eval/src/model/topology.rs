@@ -197,10 +197,16 @@ pub struct PreparedSkeleton {
 
 impl PreparedSkeleton {
     pub fn new<'a>(
-        rig: &Skeleton,
+        rig: &'a Skeleton,
+        warps: impl ExactSizeIterator<Item = &'a zipzi_contract::model::Transform> + Clone,
         meshes: impl ExactSizeIterator<Item = &'a Mesh>,
     ) -> Result<Self, Status> {
-        let tree = BoneTree::prepare(&rig.bones)?;
+        let tree = BoneTree::prepare_mixed(&rig.bones, warps.clone())?;
+        for w in warps {
+            if let Some(s) = &w.warp_skinning {
+                tree.geometry().validate_skinning(&w.id, &s.binding)?;
+            }
+        }
         let bones = tree.indices();
         let mut ids = HashMap::with_capacity(meshes.len());
         let mut bindings = Vec::with_capacity(meshes.len());
@@ -210,6 +216,7 @@ impl PreparedSkeleton {
             }
             PreparedSkinning::validate_parent(mesh)?;
             let weighted = if let Some(w) = &mesh.skinning {
+                tree.geometry().validate_skinning(&mesh.id, w)?;
                 Some(WeightedMesh {
                     vertices: mesh.vertex_ids.clone(),
                     source: Arc::downgrade(w),
@@ -253,8 +260,14 @@ impl PreparedSkeleton {
             .as_ref()
             .is_some_and(|w| w.source.as_ptr() == Arc::as_ptr(binding))
     }
-    pub(super) fn accepts(&self, rig: &Skeleton, meshes: &[MeshInput]) -> bool {
+    pub(super) fn accepts(
+        &self,
+        rig: &Skeleton,
+        meshes: &[MeshInput],
+        warps: &[zipzi_contract::model::Transform],
+    ) -> bool {
         self.rig.as_ref() == rig
+            && self.topology.tree.geometry().matches_warps(warps)
             && self.meshes.len() == meshes.len()
             && self
                 .meshes

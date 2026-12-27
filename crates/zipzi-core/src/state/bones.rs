@@ -20,7 +20,7 @@ pub fn skeletal_records_from_import(
         .bones
         .drain(..)
         .map(|bone| BoneRecord {
-            part_id: part.clone(),
+            part_id: Some(part.clone()),
             skin_required: required.contains(bone.id.as_str()),
             display: skeleton.bone_display.remove(&bone.id),
             bone,
@@ -96,7 +96,7 @@ pub(super) fn rebase_motion_space(
 }
 
 impl DocumentBuilder {
-    /// Unconstrained bind transforms depend only on the current bone records.
+    /// Only independent bones can supply the frozen skinning palette.
     pub fn bone_bind_worlds(&self) -> Result<&HashMap<String, BoneWorld>, Status> {
         self.content
             .bones
@@ -108,12 +108,23 @@ impl DocumentBuilder {
                     .ordered()
                     .map(|record| record.bone.clone())
                     .collect();
-                let tree = BoneTree::prepare(&bones)?;
+                let tree = BoneTree::prepare_mixed(
+                    &bones,
+                    self.transform_order()
+                        .iter()
+                        .map(|id| self.transform(id).unwrap()),
+                )?;
                 let worlds = tree.evaluate(tree.setup())?;
                 let mut palette = Vec::new();
                 tree.skin_worlds(&worlds, tree.setup(), &mut palette);
                 let worlds = if palette.is_empty() { worlds } else { palette };
-                Ok(bones.into_iter().map(|bone| bone.id).zip(worlds).collect())
+                Ok(bones
+                    .into_iter()
+                    .zip(worlds)
+                    .enumerate()
+                    .filter(|(i, _)| tree.geometry().early_index(*i).is_some())
+                    .map(|(_, (bone, w))| (bone.id, w))
+                    .collect())
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -144,7 +155,9 @@ impl Content {
             for record in self.bones.ordered() {
                 let id = &record.bone.id;
                 view.bones.push(record.bone.clone());
-                view.bone_parts.insert(id.clone(), record.part_id.clone());
+                if let Some(part) = &record.part_id {
+                    view.bone_parts.insert(id.clone(), part.clone());
+                }
                 if record.skin_required {
                     view.skin_required.push(id.clone());
                 }
@@ -195,6 +208,48 @@ impl DocumentState {
         }
     }
 
+    /// Query the same prepared topology used to admit constraints and weights.
+    pub fn bone_capabilities(&self, id: &str) -> Result<crate::skeleton::BoneCapabilities, Status> {
+        use crate::{skeleton::BoneCapabilities, SpaceParentId};
+        use zipzi_contract::authoring::GeometrySpace;
+        let missing = || Status::error("MISSING_BONE", id);
+        let bone = self.bone(id).ok_or_else(missing)?;
+        let graph = self
+            .prepared_rig()
+            .map_err(Clone::clone)?
+            .ok_or_else(missing)?
+            .bone_tree()
+            .geometry();
+        let slot = *graph.bone_indices().get(id).ok_or_else(missing)?;
+        let nearest_warp = graph
+            .nearest_warp(slot)
+            .map(|i| self.transform_order()[i].clone());
+        let eligible = nearest_warp.is_none();
+        let restriction = nearest_warp.as_ref().map(|warp| {
+            format!("Bone {id} is below Warp {warp}. Move it outside the Warp to use it in constraints or skinning.")
+        });
+        let space = match &bone.parent_id {
+            Some(SpaceParentId::Warp(w)) => GeometrySpace::WarpParameter(w.clone()),
+            Some(SpaceParentId::Bone(b)) => GeometrySpace::BoneLocal(b.clone()),
+            None => GeometrySpace::Model,
+        };
+        Ok(BoneCapabilities {
+            space,
+            nearest_warp,
+            skinning: eligible,
+            solver: eligible,
+            surface_anchor: bone.parent_id.is_none(),
+            restriction,
+        })
+    }
+    pub fn require_solver_bone(&self, owner: &str, id: &str) -> Result<usize, Status> {
+        self.prepared_rig()
+            .map_err(Clone::clone)?
+            .ok_or_else(|| Status::error("MISSING_BONE", id))?
+            .bone_tree()
+            .geometry()
+            .require_early(owner, id)
+    }
     pub fn bone_order(&self) -> &[String] {
         self.content.bones.order()
     }
@@ -213,6 +268,17 @@ impl DocumentBuilder {
         self.content.bones.get(id).map(|record| &record.bone)
     }
 
+    /// Apply a validated spatial conversion without rewriting presentation or ownership.
+    pub(super) fn update_spatial_bone(&mut self, bone: Bone) -> Result<(), Status> {
+        let record = self
+            .content
+            .bones
+            .get(&bone.id)
+            .ok_or_else(|| Status::error("MISSING_BONE", &bone.id))?
+            .clone();
+        self.put_bone_record(BoneRecord { bone, ..record });
+        Ok(())
+    }
     pub(super) fn put_bone_record(&mut self, record: BoneRecord) {
         let id = record.bone.id.clone();
         if self.content.bones.get(&id) != Some(&record) {
@@ -251,10 +317,7 @@ impl DocumentBuilder {
         })
     }
 
-    pub(super) fn admit_skeletal_records(
-        &mut self,
-        records: SkeletalRecords,
-    ) -> Result<(), Status> {
+    pub fn admit_skeletal_records(&mut self, records: SkeletalRecords) -> Result<(), Status> {
         self.write(|this| {
             // Validate the whole batch before inserting any records. In particular,
             // a placeholder ID is reserved regardless of its slot's position.
@@ -307,18 +370,23 @@ impl DocumentBuilder {
         })
     }
 
-    pub fn create_bone(&mut self, part: PartId, bone: Bone) -> Result<(), Status> {
+    pub fn create_bone(&mut self, part: Option<PartId>, bone: Bone) -> Result<(), Status> {
         self.write(|this| {
-            this.authoring_unlocked(part.as_str())?;
-            if this.part(part.as_str()).is_none() {
-                return Err(Status::error("MISSING_PART", part.as_str()));
+            if let Some(part) = &part {
+                this.authoring_unlocked(part.as_str())?;
+                if this.part(part.as_str()).is_none() {
+                    return Err(Status::error("MISSING_PART", part.as_str()));
+                }
             }
             this.check_new_id(&bone.id)?;
             if let Some(parent) = &bone.parent_id {
-                this.bone(parent)
-                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                this.authoring_unlocked(parent)?;
+                this.content
+                    .model()
+                    .validate_space_parent(Some(parent))
+                    .into_result()?;
+                this.authoring_unlocked(parent.as_str())?;
             }
+            this.scene_initializations.insert(bone.id.clone());
             this.put_bone_record(BoneRecord {
                 bone,
                 part_id: part,
@@ -380,7 +448,11 @@ impl DocumentBuilder {
     }
 
     /// Preserve the bind and setup geometry when changing a native bone parent.
-    pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
+    pub fn reparent_bone(
+        &mut self,
+        id: &str,
+        parent: Option<crate::SpaceParentId>,
+    ) -> Result<(), Status> {
         self.write(|this| {
             let record = this
                 .content
@@ -393,9 +465,11 @@ impl DocumentBuilder {
                 return Ok(());
             }
             if let Some(parent) = &parent {
-                this.bone(parent)
-                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                this.authoring_unlocked(parent)?;
+                this.content
+                    .model()
+                    .validate_space_parent(Some(parent))
+                    .into_result()?;
+                this.authoring_unlocked(parent.as_str())?;
             }
             let baseline = this.preview()?;
             this.reparent_from_bind(&baseline, record, parent)
@@ -407,7 +481,7 @@ impl DocumentBuilder {
         &mut self,
         baseline: &DocumentState,
         mut record: BoneRecord,
-        parent: Option<String>,
+        parent: Option<crate::SpaceParentId>,
     ) -> Result<(), Status> {
         let original_id = record.bone.id.clone();
         let id = original_id.as_str();
@@ -423,28 +497,36 @@ impl DocumentBuilder {
             .iter()
             .position(|bone| bone.id == id)
             .expect("ordered bone");
-        let mut subtree = BTreeSet::from([id]);
-        for &slot in tree.preorder() {
-            let bone = &rig.bones[slot];
-            if bone
-                .parent_id
-                .as_deref()
-                .is_some_and(|p| subtree.contains(p))
+        use zipzi_eval::GeometryNode;
+        let mut subtree = std::collections::HashSet::from([GeometryNode::Bone(index)]);
+        for &node in tree.geometry().order() {
+            if tree
+                .geometry()
+                .parent(node)
+                .is_some_and(|p| subtree.contains(&p))
             {
-                self.authoring_unlocked(&bone.id)?;
-                subtree.insert(&bone.id);
+                let child = match node {
+                    GeometryNode::Bone(i) => &rig.bones[i].id,
+                    GeometryNode::Warp(i) => &baseline.transform_order()[i],
+                };
+                self.authoring_unlocked(child)?;
+                subtree.insert(node);
             }
         }
-        if parent.as_deref().is_some_and(|p| subtree.contains(p)) {
+        let node = parent
+            .as_ref()
+            .map(|p| tree.geometry().resolve(id, p.into()))
+            .transpose()?;
+        if node.is_some_and(|p| subtree.contains(&p)) {
             return Err(Status::error("BONE_CYCLE", id));
         }
-        let new_parent = parent.as_ref().map(|id| {
-            bind[rig
-                .bones
-                .iter()
-                .position(|bone| bone.id == *id)
-                .expect("validated parent")]
-        });
+        let new_parent = match node {
+            Some(GeometryNode::Bone(i)) if tree.geometry().early_index(i).is_some() => {
+                Some(bind[i])
+            }
+            None => None,
+            _ => return Err(Status::error("BONE_SETUP_NOT_PRESERVED", id)),
+        };
         let cannot_preserve = || Status::error("BONE_SETUP_NOT_PRESERVED", id);
         record.bone.setup = bind[index]
             .setup_under(new_parent, record.bone.inherit, record.bone.setup)
@@ -584,6 +666,7 @@ fn validate_bone_display(id: &str, display: &BoneDisplay) -> Result<(), Status> 
 fn same_rig_configuration(a: &Bone, b: &Bone) -> bool {
     a.id == b.id
         && a.runtime_id == b.runtime_id
+        && a.original_shape == b.original_shape
         && a.base_angle == b.base_angle
         && a.scale_unit == b.scale_unit
         && a.enabled == b.enabled

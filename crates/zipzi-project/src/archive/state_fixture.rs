@@ -23,7 +23,7 @@ fn mesh(n: u32) -> Mesh {
         id: id(n),
         runtime_id: format!("mesh{n}"),
         part_id: id(2),
-        parent_id: zipzi_core::SpaceParentId::transform(id(3)),
+        parent_id: zipzi_core::SpaceParentId::bone(id(3)),
         vertex_ids: vec![1, 2, 3],
         base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
@@ -99,11 +99,17 @@ pub(super) fn owned() -> OwnedDocument {
         runtime_id: "part".into(),
         ..Default::default()
     });
-    input.transforms.push(Transform {
-        id: id(3),
-        runtime_id: "rotation".into(),
+    input.skeletal.bones.push(skeleton::BoneRecord {
         part_id: Some(id(2).into()),
-        ..Default::default()
+        skin_required: false,
+        display: None,
+        bone: skeleton::Bone {
+            id: id(3),
+            runtime_id: "rotation".into(),
+            inherit: skeleton::Inherit::Direction,
+            part_visibility: true,
+            ..Default::default()
+        },
     });
     input.parameters = vec![
         parameter(4, ParameterKind::Normal),
@@ -124,10 +130,7 @@ pub(super) fn owned() -> OwnedDocument {
     input.scene_bindings.push(SceneBinding {
         id: id(9),
         axes: vec![],
-        track: SceneTrack::Rotation {
-            target_id: id(3).into(),
-            keyforms: vec![],
-        },
+        track: SceneTrack::Properties(ShapeSamples::uniform_bone(id(3), &[])),
     });
     input.blend_key_tables.push(BlendShapeKeyTable {
         id: id(10),
@@ -245,7 +248,6 @@ pub(super) fn owned() -> OwnedDocument {
             display_color: None,
         },
     );
-    input.editor_state.rotation_bone_lengths.insert(id(3), 128.);
     input.editor_state.cursor_preview_bindings = Some(
         [(
             id(4),

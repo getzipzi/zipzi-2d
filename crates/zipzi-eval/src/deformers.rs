@@ -368,23 +368,6 @@ pub fn rotation_points(
     }
 }
 
-/// Compute the rotation coefficients once, preserving scalar arithmetic order.
-pub(crate) fn rotation_points_in_place(
-    base_angle: f32,
-    angle: f32,
-    scale: f32,
-    origin: PsmVec2,
-    rx: bool,
-    ry: bool,
-    points: &mut [zipzi_contract::model::Vec2],
-) {
-    let map = rotation_mapper(base_angle, angle, scale, origin, rx, ry);
-    for point in points {
-        let mapped = map(PsmVec2::new(point.x, point.y));
-        *point = zipzi_contract::model::Vec2::new(mapped.x, mapped.y);
-    }
-}
-
 fn rotation_mapper(
     base_angle: f32,
     angle: f32,

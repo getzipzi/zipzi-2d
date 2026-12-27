@@ -291,13 +291,10 @@ pub fn two_bone_ik_bend_at(
             .position(|bone| bone.id == id)
             .ok_or_else(|| missing(id))
     };
-    let root = index(root)?;
-    let end = index(end)?;
-    let parent = rig.bones[root]
-        .parent_id
-        .as_deref()
-        .map(index)
-        .transpose()?;
+    let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
+    let root = prepared.layout.graph.require_early("IK", root)?;
+    let end = prepared.layout.graph.require_early("IK", end)?;
+    let parent = rig.bones[root].parent_bone().map(index).transpose()?;
     let worlds = bone_worlds_at(doc, values)?;
     Ok(ik_bend_positive(
         worlds[root].origin,
@@ -313,6 +310,26 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
+    if prepared.layout.graph.early().len() != rig.bone_tree().setup().len()
+        || doc
+            .rig()
+            .unwrap()
+            .bones
+            .iter()
+            .any(|b| prepared.layout.deltas(doc, &b.id).next().is_some())
+    {
+        let mut pose = super::EvaluatedRigPose::default();
+        super::FrameEvaluator::default()
+            .evaluate_rig_with_pose(
+                doc,
+                values,
+                Default::default(),
+                &mut Default::default(),
+                &mut pose,
+            )
+            .into_result()?;
+        return Ok(Cow::Owned(pose.worlds));
+    }
     if rig.surfaces.is_empty()
         && prepared.layout.bone_selections.is_empty()
         && !doc.has_character_bone_calls()
@@ -336,35 +353,94 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if has_character_inputs(doc)
-        || prepared
-            .rig
-            .as_ref()
-            .is_some_and(|r| !r.surfaces.is_empty())
-    {
-        return Ok(doc.parameter_order().to_vec());
+    use zipzi_eval::GeometryNode::{Bone, Warp};
+    let layout = &prepared.layout;
+    let rig = doc.rig().expect("prepared bone parent");
+    let solver = prepared.rig.as_ref().expect("prepared bone parent");
+    let mut visited = std::collections::HashSet::new();
+    let mut pending = vec![Bone(bone)];
+    let mut targets = std::collections::HashSet::new();
+    // Each early component contributes the solver inputs of its highest
+    // requested output. Late components follow their actual parent edges.
+    let mut early = vec![false; rig.bones.len()];
+    while let Some(node) = pending.pop() {
+        if !visited.insert(node) {
+            continue;
+        }
+        if let Some(parent) = layout.graph.parent(node) {
+            pending.push(parent);
+        }
+        match node {
+            Bone(i) => {
+                let b = &rig.bones[i];
+                targets.insert(b.id.as_str());
+                if let Some(a) = &b.surface_anchor {
+                    pending.push(match &a.source {
+                        crate::SpaceParentId::Bone(id) => Bone(layout.bone_slots[id]),
+                        crate::SpaceParentId::Warp(id) => Warp(layout.graph.warp_indices()[id]),
+                    });
+                }
+                if layout.graph.nearest_warp(i).is_none() && !early[i] {
+                    for (input, needed) in solver.setup_world_inputs(i)?.into_iter().enumerate() {
+                        if needed && !early[input] {
+                            early[input] = true;
+                            pending.push(Bone(input));
+                        }
+                    }
+                }
+            }
+            Warp(i) => {
+                let id = &layout.transforms[i];
+                targets.insert(id.as_str());
+                if let Some(skin) = &layout.warp_skins[i] {
+                    pending.extend(skin.bone_indices().map(Bone));
+                }
+            }
+        }
     }
-    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
-        return Ok(vec![]);
-    }
-    let inputs = prepared
-        .rig
-        .as_ref()
-        .expect("prepared bone parent")
-        .setup_world_inputs(bone)?;
     let mut parameters = Vec::new();
-    for &(bone, _, grid) in &prepared.layout.bone_selections {
-        if inputs[bone] {
+    for &id in &targets {
+        for (_, grid) in layout.shape_selections.get(id).into_iter().flatten() {
             parameters.extend(
-                prepared.layout.selections[grid]
+                layout.selections[*grid]
                     .iter()
                     .map(|axis| doc.parameter_order()[axis.parameter].clone()),
             );
         }
     }
-    // A remap may read any of the character inputs through intermediate calls.
-    if doc.has_character_bone_calls() || super::parameters::control_program(doc).is_some() {
-        parameters.extend_from_slice(doc.parameter_order());
+    for key in doc.blend_binding_order() {
+        let Some(b) = doc
+            .get_blend_binding(key)
+            .filter(|b| targets.contains(b.target_id.as_str()) && doc.blend_binding_active(b))
+        else {
+            continue;
+        };
+        parameters.push(
+            doc.get_blend_key_table(&b.key_table_id)
+                .unwrap()
+                .parameter_id
+                .clone(),
+        );
+        parameters.extend(
+            b.constraint_ids
+                .iter()
+                .map(|id| doc.get_blend_constraint(id).unwrap().parameter_id.clone()),
+        );
+    }
+    // Solver functions and nested remaps may read a control indirectly.
+    let direct = doc.character_calls().is_some_and(|state| {
+        state
+            .function_applications(crate::function::CHARACTER_INSTANCE)
+            .any(|app| {
+                app.bone_channel()
+                    .is_some_and(|(id, _)| targets.contains(id))
+            })
+    });
+    if has_character_inputs(doc)
+        || direct
+        || (!parameters.is_empty() && super::parameters::control_program(doc).is_some())
+    {
+        return Ok(doc.parameter_order().to_vec());
     }
     parameters.sort();
     parameters.dedup();
@@ -466,38 +542,24 @@ pub fn sample_preview_bone_base(
     } else {
         None
     };
-    let mut selections = std::collections::HashMap::new();
-    for (bone, target, slot) in &prepared.layout.bone_selections {
-        if !exclusions.includes_shape(target) {
-            continue;
-        }
-        let selection = selections.entry(*slot).or_insert_with(|| {
-            let mut selected = Selection::default();
-            super::selection::select_prepared_with(
-                &prepared.layout.selections[*slot],
-                &mut selected,
-                |index| parameters[index],
-            );
-            selected
+    let mut selections = vec![Selection::default(); prepared.layout.selections.len()];
+    for (slot, selected) in selections.iter_mut().enumerate() {
+        super::selection::select_prepared_with(&prepared.layout.selections[slot], selected, |i| {
+            parameters[i]
         });
-        apply(doc, target, selection, &mut locals[*bone]);
     }
+    apply_prepared(doc, &prepared.layout, &selections, &mut locals, exclusions)?;
     if let Some(surfaces) = surfaces {
         surfaces.apply(
+            doc.rig().unwrap(),
             &mut locals,
             |id| doc.get_transform(id),
             |id| {
-                if !exclusions.includes_shape(id) {
-                    return None;
-                }
-                let slot = *prepared.layout.scene_selections.get(id)?;
-                let mut selection = Selection::default();
-                super::selection::select_prepared_with(
-                    &prepared.layout.selections[slot],
-                    &mut selection,
-                    |i| parameters[i],
-                );
-                Some((doc.scene_samples(id)?, selection))
+                let include = exclusions.includes_shape(id);
+                prepared
+                    .layout
+                    .shape_tables(doc, id, &selections)
+                    .filter(move |_| include)
             },
         )?;
     }
@@ -585,9 +647,9 @@ fn apply_bone_outputs<'a>(
     outputs: impl IntoIterator<Item = (&'a crate::function::Application, Option<f32>, Option<f32>)>,
     mut observer: Option<BoneObserver<'_>>,
 ) -> Result<(), Status> {
-    if doc.rig().is_none() {
+    let Some(rig) = doc.rig() else {
         return Ok(());
-    }
+    };
     let slots = &doc
         .prepared_evaluation()
         .map_err(Clone::clone)?
@@ -606,6 +668,15 @@ fn apply_bone_outputs<'a>(
             .get(target)
             .ok_or_else(|| Status::error("MISSING_BONE", target))?;
         use crate::function::MixMode;
+        if weight == 0. {
+            // An active zero-weight call remains visible in the trace. Do not
+            // round a precise pivot or activate limits by writing it back.
+            if let Some(record) = observer.as_deref_mut() {
+                let current = channel.value(locals[i]);
+                record(&application.id, current, value, weight, current);
+            }
+            continue;
+        }
         let setup = *bases.entry(i).or_insert(locals[i]);
         let mode = program
             .and_then(|p| p.character_mix(&application.output_id))
@@ -632,6 +703,9 @@ fn apply_bone_outputs<'a>(
         }
         channel.set(&mut locals[i], after);
     }
+    for i in bases.into_keys() {
+        zipzi_eval::shape::finish_direct(&rig.bones[i], &mut locals[i]);
+    }
     Ok(())
 }
 
@@ -641,13 +715,16 @@ pub(super) fn apply_prepared(
     selections: &[Selection],
     locals: &mut Vec<BoneLocal>,
     exclusions: &CharacterExclusions,
-) {
+) -> Result<(), Status> {
     setup(doc, locals);
-    for (bone, target, slot) in &prepared.bone_selections {
-        if exclusions.includes_shape(target) {
-            apply(doc, target, &selections[*slot], &mut locals[*bone]);
+    for (bone, binding, slot) in &prepared.bone_selections {
+        if exclusions.includes_shape(&doc.rig().unwrap().bones[*bone].id) {
+            if let Some(SceneSamples::Properties(c)) = doc.scene_samples(binding) {
+                c.sample_bone(&selections[*slot], &mut locals[*bone])?;
+            }
         }
     }
+    Ok(())
 }
 
 fn setup(doc: &impl EvaluationModel, locals: &mut Vec<BoneLocal>) {
@@ -656,18 +733,3 @@ fn setup(doc: &impl EvaluationModel, locals: &mut Vec<BoneLocal>) {
         locals.extend(rig.bones.iter().map(|bone| bone.setup));
     }
 }
-
-fn apply(doc: &impl EvaluationModel, id: &str, selection: &Selection, local: &mut BoneLocal) {
-    let Some(SceneSamples::Bone(keyforms)) = doc.scene_samples(id) else {
-        unreachable!("prepared bone binding")
-    };
-    *local = blend_locals(
-        selection
-            .indices
-            .iter()
-            .zip(&selection.weights)
-            .map(|(&index, &weight)| (keyforms[index].local, weight)),
-    );
-}
-
-pub(crate) use zipzi_eval::grid::blend_locals;

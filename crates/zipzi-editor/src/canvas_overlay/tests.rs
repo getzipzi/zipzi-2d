@@ -78,8 +78,6 @@ fn editing_states_keep_control_marker_sizes_at_screen_scale() {
         OverlayVertexKind::Mesh,
         OverlayVertexKind::WarpGrid,
         OverlayVertexKind::Warp,
-        OverlayVertexKind::RotationCenter,
-        OverlayVertexKind::RotationTip,
     ] {
         for selected in [false, true] {
             for hovered in [false, true] {

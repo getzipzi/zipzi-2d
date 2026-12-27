@@ -107,11 +107,7 @@ impl ToolController {
         match &hit {
             _ if brush_drag => {}
             Some(HitTarget::Component(c)) => {
-                let rotation_center_drag = c.id == 0
-                    && scene
-                        .control(&c.object.id)
-                        .is_some_and(|control| control.kind == crate::ControlKind::Rotation);
-                if operation == SelectionOperation::Remove && !rotation_center_drag {
+                if operation == SelectionOperation::Remove {
                     operation.press_point(&mut self.components, c);
                     return;
                 }
@@ -126,11 +122,6 @@ impl ToolController {
                     if self.components.is_empty() {
                         self.warp.frames.clear();
                     }
-                    let operation = if rotation_center_drag && alt {
-                        SelectionOperation::Replace
-                    } else {
-                        operation
-                    };
                     if operation.press_point(&mut self.components, c) {
                         deferred_toggle = Some(c.clone());
                     }
@@ -139,7 +130,6 @@ impl ToolController {
             _ => {}
         }
         let press = Press {
-            rotation_snap: self.shortcut_preset.rotation_snap() as f32,
             version: frame.version,
             point,
             transform: t,

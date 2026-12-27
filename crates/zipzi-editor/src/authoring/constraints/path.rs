@@ -27,7 +27,7 @@ impl EditorView {
         self.update_constraint(cx, |d, doc| {
             let model = doc.skeletal_document();
             let first = model.bone(&d.record.bones[0]).unwrap();
-            let bone = first.parent_id.clone().unwrap_or_else(|| first.id.clone());
+            let bone = first.parent_bone().unwrap_or(&first.id).to_owned();
             let id = uuid::Uuid::new_v4().to_string();
             d.new_slot = Some((id.clone(), bone, uuid::Uuid::new_v4().to_string()));
             d.record.target = id;

@@ -36,7 +36,6 @@ pub enum TreeNodeKind {
     Part,
     Mesh,
     WarpDeformer,
-    RotationDeformer,
     Skeletal(crate::ObjectKind),
 }
 

@@ -10,6 +10,23 @@ pub use relations::SkeletalNode;
 
 use crate::model::{PartId, Vec2, VertexId};
 
+/// Capabilities derived from the evaluated geometry graph. Never persisted on the bone.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, zipzi_api_derive::ApiShape)]
+pub struct BoneCapabilities {
+    /// Space used for the editable pivot coordinates.
+    pub space: crate::authoring::GeometrySpace,
+    /// Closest enclosing Warp even when the immediate parent is a bone.
+    pub nearest_warp: Option<String>,
+    /// Eligible for influence lists, including zero-weight registrations.
+    pub skinning: bool,
+    /// Eligible for the skeletal solver, including indirect targets.
+    pub solver: bool,
+    /// Eligible as a root surface follower.
+    pub surface_anchor: bool,
+    /// Explanation of the topology restriction, if any.
+    pub restriction: Option<String>,
+}
+
 /// Authored display attributes for the viewport and bone observations.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 #[serde(default)]
@@ -45,7 +62,7 @@ impl BoneDisplay {
 /// A read-only projection of the native skeletal records for pose and drawing evaluation.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Skeleton {
-    #[serde(skip)]
+    #[serde(default)]
     pub bone_parts: std::collections::BTreeMap<String, PartId>,
     #[serde(default)]
     pub skin_required: Vec<String>,
@@ -474,7 +491,7 @@ impl From<Vec<WeightedVertex>> for MeshSkinning {
     }
 }
 
-/// Setup transform and hierarchy of one bone in a Part.
+/// Setup transform and hierarchy of a bone with optional Part ownership.
 #[derive(
     Serialize,
     Deserialize,
@@ -504,8 +521,11 @@ pub struct Bone {
     pub id: String,
     /// Display name of the bone.
     pub name: String,
-    /// Parent bone ID in any Part. Omit for a root bone.
-    pub parent_id: Option<String>,
+    /// The geometric parent may be in any Part. Absent in model space.
+    pub parent_id: Option<crate::model::SpaceParentId>,
+    /// Optional original canvas pose, used only for editing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_shape: Option<crate::model::DeformerOriginal>,
     /// Setup length from the origin to the tip along local positive X, in model units.
     pub length: f32,
     /// Selects which components of the parent transform affect the bone axes.
@@ -533,6 +553,7 @@ impl Default for Bone {
             runtime_id: String::new(),
             name: String::new(),
             parent_id: None,
+            original_shape: None,
             length: 0.,
             base_angle: 0.,
             scale_unit: 1.,
@@ -546,6 +567,18 @@ impl Default for Bone {
     }
 }
 impl Bone {
+    /// Default for newly created bones without a dragged endpoint. File imports
+    /// always supply their own length, including a zero length for pivots.
+    pub const DEFAULT_CREATION_LENGTH: f32 = 128.;
+
+    pub fn parent_bone(&self) -> Option<&str> {
+        self.parent_id.as_ref()?.bone_id()
+    }
+    pub fn parent(&self) -> &str {
+        self.parent_id
+            .as_ref()
+            .map_or("", crate::model::SpaceParentId::as_str)
+    }
     pub fn scale_bounds(&self) -> (f32, f32) {
         (0.0001 * self.scale_unit, 100. * self.scale_unit)
     }
@@ -570,9 +603,9 @@ impl Bone {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct SurfaceAnchor {
-    /// Independent Warp or Rotation. All ancestors must also be independent of bones.
-    pub transform_id: String,
-    /// Warp UV or Rotation-local XY.
+    /// Read the setup and ordinary parameter chain of an independent source.
+    pub source: crate::model::SpaceParentId,
+    /// Warp parameters or bone-local XY.
     pub point: [f32; 2],
     /// Follow the change in direction of the surface's positive horizontal tangent.
     pub orient: bool,
@@ -596,8 +629,8 @@ pub struct MotionSpace {
 /// A bone and its optional authored viewport appearance.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 pub struct BoneRecord {
-    /// ID of the Part that owns this bone.
-    pub part_id: PartId,
+    /// Optional Part owner. A geometric parent can have a different owner.
+    pub part_id: Option<PartId>,
     /// This bone requires an active skin that lists its ID.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skin_required: bool,
@@ -605,6 +638,11 @@ pub struct BoneRecord {
     pub bone: Bone,
     /// Optional viewport styling for this bone.
     pub display: Option<BoneDisplay>,
+}
+impl BoneRecord {
+    pub fn part(&self) -> &str {
+        self.part_id.as_ref().map_or("", PartId::as_str)
+    }
 }
 
 /// Document-wide skin selection used for setup evaluation.
@@ -672,12 +710,14 @@ pub enum Inherit {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct BoneLocal {
-    /// Local pivot, or lattice coordinates directly below a Warp.
+    /// Local pivot X, or U directly below a Warp.
     pub x: f64,
+    /// Local pivot Y, or V directly below a Warp.
     pub y: f64,
-    /// Independent of continuous signed scales.
+    /// Mirror the X axis independently of the signed scale.
     #[serde(default)]
     pub reflect_x: bool,
+    /// Mirror the Y axis independently of the signed scale.
     #[serde(default)]
     pub reflect_y: bool,
     /// Local appearance, before geometry ancestors are composed.

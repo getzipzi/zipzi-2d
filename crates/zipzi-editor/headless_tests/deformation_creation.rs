@@ -114,7 +114,7 @@ fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppCont
                     .and_then(|e| e.label().map(str::to_owned))
             })
             .collect();
-        assert_eq!(labels, ["New Mesh", "New Warp", "New Rotation"]);
+        assert_eq!(labels, ["New Mesh", "New Warp", "New Bone"]);
     });
     choose(&h, "New Warp", cx);
     let new = inspected(&h, cx);
@@ -411,7 +411,6 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
     for (command, source) in [
         (C::CreateDeformationMesh, CommandSource::Direct),
         (C::CreateDeformationWarp, CommandSource::NativeMenu),
-        (C::CreateDeformationRotation, CommandSource::Shortcut),
     ] {
         h.update_view(cx, |view, window, cx| {
             let result = view
@@ -533,11 +532,7 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
             .collect();
         assert_eq!(
             commands,
-            [
-                C::CreateDeformationMesh,
-                C::CreateDeformationWarp,
-                C::CreateDeformationRotation
-            ]
+            [C::CreateDeformationMesh, C::CreateDeformationWarp,]
         );
         deform
             .items

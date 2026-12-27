@@ -75,50 +75,6 @@ impl From<Vec2> for PreciseVec2 {
     }
 }
 
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-/// Rotation origin, angle, scale and reflections in its parent space.
-pub struct RotationPose {
-    /// Rotation origin in parent authoring coordinates, stored at f64 precision; default is (0, 0).
-    pub origin: PreciseVec2,
-    /// Rotation angle in degrees; not radians.
-    pub angle: f32,
-    /// Dimensionless rotation-transform scale; 1 is identity.
-    pub scale: f32,
-    /// Reflect the local X axis about the rotation origin when true.
-    pub reflect_x: bool,
-    /// Reflect the local Y axis about the rotation origin when true.
-    pub reflect_y: bool,
-}
-
-impl Default for RotationPose {
-    fn default() -> Self {
-        Self {
-            origin: PreciseVec2::default(),
-            angle: 0.0,
-            scale: 1.0,
-            reflect_x: false,
-            reflect_y: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TransformKind {
-    Warp,
-    #[default]
-    Rotation,
-}
-
 /// A canonical counterclockwise outer boundary and the internal edges retained by remeshing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

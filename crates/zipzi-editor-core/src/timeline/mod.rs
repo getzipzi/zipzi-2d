@@ -88,8 +88,7 @@ impl TimelineChannelId {
             ) => (K::Part, id),
             Self::Property(StateProperty::GlueIntensity { glue }) => (K::Glue, glue),
             Self::Property(
-                StateProperty::Rotation { deformer, .. }
-                | StateProperty::DeformerAppearance { deformer, .. }
+                StateProperty::WarpAppearance { deformer, .. }
                 | StateProperty::WarpPoints { deformer },
             ) => (K::Deformer, deformer),
             Self::Property(StateProperty::Parameter { parameter: id }) => (K::Parameter, id),

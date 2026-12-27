@@ -25,7 +25,7 @@ Import from `zipzi.values.scene_content` or `zipzi.values`; both expose the same
 - [zipzi.values.SceneContentEditWarpAuthoring](values-scene_content.md#zipzi-values-scenecontenteditwarpauthoring)
 - [zipzi.values.SceneContentEditWarpShape](values-scene_content.md#zipzi-values-scenecontenteditwarpshape)
 - [zipzi.values.SceneContentEditWarpKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditwarpkeepchildren)
-- [zipzi.values.SceneContentEditRotationKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditrotationkeepchildren)
+- [zipzi.values.SceneContentEditBoneKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditbonekeepchildren)
 - [zipzi.values.SceneContentEditResizeWarp](values-scene_content.md#zipzi-values-scenecontenteditresizewarp)
 - [zipzi.values.SceneContentEditInsertGluePair](values-scene_content.md#zipzi-values-scenecontenteditinsertgluepair)
 - [zipzi.values.SceneContentEditPatchGluePair](values-scene_content.md#zipzi-values-scenecontenteditpatchgluepair)
@@ -84,7 +84,7 @@ class SceneContentEdit(Value)
 
 Typed edits to mesh, deformer, Glue and Offscreen shape content.
 
-Variants: [SceneContentEditDeformerOriginal](values-scene_content.md#zipzi-values-scenecontenteditdeformeroriginal), [SceneContentEditMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditmeshvertices), [SceneContentEditInsertMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditinsertmeshvertices), [SceneContentEditDeleteMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditdeletemeshvertices), [SceneContentEditReorderMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditreordermeshvertices), [SceneContentEditInsertTriangle](values-scene_content.md#zipzi-values-scenecontenteditinserttriangle), [SceneContentEditPatchTriangle](values-scene_content.md#zipzi-values-scenecontenteditpatchtriangle), [SceneContentEditDeleteTriangles](values-scene_content.md#zipzi-values-scenecontenteditdeletetriangles), [SceneContentEditReplaceTriangles](values-scene_content.md#zipzi-values-scenecontenteditreplacetriangles), [SceneContentEditWarpPoints](values-scene_content.md#zipzi-values-scenecontenteditwarppoints), [SceneContentEditWarpBezier](values-scene_content.md#zipzi-values-scenecontenteditwarpbezier), [SceneContentEditWarpBezierControls](values-scene_content.md#zipzi-values-scenecontenteditwarpbeziercontrols), [SceneContentEditWarpAuthoring](values-scene_content.md#zipzi-values-scenecontenteditwarpauthoring), [SceneContentEditWarpShape](values-scene_content.md#zipzi-values-scenecontenteditwarpshape), [SceneContentEditWarpKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditwarpkeepchildren), [SceneContentEditRotationKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditrotationkeepchildren), [SceneContentEditResizeWarp](values-scene_content.md#zipzi-values-scenecontenteditresizewarp), [SceneContentEditInsertGluePair](values-scene_content.md#zipzi-values-scenecontenteditinsertgluepair), [SceneContentEditPatchGluePair](values-scene_content.md#zipzi-values-scenecontenteditpatchgluepair), [SceneContentEditMoveGluePairs](values-scene_content.md#zipzi-values-scenecontenteditmovegluepairs), [SceneContentEditTransferGluePairs](values-scene_content.md#zipzi-values-scenecontentedittransfergluepairs), [SceneContentEditDuplicateGluePairs](values-scene_content.md#zipzi-values-scenecontenteditduplicategluepairs), [SceneContentEditDeleteGluePairs](values-scene_content.md#zipzi-values-scenecontenteditdeletegluepairs), [SceneContentEditInsertOffscreenKeyform](values-scene_content.md#zipzi-values-scenecontenteditinsertoffscreenkeyform), [SceneContentEditPatchOffscreenKeyform](values-scene_content.md#zipzi-values-scenecontenteditpatchoffscreenkeyform), [SceneContentEditDuplicateOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditduplicateoffscreenkeyforms), [SceneContentEditReorderOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditreorderoffscreenkeyforms), [SceneContentEditDeleteOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditdeleteoffscreenkeyforms), [SceneContentEditSetOffscreenMapping](values-scene_content.md#zipzi-values-scenecontenteditsetoffscreenmapping)
+Variants: [SceneContentEditDeformerOriginal](values-scene_content.md#zipzi-values-scenecontenteditdeformeroriginal), [SceneContentEditMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditmeshvertices), [SceneContentEditInsertMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditinsertmeshvertices), [SceneContentEditDeleteMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditdeletemeshvertices), [SceneContentEditReorderMeshVertices](values-scene_content.md#zipzi-values-scenecontenteditreordermeshvertices), [SceneContentEditInsertTriangle](values-scene_content.md#zipzi-values-scenecontenteditinserttriangle), [SceneContentEditPatchTriangle](values-scene_content.md#zipzi-values-scenecontenteditpatchtriangle), [SceneContentEditDeleteTriangles](values-scene_content.md#zipzi-values-scenecontenteditdeletetriangles), [SceneContentEditReplaceTriangles](values-scene_content.md#zipzi-values-scenecontenteditreplacetriangles), [SceneContentEditWarpPoints](values-scene_content.md#zipzi-values-scenecontenteditwarppoints), [SceneContentEditWarpBezier](values-scene_content.md#zipzi-values-scenecontenteditwarpbezier), [SceneContentEditWarpBezierControls](values-scene_content.md#zipzi-values-scenecontenteditwarpbeziercontrols), [SceneContentEditWarpAuthoring](values-scene_content.md#zipzi-values-scenecontenteditwarpauthoring), [SceneContentEditWarpShape](values-scene_content.md#zipzi-values-scenecontenteditwarpshape), [SceneContentEditWarpKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditwarpkeepchildren), [SceneContentEditBoneKeepChildren](values-scene_content.md#zipzi-values-scenecontenteditbonekeepchildren), [SceneContentEditResizeWarp](values-scene_content.md#zipzi-values-scenecontenteditresizewarp), [SceneContentEditInsertGluePair](values-scene_content.md#zipzi-values-scenecontenteditinsertgluepair), [SceneContentEditPatchGluePair](values-scene_content.md#zipzi-values-scenecontenteditpatchgluepair), [SceneContentEditMoveGluePairs](values-scene_content.md#zipzi-values-scenecontenteditmovegluepairs), [SceneContentEditTransferGluePairs](values-scene_content.md#zipzi-values-scenecontentedittransfergluepairs), [SceneContentEditDuplicateGluePairs](values-scene_content.md#zipzi-values-scenecontenteditduplicategluepairs), [SceneContentEditDeleteGluePairs](values-scene_content.md#zipzi-values-scenecontenteditdeletegluepairs), [SceneContentEditInsertOffscreenKeyform](values-scene_content.md#zipzi-values-scenecontenteditinsertoffscreenkeyform), [SceneContentEditPatchOffscreenKeyform](values-scene_content.md#zipzi-values-scenecontenteditpatchoffscreenkeyform), [SceneContentEditDuplicateOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditduplicateoffscreenkeyforms), [SceneContentEditReorderOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditreorderoffscreenkeyforms), [SceneContentEditDeleteOffscreenKeyforms](values-scene_content.md#zipzi-values-scenecontenteditdeleteoffscreenkeyforms), [SceneContentEditSetOffscreenMapping](values-scene_content.md#zipzi-values-scenecontenteditsetoffscreenmapping)
 
 <a id="zipzi-values-scenecontenteditdeformeroriginal"></a>
 
@@ -98,7 +98,7 @@ Capture, restore or configure the stored original deformer shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `transform_id` | `str` | Required | Stable Warp or Rotation transform ID. |
+| `transform_id` | `str` | Required | Stable Warp or Bone ID. |
 | `target` | `bindings.ShapeTarget` | `{"kind": "base"}` | Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported. |
 | `action` | `scene.DeformerOriginalAction` | Required | Explicit capture, restore, or first-key update policy. |
 | `context` | `Mapping[str, float]` | `{}` | Frozen parameter inputs used to evaluate current parent spaces in canvas coordinates. |
@@ -353,22 +353,22 @@ Replace a static Warp while compensating child shapes.
 
 Related: [zipzi.values.SceneContentEdit](values-scene_content.md#zipzi-values-scenecontentedit), [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
 
-<a id="zipzi-values-scenecontenteditrotationkeepchildren"></a>
+<a id="zipzi-values-scenecontenteditbonekeepchildren"></a>
 
-## zipzi.values.SceneContentEditRotationKeepChildren
+## zipzi.values.SceneContentEditBoneKeepChildren
 
 ```python
-class SceneContentEditRotationKeepChildren(SceneContentEdit)
+class SceneContentEditBoneKeepChildren(SceneContentEdit)
 ```
 
-Replace a static Rotation while compensating child shapes.
+Edit a static bone while preserving its children's geometry.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `transform_id` | `str` | Required | Stable ID of a static Rotation. Driven maps and ancestors are unsupported. |
-| `rotation` | `scene.RotationTransform` | Required | Complete replacement rotation; the shared plan compensates every<br>stored child shape channel atomically while retaining the hierarchy. |
+| `bone_id` | `str` | Required |  |
+| `setup` | `rig.BoneLocal` | Required |  |
 
-Related: [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform), [zipzi.values.SceneContentEdit](values-scene_content.md#zipzi-values-scenecontentedit)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.SceneContentEdit](values-scene_content.md#zipzi-values-scenecontentedit)
 
 <a id="zipzi-values-scenecontenteditresizewarp"></a>
 

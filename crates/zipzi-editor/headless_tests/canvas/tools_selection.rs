@@ -1439,7 +1439,7 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppContext) {
-    use zipzi_core::{Canvas, Transform, TransformData, Vec2, WarpTransform};
+    use zipzi_core::{Canvas, Transform, Vec2, WarpTransform};
     use zipzi_editor_core::{Document, ModelPoint, ToolId};
     let assets = tempfile::tempdir().unwrap();
     let id = uuid::Uuid::new_v4().to_string();
@@ -1454,7 +1454,7 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
             Transform {
                 id: id.clone(),
                 name: "Warp".into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -1465,7 +1465,7 @@ fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppCont
                         Vec2::new(32., 224.),
                         Vec2::new(224., 224.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )

@@ -1,6 +1,6 @@
 use super::setup_with_document;
 use gpui_kit::{TestAppContext, test::TestWindowExt};
-use zipzi_editor_core::{AnimationEvaluator, ControlKind, Document, ViewportScene};
+use zipzi_editor_core::{AnimationEvaluator, ControlLayer, Document, ViewportScene};
 
 #[gpui_kit::test]
 fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestAppContext) {
@@ -20,7 +20,7 @@ fn transport_publishes_compact_ticks_and_pause_restores_picking(cx: &mut TestApp
         w.render_frame(cx);
         h.view.update(cx, |v, _| {
             for b in v.editor.visible_viewport_bindings() {
-                for kind in [ControlKind::Rotation, ControlKind::Warp] {
+                for kind in [ControlLayer::Bones, ControlLayer::Warps] {
                     v.editor.set_regular_deformers_visible(b, kind, false);
                 }
                 v.editor.hover_animation_object(b, None);

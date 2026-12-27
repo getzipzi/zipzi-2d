@@ -1,8 +1,7 @@
-//! Scalar access to ordinary compound keyforms. Both directions use the
-//! same target and layout checks, including the original f64 rotation origin.
+//! Resolve the selected ordinary column through its binding's sample IDs.
 use super::*;
-use crate::function::{PropertyKey as K, RotationChannel as R};
-use crate::{SceneKeyform, SceneTrack, SceneTrackEvaluation};
+use crate::function::{Column, PropertyKey as K, ShapeValue};
+use crate::{SceneKeyform, SceneTrack};
 
 impl DocumentState {
     fn shape_slot(
@@ -25,9 +24,15 @@ impl DocumentState {
             .filter(|b| Some(b.target_id()) == key.object())
             .ok_or_else(invalid)?;
         match (&b.track, key) {
-            (SceneTrack::Rotation { .. }, K::Rotation { .. } | K::DeformerAppearance { .. })
-            | (SceneTrack::Warp { .. }, K::DeformerAppearance { .. })
-            | (SceneTrack::Part { .. }, K::PartOrder { .. }) => {
+            (SceneTrack::Properties(s), _)
+                if key
+                    .shape_field()
+                    .and_then(|field| s.column(field))
+                    .is_some() =>
+            {
+                GridLayout::new(&b.axes).resolve_address(samples, s.len())
+            }
+            (SceneTrack::Part { .. }, K::PartOrder { .. }) => {
                 GridLayout::new(&b.axes).resolve_address(samples, b.track.len())
             }
             _ => Err(invalid()),
@@ -48,20 +53,15 @@ impl DocumentState {
                     .into(),
             );
         }
-        let form = self.scene_binding(binding).unwrap().track.sample(slot);
-        Ok(match key {
-            K::PartOrder { .. } => form.draw_order.into(),
-            K::DeformerAppearance { channel, .. } => channel.get(form.appearance).into(),
-            K::Rotation { channel, .. } => match channel {
-                R::OriginX => form.rotation.origin.x,
-                R::OriginY => form.rotation.origin.y,
-                R::Angle => form.rotation.angle.into(),
-                R::Scale => form.rotation.scale.into(),
-                R::ReflectX => u8::from(form.rotation.reflect_x).into(),
-                R::ReflectY => u8::from(form.rotation.reflect_y).into(),
+        match &self.scene_binding(binding).unwrap().track {
+            SceneTrack::Part { keyforms, .. } => Ok(keyforms[slot].draw_order.into()),
+            SceneTrack::Properties(s) => match s.column(key.shape_field().unwrap()).unwrap() {
+                Column::Coordinate { values } => Ok(values[slot]),
+                Column::Scalar { values, .. } => Ok(values[slot].into()),
+                Column::Reflection { values } => Ok(f64::from(values[slot])),
+                _ => Err(Status::error("INVALID_PROPERTY_ADDRESS", binding)),
             },
-            _ => unreachable!(),
-        })
+        }
     }
 }
 
@@ -128,31 +128,23 @@ impl DocumentBuilder {
                     f.draw_order = v;
                     SceneKeyform::Part(f)
                 }
-                SceneTrack::Warp { keyforms, .. } => {
-                    let mut f = keyforms[slot].clone();
-                    let K::DeformerAppearance { channel, .. } = key else {
-                        unreachable!()
+                SceneTrack::Properties(s) => {
+                    let value = match s.column(key.shape_field().unwrap()).unwrap() {
+                        Column::Coordinate { .. } => ShapeValue::Coordinate { value },
+                        Column::Scalar { .. } => ShapeValue::Scalar { value: v },
+                        Column::Reflection { .. } => ShapeValue::Reflection { value: value != 0. },
+                        _ => return Err(Status::error("INVALID_PROPERTY_VALUE", &binding)),
                     };
-                    channel.set(&mut f.appearance, v);
-                    SceneKeyform::Warp(f)
-                }
-                SceneTrack::Rotation { keyforms, .. } => {
-                    let mut f = keyforms[slot].clone();
-                    match key {
-                        K::DeformerAppearance { channel, .. } => channel.set(&mut f.appearance, v),
-                        K::Rotation { channel, .. } => match channel {
-                            R::OriginX => f.rotation.origin.x = value,
-                            R::OriginY => f.rotation.origin.y = value,
-                            R::Scale => f.rotation.scale = v,
-                            R::Angle => f.rotation.angle = v,
-                            R::ReflectX => f.rotation.reflect_x = value == 1.,
-                            R::ReflectY => f.rotation.reflect_y = value == 1.,
-                        },
-                        _ => unreachable!(),
+                    let samples = GridLayout::new(&b.axes)
+                        .coordinates_at(slot)
+                        .map(|(_, s)| s.id.clone())
+                        .collect();
+                    SceneKeyform::Property {
+                        key,
+                        value,
+                        samples,
                     }
-                    SceneKeyform::Rotation(f)
                 }
-                _ => unreachable!(),
             };
             self.set_scene_keyform(&binding, form)?;
         }

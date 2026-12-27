@@ -7,11 +7,11 @@ use std::time::Instant;
 use support::image;
 use zipzi_core::document::{SceneContentEdit, ShapeTarget, VertexContentPatch};
 use zipzi_core::state::DocumentState;
-use zipzi_core::{RotationTransform, TransformData, WarpTransform};
+use zipzi_core::WarpTransform;
 
 use zipzi_core::{
     BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, Parameter, Part,
-    RotationPose, Transform, Vec2, VertexId,
+    Transform, Vec2, VertexId,
 };
 
 fn make_id(kind: u32, n: u32) -> String {
@@ -72,24 +72,28 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
     // L4: Mid Warp (3x3 grid)
     // L5: Child Warp (3x3 grid)
     let rot_l1 = make_id(0x0005, 1);
-    doc.create_transform(Transform {
-        id: rot_l1.clone(),
-        runtime_id: "Rot_L1".to_string(),
-        name: "L1 Root Rotation".to_string(),
-        part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
-        data: TransformData::Rotation(RotationTransform {
+    doc.create_bone(
+        zipzi_core::PartId::optional(root_part.clone()),
+        zipzi_core::skeleton::Bone {
+            id: rot_l1.clone(),
+            runtime_id: "Rot_L1".to_string(),
+            name: "L1 Root Rotation".to_string(),
             base_angle: 0.0,
-            pose: RotationPose {
-                origin: Vec2::new(1920.0, 1080.0).into(),
-                angle: 0.0,
-                scale: 1.0,
+            setup: zipzi_core::skeleton::BoneLocal {
+                x: f64::from(1920.0f32),
+                y: f64::from(1080.0f32),
+                rotation: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 reflect_x: false,
                 reflect_y: false,
+                ..Default::default()
             },
-        }),
-        ..Default::default()
-    })
+            inherit: zipzi_core::skeleton::Inherit::Direction,
+            part_visibility: true,
+            ..Default::default()
+        },
+    )
     .unwrap();
 
     let warp_l2 = make_id(0x0005, 2);
@@ -98,19 +102,19 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L2".to_string(),
         name: "L2 Parent Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(rot_l1.clone()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::bone(rot_l1.clone()),
+        warp: WarpTransform {
             bezier: None,
             rows: 3,
             columns: 3,
             quad: true,
             points: Vec::new(),
-        }),
+        },
         ..Default::default()
     };
     for r in 0..=3 {
         for c in 0..=3 {
-            tfm_warp_l2.warp_mut().unwrap().points.push(Vec2::new(
+            tfm_warp_l2.warp.points.push(Vec2::new(
                 c as f32 * 100.0 - 150.0,
                 r as f32 * 100.0 - 150.0,
             ));
@@ -119,24 +123,29 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
     doc.create_transform(tfm_warp_l2).unwrap();
 
     let rot_l3 = make_id(0x0005, 3);
-    doc.create_transform(Transform {
-        id: rot_l3.clone(),
-        runtime_id: "Rot_L3".to_string(),
-        name: "L3 Mid Rotation".to_string(),
-        part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(warp_l2.clone()),
-        data: TransformData::Rotation(RotationTransform {
+    doc.create_bone(
+        zipzi_core::PartId::optional(root_part.clone()),
+        zipzi_core::skeleton::Bone {
+            id: rot_l3.clone(),
+            runtime_id: "Rot_L3".to_string(),
+            name: "L3 Mid Rotation".to_string(),
+            parent_id: zipzi_core::SpaceParentId::warp(warp_l2.clone()),
             base_angle: 0.0,
-            pose: RotationPose {
-                origin: Vec2::new(1920.0, 1080.0).into(),
-                angle: 0.0,
-                scale: 1.0,
+            setup: zipzi_core::skeleton::BoneLocal {
+                x: f64::from(1920.0f32),
+                y: f64::from(1080.0f32),
+                rotation: 0.0,
+                scale_x: 1.0,
+                scale_y: 1.0,
                 reflect_x: false,
                 reflect_y: false,
+                ..Default::default()
             },
-        }),
-        ..Default::default()
-    })
+            inherit: zipzi_core::skeleton::Inherit::Direction,
+            part_visibility: true,
+            ..Default::default()
+        },
+    )
     .unwrap();
 
     let warp_l4 = make_id(0x0005, 4);
@@ -145,21 +154,20 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L4".to_string(),
         name: "L4 Mid Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(rot_l3.clone()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::bone(rot_l3.clone()),
+        warp: WarpTransform {
             bezier: None,
             rows: 3,
             columns: 3,
             quad: true,
             points: Vec::new(),
-        }),
+        },
         ..Default::default()
     };
     for r in 0..=3 {
         for c in 0..=3 {
             tfm_warp_l4
-                .warp_mut()
-                .unwrap()
+                .warp
                 .points
                 .push(Vec2::new(c as f32 * 80.0 - 120.0, r as f32 * 80.0 - 120.0));
         }
@@ -172,21 +180,20 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L5".to_string(),
         name: "L5 Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(warp_l4.clone()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::warp(warp_l4.clone()),
+        warp: WarpTransform {
             bezier: None,
             rows: 3,
             columns: 3,
             quad: true,
             points: Vec::new(),
-        }),
+        },
         ..Default::default()
     };
     for r in 0..=3 {
         for c in 0..=3 {
             tfm_warp_l5
-                .warp_mut()
-                .unwrap()
+                .warp
                 .points
                 .push(Vec2::new(c as f32 * 60.0 - 90.0, r as f32 * 60.0 - 90.0));
         }
@@ -208,7 +215,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
             name: format!("Mesh {m}"),
             texture_asset_id: asset_id.into(),
             part_id: root_part.clone(),
-            parent_id: zipzi_core::SpaceParentId::transform(def_id),
+            parent_id: zipzi_core::SpaceParentId::warp(def_id),
             draw_order: Some(m as f32 * 0.1),
             ..Default::default()
         };

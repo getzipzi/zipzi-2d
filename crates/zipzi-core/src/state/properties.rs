@@ -1,5 +1,5 @@
 //! Enumerate the properties once, then apply the chosen host's rules.
-use super::{DocumentBuilder, DocumentState, RootDomain};
+use super::{DocumentBuilder, DocumentState, RootDomain, SceneFunction};
 use crate::document::MeshAppearanceChannel;
 use crate::function::MixMode;
 use crate::function::{constraint_input_unit, Contribution, PropertyKey, Unit, CHARACTER_INSTANCE};
@@ -110,27 +110,21 @@ impl DocumentState {
     /// addressable by an axis or a motion.
     pub fn scene_fields(&self, id: &str) -> Vec<PropertyKey> {
         use PropertyKey as K;
-        if let Some(t) = self.transform(id) {
-            let mut fields = Vec::new();
-            if t.warp().is_some() {
-                fields.push(K::WarpPoints {
-                    deformer: id.into(),
-                });
-            }
-            if t.rotation().is_some() {
-                fields.extend(
-                    crate::function::RotationChannel::ALL.map(|channel| K::Rotation {
-                        deformer: id.into(),
-                        channel,
-                    }),
-                );
-            }
-            fields.extend(
-                MeshAppearanceChannel::ALL.map(|channel| K::DeformerAppearance {
-                    deformer: id.into(),
+        if self.bone(id).is_some() {
+            BoneChannel::ALL
+                .map(|channel| K::Bone {
+                    bone: id.into(),
                     channel,
-                }),
-            );
+                })
+                .into()
+        } else if self.transform(id).is_some() {
+            let mut fields = vec![K::WarpPoints {
+                deformer: id.into(),
+            }];
+            fields.extend(MeshAppearanceChannel::ALL.map(|channel| K::WarpAppearance {
+                deformer: id.into(),
+                channel,
+            }));
             fields
         } else if self.part(id).is_some() {
             vec![K::PartOrder { part: id.into() }]
@@ -170,17 +164,27 @@ impl DocumentState {
                 }
             }
         }
-        // Projected calls can have arbitrary export and application IDs.
-        for app in self.function_applications(CHARACTER_INSTANCE) {
-            if let Some(key) = app.target.mesh_absolute() {
-                absolute.insert(key.clone(), app.id.clone());
-            }
-        }
         for id in self.scene_binding_order() {
             let shape = self.scene_function(id).unwrap();
-            let target = shape.layout().target;
-            for key in self.scene_fields(target) {
-                absolute.insert(key, shape.application().id.clone());
+            match shape {
+                SceneFunction::Properties(f) => {
+                    for (_, app) in f.ports.group_edges(&f.application) {
+                        if let Some(key) = app.target.property_key() {
+                            absolute.insert(key, app.id);
+                        }
+                    }
+                }
+                SceneFunction::Part(_) => {
+                    for key in self.scene_fields(shape.layout().target) {
+                        absolute.insert(key, shape.application().id.clone());
+                    }
+                }
+            }
+        }
+        // Projected calls can have arbitrary export and application IDs.
+        for app in self.function_applications(CHARACTER_INSTANCE) {
+            if let Some(key) = app.target.table_property() {
+                absolute.insert(key.clone(), app.id.clone());
             }
         }
         for id in self.glue_order() {
@@ -193,7 +197,7 @@ impl DocumentState {
         }
         let mut writers = HashMap::<_, Vec<_>>::new();
         let mut record = |app: &crate::function::Application| {
-            if app.target.mesh_absolute().is_some() && owner == CHARACTER_INSTANCE {
+            if app.target.table_property().is_some() && owner == CHARACTER_INSTANCE {
                 return;
             }
             if let Some(key) = app.target.property_key() {
@@ -315,7 +319,7 @@ impl DocumentState {
             }
         }
         for id in self.transform_order() {
-            if self.transform(id).is_some_and(|t| t.warp().is_some()) {
+            {
                 push(
                     K::WarpPoints {
                         deformer: id.clone(),

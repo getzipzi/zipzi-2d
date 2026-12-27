@@ -6,14 +6,17 @@ use crate::deformers::{rotation_parent_angle, warp_points, PsmVec2};
 use crate::evaluation::EvaluationModel;
 use crate::evaluation::PreviewValues;
 use crate::{
+    skeleton::{Bone, BoneLocal, BoneWorld, Inherit},
     DeformerOriginal, DeformerOriginalShape, DeformerOriginalSnapshot, DeformerOriginalSource,
-    PreciseVec2, SceneTrack, TransformData, Vec2, WarpTransform,
+    PreciseVec2, Vec2, WarpTransform,
 };
 
+#[derive(Debug)]
 pub struct OriginalParentSpace {
     origin: Vec2,
     basis: [Vec2; 2],
     warp: Option<WarpTransform>,
+    bone: Option<BoneWorld>,
     scale: f32,
     identity: bool,
     flat: Vec<f32>,
@@ -31,6 +34,7 @@ impl OriginalParentSpace {
                 basis: [Vec2::new(1., 0.), Vec2::new(0., 1.)],
                 warp: None,
                 scale: 1.,
+                bone: None,
                 identity: true,
                 flat: Vec::new(),
                 affine: true,
@@ -42,7 +46,8 @@ impl OriginalParentSpace {
                 origin: point(world.origin),
                 basis: [point(world.x_axis), point(world.y_axis)],
                 warp: None,
-                scale: 1.,
+                scale: world.uniform_scale(),
+                bone: Some(world),
                 identity: false,
                 flat: Vec::new(),
                 affine: true,
@@ -57,42 +62,36 @@ impl OriginalParentSpace {
             .find(|d| d.id == parent)
             .ok_or_else(|| Status::error("MISSING_TRANSFORM", parent))?;
         let transform = doc.get_transform(parent).unwrap();
-        let origin = control.points[0];
-        let (basis, warp) = if let Some(warp) = transform.warp() {
-            let mut warp = warp.clone();
-            warp.points = control.points.clone();
-            warp.bezier = None;
-            let x = warp.points[warp.columns as usize];
-            let y = warp.points[(warp.rows * (warp.columns + 1)) as usize];
-            (
-                [
-                    Vec2::new(x.x - origin.x, x.y - origin.y),
-                    Vec2::new(y.x - origin.x, y.y - origin.y),
-                ],
-                Some(warp),
-            )
-        } else {
-            (control.rotation_basis.unwrap(), None)
-        };
-        let mut rotation = parent;
-        while let Some(transform) = doc.get_transform(rotation) {
-            if transform.rotation().is_some() {
-                break;
-            }
-            rotation = transform.parent();
+        Self::from_warp(&transform.warp, control)
+    }
+    /// Freeze the presented lattice, including skinning and all upstream deformation.
+    pub fn from_warp(
+        definition: &WarpTransform,
+        control: &zipzi_contract::evaluation::EvaluatedDeformer,
+    ) -> Result<Self, Status> {
+        if definition.rows == 0
+            || definition.columns == 0
+            || (definition.rows as usize + 1).checked_mul(definition.columns as usize + 1)
+                != Some(control.points.len())
+        {
+            return Err(Status::error("INVALID_WARP", &control.id));
         }
-        let scale = if doc.get_transform(rotation).is_none() {
-            1.
-        } else {
-            let [x, _] = frame
-                .deformers
-                .iter()
-                .find(|d| d.id == rotation)
-                .unwrap()
-                .rotation_basis
-                .unwrap();
-            x.x.hypot(x.y)
+        let origin = control.points[0];
+        let warp = WarpTransform {
+            rows: definition.rows,
+            columns: definition.columns,
+            quad: definition.quad,
+            points: control.points.clone(),
+            bezier: None,
         };
+        let x = warp.points[warp.columns as usize];
+        let y = warp.points[(warp.rows * (warp.columns + 1)) as usize];
+        let basis = [
+            Vec2::new(x.x - origin.x, x.y - origin.y),
+            Vec2::new(y.x - origin.x, y.y - origin.y),
+        ];
+        let warp = Some(warp);
+        let scale = control.inherited_scale;
         let flat = warp.as_ref().map_or_else(Vec::new, |w| {
             w.points.iter().flat_map(|p| [p.x, p.y]).collect()
         });
@@ -100,6 +99,7 @@ impl OriginalParentSpace {
             origin,
             basis,
             warp,
+            bone: None,
             scale,
             identity: false,
             flat,
@@ -109,6 +109,9 @@ impl OriginalParentSpace {
         Ok(space)
     }
     pub fn point(&self, p: Vec2) -> Vec2 {
+        if let Some(b) = self.bone {
+            return b.geometry_point(p);
+        }
         if let Some(w) = &self.warp {
             let mut output = [0.; 2];
             warp_points(
@@ -141,7 +144,71 @@ impl OriginalParentSpace {
             crate::evaluation::pose_edit::invert_warp_point(goal, initial, 0.001, |p| self.point(p))
         }
     }
+    /// Invert a canvas translation from the authored pivot. Start on the same
+    /// branch on every move, including when the press was off the joint centre.
+    pub fn displaced_pivot(&self, initial: [f64; 2], delta: [f64; 2]) -> Result<[f64; 2], Status> {
+        let singular = || {
+            Status::error("SINGULAR_PARENT","The joint cannot be mapped uniquely through the parent. Edit the local coordinates instead.")
+        };
+        let [u, v] = initial;
+        if self.affine() {
+            let [a, b] = self.basis;
+            let basis = BoneWorld {
+                origin: [0.; 2],
+                x_axis: [a.x.into(), a.y.into()],
+                y_axis: [b.x.into(), b.y.into()],
+                direction_scale: None,
+            };
+            let [x, y] = basis.authoring_point(delta).ok_or_else(singular)?;
+            return Ok([u + x, v + y]);
+        }
+        let p = Vec2::new(u as f32, v as f32);
+        let start = self.point(p);
+        let goal = Vec2::new(start.x + delta[0] as f32, start.y + delta[1] as f32);
+        let w = self.warp.as_ref().ok_or_else(singular)?;
+        let stride = w.columns as usize + 1;
+        // Each corner Jacobian must have the same non-zero orientation, including
+        // for a reflected lattice. A folded cell cannot define a unique pivot.
+        let mut sign = 0.;
+        for row in 0..w.rows as usize {
+            for column in 0..w.columns as usize {
+                let i = row * stride + column;
+                let corners = [i, i + 1, i + stride + 1, i + stride].map(|i| w.points[i]);
+                for j in 0..4 {
+                    let a = corners[j];
+                    let b = corners[(j + 1) % 4];
+                    let c = corners[(j + 3) % 4];
+                    let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                    if !det.is_finite() || det == 0. || sign * det < 0. {
+                        return Err(singular());
+                    }
+                    sign = det.signum();
+                }
+            }
+        }
+        if delta == [0.; 2] {
+            return Ok(initial);
+        }
+        let q = crate::evaluation::pose_edit::invert_warp_point(goal, p, 0.001, |point| {
+            self.point(point)
+        })?;
+        let check = self.point(q);
+        if !(check.x - goal.x).hypot(check.y - goal.y).is_finite()
+            || (check.x - goal.x).hypot(check.y - goal.y) > 0.001
+        {
+            return Err(singular());
+        }
+        Ok([u + f64::from(q.x - p.x), v + f64::from(q.y - p.y)])
+    }
     pub fn skin_reference(&self, id: &str) -> Result<[f64; 6], Status> {
+        if let Some(b) = self.bone {
+            let [x, y] = b.origin;
+            let [a, bx] = b.x_axis;
+            let [c, d] = b.y_axis;
+            let frame = [x, y, a, bx, c, d];
+            BoneWorld::validate_skin_reference(frame, id)?;
+            return Ok(frame);
+        }
         let [x, y] = self.basis;
         let frame = [self.origin.x, self.origin.y, x.x, x.y, y.x, y.y].map(f64::from);
         crate::skeleton::BoneWorld::validate_skin_reference(frame, id)?;
@@ -168,6 +235,12 @@ impl OriginalParentSpace {
     fn inverse(&self, p: PreciseVec2) -> Result<PreciseVec2, Status> {
         if self.identity {
             return Ok(p);
+        }
+        if let Some(b) = self.bone {
+            let [x, y] = b.authoring_point([p.x, p.y]).ok_or_else(|| {
+                Status::error("SINGULAR_PARENT", "The parent bone has no unique inverse")
+            })?;
+            return Ok(PreciseVec2::new(x, y));
         }
         if !self.affine() {
             return Err(Status::error(
@@ -211,6 +284,9 @@ impl OriginalParentSpace {
         if self.identity {
             return 0.;
         }
+        if let Some(b) = self.bone {
+            return b.direction_angle();
+        }
         let mut point = if self.warp.is_none() {
             PsmVec2::default()
         } else {
@@ -235,16 +311,15 @@ impl OriginalParentSpace {
 }
 
 impl Model<'_> {
-    /// Set frozen inputs for automatic creation/first-key baselines in an owned
     pub(crate) fn capture_deformer_original(
         &self,
-        t: &Transform,
-        data: &TransformData,
+        id: &str,
+        data: &DeformerOriginalShape,
         source: DeformerOriginalSource,
         context: &PreviewValues,
     ) -> Result<DeformerOriginalSnapshot, Status> {
         if source == DeformerOriginalSource::FirstKey
-            && self.iter_blend_bindings_for_target(&t.id).next().is_some()
+            && self.iter_blend_bindings_for_target(id).next().is_some()
         {
             let mut frame = crate::DrawableFrame::default();
             crate::evaluation::evaluate_frame_including_hidden(self, context, &mut frame)
@@ -255,7 +330,7 @@ impl Model<'_> {
                 .map(|p| (p.id.clone(), p.value))
                 .collect();
             if self
-                .iter_blend_bindings_for_target(&t.id)
+                .iter_blend_bindings_for_target(id)
                 .any(|b| !crate::evaluation::evaluate_blend_binding(self, &values, b).is_empty())
             {
                 return Err(Status::error(
@@ -264,9 +339,9 @@ impl Model<'_> {
                 ));
             }
         }
-        let parent = OriginalParentSpace::new(self, t.parent(), context)?;
+        let parent = OriginalParentSpace::new(self, self.spatial_parent(id)?, context)?;
         let shape = match data {
-            TransformData::Warp(warp) => {
+            DeformerOriginalShape::Warp { warp, .. } => {
                 let mut warp = warp.clone();
                 for p in &mut warp.points {
                     *p = parent.point(*p);
@@ -284,16 +359,16 @@ impl Model<'_> {
                     controller_canvas_exact: parent.affine(),
                 }
             }
-            TransformData::Rotation(rotation) => {
-                let mut pose = rotation.pose;
-                let local = Vec2::new(pose.origin.x as f32, pose.origin.y as f32);
-                if !parent.identity {
-                    let p = parent.point(local);
-                    pose.origin = PreciseVec2::new(f64::from(p.x), f64::from(p.y));
+            DeformerOriginalShape::Bone { pose } => {
+                let b = &self
+                    .content
+                    .bones
+                    .get(id)
+                    .ok_or_else(|| Status::error("MISSING_BONE", id))?
+                    .bone;
+                DeformerOriginalShape::Bone {
+                    pose: parent.bone_to_canvas(b, *pose)?,
                 }
-                pose.angle = rotation.base_angle + (pose.angle + parent.direction(local));
-                pose.scale *= parent.scale;
-                DeformerOriginalShape::Rotation { pose }
             }
         };
         let snapshot = DeformerOriginalSnapshot { source, shape };
@@ -303,80 +378,93 @@ impl Model<'_> {
         })?;
         Ok(snapshot)
     }
+    pub(crate) fn spatial_parent(&self, id: &str) -> Result<&str, Status> {
+        self.get_transform(id)
+            .map(|t| t.parent())
+            .or_else(|| self.content.bones.get(id).map(|r| r.bone.parent()))
+            .ok_or_else(|| Status::error("MISSING_OBJECT", id))
+    }
     pub(crate) fn original_shape_data(
         &self,
-        t: &Transform,
+        id: &str,
         target: &ShapeTarget,
-    ) -> Result<TransformData, Status> {
-        match target {
-            ShapeTarget::Base => Ok(t.data.clone()),
+    ) -> Result<DeformerOriginalShape, Status> {
+        let group = match target {
+            ShapeTarget::Base => None,
             ShapeTarget::Ordinary {
                 binding_id,
                 samples,
             } => {
-                let binding = self
+                let b = self
                     .get_scene_binding(binding_id)
-                    .filter(|b| b.target_id() == t.id)
+                    .filter(|b| b.target_id() == id)
                     .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?;
                 self.authoring_unlocked(binding_id)?;
-                match &binding.track {
-                    SceneTrack::Warp { keyforms, .. } => {
-                        let form = crate::function::GridLayout::new(&binding.axes)
-                            .sample_slot(samples, keyforms)
-                            .and_then(|slot| keyforms.get(slot))
-                            .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
-                        let mut warp = t
-                            .warp()
-                            .ok_or_else(|| Status::error("NOT_WARP", &t.id))?
-                            .clone();
-                        warp.points = form.positions.clone();
-                        warp.bezier = form.bezier.clone();
-                        Ok(TransformData::Warp(warp))
-                    }
-                    SceneTrack::Rotation { keyforms, .. } => {
-                        let form = crate::function::GridLayout::new(&binding.axes)
-                            .sample_slot(samples, keyforms)
-                            .and_then(|slot| keyforms.get(slot))
-                            .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
-                        let mut rotation = t
-                            .rotation()
-                            .ok_or_else(|| Status::error("NOT_ROTATION", &t.id))?
-                            .clone();
-                        rotation.pose = form.rotation;
-                        Ok(TransformData::Rotation(rotation))
-                    }
-                    _ => Err(Status::error("WRONG_SHAPE_TARGET", binding_id)),
-                }
+                let group = b
+                    .track
+                    .properties()
+                    .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?;
+                let slot = crate::function::GridLayout::new(&b.axes)
+                    .column_slot(samples)
+                    .filter(|&i| i < group.len())
+                    .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
+                Some((group, slot))
             }
-            ShapeTarget::Blend { .. } => Err(Status::error(
-                "ORIGINAL_BLEND_UNSUPPORTED",
-                "Original updates and restoration require Base or an ordinary stored shape",
-            )),
+            ShapeTarget::Blend { .. } => {
+                return Err(Status::error(
+                    "ORIGINAL_BLEND_UNSUPPORTED",
+                    "Original updates and restoration require Base or an ordinary stored shape",
+                ))
+            }
+        };
+        if let Some(t) = self.get_transform(id) {
+            let mut warp = t.warp.clone();
+            if let Some((group, i)) = group {
+                let row = &group
+                    .lattices()
+                    .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", id))?[i];
+                warp.points.clone_from(&row.positions);
+                warp.bezier.clone_from(&row.bezier);
+            }
+            Ok(DeformerOriginalShape::Warp {
+                warp,
+                controller_canvas_exact: true,
+            })
+        } else {
+            let mut pose = self
+                .content
+                .bones
+                .get(id)
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?
+                .bone
+                .setup;
+            if let Some((group, i)) = group {
+                pose = group.bone_local(i, pose)?;
+            }
+            Ok(DeformerOriginalShape::Bone { pose })
         }
     }
     pub(crate) fn restored_original_data(
         &self,
-        t: &Transform,
+        id: &str,
+        record: &DeformerOriginal,
+        current: &DeformerOriginalShape,
         context: &PreviewValues,
-    ) -> Result<TransformData, Status> {
-        let snapshot = t
-            .original_shape
-            .as_ref()
-            .and_then(|r| r.snapshot.as_ref())
-            .ok_or_else(|| {
-                Status::error(
-                    "MISSING_DEFORMER_ORIGINAL",
-                    "Record an original shape first",
-                )
-            })?;
-        let parent = OriginalParentSpace::new(self, t.parent(), context)?;
-        match (&snapshot.shape, &t.data) {
+    ) -> Result<DeformerOriginalShape, Status> {
+        let snapshot = record.snapshot.as_ref().ok_or_else(|| {
+            Status::error(
+                "MISSING_DEFORMER_ORIGINAL",
+                "Record an original shape first",
+            )
+        })?;
+        let parent = OriginalParentSpace::new(self, self.spatial_parent(id)?, context)?;
+        match (&snapshot.shape, current) {
             (
                 DeformerOriginalShape::Warp {
                     warp: saved,
                     controller_canvas_exact,
                 },
-                TransformData::Warp(_),
+                DeformerOriginalShape::Warp { .. },
             ) => {
                 if saved.bezier.is_some() && !controller_canvas_exact {
                     return Err(Status::error(
@@ -419,28 +507,141 @@ impl Model<'_> {
                         }
                     }
                 }
-                Ok(TransformData::Warp(warp))
+                Ok(DeformerOriginalShape::Warp {
+                    warp,
+                    controller_canvas_exact: true,
+                })
             }
-            (DeformerOriginalShape::Rotation { pose }, TransformData::Rotation(rotation)) => {
-                let mut pose = *pose;
-                pose.origin = parent.inverse(pose.origin)?;
-                if parent.scale == 0. {
-                    return Err(Status::error(
-                        "SINGULAR_PARENT",
-                        "The current inherited scale has no unique inverse",
-                    ));
-                }
-                pose.angle -= rotation.base_angle
-                    + parent.direction(Vec2::new(pose.origin.x as f32, pose.origin.y as f32));
-                pose.scale /= parent.scale;
-                let mut rotation = rotation.clone();
-                rotation.pose = pose;
-                Ok(TransformData::Rotation(rotation))
+            (
+                DeformerOriginalShape::Bone { pose },
+                DeformerOriginalShape::Bone { pose: current },
+            ) => {
+                let b = &self.content.bones.get(id).unwrap().bone;
+                Ok(DeformerOriginalShape::Bone {
+                    pose: parent.bone_from_canvas(b, *pose, *current)?,
+                })
             }
             _ => Err(Status::error(
                 "ORIGINAL_DEFORMER_TYPE_CHANGED",
                 "The saved original has a different deformer type",
             )),
         }
+    }
+}
+
+impl OriginalParentSpace {
+    /// Under a lattice the sampled tangent frame is already based at the pivot.
+    fn matrix_parent(&self, local: &mut BoneLocal) -> Option<BoneWorld> {
+        if self.warp.is_none() {
+            return self.bone;
+        }
+        let frame = BoneWorld::under_warp(
+            BoneLocal {
+                x: local.x,
+                y: local.y,
+                ..Default::default()
+            },
+            0.,
+            self.scale,
+            |p| {
+                let q = self.point(Vec2::new(p.x, p.y));
+                PsmVec2::new(q.x, q.y)
+            },
+        );
+        local.x = 0.;
+        local.y = 0.;
+        Some(frame)
+    }
+    pub fn bone_to_canvas(&self, b: &Bone, mut pose: BoneLocal) -> Result<BoneLocal, Status> {
+        use zipzi_eval::transform::Space;
+        if self.identity {
+            pose.rotation += b.base_angle;
+            return Ok(pose);
+        }
+        if b.inherit == Inherit::Direction {
+            let local = Vec2::new(pose.x as f32, pose.y as f32);
+            if !self.identity {
+                let p = self.point(local);
+                pose.x = p.x.into();
+                pose.y = p.y.into();
+            }
+            pose.rotation = b.base_angle + (pose.rotation + self.direction(local));
+            pose.scale_x *= self.scale;
+            pose.scale_y *= self.scale;
+            return Ok(pose);
+        }
+        let parent = self
+            .matrix_parent(&mut pose)
+            .map_or(Space::Model, |p| Space::Bone(p, Default::default()));
+        let world = parent.child(b, pose)?;
+        pose.rotation += b.base_angle;
+        world
+            .setup_under(None, Inherit::Normal, pose)
+            .ok_or_else(|| Status::error("BONE_SETUP_NOT_PRESERVED", &b.id))
+    }
+    pub fn bone_from_canvas(
+        &self,
+        b: &Bone,
+        mut pose: BoneLocal,
+        old: BoneLocal,
+    ) -> Result<BoneLocal, Status> {
+        use zipzi_eval::transform::Space;
+        let error = || Status::error("BONE_SETUP_NOT_PRESERVED", &b.id);
+        if self.identity {
+            pose.rotation -= b.base_angle;
+            return Ok(pose);
+        }
+        let xy = if self.affine {
+            self.inverse(PreciseVec2::new(pose.x, pose.y))?
+        } else {
+            let p = crate::evaluation::pose_edit::invert_warp_point(
+                Vec2::new(pose.x as f32, pose.y as f32),
+                Vec2::new(old.x as f32, old.y as f32),
+                0.001,
+                |p| self.point(p),
+            )?;
+            PreciseVec2::new(f64::from(p.x), f64::from(p.y))
+        };
+        let desired = pose;
+        if b.inherit == Inherit::Direction {
+            if self.scale == 0. {
+                return Err(Status::error("SINGULAR_PARENT", &b.id));
+            }
+            pose.x = xy.x;
+            pose.y = xy.y;
+            pose.rotation = (pose.rotation - b.base_angle)
+                - self.direction(Vec2::new(pose.x as f32, pose.y as f32));
+            pose.scale_x /= self.scale;
+            pose.scale_y /= self.scale;
+        } else {
+            let canvas = Space::Model.child(&Bone::default(), pose)?;
+            let mut local = BoneLocal {
+                x: xy.x,
+                y: xy.y,
+                // Keep the stored rotation, reflection and scale branches. Using the
+                // edited pose here would fold an angle change into both shears.
+                ..pose
+            };
+            let parent = self.matrix_parent(&mut local);
+            pose = canvas
+                .setup_under(parent, b.inherit, local)
+                .ok_or_else(error)?;
+            pose.x = xy.x;
+            pose.y = xy.y;
+            pose.rotation -= b.base_angle;
+        }
+        let check = self.bone_to_canvas(b, pose)?;
+        let canvas = |mut p: BoneLocal| {
+            p.x = 0.;
+            p.y = 0.;
+            Space::Model.child(&Bone::default(), p)
+        };
+        if !pose.is_finite()
+            || (check.x - desired.x).hypot(check.y - desired.y) > 0.01
+            || !canvas(check)?.matches_authoring_pose(canvas(desired)?)
+        {
+            return Err(error());
+        }
+        Ok(pose)
     }
 }

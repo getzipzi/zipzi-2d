@@ -1,201 +1,157 @@
-//! Shared pose, lattice interpolation and parent composition.
-use crate::BoneWorld;
-use crate::{deformers::*, geometry::validate_positions, grid::*};
-use zipzi_contract::{animation::SceneDelta, function::MixMode, model::*};
+//! Local lattice sampling and geometry composition shared by authoring and playback.
+use crate::{
+    deformers::{warp_points, warp_points_in_place, PsmVec2},
+    geometry::validate_positions,
+    grid::{add_delta, clamp_blend, inherit_appearance, BlendSelection, Selection},
+    shape::{Branch, ShapeColumns},
+    BoneWorld, GeometryNode, Inherit,
+};
+use zipzi_contract::{
+    animation::SceneDelta,
+    function::MixMode,
+    model::*,
+    skeleton::{Bone, BoneLocal},
+};
 
-fn origin32(p: PreciseVec2) -> Result<Vec2, Status> {
-    let p = Vec2::new(p.x as f32, p.y as f32);
-    validate_positions(&[p]).into_result()?;
-    Ok(p)
-}
-/// Borrowed projection for interpolation and external formats. Neutral values
-/// are synthesized, never stored in the document as irrelevant source fields.
-pub struct SceneSample<'a> {
-    pub keys: &'a [f32],
-    pub positions: &'a [Vec2],
-    pub rotation: RotationPose,
-    pub appearance: Appearance,
-    pub draw_order: f32,
-}
-
-/// Borrow the same rows from a frozen Function or a transient authoring track.
+/// Borrow the same columns from a Function or a transient authoring track.
 #[derive(Clone, Copy)]
 pub enum SceneSamples<'a> {
-    Warp(&'a [WarpKeyform]),
-    Rotation(&'a [RotationKeyform]),
+    Properties(ShapeColumns<'a>),
     Part(&'a [PartKeyform]),
-    Bone(&'a [BoneKeyform]),
 }
-
 impl<'a> From<&'a SceneTrack> for SceneSamples<'a> {
     fn from(track: &'a SceneTrack) -> Self {
         match track {
-            SceneTrack::Warp { keyforms, .. } => Self::Warp(keyforms),
-            SceneTrack::Rotation { keyforms, .. } => Self::Rotation(keyforms),
+            SceneTrack::Properties(samples) => Self::Properties(samples.into()),
             SceneTrack::Part { keyforms, .. } => Self::Part(keyforms),
-            SceneTrack::Bone { keyforms, .. } => Self::Bone(keyforms),
         }
     }
 }
-
 impl<'a> SceneSamples<'a> {
     pub fn is_empty(self) -> bool {
         match self {
-            Self::Warp(f) => f.is_empty(),
-            Self::Rotation(f) => f.is_empty(),
             Self::Part(f) => f.is_empty(),
-            Self::Bone(f) => f.is_empty(),
+            Self::Properties(c) => !c.domain && c.ports.is_empty(),
         }
     }
-
-    pub fn sample(self, index: usize) -> SceneSample<'a> {
+    pub fn columns(self) -> Option<ShapeColumns<'a>> {
         match self {
-            Self::Warp(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &f.positions,
-                    rotation: RotationPose::default(),
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Rotation(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: f.rotation,
-                    appearance: f.appearance,
-                    draw_order: 0.0,
-                }
-            }
-            Self::Part(keyforms) => {
-                let f = &keyforms[index];
-                SceneSample {
-                    keys: &f.keys,
-                    positions: &[],
-                    rotation: RotationPose::default(),
-                    appearance: Appearance::default(),
-                    draw_order: f.draw_order,
-                }
-            }
-            Self::Bone(keyforms) => SceneSample {
-                keys: &keyforms[index].keys,
-                positions: &[],
-                rotation: RotationPose::default(),
-                appearance: Appearance::default(),
-                draw_order: 0.,
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct RuntimeRotationPose {
-    pub origin: Vec2,
-    pub angle: f32,
-    pub scale: f32,
-    pub reflect_x: bool,
-    pub reflect_y: bool,
-}
-impl From<RotationPose> for RuntimeRotationPose {
-    fn from(p: RotationPose) -> Self {
-        Self {
-            origin: Vec2::new(p.origin.x as f32, p.origin.y as f32),
-            angle: p.angle,
-            scale: p.scale,
-            reflect_x: p.reflect_x,
-            reflect_y: p.reflect_y,
-        }
-    }
-}
-impl Default for RuntimeRotationPose {
-    fn default() -> Self {
-        RotationPose::default().into()
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct TransformSource {
-    kind: TransformKind,
-    rows: usize,
-    columns: usize,
-    quad: bool,
-    pub base_angle: f32,
-}
-impl From<&Transform> for TransformSource {
-    fn from(t: &Transform) -> Self {
-        Self {
-            kind: t.kind(),
-            rows: t.warp().map_or(0, |w| w.rows as usize),
-            columns: t.warp().map_or(0, |w| w.columns as usize),
-            quad: t.warp().is_some_and(|w| w.quad),
-            base_angle: t.rotation().map_or(0.0, |r| r.base_angle),
+            Self::Properties(c) => Some(c),
+            Self::Part(_) => None,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct TransformState {
-    pub source: TransformSource,
-    pub pose: RuntimeRotationPose,
+    rows: i32,
+    columns: i32,
+    quad: bool,
     pub points: Vec<f32>,
-    pub appearance: Appearance,
-    pub inherited_scale: f32,
-    pub enabled: bool,
+    pub branch: Branch,
 }
-
 impl TransformState {
     pub fn apply(&self, points: &mut [Vec2]) {
-        if self.source.kind == TransformKind::Warp {
-            warp_points_in_place(
-                self.source.rows as i32,
-                self.source.columns as i32,
-                self.source.quad,
-                &self.points,
-                points,
-            );
-        } else {
-            rotation_points_in_place(
-                self.source.base_angle,
-                self.pose.angle,
-                self.pose.scale,
-                PsmVec2::new(self.pose.origin.x, self.pose.origin.y),
-                self.pose.reflect_x,
-                self.pose.reflect_y,
-                points,
-            );
+        warp_points_in_place(self.rows, self.columns, self.quad, &self.points, points);
+    }
+    pub fn point(&self, p: PsmVec2) -> PsmVec2 {
+        let mut output = [0.; 2];
+        warp_points(
+            self.rows,
+            self.columns,
+            self.quad,
+            &self.points,
+            &[p.x, p.y],
+            &mut output,
+            1,
+        );
+        PsmVec2::new(output[0], output[1])
+    }
+}
+
+/// The parent has already been composed. Edges used purely for weighting
+/// cannot pass a branch's appearance or visibility.
+#[derive(Clone, Copy, Default)]
+pub enum Space<'a> {
+    #[default]
+    Model,
+    Bone(BoneWorld, Branch),
+    Warp(&'a TransformState),
+}
+impl<'a> Space<'a> {
+    pub fn resolve(
+        parent: Option<GeometryNode<usize>>,
+        worlds: &[BoneWorld],
+        branches: &[Branch],
+        warps: &'a [TransformState],
+    ) -> Self {
+        match parent {
+            None => Self::Model,
+            Some(GeometryNode::Bone(i)) => Self::Bone(worlds[i], branches[i]),
+            Some(GeometryNode::Warp(i)) => Self::Warp(&warps[i]),
         }
     }
-
-    pub fn point(&self, p: PsmVec2) -> PsmVec2 {
-        let input = [p.x, p.y];
-        let mut output = [0.0f32; 2];
-        if self.source.kind == TransformKind::Warp {
-            warp_points(
-                self.source.rows as i32,
-                self.source.columns as i32,
-                self.source.quad,
-                &self.points,
-                &input,
-                &mut output,
-                1,
-            );
-        } else {
-            rotation_points(
-                self.source.base_angle,
-                self.pose.angle,
-                self.pose.scale,
-                PsmVec2::new(self.pose.origin.x, self.pose.origin.y),
-                self.pose.reflect_x,
-                self.pose.reflect_y,
-                &input,
-                &mut output,
-                1,
-            );
+    pub fn branch(self) -> Branch {
+        match self {
+            Self::Model => Branch::default(),
+            Self::Bone(_, b) => b,
+            Self::Warp(w) => w.branch,
         }
-        PsmVec2::new(output[0], output[1])
+    }
+    pub fn apply(self, points: &mut [Vec2]) {
+        match self {
+            Self::Model => {}
+            Self::Bone(b, _) => b.apply_points(points),
+            Self::Warp(w) => w.apply(points),
+        }
+    }
+    /// Sample the direction at the live pivot on a lattice. For a matrix
+    /// inheritance mode the tangent frame is the parent's affine basis.
+    pub fn child(self, bone: &Bone, mut local: BoneLocal) -> Result<BoneWorld, Status> {
+        let world = match self {
+            Self::Warp(w) if bone.inherit == Inherit::Direction => {
+                BoneWorld::under_warp(local, bone.base_angle, w.branch.scale, |p| w.point(p))
+            }
+            Self::Warp(w) => {
+                let basis = BoneWorld::under_warp(
+                    BoneLocal {
+                        x: local.x,
+                        y: local.y,
+                        ..Default::default()
+                    },
+                    0.,
+                    w.branch.scale,
+                    |p| w.point(p),
+                );
+                local.x = 0.;
+                local.y = 0.;
+                local.rotation += bone.base_angle;
+                crate::world(local, Some(basis), bone.inherit)
+            }
+            other => {
+                let parent = if let Self::Bone(b, _) = other {
+                    Some(b)
+                } else {
+                    None
+                };
+                if bone.inherit == Inherit::Direction {
+                    crate::direction::direction_world(local, bone.base_angle, parent)
+                } else {
+                    local.rotation += bone.base_angle;
+                    crate::world(local, parent, bone.inherit)
+                }
+            }
+        };
+        if !world
+            .origin
+            .into_iter()
+            .chain(world.x_axis)
+            .chain(world.y_axis)
+            .all(|v| (v as f32).is_finite())
+        {
+            return Err(Status::error("INVALID_BONE_POSE", &bone.id));
+        }
+        Ok(world)
     }
 }
 
@@ -205,288 +161,101 @@ pub struct WarpBindingPose {
     pub skinned: Vec<Vec2>,
     pub worlds: Vec<BoneWorld>,
 }
+
+/// Compute one Warp, retaining the scratch and result allocations across
+/// frames. Even a hidden Warp can be the source of a queried bone pose.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate<'a>(
     t: &Transform,
     part_enabled: bool,
-    ancestor: Option<&TransformState>,
-    bone: Option<&BoneWorld>,
+    parent: Space<'_>,
     skin: Option<crate::skinning::SkinPose<'_>>,
     mut local_capture: Option<&mut WarpBindingPose>,
-    b: Option<SceneSamples<'_>>,
-    selection: Option<&Selection>,
+    tables: impl Iterator<Item = (ShapeColumns<'a>, &'a Selection)>,
     changes: impl Iterator<Item = &'a SceneDelta>,
     deltas: impl Iterator<Item = (&'a DeltaKeyforms, usize)>,
     blend_selections: &[BlendSelection],
-    include_hidden: bool,
     points: &mut Vec<Vec2>,
     output: &mut TransformState,
-) -> Status {
-    let id = &t.id;
-    let mut transform_state = std::mem::take(&mut *output);
-    transform_state.points.clear();
-    transform_state = TransformState {
-        source: t.into(),
-        pose: t.rotation().map(|r| r.pose).unwrap_or_default().into(),
-        points: transform_state.points,
-        appearance: t.appearance,
-        inherited_scale: 1.0,
-        enabled: t.enabled && part_enabled,
-    };
-    points.clear();
-    if let Some(w) = t.warp() {
-        points.extend_from_slice(&w.points);
+) -> Result<(), Status> {
+    let ancestor = parent.branch();
+    let mut enabled = t.enabled && part_enabled && ancestor.enabled;
+    let mut appearance = t.appearance;
+    points.clone_from(&t.warp.points);
+    for (columns, selection) in tables {
+        enabled &= columns.enabled(selection);
+        columns.sample_warp(selection, points, &mut appearance)?;
     }
-    if let Some(sel) = selection {
-        transform_state.enabled &= sel.enabled;
+    for change in changes {
+        if !change.warp.is_empty() {
+            if change.warp.len() != points.len() {
+                return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", &t.id));
+            }
+            for (p, d) in points.iter_mut().zip(&change.warp) {
+                p.x += d.x;
+                p.y += d.y;
+            }
+        }
+        for (channel, delta) in zipzi_contract::document::MeshAppearanceChannel::ALL
+            .into_iter()
+            .zip(change.appearance)
+        {
+            if delta != 0. {
+                let value = channel.get(appearance);
+                channel.set(&mut appearance, (value + delta).clamp(0., 1.));
+            }
+        }
     }
-    if let Some(parent) = ancestor {
-        transform_state.enabled &= parent.enabled;
-    }
-
-    if transform_state.enabled || include_hidden {
-        if let Some(b_ref) = b {
-            let sel = selection.as_ref().unwrap();
-            transform_state.appearance = blend_appearance(sel, |i| b_ref.sample(i).appearance);
-            if t.kind() == TransformKind::Rotation {
-                transform_state.pose = RuntimeRotationPose::default();
-                transform_state.pose.scale = 0.0;
-                let first = b_ref.sample(sel.indices[0]).rotation;
-                transform_state.pose.reflect_x = first.reflect_x;
-                transform_state.pose.reflect_y = first.reflect_y;
-                for k in 0..sel.indices.len() {
-                    let p = b_ref.sample(sel.indices[k]).rotation;
-                    let origin = match origin32(p.origin) {
-                        Ok(orig) => orig,
-                        Err(s) => return s,
-                    };
-                    let w = sel.weights[k];
-                    transform_state.pose.origin.x += origin.x * w;
-                    transform_state.pose.origin.y += origin.y * w;
-                    transform_state.pose.angle += p.angle * w;
-                    transform_state.pose.scale += p.scale * w;
-                }
-            }
-        }
-        if t.kind() == TransformKind::Warp {
-            let sel_ref = selection.unwrap_or(default_selection());
-            let blended = blend_positions(
-                sel_ref,
-                |i| {
-                    if let Some(b_ref) = b {
-                        b_ref.sample(i).positions
-                    } else {
-                        &t.warp().unwrap().points
-                    }
-                },
-                points,
-            );
-            match blended {
-                Ok(()) => (),
-                Err(s) => return s,
-            }
-        } else if b.is_none() {
-            let origin = match origin32(t.rotation().unwrap().pose.origin) {
-                Ok(orig) => orig,
-                Err(s) => return s,
-            };
-            transform_state.pose.origin = origin;
-        }
-
-        for change in changes {
-            if !change.warp.is_empty() {
-                if change.warp.len() != points.len() {
-                    return Status::error("INCOMPATIBLE_WARP_LAYOUT", id);
-                }
-                for (p, delta) in points.iter_mut().zip(&change.warp) {
-                    p.x = MixMode::Additive.apply(p.x, delta.x, 1.);
-                    p.y = MixMode::Additive.apply(p.y, delta.y, 1.);
-                }
-            }
-            for (channel, delta) in zipzi_contract::document::MeshAppearanceChannel::ALL
-                .into_iter()
-                .zip(change.appearance)
-            {
-                if delta != 0. {
-                    let v = channel.get(transform_state.appearance);
-                    channel.set(
-                        &mut transform_state.appearance,
-                        MixMode::Additive.apply(v, delta, 1.).clamp(0., 1.),
-                    );
-                }
-            }
-            if t.kind() == TransformKind::Rotation {
-                let p = &mut transform_state.pose;
-                p.origin.x = MixMode::Additive.apply(p.origin.x, change.origin[0], 1.);
-                p.origin.y = MixMode::Additive.apply(p.origin.y, change.origin[1], 1.);
-                p.angle = MixMode::Additive
-                    .apply(p.angle, change.angle, 1.)
-                    .clamp(-3600., 3600.);
-                let (min, max) = t.rotation_scale_bounds();
-                p.scale = MixMode::Multiply
-                    .apply(p.scale, change.scale, 1.)
-                    .clamp(min, max);
-                if let Some(x) = change.reflect_x {
-                    p.reflect_x = x;
-                }
-                if let Some(y) = change.reflect_y {
-                    p.reflect_y = y;
-                }
-            }
-        }
-
-        let mut bs_list = deltas.peekable();
-        if bs_list.peek().is_some() {
-            for (rows, slot) in bs_list {
-                match (rows, t.kind()) {
-                    (DeltaKeyforms::Warp(ref forms), TransformKind::Warp) => {
-                        let selection = blend_selections[slot].as_slice();
-                        for &(kf_idx, eff_w) in selection {
-                            if kf_idx < forms.len() {
-                                let f = &forms[kf_idx];
-                                for (p, dp) in points.iter_mut().zip(&f.points) {
-                                    p.x = MixMode::Additive.apply(p.x, dp.x, eff_w);
-                                    p.y = MixMode::Additive.apply(p.y, dp.y, eff_w);
-                                }
-                                add_delta(
-                                    &mut transform_state.appearance,
-                                    f.opacity,
-                                    f.multiply,
-                                    f.screen,
-                                    eff_w,
-                                );
-                            }
-                        }
-                    }
-                    (DeltaKeyforms::Rotation(ref forms), TransformKind::Rotation) => {
-                        let selection = blend_selections[slot].as_slice();
-                        for &(kf_idx, eff_w) in selection {
-                            if kf_idx < forms.len() {
-                                let f = &forms[kf_idx];
-                                if let Some(d_orig) = f.origin {
-                                    transform_state.pose.origin.x = MixMode::Additive.apply(
-                                        transform_state.pose.origin.x,
-                                        d_orig.x,
-                                        eff_w,
-                                    );
-                                    transform_state.pose.origin.y = MixMode::Additive.apply(
-                                        transform_state.pose.origin.y,
-                                        d_orig.y,
-                                        eff_w,
-                                    );
-                                }
-                                if let Some(d_ang) = f.angle {
-                                    transform_state.pose.angle = MixMode::Additive.apply(
-                                        transform_state.pose.angle,
-                                        d_ang,
-                                        eff_w,
-                                    );
-                                }
-                                if let Some(d_scale) = f.scale {
-                                    transform_state.pose.scale = MixMode::Additive.apply(
-                                        transform_state.pose.scale,
-                                        d_scale,
-                                        eff_w,
-                                    );
-                                }
-                                add_delta(
-                                    &mut transform_state.appearance,
-                                    f.opacity,
-                                    f.multiply,
-                                    f.screen,
-                                    eff_w,
-                                );
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            if t.kind() == TransformKind::Rotation {
-                transform_state.pose.angle = transform_state.pose.angle.clamp(-3600.0, 3600.0);
-                let (minimum, maximum) = t.rotation_scale_bounds();
-                transform_state.pose.scale = transform_state.pose.scale.clamp(minimum, maximum);
-            }
-            clamp_blend(&mut transform_state.appearance);
-        }
-
-        transform_state.inherited_scale = if t.kind() == TransformKind::Rotation {
-            transform_state.pose.scale
-        } else {
-            1.0
+    let mut edited = false;
+    for (rows, slot) in deltas {
+        let DeltaKeyforms::Warp(forms) = rows else {
+            return Err(Status::error("INVALID_BLEND_TARGET", &t.id));
         };
-
-        if let Some(out) = local_capture.as_mut() {
-            out.local.clone_from(points);
-        }
-        if let Some(skin) = skin {
-            if let Err(e) = skin.apply(points) {
-                return e;
+        edited = true;
+        for &(i, w) in blend_selections[slot].as_slice() {
+            let Some(f) = forms.get(i) else { continue };
+            for (p, d) in points.iter_mut().zip(&f.points) {
+                p.x = MixMode::Additive.apply(p.x, d.x, w);
+                p.y = MixMode::Additive.apply(p.y, d.y, w);
             }
-        }
-        if let Some(out) = local_capture {
-            out.skinned.clone_from(points);
-        }
-        if let Some(world) = bone {
-            world.apply_points(points);
-        }
-        if let Some(parent) = ancestor {
-            inherit_appearance(&mut transform_state.appearance, &parent.appearance);
-            if t.kind() == TransformKind::Warp {
-                parent.apply(points);
-                transform_state.inherited_scale = parent.inherited_scale;
-            } else {
-                let mut origin =
-                    PsmVec2::new(transform_state.pose.origin.x, transform_state.pose.origin.y);
-                let adj = if parent.source.kind == TransformKind::Rotation {
-                    // A rotation is affine: derive its direction without its
-                    // translation. Subtracting nearby large world points
-                    // loses precision, especially after importing small scales.
-                    let mut zero = PsmVec2::default();
-                    let adj = rotation_parent_angle(
-                        true,
-                        |point| {
-                            let input = [point.x, point.y];
-                            let mut output = [0.; 2];
-                            rotation_points(
-                                parent.source.base_angle,
-                                parent.pose.angle,
-                                parent.pose.scale,
-                                PsmVec2::default(),
-                                parent.pose.reflect_x,
-                                parent.pose.reflect_y,
-                                &input,
-                                &mut output,
-                                1,
-                            );
-                            PsmVec2::new(output[0], output[1])
-                        },
-                        &mut zero,
-                    );
-                    origin = parent.point(origin);
-                    adj
-                } else {
-                    rotation_parent_angle(false, |point| parent.point(point), &mut origin)
-                };
-                transform_state.pose.angle += adj;
-                transform_state.pose.origin = Vec2::new(origin.x, origin.y);
-                transform_state.pose.scale *= parent.inherited_scale;
-                transform_state.inherited_scale = transform_state.pose.scale;
-            }
-        }
-
-        transform_state.points.reserve(points.len() * 2);
-        for p in points.iter() {
-            transform_state.points.push(p.x);
-            transform_state.points.push(p.y);
-        }
-        let s = validate_positions(points);
-        if !s.is_ok() {
-            return Status::error(s.code, format!("{}.evaluated_points", id));
+            add_delta(&mut appearance, f.opacity, f.multiply, f.screen, w);
         }
     }
-
-    *output = transform_state;
-    Status::ok()
+    if edited {
+        clamp_blend(&mut appearance);
+    }
+    if let Some(out) = local_capture.as_mut() {
+        out.local.clone_from(points);
+    }
+    if let Some(skin) = skin {
+        skin.apply(points)?;
+    }
+    if let Some(out) = local_capture {
+        out.skinned.clone_from(points);
+    }
+    parent.apply(points);
+    if !matches!(parent, Space::Model) {
+        inherit_appearance(&mut appearance, &ancestor.appearance);
+    }
+    let status = validate_positions(points);
+    if !status.is_ok() {
+        return Err(Status::error(
+            status.code,
+            format!("{}.evaluated_points", t.id),
+        ));
+    }
+    output.rows = t.warp.rows as i32;
+    output.columns = t.warp.columns as i32;
+    output.quad = t.warp.quad;
+    output.branch = Branch {
+        appearance,
+        enabled,
+        scale: ancestor.scale,
+    };
+    output.points.clear();
+    output.points.reserve(2 * points.len());
+    for p in points {
+        output.points.extend([p.x, p.y]);
+    }
+    Ok(())
 }

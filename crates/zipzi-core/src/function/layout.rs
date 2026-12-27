@@ -50,9 +50,6 @@ macro_rules! row {
     }
 }
 row!(crate::PartKeyform, keys);
-row!(crate::WarpKeyform, keys);
-row!(crate::RotationKeyform, keys);
-row!(crate::BoneKeyform, keys);
 row!(crate::GlueKeyform);
 row!(ScalarCell);
 
@@ -264,9 +261,7 @@ impl GridLayout<'_, BindingAxis> {
         use crate::SceneTrack::*;
         match track {
             Part { keyforms, .. } => self.sample_slot(ids, keyforms),
-            Bone { keyforms, .. } => self.sample_slot(ids, keyforms),
-            Rotation { keyforms, .. } => self.sample_slot(ids, keyforms),
-            Warp { keyforms, .. } => self.sample_slot(ids, keyforms),
+            Properties(samples) => self.column_slot(ids).filter(|&i| i < samples.len()),
         }
     }
 

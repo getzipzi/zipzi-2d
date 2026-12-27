@@ -338,7 +338,7 @@ impl Editor {
             ToggleDeformers => self.deformer_visibility().all,
             ToggleBones => matches!(command.target,
                 CommandTarget::Viewport(binding)
-                    if self.regular_deformers_visible(binding, crate::ControlKind::Rotation)),
+                    if self.regular_deformers_visible(binding, crate::ControlLayer::Bones)),
             ToggleAncestorDeformers => self.deformer_visibility().ancestors,
             _ => false,
         };
@@ -452,8 +452,6 @@ impl Editor {
             | CreateBoneTreeMesh
             | CreateWarp
             | CreateDeformationWarp
-            | CreateRotation
-            | CreateDeformationRotation
             | CreateBone
             | CreateSlot
             | CreateSkin
@@ -952,8 +950,8 @@ impl Editor {
             }
             ToggleBones => {
                 let binding = viewport.unwrap();
-                let visible = self.regular_deformers_visible(binding, crate::ControlKind::Rotation);
-                self.set_regular_deformers_visible(binding, crate::ControlKind::Rotation, !visible);
+                let visible = self.regular_deformers_visible(binding, crate::ControlLayer::Bones);
+                self.set_regular_deformers_visible(binding, crate::ControlLayer::Bones, !visible);
             }
             ToggleAncestorDeformers => self.execute_for(
                 command.document().unwrap(),
@@ -1021,7 +1019,6 @@ impl Editor {
             | CreateExpressionEntry
             | CreateMesh
             | CreateWarp
-            | CreateRotation
             | CreateBone
             | CreateSlot
             | CreateSkin
@@ -1030,7 +1027,6 @@ impl Editor {
             | CreateBoneTreeMesh
             | CreateDeformationMesh
             | CreateDeformationWarp
-            | CreateDeformationRotation
             | CreateParameter
             | EditParameter
             | DeleteParameter

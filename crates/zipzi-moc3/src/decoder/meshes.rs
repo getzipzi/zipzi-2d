@@ -79,12 +79,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 String::new()
             };
 
-            let deformer_id = if def_idx >= 0 && (def_idx as usize) < counts.deformers as usize {
-                self.mapping.deformer_by_index[def_idx as usize].clone()
-            } else {
-                String::new()
-            };
-
+            let deformer_id = self.parent_space(def_idx)?;
             let slot = if tex_no >= 0 { tex_no as usize } else { 0 };
             let texture_asset_id = if let Some(t) = self.texture_by_slot.get(&slot) {
                 t.asset_id.clone()
@@ -254,7 +249,7 @@ impl<'a> Moc3DecoderContext<'a> {
                         self.bytes,
                         offsets[section::KEY_POS_SRC_XY] as usize + (pos_off + v * 2 + 1) * 4,
                     )?;
-                    positions.push(self.import_point(&deformer_id, rx, ry));
+                    positions.push(self.import_point(deformer_id.as_ref(), rx, ry));
                 }
 
                 let mut appearance = self.get_colors(section::ART_MESH_SRC_KEY_COLOR_OFF, m, k)?;
@@ -283,7 +278,7 @@ impl<'a> Moc3DecoderContext<'a> {
                     runtime_id
                 },
                 part_id,
-                parent_id: zipzi_core::SpaceParentId::transform(deformer_id),
+                parent_id: deformer_id,
                 appearance: base.1,
                 draw_order: base.2,
                 blend_mode,

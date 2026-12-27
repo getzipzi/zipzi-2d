@@ -183,21 +183,17 @@ impl Editor {
         self.sync_runtime()?;
         let (mode, bone, skeleton) = self.transform_bone(binding)?;
         let document = self.document().unwrap();
-        let (handle, mut delta) = mode.step(direction);
+        let (handle, delta) = mode.step(direction);
         bone.handle_access(skeleton, document)(handle)?;
         let object = bone.object.clone();
-        if handle == BoneHandle::Joint
-            && let Some(id) = &document.model().bone(&object.id).unwrap().parent_id
-        {
-            // Subtract transformed points to remove the parent's translation.
-            let parent = skeleton.worlds[id];
-            let origin = skeleton.worlds[&object.id].origin;
-            let local = parent.authoring_point(origin).unwrap();
-            let translated = parent
-                .authoring_point([origin[0] + delta[0], origin[1] + delta[1]])
-                .ok_or_else(|| anyhow!("Cannot translate in the displayed parent space"))?;
-            delta = std::array::from_fn(|i| translated[i] - local[i]);
-        }
+        let parent = if handle == BoneHandle::Joint {
+            Some(super::super::bone_handles::JointParent::new(
+                document.model().bone(&object.id).unwrap(),
+                skeleton,
+            )?)
+        } else {
+            None
+        };
         let baseline = handle.baseline(bone);
         let target = self.transform_target(binding, bone, handle)?;
         let update = self.start_pose_drag(
@@ -209,6 +205,7 @@ impl Editor {
         )?;
         let mut held = BoneNudge {
             owner: update.capture.unwrap(),
+            parent,
             baseline,
             delta,
             total: 0.,
@@ -221,7 +218,8 @@ impl Editor {
 /// A key hold owns exactly one pose candidate, even across repeated presentations.
 pub struct BoneNudge {
     owner: ViewportInteractionToken,
-    baseline: [f32; 2],
+    baseline: [f64; 2],
+    parent: Option<super::super::bone_handles::JointParent>,
     delta: [f64; 2],
     total: f64,
 }
@@ -251,10 +249,14 @@ impl BoneNudge {
                 editor.viewport_interaction_valid(self.owner),
                 "The pose target changed"
             );
-            let values = std::array::from_fn(|i| {
-                let value = (f64::from(self.baseline[i]) + self.delta[i] * self.total) as f32;
-                (value != self.baseline[i]).then_some(value)
-            });
+            let delta = self.delta.map(|d| d * self.total);
+            let local = if let Some(parent) = &self.parent {
+                parent.translate(self.baseline, delta)?
+            } else {
+                std::array::from_fn(|i| self.baseline[i] + delta[i])
+            };
+            let values =
+                std::array::from_fn(|i| (local[i] != self.baseline[i]).then_some(local[i]));
             ensure!(
                 values.iter().flatten().all(|v| v.is_finite()),
                 "Invalid bone pose"

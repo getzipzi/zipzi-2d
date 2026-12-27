@@ -56,9 +56,11 @@ distance_px is measured to the pivot center or clipped shaft centerline in PNG p
 | --- | --- |
 | `bone_id` | `str` |
 | `name` | `str` |
-| `parent_id` | `str \| None` |
+| `parent_id` | `v.SpaceParentId \| None` |
 | `part` | `str` |
 | `distance_px` | `float` |
+
+Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-inspection-pick_bones"></a>
 

@@ -180,7 +180,7 @@ impl Commands<'_> {
                     mesh,
                     Some(skin),
                     doc.transform(mesh)
-                        .and_then(|t| t.warp())
+                        .map(|t| &t.warp)
                         .map(|w| [w.rows, w.columns]),
                 )?;
             }
@@ -362,10 +362,7 @@ impl Commands<'_> {
                 .prepared_rig()
                 .map_err(Clone::clone)?
                 .ok_or_else(|| Status::error("MISSING_RIG", id))?;
-            let deformer = matches!(
-                mesh.parent_id,
-                Some(zipzi_core::SpaceParentId::Transform(_))
-            );
+            let deformer = matches!(mesh.parent_id, Some(zipzi_core::SpaceParentId::Warp(_)));
             let reference = if deformer && (first || update) {
                 Some(
                     zipzi_core::evaluation::MeshParentSpace::new(&source, mesh.parent(), values)?
@@ -416,9 +413,10 @@ impl Commands<'_> {
                 ..
             } = edit
             {
-                if bones.windows(2).any(|pair| {
-                    source.bone(pair[1].id).unwrap().parent_id.as_deref() != Some(pair[0].id)
-                }) {
+                if bones
+                    .windows(2)
+                    .any(|pair| source.bone(pair[1].id).unwrap().parent_bone() != Some(pair[0].id))
+                {
                     return Err(Status::error(
                         "INVALID_BIND_BONE",
                         "Choose consecutive bones ordered from parent to child",

@@ -216,13 +216,19 @@ pub trait EvaluationModel {
         let binding = self.get_scene_binding(id)?;
         Some(SceneLayout {
             target: binding.target_id(),
-            bone: matches!(binding.track, SceneTrack::Bone { .. }),
+            bone: binding
+                .track
+                .properties()
+                .is_some_and(|s| matches!(s.target, SpaceParentId::Bone(_))),
             axes: GridAxes::Binding(&binding.axes),
         })
     }
     fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
-        let samples = SceneSamples::from(&self.binding_for_scene(target)?.track);
+        let samples = SceneSamples::from(&self.get_scene_binding(target)?.track);
         (!samples.is_empty()).then_some(samples)
+    }
+    fn part_samples(&self, id: &str) -> Option<SceneSamples<'_>> {
+        self.scene_samples(&self.part_binding(id)?.id)
     }
     fn asset_order(&self) -> &[String];
     fn parameter_order(&self) -> &[String];
@@ -234,7 +240,8 @@ pub trait EvaluationModel {
     fn glue_order(&self) -> &[String];
     fn offscreen_order(&self) -> &[String];
     fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding>;
-    fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding>;
+    fn part_binding(&self, id: &str) -> Option<&SceneBinding>;
+    fn warp_binding(&self, id: &str) -> Option<&SceneBinding>;
     fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen>;
     fn parent_offscreen_for_part(&self, id: &str) -> Option<&Offscreen>;
     fn has_image_content(&self, id: &str) -> bool;
@@ -297,9 +304,8 @@ pub trait EvaluationModel {
     ) -> Result<CoordinateSpace, Status> {
         match parent {
             None => Ok(CoordinateSpace::Model),
-            Some(SpaceParentId::Transform(id)) => match self.get_transform(id) {
-                Some(t) if t.warp().is_some() => Ok(CoordinateSpace::WarpParameter),
-                Some(_) => Ok(CoordinateSpace::RotationLocal),
+            Some(SpaceParentId::Warp(id)) => match self.get_transform(id) {
+                Some(_) => Ok(CoordinateSpace::WarpParameter),
                 None => Err(Status::error("MISSING_TRANSFORM", id)),
             },
             Some(SpaceParentId::Bone(id))
@@ -316,8 +322,7 @@ pub trait EvaluationModel {
             return Ok(CoordinateSpace::Model);
         }
         match self.get_transform(parent) {
-            Some(t) if t.warp().is_some() => Ok(CoordinateSpace::WarpParameter),
-            Some(_) => Ok(CoordinateSpace::RotationLocal),
+            Some(_) => Ok(CoordinateSpace::WarpParameter),
             None if self.rig().is_some_and(|rig| rig.bone(parent).is_some()) => {
                 Ok(CoordinateSpace::BoneLocal)
             }
@@ -440,8 +445,11 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
         self.binding_for_mesh(id)
     }
-    fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-        self.binding_for_scene(id)
+    fn part_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.part_binding(id)
+    }
+    fn warp_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.warp_binding(id)
     }
     fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         self.offscreen_for_part(id)
@@ -605,8 +613,11 @@ impl EvaluationModel for crate::state::DocumentState {
     fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
         self.binding_for_mesh(id)
     }
-    fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-        self.binding_for_scene(id)
+    fn part_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.part_binding(id)
+    }
+    fn warp_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.warp_binding(id)
     }
     fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         self.offscreen_for_part(id)
@@ -742,8 +753,11 @@ macro_rules! forward_evaluation_model {
         fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
             self.as_ref().binding_for_mesh(id)
         }
-        fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-            self.as_ref().binding_for_scene(id)
+        fn part_binding(&self, id: &str) -> Option<&SceneBinding> {
+            self.as_ref().part_binding(id)
+        }
+        fn warp_binding(&self, id: &str) -> Option<&SceneBinding> {
+            self.as_ref().warp_binding(id)
         }
         fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
             self.as_ref().offscreen_for_part(id)

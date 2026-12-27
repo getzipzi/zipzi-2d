@@ -945,7 +945,7 @@ mod tests {
         for n in [3, 4] {
             builder
                 .create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: id(n),
                         name: format!("Bone {n}"),

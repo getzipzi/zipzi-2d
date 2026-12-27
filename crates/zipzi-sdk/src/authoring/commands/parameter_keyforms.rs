@@ -60,7 +60,17 @@ impl Commands<'_> {
                     || doc.transform(id).is_some()
                 {
                     (
-                        doc.binding_for_scene(id).map(|b| (&b.id, &b.axes)),
+                        {
+                            let mut groups = doc.bindings_for_scene(id);
+                            let first = groups.next();
+                            if groups.next().is_some() {
+                                return Err(error(
+                                    "AMBIGUOUS_BINDING",
+                                    "Select a property group to edit its samples",
+                                ));
+                            }
+                            first.map(|b| (&b.id, &b.axes))
+                        },
                         BindingGridTarget::Scene(id.clone()),
                     )
                 } else {

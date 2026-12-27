@@ -65,8 +65,8 @@ pub(super) async fn run(
             for binding in view.editor.visible_viewport_bindings() {
                 if binding.kind == zipzi_editor_core::ViewportKind::Animation {
                     for kind in [
-                        zipzi_editor_core::ControlKind::Warp,
-                        zipzi_editor_core::ControlKind::Rotation,
+                        zipzi_editor_core::ControlLayer::Warps,
+                        zipzi_editor_core::ControlLayer::Bones,
                     ] {
                         view.editor
                             .set_regular_deformers_visible(binding, kind, visible);
@@ -156,7 +156,7 @@ async fn inspect_and_resume(
     view: &WeakEntity<EditorView>,
     cx: &mut AsyncWindowContext,
 ) -> anyhow::Result<()> {
-    use zipzi_editor_core::{AnimationEvaluator, CommandId, ControlKind, ViewportPoint};
+    use zipzi_editor_core::{AnimationEvaluator, CommandId, ControlLayer, ViewportPoint};
     let executor = cx.background_executor().clone();
     let mut last = None;
     for phase in 0..4 {
@@ -226,7 +226,7 @@ async fn inspect_and_resume(
                 let show = phase == 0;
                 v.editor
                     .hover_animation_object(id.binding, show.then(|| point(0.5, 0.5)));
-                for kind in [ControlKind::Warp, ControlKind::Rotation] {
+                for kind in [ControlLayer::Warps, ControlLayer::Bones] {
                     v.editor
                         .set_regular_deformers_visible(id.binding, kind, show);
                 }

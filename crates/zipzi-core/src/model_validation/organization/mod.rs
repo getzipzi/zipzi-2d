@@ -53,8 +53,8 @@ pub(crate) struct Delta {
     pub(crate) parents: Vec<(String, String)>,
     pub(crate) meshes: Vec<Mesh>,
     pub(crate) transforms: Vec<Transform>,
-    // Snapshot-bound source/target IDs; copy preferences before initializing defaults.
-    pub(crate) rotation_bone_copies: Vec<(String, String)>,
+    pub(crate) created_bones: Vec<crate::skeleton::BoneRecord>,
+    pub(crate) bones: Vec<crate::skeleton::Bone>,
     pub(crate) offscreens: Vec<Offscreen>,
     pub(crate) bindings: Vec<MeshBinding>,
     pub(crate) scene_bindings: Vec<SceneBinding>,
@@ -245,7 +245,7 @@ impl Model<'_> {
             if let Some(b) = self.binding_for_mesh(id) {
                 self.authoring_unlocked(&b.id)?;
             }
-            if let Some(b) = self.binding_for_scene(id) {
+            for b in self.bindings_for_scene(id) {
                 self.authoring_unlocked(&b.id)?;
             }
             for b in self.iter_blend_bindings_for_target(id) {

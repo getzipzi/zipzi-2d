@@ -23,7 +23,6 @@ pub(super) struct ControlGesture {
 enum ControlOperation {
     Edit(Option<ActiveEdit>),
     WarpFrame(WarpFrameDrag),
-    BoneLength(BoneLengthDrag),
 }
 
 struct WarpFrameDrag {
@@ -34,22 +33,16 @@ impl ControlOperation {
     fn edit(&self) -> Option<&ActiveEdit> {
         match self {
             Self::Edit(edit) | Self::WarpFrame(WarpFrameDrag { edit }) => edit.as_ref(),
-            Self::BoneLength(_) => None,
         }
     }
 
     fn edit_mut(&mut self) -> Option<&mut ActiveEdit> {
         match self {
             Self::Edit(edit) | Self::WarpFrame(WarpFrameDrag { edit }) => edit.as_mut(),
-            Self::BoneLength(_) => None,
         }
     }
 }
 
-struct BoneLengthDrag {
-    base: f32,
-    last: Option<f32>,
-}
 struct ActiveEdit {
     edits: Vec<ControlEdit>,
     last: Option<ControlChange>,
@@ -82,19 +75,7 @@ impl RotationDrag {
 impl ControlGesture {
     pub fn new(press: Press, target: HitTarget) -> Self {
         let modifiers = TransformConstraints::new(press.shift, press.alt);
-        // The press fixes the operation. Releasing Alt cannot turn a length drag into scaling.
-        let operation = if press.alt
-            && matches!(
-                &target,
-                HitTarget::DeformerHandle(_, crate::DeformerHandle::RotationScale)
-            )
-            && let Some(control) = press.scene.control(&target.object().id)
-        {
-            ControlOperation::BoneLength(BoneLengthDrag {
-                base: control.rotation_bone_length,
-                last: None,
-            })
-        } else if press.adjust_frame {
+        let operation = if press.adjust_frame {
             ControlOperation::WarpFrame(WarpFrameDrag { edit: None })
         } else {
             ControlOperation::Edit(None)
@@ -142,23 +123,10 @@ impl ControlGesture {
         match &self.operation {
             ControlOperation::Edit(edit) => edit.is_some(),
             ControlOperation::WarpFrame(_) => false,
-            ControlOperation::BoneLength(drag) => drag.last.is_some(),
         }
-    }
-    pub(super) fn adjusting_bone_length(&self) -> bool {
-        matches!(self.operation, ControlOperation::BoneLength(_))
     }
     pub(super) fn hints(&self) -> &'static [InteractionHint] {
-        if self.adjusting_bone_length() {
-            LENGTH_HINTS
-        } else if matches!(
-            self.target,
-            HitTarget::DeformerHandle(_, crate::DeformerHandle::RotationScale)
-        ) {
-            SCALE_HINTS
-        } else {
-            HINTS
-        }
+        HINTS
     }
     pub(super) fn original_frame(&self) -> Option<(&crate::ObjectRef, crate::WarpFrameInfo)> {
         let HitTarget::DeformerHandle(object, _) = &self.target else {
@@ -204,9 +172,6 @@ impl ControlGesture {
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
         );
-        if let ControlOperation::BoneLength(length) = &mut self.operation {
-            return length.update(&self.press, &self.target, document);
-        }
         let frame_only = matches!(self.operation, ControlOperation::WarpFrame(_));
         let press = &self.press;
         let constraints = self.modifiers;
@@ -274,10 +239,6 @@ impl ControlGesture {
                 last: None,
                 constrained: None,
                 rotation: match target {
-                    HitTarget::RotationHandle(object) => Some(RotationDrag::new(
-                        press.scene.control(&object.id).unwrap().points[0],
-                        press.transform.to_model(press.point),
-                    )),
                     HitTarget::DeformerHandle(object, crate::DeformerHandle::Rotate) => {
                         let gizmo = press
                             .scene
@@ -321,32 +282,13 @@ impl ControlGesture {
             x: end.x - start.x,
             y: end.y - start.y,
         };
-        // Rotation evaluation adds the local pose angle after inheriting its
-        // parent's orientation. The delta already lives in model space, so a
-        // reflected parent must not reverse it a second time.
-        let pointer_angle = |radians: f32| radians.to_degrees();
         let change = match target {
-            HitTarget::RotationHandle(_) => ControlChange::Rotation {
-                translation: crate::ModelVector::default(),
-                angle: pointer_angle(edit.rotation.as_mut().unwrap().update(
-                    press.scene.control(&target.object().id).unwrap().points[0],
-                    end,
-                )),
-                scale: 1.,
-            },
             HitTarget::DeformerHandle(object, handle) => {
                 use crate::DeformerHandle as H;
-                let gizmo = if *handle == H::RotationScale {
-                    press
-                        .scene
-                        .deformer_gizmo(press.scene.control(&object.id).unwrap(), press.transform)
-                        .unwrap()
-                } else {
-                    press
-                        .scene
-                        .object_gizmo(object, press.transform, press.warp_selection.as_ref())
-                        .unwrap()
-                };
+                let gizmo = press
+                    .scene
+                    .object_gizmo(object, press.transform, press.warp_selection.as_ref())
+                    .unwrap();
                 let scope = if local_frame {
                     ControlScope::Selected
                 } else {
@@ -362,25 +304,6 @@ impl ControlGesture {
                         translation: delta,
                     },
                     H::Move => ControlChange::MoveAll(delta),
-                    H::Rotate
-                        if edits.len() == 1
-                            && edits[0].is_rotation()
-                            && press
-                                .scene
-                                .control(&object.id)
-                                .is_some_and(|c| c.kind == crate::ControlKind::Rotation) =>
-                    {
-                        ControlChange::Rotation {
-                            translation: crate::ModelVector::default(),
-                            angle: pointer_angle(
-                                edit.rotation
-                                    .as_mut()
-                                    .unwrap()
-                                    .update(press.transform.to_model(gizmo.center), end),
-                            ),
-                            scale: 1.,
-                        }
-                    }
                     H::Rotate => ControlChange::Transform {
                         scope,
                         pivot: press.transform.to_model(gizmo.center),
@@ -393,20 +316,6 @@ impl ControlGesture {
                             .update(press.transform.to_model(gizmo.center), end),
                         translation: crate::ModelVector::default(),
                     },
-                    H::RotationScale => {
-                        let tip = gizmo.handles[0].1;
-                        let (dx, dy) = (tip.x - gizmo.center.x, tip.y - gizmo.center.y);
-                        let span = dx.hypot(dy);
-                        ensure!(span > 1e-6, "Rotation scale handle is unavailable");
-                        let along = ((point.x - press.point.x) * dx
-                            + (point.y - press.point.y) * dy)
-                            / span;
-                        ControlChange::Rotation {
-                            translation: crate::ModelVector::default(),
-                            angle: 0.,
-                            scale: (1. + along / span).max(0.0001),
-                        }
-                    }
                     H::Scale(index) => {
                         let (_, opposite) = gizmo.scale_anchor(*index);
                         let anchor = if constraints.alt {
@@ -426,9 +335,7 @@ impl ControlGesture {
                         let [span_x, span_y] = gizmo.scale_span(*index, constraints.alt);
                         let sx = ratio(dx * cos + dy * sin, span_x);
                         let sy = ratio(-dx * sin + dy * cos, span_y);
-                        let scale = if (constraints.shift && index % 2 == 0)
-                            || edits.iter().any(ControlEdit::is_rotation)
-                        {
+                        let scale = if constraints.shift && index % 2 == 0 {
                             let s = if (sx - 1.).abs() > (sy - 1.).abs() {
                                 sx
                             } else {
@@ -451,7 +358,7 @@ impl ControlGesture {
             }
             _ => ControlChange::Translate(delta),
         };
-        let change = constraints.apply(change, press.rotation_snap);
+        let change = constraints.apply(change);
         if edit.last == Some(change) {
             edit.constrained = None;
             return Ok(false);
@@ -514,12 +421,6 @@ impl ControlGesture {
         true
     }
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
-        if let ControlOperation::BoneLength(length) = &self.operation {
-            if let Some(value) = length.last {
-                out.feedback.interaction_label = Some(format!("L {:.1}", value));
-            }
-            return;
-        }
         if let Some(reason) = self.operation.edit().and_then(|e| e.constrained.as_ref()) {
             out.feedback.interaction_label = Some(reason.clone());
             return;
@@ -549,9 +450,6 @@ impl ControlGesture {
                     ControlChange::Transform { radians, .. } => {
                         format!("{:.1}°", radians.to_degrees())
                     }
-                    ControlChange::Rotation { angle, scale, .. } => {
-                        format!("Δ {:.1}°  × {:.3}", angle, scale)
-                    }
                 });
         if let Some(label) = &mut out.feedback.interaction_label {
             if self.press.original_points {
@@ -568,49 +466,7 @@ impl ControlGesture {
         }
     }
 }
-impl BoneLengthDrag {
-    fn update(
-        &mut self,
-        press: &Press,
-        target: &HitTarget,
-        document: &mut Document,
-    ) -> Result<bool> {
-        let point = press.current;
-        if self.last.is_none() && crate::picking::distance2(press.point, point) < 9. {
-            return Ok(false);
-        }
-        let control = press.scene.control(&target.object().id).unwrap();
-        let points = press.scene.control_points(control, press.transform);
-        let (dx, dy) = (points[1].x - points[0].x, points[1].y - points[0].y);
-        let span = dx.hypot(dy);
-        let along = ((point.x - press.point.x) * dx + (point.y - press.point.y) * dy) / span;
-        let value = (self.base * (1. + along / span)).max(0.001);
-        ensure!(value.is_finite(), "Invalid bone length");
-        if self.last == Some(value) {
-            return Ok(false);
-        }
-        if self.last.is_none() {
-            document.begin_rotation_length_edit(target.object())?;
-        }
-        document.preview_rotation_length(target.object(), value)?;
-        self.last = Some(value);
-        return Ok(true);
-    }
-}
-
 pub(super) const HINTS: &[InteractionHint] = &[
     InteractionHint::Drag(HintAction::Transform),
-    InteractionHint::Command(crate::CommandId::CancelGesture),
-];
-pub(super) const BONE_TIP_HINTS: &[InteractionHint] = &[
-    InteractionHint::Drag(HintAction::Scale),
-    InteractionHint::Alt(HintAction::BoneLength),
-];
-const SCALE_HINTS: &[InteractionHint] = &[
-    InteractionHint::Drag(HintAction::Scale),
-    InteractionHint::Command(crate::CommandId::CancelGesture),
-];
-const LENGTH_HINTS: &[InteractionHint] = &[
-    InteractionHint::Drag(HintAction::BoneLength),
     InteractionHint::Command(crate::CommandId::CancelGesture),
 ];

@@ -306,14 +306,8 @@ impl HierarchyTreePanel {
         use TreeNodeKind::*;
         use zipzi_editor_core::ObjectKind as K;
         match self.kind {
-            HierarchyKind::Part => &[
-                Part,
-                Mesh,
-                WarpDeformer,
-                RotationDeformer,
-                Skeletal(K::Bone),
-            ],
-            HierarchyKind::Deformer => &[Mesh, WarpDeformer, RotationDeformer, Skeletal(K::Bone)],
+            HierarchyKind::Part => &[Part, Mesh, WarpDeformer, Skeletal(K::Bone)],
+            HierarchyKind::Deformer => &[Mesh, WarpDeformer, Skeletal(K::Bone)],
             HierarchyKind::Bone => &[
                 Skeletal(K::Bone),
                 Skeletal(K::Slot),
@@ -598,9 +592,6 @@ impl HierarchyTreePanel {
                                 TreeNodeKind::Part => t!("editor.tree_type_part"),
                                 TreeNodeKind::Mesh => t!("editor.tree_type_mesh"),
                                 TreeNodeKind::WarpDeformer => t!("editor.tree_type_warp"),
-                                TreeNodeKind::RotationDeformer => {
-                                    t!("editor.tree_type_rotation")
-                                }
                                 TreeNodeKind::Offscreen => t!("editor.tree_type_offscreen"),
                                 TreeNodeKind::Skeletal(kind) => {
                                     let key = format!("properties.type_{kind:?}");

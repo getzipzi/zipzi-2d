@@ -26,11 +26,11 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
             setup.y = f64::from(y) * 100.;
         }
         c.create_bone(
-            id(0).into(),
+            Some(id(0).into()),
             Bone {
                 id: id(n as u32 + 1),
                 name: name.into(),
-                parent_id: (n != 0).then(|| id(1)),
+                parent_id: ((n != 0).then(|| id(1))).map(zipzi_core::SpaceParentId::Bone),
                 length: 10.,
                 surface_anchor: None,
                 motion_space: None,

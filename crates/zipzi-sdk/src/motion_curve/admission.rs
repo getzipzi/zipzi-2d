@@ -9,6 +9,9 @@ use zipzi_core::{
 
 pub(super) fn scalar_value(channel: Channel, id: &str, value: f32) -> Result<(), Status> {
     let valid = match channel {
+        Channel::Bone(c) if c.discrete() && !matches!(value, 0. | 1.) => {
+            return Err(error("INVALID_REFLECTION_KEYS", id))
+        }
         Channel::Bone(_) => value.is_finite(),
         Channel::Constraint(c) => c.accepts_key_value(value),
         _ => (0.0..=1.0).contains(&value),
@@ -143,7 +146,7 @@ fn scalar_interval(
         return Err(error("MOTION_KEY_COLLISION", &segment.end.id));
     }
     let same_shape = previous.is_some_and(|(_, s)| s.curve == segment.curve);
-    let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
+    let discrete = track.channel.is_discrete();
     // New intervals use the channel default. Changing an existing interval
     // (including stepped -> linear) requires its manual interpolation capability.
     if previous.is_none() && !segment.has_samples() && segment.stepped() == discrete {

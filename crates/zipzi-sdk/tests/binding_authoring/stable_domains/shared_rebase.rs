@@ -30,19 +30,19 @@ fn shared_table_rebase_preserves_every_target_family_and_offscreen_neutral_slots
             e,
             Transform {
                 id: warp.clone(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
                     points: lattice.clone(),
                     bezier: Some(bezier.clone()),
-                }),
+                },
                 ..Default::default()
             },
         )?;
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: rotation.clone(),
                 ..Default::default()
             },
@@ -96,43 +96,41 @@ fn shared_table_rebase_preserves_every_target_family_and_offscreen_neutral_slots
         e.create_scene_binding(SceneBinding {
             id: id(1806),
             axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-            track: SceneTrack::Warp {
-                target_id: warp.clone().into(),
-                keyforms: [0., 1.]
-                    .into_iter()
-                    .map(|v| WarpKeyform {
-                        keys: vec![v],
-                        positions: lattice
-                            .iter()
-                            .map(|p| Vec2::new(p.x + v * 0.1, p.y))
-                            .collect(),
-                        bezier: Some(bezier.clone()),
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                warp.clone(),
+                1,
+                1,
+                [0., 1.].into_iter().map(|v| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: lattice
+                                .iter()
+                                .map(|p| Vec2::new(p.x + v * 0.1, p.y))
+                                .collect(),
+                            bezier: Some(bezier.clone()),
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })?;
         e.create_scene_binding(SceneBinding {
             id: id(1807),
             axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-            track: SceneTrack::Rotation {
-                target_id: rotation.clone().into(),
-                keyforms: [0., 1.]
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                rotation.clone(),
+                &[0., 1.]
                     .into_iter()
-                    .map(|v| RotationKeyform {
-                        keys: vec![v],
-                        rotation: RotationPose {
-                            angle: v * 5.,
-                            ..Default::default()
-                        },
+                    .map(|v| zipzi_core::skeleton::BoneLocal {
+                        rotation: v * 5.,
                         ..Default::default()
                     })
-                    .collect(),
-            },
+                    .collect::<Vec<_>>(),
+            )),
         })?;
         for (n, target, kind) in [
             (1810, warp.clone(), BlendShapeTargetKind::Warp),
-            (1811, rotation.clone(), BlendShapeTargetKind::Rotation),
+            (1811, rotation.clone(), BlendShapeTargetKind::Bone),
             (1812, part.clone(), BlendShapeTargetKind::Part),
             (1813, glue.clone(), BlendShapeTargetKind::Glue),
             (1814, offscreen.clone(), BlendShapeTargetKind::Offscreen),
@@ -147,9 +145,9 @@ fn shared_table_rebase_preserves_every_target_family_and_offscreen_neutral_slots
                         })
                         .collect(),
                 ),
-                BlendShapeTargetKind::Rotation => DeltaKeyforms::Rotation(
+                BlendShapeTargetKind::Bone => DeltaKeyforms::Bone(
                     keys.into_iter()
-                        .map(|v| DeltaRotationKeyform {
+                        .map(|v| DeltaBoneKeyform {
                             origin: Some(Vec2::new(v * 0.1, v * 0.2)),
                             angle: Some(v * 10.),
                             scale: Some(v * 0.1),

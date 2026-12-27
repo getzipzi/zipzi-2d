@@ -496,7 +496,7 @@ fn lasso_degenerate_paths_preserve_selection_and_surface_click_matches_select() 
 
 #[test]
 fn lasso_blank_click_clears_only_the_active_level_even_with_modifiers() -> anyhow::Result<()> {
-    let (doc, _dir, warp, rotation, _) = rich_document()?;
+    let (doc, _dir, warp, _, _) = rich_document()?;
     let mesh = doc.context().selection.clone().unwrap();
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
@@ -505,15 +505,10 @@ fn lasso_blank_click_clears_only_the_active_level_even_with_modifiers() -> anyho
         scale_factor: 2.,
     });
     shown(&mut editor)?;
-    for object in [
-        mesh,
-        ObjectRef::new(ObjectKind::Deformer, warp),
-        ObjectRef::new(ObjectKind::Deformer, rotation),
-    ] {
+    for object in [mesh, ObjectRef::new(ObjectKind::Deformer, warp)] {
         for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
             editor.execute(EditorCommand::SetTool(ToolId::Select))?;
             editor.execute(EditorCommand::SelectObject(object.clone()))?;
-            let points = editor.overlay().vertices[0].kind != OverlayVertexKind::RotationCenter;
             let vertex = editor.overlay().vertices[0].position;
             click(&mut editor, vertex, false)?;
             assert!(!selected(&editor).is_empty());
@@ -541,8 +536,7 @@ fn lasso_blank_click_clears_only_the_active_level_even_with_modifiers() -> anyho
                 },
             )?;
             let doc = editor.document().unwrap();
-            assert_eq!(doc.context().selection.as_ref(), points.then_some(&object));
-            assert_eq!(doc.context().selections.len(), usize::from(points));
+            assert_eq!(doc.context().selections, std::slice::from_ref(&object));
             assert!(selected(&editor).is_empty());
             assert_eq!(doc.history_lengths(), (0, 0));
             assert_eq!(editor.evaluation_count(), evaluations);
@@ -650,64 +644,62 @@ fn lasso_warp_anchors_and_fine_controls_are_selected_from_outside_handles() -> a
 
 #[test]
 fn lasso_deformer_handle_drags_match_select() -> anyhow::Result<()> {
-    for rotation in [false, true] {
-        let mut results = Vec::new();
-        for tool in [ToolId::Select, ToolId::Lasso] {
-            let (mut editor, _dir, object) = deformer_editor(rotation)?;
-            let frame = shown(&mut editor)?;
-            let control = frame
-                .geometry
-                .controls
-                .iter()
-                .find(|c| c.object == object)
-                .unwrap();
-            let gizmo = frame
-                .geometry
-                .deformer_gizmo(control, frame.transform)
-                .unwrap();
-            let (kind, start) = gizmo.handles[0];
-            editor.execute(EditorCommand::SetTool(tool))?;
-            crate::support::pointer_input(
-                &mut editor,
-                CanvasInput::Move {
-                    point: start,
-                    left_down: false,
-                },
-            )?;
-            assert_eq!(editor.overlay().feedback.active_handle, Some(kind));
-            let before = control_points(&mut editor, &object)?;
-            let end = p(start.x + 20., start.y + 10.);
-            crate::support::pointer_input(
-                &mut editor,
-                CanvasInput::Down {
-                    primary: false,
-                    point: start,
-                    shift: false,
-                    alt: false,
-                },
-            )?;
-            assert!(
-                !editor
-                    .viewport_interaction_hints(editor.current_viewport_interaction().unwrap())
-                    .contains(&InteractionHint::Drag(HintAction::LassoSelect))
-            );
-            assert!(crate::support::pointer_input(
-                &mut editor,
-                CanvasInput::Move {
-                    point: end,
-                    left_down: true
-                }
-            )?);
-            assert!(editor.overlay().lasso.is_empty());
-            crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-            let after = control_points(&mut editor, &object)?;
-            assert_ne!(before, after);
-            assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-            assert_eq!(editor.active_tool(), tool);
-            results.push(after);
-        }
-        assert_eq!(results[0], results[1]);
+    let mut results = Vec::new();
+    for tool in [ToolId::Select, ToolId::Lasso] {
+        let (mut editor, _dir, object) = deformer_editor(false)?;
+        let frame = shown(&mut editor)?;
+        let control = frame
+            .geometry
+            .controls
+            .iter()
+            .find(|c| c.object == object)
+            .unwrap();
+        let gizmo = frame
+            .geometry
+            .deformer_gizmo(control, frame.transform)
+            .unwrap();
+        let (kind, start) = gizmo.handles[0];
+        editor.execute(EditorCommand::SetTool(tool))?;
+        crate::support::pointer_input(
+            &mut editor,
+            CanvasInput::Move {
+                point: start,
+                left_down: false,
+            },
+        )?;
+        assert_eq!(editor.overlay().feedback.active_handle, Some(kind));
+        let before = control_points(&mut editor, &object)?;
+        let end = p(start.x + 20., start.y + 10.);
+        crate::support::pointer_input(
+            &mut editor,
+            CanvasInput::Down {
+                primary: false,
+                point: start,
+                shift: false,
+                alt: false,
+            },
+        )?;
+        assert!(
+            !editor
+                .viewport_interaction_hints(editor.current_viewport_interaction().unwrap())
+                .contains(&InteractionHint::Drag(HintAction::LassoSelect))
+        );
+        assert!(crate::support::pointer_input(
+            &mut editor,
+            CanvasInput::Move {
+                point: end,
+                left_down: true
+            }
+        )?);
+        assert!(editor.overlay().lasso.is_empty());
+        crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
+        let after = control_points(&mut editor, &object)?;
+        assert_ne!(before, after);
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+        assert_eq!(editor.active_tool(), tool);
+        results.push(after);
     }
+    assert_eq!(results[0], results[1]);
     Ok(())
 }
 

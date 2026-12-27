@@ -131,16 +131,11 @@ fn fine_point_edits_keep_base_and_keyform_controllers_and_later_delta_retains_de
             crate::support::published_snapshot(&host, document.runtime_session_id()).unwrap();
         let model = captured.document();
         let transform = model.transform(&object.id).unwrap();
-        if let Some(binding) = model.binding_for_scene(&object.id) {
-            let zipzi_core::SceneTrack::Warp { keyforms, .. } = &binding.track else {
-                unreachable!()
-            };
+        if let Some(binding) = model.warp_binding(&object.id) {
+            let keyforms = binding.track.properties().unwrap().lattices().unwrap();
             (keyforms[0].positions.clone(), keyforms[0].bezier.clone())
         } else {
-            (
-                transform.warp().unwrap().points.clone(),
-                transform.warp().unwrap().bezier.clone(),
-            )
+            (transform.warp.points.clone(), transform.warp.bezier.clone())
         }
     };
     for bound in [false, true] {
@@ -374,7 +369,7 @@ fn bezier_keyform_edit_preserves_other_shapes_and_explicit_density() -> anyhow::
 
 #[test]
 fn overlay_keeps_control_identity_and_reference_deformers_quiet() -> anyhow::Result<()> {
-    let (doc, _dir, warp, rotation, _) = rich_document()?;
+    let (doc, _dir, warp, bone, _) = rich_document()?;
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -390,27 +385,31 @@ fn overlay_keeps_control_identity_and_reference_deformers_quiet() -> anyhow::Res
             .iter()
             .all(|v| v.kind == OverlayVertexKind::Mesh)
     );
-    assert_eq!(overlay.deformers.len(), 2);
+    assert_eq!(overlay.deformers.len(), 1);
     assert!(overlay.deformers.iter().all(|d| !d.selected));
-    for (id, expected) in [
-        (warp, OverlayVertexKind::Warp),
-        (rotation, OverlayVertexKind::RotationCenter),
-    ] {
-        editor.execute(EditorCommand::SelectObject(ObjectRef::new(
-            ObjectKind::Deformer,
-            id,
-        )))?;
-        let overlay = editor.overlay();
-        assert_eq!(overlay.vertices[0].kind, expected);
-        assert!(
-            overlay.accent_lines.is_empty(),
-            "deformers must not inherit mesh styling"
-        );
-        assert_eq!(overlay.deformers.iter().filter(|d| d.selected).count(), 1);
-        let point = overlay.vertices[0].position;
-        click(&mut editor, point, false)?;
-        assert!(editor.overlay().vertices.iter().any(|v| v.selected));
-    }
+    let id = warp;
+    let expected = OverlayVertexKind::Warp;
+    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+        ObjectKind::Deformer,
+        id,
+    )))?;
+    let overlay = editor.overlay();
+    assert_eq!(overlay.vertices[0].kind, expected);
+    assert!(
+        overlay.accent_lines.is_empty(),
+        "deformers must not inherit mesh styling"
+    );
+    assert_eq!(overlay.deformers.iter().filter(|d| d.selected).count(), 1);
+    let point = overlay.vertices[0].position;
+    click(&mut editor, point, false)?;
+    assert!(editor.overlay().vertices.iter().any(|v| v.selected));
+    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+        ObjectKind::Bone,
+        bone,
+    )))?;
+    let overlay = editor.overlay();
+    assert!(overlay.bones[0].selected);
+    assert!(overlay.vertices.is_empty());
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
@@ -801,12 +800,16 @@ fn mesh_drag_reuses_binding_index_without_mutating_retained_snapshots() -> anyho
 #[test]
 fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -> anyhow::Result<()>
 {
-    for rotation in [false, true] {
-        let (mut editor, _dir, object) = deformer_editor(rotation)?;
+    for is_bone in [false, true] {
+        let (mut editor, _dir, object) = deformer_editor(is_bone)?;
         let original_view = editor.document().unwrap().view();
         let original = original_view.object_index();
         let original_properties = original_view.object_details_json(&object).unwrap().clone();
-        let start = editor.overlay().vertices[0].position;
+        let start = if is_bone {
+            editor.overlay().bones[0].origin
+        } else {
+            editor.overlay().vertices[0].position
+        };
         crate::support::pointer_input(
             &mut editor,
             CanvasInput::Down {
@@ -829,6 +832,12 @@ fn deformer_drag_refreshes_live_properties_and_preserves_old_index_snapshots() -
                     left_down: true,
                 },
             )?;
+            if is_bone {
+                let candidate = editor
+                    .canvas_pose_properties(&object)
+                    .expect("joint preview")?;
+                assert_ne!(candidate[&property::bone::X.key].number().unwrap(), 128.);
+            }
             let current_view = editor.document().unwrap().view();
             let current = current_view.object_index();
             assert_ne!(

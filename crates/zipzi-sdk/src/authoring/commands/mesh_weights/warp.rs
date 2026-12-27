@@ -15,7 +15,7 @@ impl Commands<'_> {
         let current = self
             .builder
             .transform(id)
-            .and_then(|t| t.warp())
+            .map(|t| &t.warp)
             .map(|w| [w.rows, w.columns]);
         if current != grid {
             return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", id));
@@ -39,9 +39,6 @@ impl Commands<'_> {
             }
             this.unlocked(id)?;
             let mut t = this.builder.transform(id).unwrap().clone();
-            if t.warp().is_none() {
-                return Err(Status::error("NOT_WARP", id));
-            }
             if let Some(weights) = weights {
                 let s = t
                     .warp_skinning
@@ -70,7 +67,7 @@ impl Commands<'_> {
                 .transform(id)
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
-            let w = t.warp().ok_or_else(|| Status::error("NOT_WARP", id))?;
+            let w = &t.warp;
             if t.part_id.is_none()
                 || matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
             {
@@ -178,7 +175,7 @@ impl Commands<'_> {
             {
                 if bones
                     .windows(2)
-                    .any(|p| doc.bone(p[1].id).unwrap().parent_id.as_deref() != Some(p[0].id))
+                    .any(|p| doc.bone(p[1].id).unwrap().parent_bone() != Some(p[0].id))
                 {
                     return Err(Status::error("INVALID_BIND_BONE", id));
                 }

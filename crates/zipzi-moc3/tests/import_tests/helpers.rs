@@ -1,7 +1,7 @@
 pub use crate::common::import_cases;
 use crate::common::purism::*;
 pub use crate::common::{capture_images, native_roundtrip, prepare};
-use zipzi_core::{TransformData, WarpTransform};
+use zipzi_core::WarpTransform;
 
 use std::collections::HashMap;
 use std::os::raw::c_void;
@@ -241,7 +241,7 @@ pub(crate) fn create_m1_fixture_doc() -> DocumentState {
         id: id(4),
         runtime_id: "WarpRoot".to_string(),
         name: "WarpRoot".to_string(),
-        data: TransformData::Warp(WarpTransform {
+        warp: WarpTransform {
             bezier: None,
             rows: 2,
             columns: 2,
@@ -257,7 +257,7 @@ pub(crate) fn create_m1_fixture_doc() -> DocumentState {
                 Vec2::new(320.0, 440.0),
                 Vec2::new(520.0, 440.0),
             ],
-        }),
+        },
         ..Default::default()
     };
     doc = prepare(&doc, |builder| builder.create_transform(warp));
@@ -281,7 +281,7 @@ pub(crate) fn create_m1_fixture_doc() -> DocumentState {
             Vec2::new(0.0, 1.0),
         ],
         triangles: vec![[1, 2, 3], [1, 3, 4]],
-        parent_id: zipzi_core::SpaceParentId::transform(id(4)),
+        parent_id: zipzi_core::SpaceParentId::warp(id(4)),
         appearance: Appearance {
             opacity: 1.0,
             multiply: [0.9, 0.8, 0.7],

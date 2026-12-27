@@ -1,5 +1,5 @@
 use crate::support::{archive, roundtrip};
-use zipzi_core::state::{DocumentState, RootDomain};
+use zipzi_core::state::RootDomain;
 use zipzi_core::{
     document::{EditorState, ObjectEditorState},
     Canvas, Part, Transform, Vec2,
@@ -65,16 +65,20 @@ fn flag_receipts_exclude_unchanged_peer_flags() {
 }
 
 #[test]
-fn flag_receipts_exclude_unchanged_bone_preferences() {
+fn flag_receipts_exclude_unchanged_bone_display() {
     let mut s = session();
-    let mut state = s.snapshot().document().editor_state().clone();
-    state.rotation_bone_lengths.insert(id(3), 192.);
-    state.rotation_bone_reference_scales.insert(id(3), 1.);
-    state.rotation_bone_angle_offsets.insert(id(3), 90.);
-    s.edit("Bone preferences", |e| {
-        e.replace_editor_state(state.clone())
+    s.edit("Bone", |e| {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
+                id: id(4),
+                length: 192.,
+                ..Default::default()
+            },
+        )
     })
     .unwrap();
+    let mut state = s.snapshot().document().editor_state().clone();
     state.objects.insert(
         id(2),
         ObjectEditorState {
@@ -89,10 +93,7 @@ fn flag_receipts_exclude_unchanged_bone_preferences() {
     assert!(receipt.writes.records().is_empty());
     s.undo(s.version()).unwrap();
     assert!(!s.snapshot().document().editor_state().get(&id(2)).locked);
-    assert_eq!(
-        s.snapshot().document().editor_state().rotation_bone_lengths[&id(3)],
-        192.
-    );
+    assert_eq!(s.snapshot().document().bone(&id(4)).unwrap().length, 192.);
     s.redo(s.version()).unwrap();
     assert!(s.snapshot().document().editor_state().get(&id(2)).locked);
 }
@@ -244,6 +245,9 @@ fn retired_fields_and_malformed_editor_state_are_rejected() {
         wire["document"].as_object_mut().unwrap().remove(field);
     }
     for invalid in [
+        serde_json::json!({"rotation_bone_lengths":{id(3):192.}}),
+        serde_json::json!({"rotation_bone_reference_scales":{id(3):2.}}),
+        serde_json::json!({"rotation_bone_angle_offsets":{id(3):90.}}),
         serde_json::json!(null),
         serde_json::json!({"objects":{id(99):{"locked":true}}}),
         serde_json::json!({"objects":{id(2):{"enabled":false}}}),
@@ -375,7 +379,6 @@ fn saving_both_flags_roundtrips_and_establishes_history_clean_baseline() {
             },
         )]
         .into(),
-        rotation_bone_lengths: [(id(3), 192.)].into(),
         ..s.snapshot().document().editor_state().clone()
     };
     s.edit("Editor state", |e| e.replace_editor_state(state.clone()))
@@ -392,450 +395,68 @@ fn saving_both_flags_roundtrips_and_establishes_history_clean_baseline() {
 }
 
 #[test]
-fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_transforms() {
-    let mut s = session();
-    let baseline = s.snapshot().document().editor_state().clone();
-    let frame = crate::support::frame(s.snapshot(), &Default::default()).unwrap();
-    let mut state = s.snapshot().document().editor_state().clone();
-    state.rotation_bone_lengths.insert(id(3), 192.);
-    state.rotation_bone_angle_offsets.insert(id(3), 90.);
-    state
-        .rotation_bone_reference_scales
-        .insert(id(3), 1. / 3749.);
-    let (_, receipt) = s
-        .edit("Bone length", |e| e.replace_editor_state(state.clone()))
-        .unwrap();
-    assert!(receipt.writes.root_changed(RootDomain::EditorState));
-    assert_eq!(
-        frame.drawables,
-        crate::support::frame(s.snapshot(), &Default::default())
-            .unwrap()
-            .drawables
-    );
-    assert_eq!(roundtrip(s.snapshot()).document().editor_state(), &state);
-    s.undo(s.version()).unwrap();
-    assert_eq!(s.snapshot().document().editor_state(), &baseline);
-    s.redo(s.version()).unwrap();
-    assert_eq!(s.snapshot().document().editor_state(), &state);
-    let history = {
-        let history = s.history_state();
-        (history.undo_steps, history.redo_steps)
-    };
-    for (target, value) in [
-        (id(3), 0.),
-        (id(3), -1.),
-        (id(3), f32::NAN),
-        (id(3), f32::INFINITY),
-        (id(2), 128.),
-        (id(99), 128.),
-    ] {
-        let mut invalid = state.clone();
-        invalid.rotation_bone_lengths.insert(target.clone(), value);
-        assert!(s
-            .edit("Invalid bone length", |e| e.replace_editor_state(invalid))
-            .is_err());
-        assert_eq!(
-            {
-                let history = s.history_state();
-                (history.undo_steps, history.redo_steps)
-            },
-            history
-        );
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        let mut invalid = state.clone();
-        invalid.rotation_bone_reference_scales.insert(target, value);
-        assert!(s
-            .edit("Invalid bone reference", |e| e
-                .replace_editor_state(invalid))
-            .is_err());
-        assert_eq!(
-            {
-                let history = s.history_state();
-                (history.undo_steps, history.redo_steps)
-            },
-            history
-        );
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-    }
-    for (target, value) in [
-        (id(3), f32::NAN),
-        (id(3), f32::INFINITY),
-        (id(2), 90.),
-        (id(99), 90.),
-    ] {
-        let mut invalid = state.clone();
-        invalid.rotation_bone_angle_offsets.insert(target, value);
-        assert!(s
-            .edit("Invalid bone direction", |e| e
-                .replace_editor_state(invalid))
-            .is_err());
-        assert_eq!(
-            {
-                let history = s.history_state();
-                (history.undo_steps, history.redo_steps)
-            },
-            history
-        );
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-    }
-    // Direct erasure and type replacement cannot leave dangling display preferences.
-    s.edit("Erase rotation", |e| {
-        let state = e.read_document()?;
-        let target = state.deletion_target(
-            if id(3) == id(2) {
-                zipzi_contract::authoring::ObjectKind::Part
-            } else {
-                zipzi_contract::authoring::ObjectKind::Transform
-            },
-            &id(3),
-        )?;
-        e.edit_deletion(
-            &zipzi_core::document::DeletionRequest {
-                roots: vec![target],
-                ..Default::default()
-            },
-            Default::default(),
-            &Default::default(),
-        )
-        .map(|_| ())
-    })
-    .unwrap();
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_lengths
-        .is_empty());
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_reference_scales
-        .is_empty());
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_angle_offsets
-        .is_empty());
-    s.undo(s.version()).unwrap();
-    assert_eq!(s.snapshot().document().editor_state(), &state);
-    let mut warp = s.snapshot().document().transform(&id(3)).unwrap().clone();
-    warp.data = zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
-        rows: 1,
-        columns: 1,
-        quad: true,
-        bezier: None,
-        points: vec![
-            Vec2::new(0., 0.),
-            Vec2::new(100., 0.),
-            Vec2::new(0., 100.),
-            Vec2::new(100., 100.),
-        ],
-    });
-    s.edit("Convert to Warp", |e| e.replace_transform(warp))
-        .unwrap();
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_lengths
-        .is_empty());
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_reference_scales
-        .is_empty());
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_angle_offsets
-        .is_empty());
-    s.undo(s.version()).unwrap();
-    assert_eq!(s.snapshot().document().editor_state(), &state);
-}
-
-#[test]
-fn rotation_bone_reference_is_frozen_across_manual_and_first_key_original_updates() {
-    use zipzi_core::{
-        document::{SceneContentEdit, ShapeTarget},
-        BindingAxis, BindingAxisEditing, DeformerOriginalAction, DeformerOriginalShape,
-        DeformerOriginalSource, Parameter, RotationKeyform, SceneBinding, SceneTrack,
-    };
-    for manual in [false, true] {
-        let mut s = session();
-        let mut rotation = s.snapshot().document().transform(&id(3)).unwrap().clone();
-        rotation.rotation_mut().unwrap().pose.scale = 2.;
-        s.edit("Scale rotation", |e| e.replace_transform(rotation))
-            .unwrap();
-        let state = s.snapshot().document().editor_state().clone();
-        assert_eq!(state.rotation_bone_reference_scales[&id(3)], 1.);
-        if manual {
-            let frame = crate::support::frame(s.snapshot(), &Default::default()).unwrap();
-            let plan = crate::support::prepared(&s, |candidate_commands| {
-                candidate_commands.edit_scene_content(
-                    SceneContentEdit::DeformerOriginal {
-                        transform_id: id(3),
-                        target: ShapeTarget::Base,
-                        action: DeformerOriginalAction::Update,
-                        context: Default::default(),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .unwrap();
-            s.publish(plan.1).unwrap();
-            assert_eq!(
-                frame.drawables,
-                crate::support::frame(s.snapshot(), &Default::default())
-                    .unwrap()
-                    .drawables
-            );
-        } else {
-            let pose = s
-                .snapshot()
-                .document()
-                .transform(&id(3))
-                .unwrap()
-                .rotation()
-                .unwrap()
-                .pose;
-            s.edit("First rotation keys", |e| {
-                e.create_parameter(Parameter {
+fn zero_length_is_geometric_and_later_edits_roundtrip_without_display_fields() {
+    use zipzi_core::skeleton::{Bone, BoneLocal, Inherit};
+    let mut session = session();
+    session
+        .edit("Bone", |e| {
+            e.create_bone(
+                Some(id(2).into()),
+                Bone {
                     id: id(4),
-                    ..Default::default()
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(5),
-                    axes: vec![BindingAxis::new(id(4), vec![-1., 1.])],
-                    track: SceneTrack::Rotation {
-                        target_id: id(3).into(),
-                        keyforms: [-1., 1.]
-                            .into_iter()
-                            .map(|key| RotationKeyform {
-                                keys: vec![key],
-                                rotation: pose,
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })
-            })
-            .unwrap();
-        }
-        let snapshot = s
-            .snapshot()
-            .document()
-            .transform(&id(3))
-            .unwrap()
-            .original_shape
-            .as_ref()
-            .unwrap()
-            .snapshot
-            .as_ref()
-            .unwrap();
-        assert_eq!(
-            snapshot.source,
-            if manual {
-                DeformerOriginalSource::Manual
-            } else {
-                DeformerOriginalSource::FirstKey
-            }
-        );
-        let DeformerOriginalShape::Rotation { pose } = &snapshot.shape else {
-            panic!("expected rotation original")
-        };
-        assert_eq!(pose.scale, 2.);
-        assert_eq!(
-            s.snapshot()
-                .document()
-                .rotation_bone_reference_scale(&id(3)),
-            Some(1.)
-        );
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        s.undo(s.version()).unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        s.redo(s.version()).unwrap();
-        let reopened = roundtrip(s.snapshot()).document().clone();
-        assert_eq!(reopened.editor_state(), &state);
-        assert_eq!(reopened.rotation_bone_reference_scale(&id(3)), Some(1.));
-    }
-}
-
-#[test]
-fn rotation_bone_copy_preserves_preferences_through_scene_and_part_duplication() {
-    use zipzi_core::document::{OrganizationCollection, OrganizationEdit};
-    for copy_part in [false, true] {
-        let mut s = session();
-        let mut rotation = s.snapshot().document().transform(&id(3)).unwrap().clone();
-        rotation.part_id = Some(id(2).into());
-        s.edit("Organize rotation", |e| e.replace_transform(rotation))
-            .unwrap();
-        let mut state = s.snapshot().document().editor_state().clone();
-        state.rotation_bone_lengths.insert(id(3), 192.);
-        state.rotation_bone_reference_scales.insert(id(3), 0.25);
-        state.rotation_bone_angle_offsets.insert(id(3), 90.);
-        s.edit("Bone preferences", |e| {
-            e.replace_editor_state(state.clone())
-        })
-        .unwrap();
-        let plan = crate::support::prepared(&s, |candidate_commands| {
-            candidate_commands.edit_organization(OrganizationEdit::Duplicate {
-                ids: vec![id(if copy_part { 2 } else { 3 })],
-                destination: OrganizationCollection::PartMembers { part_id: None },
-                before: None,
-            })
-        })
-        .unwrap();
-        let copied = plan.0.copied_ids[&id(3)].clone();
-        s.publish(plan.1).unwrap();
-        let mut expected = state.clone();
-        expected.rotation_bone_lengths.insert(copied.clone(), 192.);
-        expected
-            .rotation_bone_reference_scales
-            .insert(copied.clone(), 0.25);
-        expected
-            .rotation_bone_angle_offsets
-            .insert(copied.clone(), 90.);
-        assert_eq!(s.snapshot().document().editor_state(), &expected);
-        s.undo(s.version()).unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        assert!(s.snapshot().document().transform(&copied).is_none());
-        s.redo(s.version()).unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &expected);
-        assert_eq!(
-            roundtrip(s.snapshot()).document().clone().editor_state(),
-            &expected
-        );
-    }
-}
-
-#[test]
-fn rotation_bone_empty_creation_freezes_fallback_before_later_descendants_and_reopen() {
-    use zipzi_core::{
-        document::{SceneCreate, SceneEdit},
-        Mesh,
-    };
-    for scene_creation in [false, true] {
-        let mut s =
-            crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.));
-        if scene_creation {
-            let plan = crate::support::prepared(&s, |candidate_commands| {
-                candidate_commands.edit_scene(
-                    SceneEdit::Create {
-                        id: id(3),
-                        name: "Rotation".into(),
-                        object: SceneCreate::Rotation { origin: None },
-                        part_id: None,
-                        parent_id: None,
-                        before: None,
-                        deformation_before: None,
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .unwrap();
-            s.publish(plan.1).unwrap();
-        } else {
-            s.edit("Create empty rotation", |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(3),
+                    runtime_id: "Head".into(),
+                    inherit: Inherit::Direction,
+                    base_angle: 21.,
+                    setup: BoneLocal {
+                        x: 0.1250000001,
+                        y: 14.,
+                        rotation: -3.,
+                        scale_x: 2.,
+                        scale_y: 2.,
                         ..Default::default()
                     },
-                )
-            })
-            .unwrap();
-        }
-        let state = s.snapshot().document().editor_state().clone();
-        assert_eq!(state.rotation_bone_lengths[&id(3)], 128.);
-        s.edit("Later descendant", |e| {
-            crate::support::insert_fixture_mesh(
-                e,
-                Mesh {
-                    id: id(4),
-                    parent_id: zipzi_core::SpaceParentId::transform(id(3)),
-                    vertex_ids: vec![0, 1, 2],
-                    base_positions: vec![
-                        Vec2::new(0., -20.),
-                        Vec2::new(100., -20.),
-                        Vec2::new(0., 20.),
-                    ],
-                    uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
-                    triangles: vec![[0, 1, 2]],
                     ..Default::default()
                 },
             )
         })
         .unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        let reopened = roundtrip(s.snapshot()).document().clone();
-        assert_eq!(reopened.editor_state(), &state);
-        s.undo(s.version()).unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-        s.redo(s.version()).unwrap();
-        assert_eq!(s.snapshot().document().editor_state(), &state);
-    }
-}
-
-#[test]
-fn imported_rotation_bone_freezes_fallback_when_bounds_are_degenerate_or_missed() {
-    use zipzi_core::Mesh;
-    for points in [
-        [Vec2::new(-100., 0.), Vec2::new(0., 0.), Vec2::new(100., 0.)],
-        [
-            Vec2::new(100., 100.),
-            Vec2::new(200., 100.),
-            Vec2::new(100., 200.),
-        ],
+    let before = crate::support::frame(session.snapshot(), &Default::default()).unwrap();
+    let mut bone = session.snapshot().document().bone(&id(4)).unwrap().clone();
+    assert_eq!(bone.length, 0.);
+    assert_ne!(before.bones[0].x_axis, [0., 0.]);
+    bone.length = 192.;
+    session
+        .edit("Length", |e| e.set_bone_definition(bone.clone()))
+        .unwrap();
+    assert_eq!(
+        crate::support::frame(session.snapshot(), &Default::default())
+            .unwrap()
+            .bones,
+        before.bones
+    );
+    let saved = roundtrip(session.snapshot());
+    assert_eq!(saved.document().bone(&id(4)), Some(&bone));
+    let wire = archive::project_json(&archive::native_bytes(saved.document()));
+    for field in [
+        "rotation_bone_lengths",
+        "rotation_bone_angle_offsets",
+        "rotation_bone_reference_scales",
     ] {
-        let mut model =
-            DocumentState::new(id(1), Canvas::new(100., 100., Vec2::default(), 1.).into())
-                .unwrap()
-                .builder();
-        assert!(model
-            .create_transform(Transform {
-                id: id(3),
-                runtime_id: id(3),
-                ..Default::default()
-            })
-            .is_ok());
-        assert!(model
-            .create_mesh({
-                let mut value = Mesh {
-                    id: id(4),
-                    parent_id: zipzi_core::SpaceParentId::transform(id(3)),
-                    vertex_ids: vec![0, 1, 2],
-                    base_positions: points.into(),
-                    uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
-                    triangles: vec![[0, 1, 2]],
-                    ..Default::default()
-                };
-                value.runtime_id = value.id.clone();
-                value
-            })
-            .is_ok());
-        assert!(model.initialize_rotation_bone_reference_scales().is_ok());
-        let state = model.editor_state().clone();
-        assert_eq!(state.rotation_bone_lengths[&id(3)], 128.);
-        assert_eq!(state.rotation_bone_angle_offsets[&id(3)], 90.);
-        let mut mesh = model.mesh(&id(4)).unwrap().clone();
-        mesh.base_positions = vec![
-            Vec2::new(-100., -20.),
-            Vec2::new(100., -20.),
-            Vec2::new(0., 100.),
-        ];
-        assert!(model.replace_mesh(mesh).is_ok());
-        assert!(model.initialize_rotation_bone_reference_scales().is_ok());
-        assert_eq!(model.editor_state(), &state);
-        assert_eq!(
-            archive::roundtrip(&model.freeze().unwrap().state).editor_state(),
-            &state
-        );
+        assert!(wire["document"]["editor_state"].get(field).is_none());
     }
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().bone(&id(4)).unwrap().length,
+        0.
+    );
+    session.redo(session.version()).unwrap();
+    assert_eq!(session.snapshot().document().bone(&id(4)), Some(&bone));
+    let (copied, _) = session
+        .edit("Copy", |e| e.duplicate_bone_subtree(&id(4)))
+        .unwrap();
+    let copied = session.snapshot().document().bone(&copied).unwrap();
+    assert_eq!(
+        (copied.length, copied.setup, copied.base_angle),
+        (bone.length, bone.setup, bone.base_angle)
+    );
 }

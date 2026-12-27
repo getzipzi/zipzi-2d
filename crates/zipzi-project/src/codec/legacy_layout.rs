@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::de::{value::MapDeserializer, DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
-use zipzi_core::{document::MotionClipView, BlendShapeTargetKind, Status};
+use zipzi_core::{document::MotionClipView, Status};
 
 use super::state_decode::{decode_wire, DecodedState};
 use super::types::{BlendShapeBindingWire, DocumentWire, MeshWire, ProjectWire};
@@ -112,7 +112,7 @@ impl<'de> Deserialize<'de> for LegacyBlend {
         #[derive(Deserialize)]
         struct Keyforms<'a> {
             #[serde(rename = "type")]
-            kind: BlendShapeTargetKind,
+            kind: String,
             #[serde(borrow)]
             items: &'a RawValue,
         }
@@ -120,7 +120,7 @@ impl<'de> Deserialize<'de> for LegacyBlend {
         let kind = fields
             .get("target_kind")
             .ok_or_else(|| D::Error::missing_field("target_kind"))?;
-        let kind = BlendShapeTargetKind::deserialize(*kind).map_err(D::Error::custom)?;
+        let kind = String::deserialize(*kind).map_err(D::Error::custom)?;
         let forms = Keyforms::deserialize(take(&mut fields, "keyforms").map_err(D::Error::custom)?)
             .map_err(D::Error::custom)?;
         if kind != forms.kind {

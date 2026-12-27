@@ -198,8 +198,8 @@ impl CanvasTopology {
                     K::Bone,
                     &b.id,
                     &b.name,
-                    rig.bone_part(&b.id).expect("bone owner"),
-                    b.parent_id.as_deref().unwrap_or(""),
+                    rig.bone_part(&b.id).unwrap_or(""),
+                    b.parent(),
                 );
             }
         }
@@ -229,30 +229,25 @@ impl CanvasTopology {
             };
             index.add(K::Deformer, id, &t.name, t.part(), t.parent());
             let mut edges = Vec::new();
-            let kind = if let Some(w) = t.warp() {
-                let width = w.columns as usize + 1;
-                for row in 0..=w.rows as usize {
-                    for col in 0..width {
-                        let i = row * width + col;
-                        if col + 1 < width {
-                            edges.push((i, i + 1));
-                        }
-                        if row < w.rows as usize {
-                            edges.push((i, i + width));
-                        }
+            let w = &t.warp;
+            let width = w.columns as usize + 1;
+            for row in 0..=w.rows as usize {
+                for col in 0..width {
+                    let i = row * width + col;
+                    if col + 1 < width {
+                        edges.push((i, i + 1));
+                    }
+                    if row < w.rows as usize {
+                        edges.push((i, i + width));
                     }
                 }
-                ControlKind::Warp
-            } else {
-                edges.push((0, 1));
-                ControlKind::Rotation
-            };
+            }
             controls.insert(
                 id.clone(),
                 ControlTopology {
-                    kind,
+                    kind: ControlKind::Warp,
                     edges: edges.into(),
-                    warp_shape: t.warp().map(|w| (w.rows, w.columns, w.quad)),
+                    warp_shape: Some((w.rows, w.columns, w.quad)),
                 },
             );
         }

@@ -97,7 +97,8 @@ impl Model<'_> {
             let mut pending: Vec<_> = roots
                 .iter()
                 .filter_map(|root| match (organization, root) {
-                    (true, DeletionTarget::Part(_)) | (false, DeletionTarget::Deformer(_)) => {
+                    (true, DeletionTarget::Part(_))
+                    | (false, DeletionTarget::Deformer(_) | DeletionTarget::BoneSubtree(_)) => {
                         Some(root.object())
                     }
                     _ => None,
@@ -119,7 +120,8 @@ impl Model<'_> {
                         target: child.clone(),
                     });
                     if (organization && child.kind == DeletionKind::Part)
-                        || (!organization && child.kind == DeletionKind::Deformer)
+                        || (!organization
+                            && matches!(child.kind, DeletionKind::Deformer | DeletionKind::Bone))
                     {
                         pending.push(child.clone());
                     }
@@ -269,9 +271,6 @@ impl Model<'_> {
         &self,
         binding: &crate::SceneBinding,
     ) -> DeletionObject {
-        if matches!(binding.track, crate::SceneTrack::Bone { .. }) {
-            return object(DeletionKind::Bone, binding.target_id());
-        }
         self.deletion_scene_object(binding.target_id())
             .expect("admitted scene binding target")
     }
@@ -279,6 +278,8 @@ impl Model<'_> {
     pub(crate) fn deletion_scene_object(&self, id: &str) -> Option<DeletionObject> {
         let kind = if self.get_part(id).is_some() {
             DeletionKind::Part
+        } else if self.content.bones.contains_key(id) {
+            DeletionKind::Bone
         } else if self.get_transform(id).is_some() {
             DeletionKind::Deformer
         } else if self.get_mesh(id).is_some() {

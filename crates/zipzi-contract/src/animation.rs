@@ -215,8 +215,7 @@ pub struct MotionPlaybackPosition {
 }
 
 /// A frame's local contributions for one scene object. Offset channels
-/// blend from zero, scale from one, reflections keep the underlying choice
-/// until a step is active.
+/// blend from zero. Bone channels compose on the local pose.
 #[derive(
     Debug,
     Clone,
@@ -229,11 +228,6 @@ pub struct MotionPlaybackPosition {
 pub struct SceneDelta {
     pub warp: Vec<crate::model::Vec2>,
     pub appearance: [f32; 7],
-    pub origin: [f32; 2],
-    pub angle: f32,
-    pub scale: f32,
-    pub reflect_x: Option<bool>,
-    pub reflect_y: Option<bool>,
     pub order: f32,
     pub intensity: f32,
 }
@@ -242,11 +236,6 @@ impl Default for SceneDelta {
         Self {
             warp: vec![],
             appearance: [0.; 7],
-            origin: [0.; 2],
-            angle: 0.,
-            scale: 1.,
-            reflect_x: None,
-            reflect_y: None,
             order: 0.,
             intensity: 0.,
         }
@@ -260,26 +249,11 @@ impl SceneDelta {
         weight: f32,
         mode: crate::function::MixMode,
     ) -> Option<(Option<f32>, Option<f32>)> {
-        use crate::function::{PropertyKey as P, RotationChannel as R};
-        let step = |v: &mut Option<bool>| {
-            let before = v.map(|x| x as u8 as f32);
-            if weight >= 0.5 {
-                *v = Some(value >= 0.5);
-            }
-            Some((before, v.map(|x| x as u8 as f32)))
-        };
+        use crate::function::PropertyKey as P;
         let dest = match key {
             P::PartOrder { .. } => &mut self.order,
             P::GlueIntensity { .. } => &mut self.intensity,
-            P::DeformerAppearance { channel, .. } => &mut self.appearance[*channel as usize],
-            P::Rotation { channel, .. } => match channel {
-                R::OriginX => &mut self.origin[0],
-                R::OriginY => &mut self.origin[1],
-                R::Angle => &mut self.angle,
-                R::Scale => &mut self.scale,
-                R::ReflectX => return step(&mut self.reflect_x),
-                R::ReflectY => return step(&mut self.reflect_y),
-            },
+            P::WarpAppearance { channel, .. } => &mut self.appearance[*channel as usize],
             _ => return None,
         };
         let before = *dest;

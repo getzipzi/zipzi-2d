@@ -609,9 +609,6 @@ fn row_icon(
             TreeNodeKind::WarpDeformer => {
                 Icon::default().data(include_bytes!("../../../assets/icons/warp-visible.svg"))
             }
-            TreeNodeKind::RotationDeformer => {
-                Icon::default().data(include_bytes!("../../../assets/icons/rotation-visible.svg"))
-            }
         }
         .small()
         .text_color(icon_color)

@@ -138,7 +138,7 @@ fn slot(
     scope: &PropertyScope,
 ) -> Result<(usize, Option<usize>)> {
     let binding = model
-        .binding_for_scene(id)
+        .part_binding(id)
         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
     if let PropertyScope::DeformerKeyform {
         binding: binding_id,
@@ -172,7 +172,7 @@ pub(crate) fn order_keyform<'a>(
         return Ok(None);
     }
     let (index, _) = slot(model, id, scope)?;
-    let b = model.binding_for_scene(id).unwrap();
+    let b = model.part_binding(id).unwrap();
     let zipzi_core::SceneTrack::Part { keyforms, .. } = &b.track else {
         anyhow::bail!("Expected Part track")
     };

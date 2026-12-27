@@ -8,7 +8,7 @@ use crate::ObjectKind;
 use anyhow::{Result, anyhow, bail, ensure};
 use zipzi_core::skeleton::{Bone, BoneDisplay, BoneLocal, Inherit};
 use zipzi_core::state::DocumentState;
-use zipzi_core::{BoneKeyform, SceneKeyform, SceneTrack};
+use zipzi_core::{SceneKeyform, skeleton::BoneChannel as C};
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "name", "name", PropertyType::Text);
 pub const PARENT: PropertySpec = PropertySpec::new(
@@ -124,10 +124,82 @@ pub const SHEAR_Y: PropertySpec = PropertySpec::new(
     PropertyEffect::Properties,
     PreviewRefresh::Bone,
 );
+pub const BASE_ANGLE: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "base_angle",
+    "base_angle",
+    PropertyType::Float,
+)
+.preview(
+    FromBaseline,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
+pub const REFLECT_X: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "reflect_x",
+    "setup.reflect_x",
+    PropertyType::Bool,
+)
+.motion_channel(super::PropertyMotionChannel::Bone(C::ReflectX))
+.keyframed();
+pub const REFLECT_Y: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "reflect_y",
+    "setup.reflect_y",
+    PropertyType::Bool,
+)
+.motion_channel(super::PropertyMotionChannel::Bone(C::ReflectY))
+.keyframed();
+pub const MODEL_OPACITY: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "model_opacity",
+    "setup.appearance.opacity",
+    PropertyType::Float,
+)
+.motion_channel(super::PropertyMotionChannel::Bone(C::Opacity))
+.range(0., f32::MAX as f64, 0.01)
+.keyframed()
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
+pub const MULTIPLY: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "multiply",
+    "setup.appearance.multiply",
+    PropertyType::Color,
+)
+.keyframed()
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
+pub const SCREEN: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "screen",
+    "setup.appearance.screen",
+    PropertyType::Color,
+)
+.keyframed()
+.preview(
+    BoneKeyformPose,
+    PropertyEffect::Properties,
+    PreviewRefresh::Bone,
+);
+pub const ORIGINAL_AUTO: PropertySpec = PropertySpec::new(
+    ObjectKind::Bone,
+    "original_auto_update",
+    "original_shape.auto_update",
+    PropertyType::Bool,
+);
 pub const FIELDS: &[PropertySpec] = &[
     NAME,
     PARENT,
     LENGTH,
+    ORIGINAL_AUTO,
     X,
     Y,
     ROTATION,
@@ -135,6 +207,12 @@ pub const FIELDS: &[PropertySpec] = &[
     SCALE_Y,
     SHEAR_X,
     SHEAR_Y,
+    BASE_ANGLE,
+    REFLECT_X,
+    REFLECT_Y,
+    MODEL_OPACITY,
+    MULTIPLY,
+    SCREEN,
     INHERIT,
     MOTION_SPACE,
     SURFACE,
@@ -152,7 +230,7 @@ pub const FIELDS: &[PropertySpec] = &[
 pub const SURFACE: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "surface",
-    "surface_anchor.transform_id",
+    "surface_anchor.source",
     PropertyType::Text,
 )
 .allow_empty();
@@ -240,31 +318,18 @@ pub const ICON_ROTATION: PropertySpec = PropertySpec::new(
     PreviewRefresh::Bone,
 );
 
-fn keyform<'a>(
-    model: &'a DocumentState,
+fn local(
+    model: &DocumentState,
     id: &str,
     scope: &PropertyScope,
-) -> Result<Option<&'a BoneKeyform>> {
-    let PropertyScope::BoneKeyform { binding, samples } = scope else {
-        return Ok(None);
-    };
-    let binding = model
-        .scene_binding(binding)
-        .ok_or_else(|| anyhow!("Bone binding no longer exists"))?;
-    let SceneTrack::Bone {
-        target_id,
-        keyforms,
-    } = &binding.track
-    else {
-        bail!("Bone binding no longer exists");
-    };
-    ensure!(target_id == id, "Bone binding target changed");
-    zipzi_core::function::GridLayout::new(&binding.axes)
-        .sample_slot(samples, keyforms)
-        .map(|slot| Some(&keyforms[slot]))
-        .ok_or_else(|| anyhow!("Bone keyform no longer exists"))
+    mut local: BoneLocal,
+) -> Result<BoneLocal> {
+    scope.read_groups(model, id, |s, i| {
+        local = s.bone_local(i, local)?;
+        Ok(())
+    })?;
+    Ok(local)
 }
-
 const INHERIT_MODES: &[(Inherit, &str)] = &[
     (Inherit::Normal, "Normal"),
     (Inherit::Direction, "Direction"),
@@ -290,8 +355,7 @@ pub(crate) fn values(
         .unwrap_or(BoneDisplay::DEFAULT_RGBA)
         .to_be_bytes()
         .map(|v| f32::from(v) / 255.);
-    let setup = keyform(model, id, scope)?.map_or(bone.setup, |form| form.local);
-    let pose = pose.unwrap_or(setup);
+    let pose = local(model, id, scope, pose.unwrap_or(bone.setup))?;
     let inherit = match bone.inherit {
         Inherit::Normal => "Normal",
         Inherit::Direction => "Direction",
@@ -302,11 +366,12 @@ pub(crate) fn values(
     };
     Ok([
         (NAME.key, V::Text(bone.name.clone())),
-        (
-            PARENT.key,
-            V::Text(bone.parent_id.clone().unwrap_or_default()),
-        ),
+        (PARENT.key, V::Text(bone.parent().into())),
         (LENGTH.key, V::Float(bone.length)),
+        (
+            ORIGINAL_AUTO.key,
+            V::Bool(bone.original_shape.as_ref().is_none_or(|s| s.auto_update)),
+        ),
         (X.key, V::Double(pose.x)),
         (Y.key, V::Double(pose.y)),
         (ROTATION.key, V::Float(pose.rotation)),
@@ -315,13 +380,19 @@ pub(crate) fn values(
         (SHEAR_X.key, V::Float(pose.shear_x)),
         (SHEAR_Y.key, V::Float(pose.shear_y)),
         (INHERIT.key, V::Text(inherit.into())),
+        (BASE_ANGLE.key, V::Float(bone.base_angle)),
+        (REFLECT_X.key, V::Bool(pose.reflect_x)),
+        (REFLECT_Y.key, V::Bool(pose.reflect_y)),
+        (MODEL_OPACITY.key, V::Float(pose.appearance.opacity)),
+        (MULTIPLY.key, V::Color(pose.appearance.multiply)),
+        (SCREEN.key, V::Color(pose.appearance.screen)),
         (MOTION_SPACE.key, V::Bool(bone.motion_space.is_some())),
         (
             SURFACE.key,
             V::Text(
                 bone.surface_anchor
                     .as_ref()
-                    .map(|a| a.transform_id.clone())
+                    .map(|a| a.source.as_str().to_owned())
                     .unwrap_or_default(),
             ),
         ),
@@ -347,20 +418,36 @@ pub(crate) fn values(
     .into())
 }
 
-pub(crate) struct Edit {
-    bone: Option<(Bone, BoneDisplay)>,
-    form: Option<(String, BoneKeyform)>,
+pub(crate) enum Edit {
+    Fields {
+        bone: Option<(Bone, BoneDisplay)>,
+        forms: Vec<(String, SceneKeyform)>,
+    },
+    OriginalPolicy {
+        id: String,
+        enabled: bool,
+    },
 }
 
 pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Result<Edit> {
     let record = model
         .bone_record(id)
         .ok_or_else(|| anyhow!("Bone no longer exists"))?;
+    if let Some(V::Bool(enabled)) = patch.changes.get(&ORIGINAL_AUTO.key) {
+        ensure!(
+            patch.changes.len() == 1,
+            "Original shape policy must be edited independently"
+        );
+        return Ok(Edit::OriginalPolicy {
+            id: id.into(),
+            enabled: *enabled,
+        });
+    }
     let mut bone = record.bone.clone();
     let mut display = record.display.clone().unwrap_or_default();
     let old_color = display.color.unwrap_or(BoneDisplay::DEFAULT_RGBA);
     let mut rgba = old_color.to_be_bytes();
-    let mut pose = keyform(model, id, &patch.scope)?.map_or(bone.setup, |form| form.local);
+    let mut pose = local(model, id, &patch.scope, bone.setup)?;
     for (key, value) in &patch.changes {
         match (*key, value) {
             (key, V::Text(value)) if key == NAME.key => bone.name.clone_from(value),
@@ -370,6 +457,12 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                     .find_map(|(mode, name)| (*name == value).then_some(*mode))
                     .ok_or_else(|| anyhow!("Unknown Bone inheritance mode: {value}"))?;
             }
+            (key, V::Float(v)) if key == BASE_ANGLE.key => bone.base_angle = *v,
+            (key, V::Bool(v)) if key == REFLECT_X.key => pose.reflect_x = *v,
+            (key, V::Bool(v)) if key == REFLECT_Y.key => pose.reflect_y = *v,
+            (key, V::Float(v)) if key == MODEL_OPACITY.key => pose.appearance.opacity = *v,
+            (key, V::Color(v)) if key == MULTIPLY.key => pose.appearance.multiply = *v,
+            (key, V::Color(v)) if key == SCREEN.key => pose.appearance.screen = *v,
             (key, V::Float(value)) if key == LENGTH.key => bone.length = *value,
             (key, V::Double(value)) if key == X.key => pose.x = *value,
             (key, V::Double(value)) if key == Y.key => pose.y = *value,
@@ -382,9 +475,9 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                 if !*enabled {
                     bone.motion_space = None;
                 } else if bone.motion_space.is_none() {
+                    model.require_solver_bone(id, id)?;
                     let parent = bone
-                        .parent_id
-                        .as_deref()
+                        .parent_bone()
                         .ok_or_else(|| anyhow!("Select a chain below a driver bone"))?;
                     let rig = model
                         .prepared_rig()
@@ -407,16 +500,16 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                         bone.parent_id.is_none(),
                         "Surface anchors require a root bone"
                     );
-                    let t = model
-                        .transform(id)
-                        .ok_or_else(|| anyhow!("Unknown anchor surface"))?;
+                    let (source, point) = if model.transform(id).is_some() {
+                        (zipzi_core::SpaceParentId::Warp(id.clone()), [0.5; 2])
+                    } else if model.bone(id).is_some() {
+                        (zipzi_core::SpaceParentId::Bone(id.clone()), [0.; 2])
+                    } else {
+                        bail!("Unknown anchor surface")
+                    };
                     Some(zipzi_core::skeleton::SurfaceAnchor {
-                        transform_id: id.clone(),
-                        point: if t.warp().is_some() {
-                            [0.5; 2]
-                        } else {
-                            [0.; 2]
-                        },
+                        source,
+                        point,
                         orient: false,
                     })
                 }
@@ -448,42 +541,58 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
     if color != old_color {
         display.color = (color != BoneDisplay::DEFAULT_RGBA).then_some(color);
     }
-    let edit_setup = matches!(patch.scope, PropertyScope::Object);
-    if edit_setup {
-        bone.setup = pose;
-    }
-    let edit_record = edit_setup
-        || FIELDS
-            .iter()
-            .any(|spec| !spec.keyframed && patch.changes.contains_key(&spec.key));
-    let form = match &patch.scope {
-        PropertyScope::BoneKeyform { binding, samples }
-            if FIELDS
-                .iter()
-                .any(|spec| spec.keyframed && patch.changes.contains_key(&spec.key)) =>
-        {
-            Some((
-                binding.clone(),
-                BoneKeyform {
-                    samples: samples.clone(),
-                    local: pose,
-                    ..Default::default()
-                },
-            ))
+    let mut forms = Vec::new();
+    for c in C::ALL {
+        let changed = match c.appearance() {
+            Some(a) => super::deformer::color_changed(patch, a, MODEL_OPACITY, MULTIPLY, SCREEN),
+            None => patch.changes.keys().any(|k| k.name() == c.port()),
+        };
+        if !changed {
+            continue;
         }
-        _ => None,
-    };
-    Ok(Edit {
+        let key = zipzi_core::function::PropertyKey::Bone {
+            bone: id.to_owned(),
+            channel: c,
+        };
+        if !patch
+            .scope
+            .stage(&mut forms, key, zipzi_core::ShapeValue::bone(c, pose))?
+        {
+            match c {
+                C::X => bone.setup.x = pose.x,
+                C::Y => bone.setup.y = pose.y,
+                _ => c.set(&mut bone.setup, c.value(pose)),
+            }
+        }
+    }
+    let edit_record = bone != record.bone || display != record.display.clone().unwrap_or_default();
+    Ok(Edit::Fields {
         bone: edit_record.then_some((bone, display)),
-        form,
+        forms,
     })
 }
 
 pub(crate) fn apply(commands: &mut zipzi_sdk::Commands<'_>, plan: Edit) -> Result<()> {
-    if let Some((binding, form)) = plan.form {
-        commands.set_scene_keyform(&binding, SceneKeyform::Bone(form))?;
+    let (bone, forms) = match plan {
+        Edit::OriginalPolicy { id, enabled } => {
+            commands.edit_scene_content(
+                zipzi_contract::document::SceneContentEdit::DeformerOriginal {
+                    transform_id: id,
+                    target: Default::default(),
+                    action: zipzi_core::DeformerOriginalAction::AutoUpdate { enabled },
+                    context: Default::default(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            return Ok(());
+        }
+        Edit::Fields { bone, forms } => (bone, forms),
+    };
+    for (binding, form) in forms {
+        commands.set_scene_keyform(&binding, form)?;
     }
-    if let Some((bone, display)) = plan.bone {
+    if let Some((bone, display)) = bone {
         commands.set_bone_properties(bone, Some(display))?;
     }
     Ok(())

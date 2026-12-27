@@ -145,32 +145,28 @@ fn project_roundtrip_preserves_precise_rotation_origin() {
     let document = prepare(
         &DocumentState::new(id(1), ModelSetup::default()).unwrap(),
         |b| {
-            b.create_transform(Transform {
-                id: id(2),
-                runtime_id: "rotation".into(),
-                data: TransformData::Rotation(RotationTransform {
+            b.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: id(2),
+                    runtime_id: "rotation".into(),
                     base_angle: 0.,
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(0.06838598102331161, origin),
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        x: 0.06838598102331161,
+                        y: origin,
                         ..Default::default()
                     },
-                }),
-                ..Default::default()
-            })
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
+                    ..Default::default()
+                },
+            )
         },
     );
     let bytes = fixture_bytes(&document);
     let reopened = load_native(&bytes).unwrap();
     assert_eq!(
-        reopened
-            .transform(&id(2))
-            .unwrap()
-            .rotation()
-            .unwrap()
-            .pose
-            .origin
-            .y
-            .to_bits(),
+        reopened.bone(&id(2)).unwrap().setup.y.to_bits(),
         origin.to_bits()
     );
     assert_eq!(

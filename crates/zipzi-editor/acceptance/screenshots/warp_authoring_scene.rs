@@ -6,8 +6,8 @@ use gpui_kit::{
     px, test::TestWindowExt,
 };
 use zipzi_core::{
-    Canvas, Mesh, Transform, TransformData, Vec2, WarpAuthoringSettings, WarpBezierEditMode,
-    WarpBezierGrid, WarpTransform,
+    Canvas, Mesh, Transform, Vec2, WarpAuthoringSettings, WarpBezierEditMode, WarpBezierGrid,
+    WarpTransform,
 };
 use zipzi_editor_core::{
     Document, Editor, EditorCommand, ModelPoint, ObjectKind, ObjectRef, ViewportPoint,
@@ -61,7 +61,7 @@ pub(super) fn fixture_with_density(
                     edit_mode: mode,
                     ..Default::default()
                 }),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: grid,
                     columns: grid,
                     quad: true,
@@ -76,7 +76,7 @@ pub(super) fn fixture_with_density(
                             })
                         })
                         .collect(),
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -86,7 +86,7 @@ pub(super) fn fixture_with_density(
                 id: id(3),
                 name: "Checker".into(),
                 texture_asset_id: id(2).into(),
-                parent_id: zipzi_core::SpaceParentId::transform(object.id.clone()),
+                parent_id: zipzi_core::SpaceParentId::warp(object.id.clone()),
                 vertex_ids: (1..=81).collect(),
                 base_positions: (0..=8)
                     .flat_map(|y| (0..=8).map(move |x| Vec2::new(x as f32 / 8., y as f32 / 8.)))

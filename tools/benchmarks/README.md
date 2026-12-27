@@ -329,7 +329,7 @@ for the paired Release results, viewport sizes and input-to-presentation timings
 
 For ordinary Mesh control-point dragging, use `ZIPZI_BENCH_DEFORMATIONS=1`.
 Workloads 5 and 6 drag one and eight selected vertices respectively; workloads
-7 and 8 exercise Warp and Rotation controls. This is separate from manual
+7 and 8 exercise Warp points and the Bone rotation ring. Use `ZIPZI_BENCH_BONE` to select a specific bone. This is separate from manual
 topology editing. The harness checks the gesture stays active during movement,
 the preview catches up after release and the gesture commits one edit that can
 be undone. Compare
@@ -344,7 +344,7 @@ input-pressure experiment, not an OS mouse polling-rate simulation. Compare
 small/single, wide/single and wide/burst on the same binary; report actual input
 delivery and new-preview rates rather than treating `ZIPZI_BENCH_HZ` as achieved.
 Burst delivery also works for the full deformation workload (5–8). The wide
-trajectory is specific to Mesh. Measure Warp and Rotation with the same
+trajectory is specific to Mesh. Measure Warp and Bone with the same
 fixtures and sample-indexed trajectories before and after a candidate change.
 Count preview requests and report update intervals alongside the latency of
 inputs correlated to a new preview. For historical cadence or immediate-mode
@@ -499,7 +499,7 @@ for before/after measurements.
 
 For a same-binary native canvas / unified GPUI fallback comparison, use the
 viewport runner. It covers pan, zoom, direct opacity preview, parameter dragging
-with no selection or all visible Meshes selected, and Mesh/Warp/Rotation drags.
+with no selection or all visible Meshes selected, and Mesh/Warp/Bone drags.
 Each process uses an isolated Runtime/config; four rounds counterbalance the
 native/fallback order. The output preserves the copied binary, source diff/new
 source files, model hashes, traces, audits and background compiler samples.
@@ -534,7 +534,7 @@ uv run --locked python tools/benchmarks/viewport-ui-benchmark.py \
   --output target/deformer-display-comparison
 ```
 
-This hides unselected Warp outlines and Rotation bones through the same viewport
+This hides unselected Warp outlines and bones through the same viewport
 API as the button. Model deformation evaluation, Mesh overlays and selected
 deformer controls keep their usual behavior. Navigation measures pan/zoom only.
 `deformer-audit.json` verifies visibility and geometry counts, unchanged selection

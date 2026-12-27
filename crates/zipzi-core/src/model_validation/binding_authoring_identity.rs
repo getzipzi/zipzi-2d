@@ -192,7 +192,7 @@ impl Model<'_> {
         match &mut b.keyforms {
             DeltaKeyforms::Mesh(f) => normalize!(f),
             DeltaKeyforms::Warp(f) => normalize!(f),
-            DeltaKeyforms::Rotation(f) => normalize!(f),
+            DeltaKeyforms::Bone(f) => normalize!(f),
             DeltaKeyforms::Part(f) => normalize!(f),
             DeltaKeyforms::Glue(f) => normalize!(f),
             DeltaKeyforms::Offscreen(f) => normalize!(f),

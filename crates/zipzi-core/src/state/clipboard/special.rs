@@ -145,7 +145,7 @@ impl ObjectClipboard {
                         },)*
                     }}
                 }
-                remap_samples!(Mesh, Warp, Rotation, Part, Glue, Offscreen);
+                remap_samples!(Mesh, Warp, Bone, Part, Glue, Offscreen);
             } else if let Some(existing) = binding.constraint_ids.iter_mut().find(|c| *c == old) {
                 existing.clone_from(&map[old]);
             } else {
@@ -174,7 +174,7 @@ impl ObjectClipboard {
             copy.target = bones[0].clone();
         } else if matches!(copy.kind, ConstraintKind::Ik { .. })
             && bones.len() == 2
-            && builder.bone(&bones[0]).and_then(|b| b.parent_id.as_ref()) == Some(&bones[1])
+            && builder.bone(&bones[0]).and_then(|b| b.parent_bone()) == Some(bones[1].as_str())
         {
             copy.bones.reverse();
         }
@@ -312,7 +312,10 @@ fn check_constraint_dependencies(
         if copy.bones.contains(&id) {
             return Err(Status::error("CONSTRAINT_COPY_CYCLE", id));
         }
-        if let Some(parent) = builder.bone(&id).and_then(|b| b.parent_id.clone()) {
+        if let Some(parent) = builder
+            .bone(&id)
+            .and_then(|b| b.parent_bone().map(str::to_owned))
+        {
             pending.push(parent);
         }
         for c in builder

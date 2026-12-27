@@ -235,9 +235,21 @@ impl DocumentState {
         for id in self.scene_binding_order() {
             match self.scene_function(id).unwrap() {
                 SceneFunction::Part(f) => shape!(f, PartGrid),
-                SceneFunction::Warp(f) => shape!(f, WarpGrid),
-                SceneFunction::Rotation(f) => shape!(f, RotationGrid),
-                SceneFunction::Bone(f) => shape!(f, BoneGrid),
+                SceneFunction::Properties(f) => {
+                    shape!(f, Table);
+                    if !self
+                        .content
+                        .function_wiring
+                        .roots
+                        .get(CHARACTER_INSTANCE)
+                        .is_some_and(|r| r.projected.contains_key(id))
+                    {
+                        for (e, a) in f.ports.group_edges(&f.application) {
+                            root.definition.outputs.push(e);
+                            root.instance.applications.push(a);
+                        }
+                    }
+                }
             }
         }
         for id in self.blend_key_table_order() {

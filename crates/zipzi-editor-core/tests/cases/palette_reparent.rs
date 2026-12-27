@@ -5,7 +5,7 @@ use zipzi_editor_core::{
 };
 use zipzi_sdk::{ConversionControl, ReparentStrategy};
 fn object(n: u128) -> ObjectRef {
-    ObjectRef::new(K::Deformer, uuid::Uuid::from_u128(n).to_string())
+    ObjectRef::new(K::Bone, uuid::Uuid::from_u128(n).to_string())
 }
 fn request(d: &Document, target: Option<ObjectRef>, position: P) -> PaletteMove {
     PaletteMove {
@@ -196,7 +196,7 @@ fn changed_frozen_values_and_stale_document_reject_reviewed_plans_without_consum
     Ok(())
 }
 #[test]
-fn preservation_converts_rotation_subtrees_and_checks_cycles_and_locks() -> anyhow::Result<()> {
+fn preservation_converts_bone_subtrees_and_checks_cycles_and_locks() -> anyhow::Result<()> {
     let (mut d, _assets) = support::sample_document_for_reparent(false)?;
     let source = ObjectRef::new(K::Mesh, &d.layers()[0].id);
     d.set_objects_locked(std::slice::from_ref(&object(502)), true)?;
@@ -248,8 +248,7 @@ fn preservation_converts_rotation_subtrees_and_checks_cycles_and_locks() -> anyh
 }
 
 #[test]
-fn whole_rotation_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -> anyhow::Result<()>
-{
+fn whole_bone_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -> anyhow::Result<()> {
     let (mut d, _assets) = support::sample_document_for_reparent(false)?;
     let source = ObjectRef::new(K::Mesh, &d.layers()[0].id);
     let create =
@@ -276,7 +275,7 @@ fn whole_rotation_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -
         d.execute_palette_move(&plan)?;
         assert_eq!(
             d.object_details_json(&root).unwrap()["parent_id"],
-            target.id
+            serde_json::json!({"kind":if target.kind==K::Bone{"bone"}else{"warp"},"value":target.id})
         );
         assert_eq!(d.part_tree(), organization);
         assert_eq!(d.object_details_json(&source).unwrap(), properties);
@@ -297,7 +296,7 @@ fn whole_rotation_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -
     d.redo()?;
     d.redo()?;
     let directory = tempfile::tempdir()?;
-    let saved = d.save(&directory.path().join("rotation-parent.zipzi"))?;
+    let saved = d.save(&directory.path().join("bone-parent.zipzi"))?;
     let mut reopened = Document::open(&saved.path)?;
     assert_eq!(reopened.deformer_tree(), d.deformer_tree());
     assert_eq!(
@@ -329,7 +328,7 @@ fn same_parent_deformer_reordering_still_normalizes_selected_descendants() -> an
 }
 
 #[test]
-fn whole_rotation_tree_move_compensates_driven_parent_at_current_pose_and_expires_on_preview_change()
+fn whole_bone_tree_move_compensates_driven_parent_at_current_pose_and_expires_on_preview_change()
 -> anyhow::Result<()> {
     let (mut d, _assets) = support::sample_document_for_reparent(true)?;
     let source = ObjectRef::new(K::Mesh, &d.layers()[0].id);

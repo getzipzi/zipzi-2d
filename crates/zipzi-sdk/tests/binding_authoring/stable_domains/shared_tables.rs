@@ -591,20 +591,22 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
     let mut s = shared();
     let root = id(2700);
     s.edit("static reflected rotation", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: root.clone(),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 17.,
-                    pose: RotationPose {
-                        angle: 23.,
-                        scale: 1.2,
-                        origin: PreciseVec2::new(5., -3.),
-                        reflect_x: true,
-                        ..Default::default()
-                    },
-                }),
+                base_angle: 17.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 5.,
+                    y: -3.,
+                    rotation: 23.,
+                    scale_x: 1.2,
+                    scale_y: 1.2,
+                    reflect_x: true,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )

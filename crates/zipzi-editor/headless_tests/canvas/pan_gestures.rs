@@ -235,7 +235,7 @@ fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut Te
         let background = window.find("btn_transparency_grid").bounds();
         let origin = window.find("btn_origin_crosshair").bounds();
         let warps = window.find("btn_warp_deformers").bounds();
-        let bones = window.find("btn_bone_rotation").bounds();
+        let bones = window.find("btn_bones").bounds();
         let target = window.find("edit-target").bounds();
         assert_eq!(target.center(), top.center());
         assert!(target.bottom() <= zoom.top());
@@ -363,11 +363,7 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
         window.render_frame(cx);
         let toolbar = window.within("canvas-zoom-toolbar");
         assert!(toolbar.find("btn_transparency_grid").visible());
-        for button in [
-            "btn_warp_deformers",
-            "btn_bone_rotation",
-            "btn_origin_crosshair",
-        ] {
+        for button in ["btn_warp_deformers", "btn_bones", "btn_origin_crosshair"] {
             assert!(window.find(button).visible());
         }
         crate::workspace::choose_layout(window, "layout-modeling", cx);
@@ -886,7 +882,7 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn bone_rotation_titlebar_toggle_groups_controls_independently_of_warp(cx: &mut TestAppContext) {
+fn bone_titlebar_toggle_controls_independently_of_warp(cx: &mut TestAppContext) {
     use super::super::{document_fixture, setup_with_document};
     use zipzi_editor_core::{
         EditorCommand, ObjectKind, ObjectRef, PaletteProjection, SceneObjectType,
@@ -921,25 +917,24 @@ fn bone_rotation_titlebar_toggle_groups_controls_independently_of_warp(cx: &mut 
         let check_bones = |visible, cx: &App| {
             let overlay = harness.editor(cx).overlay();
             assert_eq!(!overlay.bones.is_empty(), visible);
-            assert_eq!(!overlay.rotation_bones.is_empty(), visible);
         };
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(true));
-        assert_eq!(window.find("btn_bone_rotation").checked(), Some(true));
+        assert_eq!(window.find("btn_bones").checked(), Some(true));
         check_bones(true, cx);
         window.click("btn_warp_deformers", cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(false));
-        assert_eq!(window.find("btn_bone_rotation").checked(), Some(true));
+        assert_eq!(window.find("btn_bones").checked(), Some(true));
         check_bones(true, cx);
-        window.click("btn_bone_rotation", cx);
+        window.click("btn_bones", cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(false));
-        assert_eq!(window.find("btn_bone_rotation").checked(), Some(false));
+        assert_eq!(window.find("btn_bones").checked(), Some(false));
         check_bones(false, cx);
         window.click("btn_warp_deformers", cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(true));
-        assert_eq!(window.find("btn_bone_rotation").checked(), Some(false));
+        assert_eq!(window.find("btn_bones").checked(), Some(false));
         check_bones(false, cx);
-        window.click("btn_bone_rotation", cx);
-        assert_eq!(window.find("btn_bone_rotation").checked(), Some(true));
+        window.click("btn_bones", cx);
+        assert_eq!(window.find("btn_bones").checked(), Some(true));
         check_bones(true, cx);
     });
 }
@@ -1079,11 +1074,7 @@ fn target_switch_paints_previous_pose_without_reusing_its_pick_frame(cx: &mut Te
             .active_viewport()
             .entity_id();
         let check_header = |w: &gpui_kit::Window| {
-            for id in [
-                "btn_origin_crosshair",
-                "btn_bone_rotation",
-                "btn_warp_deformers",
-            ] {
+            for id in ["btn_origin_crosshair", "btn_bones", "btn_warp_deformers"] {
                 assert_eq!(w.find(id).checked(), Some(true), "{id}");
                 assert_ne!(w.find(id).disabled(), Some(true), "{id}");
             }

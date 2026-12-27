@@ -574,7 +574,7 @@ fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
 #[test]
 fn grid_v53_validates_unused_columns_and_ordinary_rows() {
     use std::collections::BTreeSet;
-    use zipzi_core::{BoneKeyform, PartKeyform, RotationKeyform, WarpKeyform};
+    use zipzi_core::PartKeyform;
     let seed = include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi");
     let mut raw = project_json(seed);
     let functions = &mut raw["document"]["function_graph"]["functions"];
@@ -600,15 +600,18 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
             json!({"samples":samples})
         })
         .collect::<Vec<_>>();
-    let mut names = vec!["eye-weight"];
+    let mut names = vec!["eye-weight", "shape"];
+    let points = vec![json!({"x":1.,"y":0.}); 4];
+    functions["shape"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["axes"],"outputs":{
+        "pivot":{"kind":"coordinate","values":vec![0.123456789012345f64;cells.len()]},
+        "mirror":{"kind":"reflection","values":vec![true;cells.len()]},
+        "lattice":{"kind":"warp_points","rows":1,"columns":1,"values":vec![json!({"positions":points});cells.len()]}
+    }});
     functions["dormant"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["axes"],"outputs":{"draw":{"kind":"optional_order","values":vec![None::<f32>;cells.len()]}}});
     // Inject dormant definitions using the actual v53 field names. Deliberately
     // do not serialize a Grid here: a simultaneous reader/writer rename must fail.
     for (name, mut payload) in [
         ("part_grid", json!(PartKeyform::default())),
-        ("warp_grid", json!(WarpKeyform::default())),
-        ("rotation_grid", json!(RotationKeyform::default())),
-        ("bone_grid", json!(BoneKeyform::default())),
         ("glue_grid", json!({"intensity":0.5})),
     ] {
         let rows = cells
@@ -645,7 +648,7 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
                     .collect::<BTreeSet<_>>()
             };
             assert_eq!(keys(actual), keys(expected));
-            if *name == "eye-weight" {
+            if *name == "eye-weight" || *name == "shape" {
                 assert_eq!(actual, expected);
                 continue;
             }
@@ -663,8 +666,9 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
         let mut corrupt = raw.clone();
         let defs = &mut corrupt["document"]["function_graph"]["functions"];
         defs["unused"] = defs[name].clone();
-        if name == "eye-weight" {
-            defs["unused"]["outputs"]["value"]["values"]
+        if name == "eye-weight" || name == "shape" {
+            let port = if name == "shape" { "lattice" } else { "value" };
+            defs["unused"]["outputs"][port]["values"]
                 .as_array_mut()
                 .unwrap()
                 .pop();

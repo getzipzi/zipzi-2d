@@ -1,7 +1,7 @@
 //! Bounds for the lattice residual discarded by an affine parent fit. Native
 //! snapshot checks alone cannot cover another parameter pose or an interior cell.
 use super::*;
-use crate::{DeltaKeyforms, SceneTrack, WarpTransform};
+use crate::{DeltaKeyforms, WarpTransform};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
@@ -43,15 +43,6 @@ impl ParentResidual {
     pub(super) fn is_zero(self) -> bool {
         self.inside == 0. && self.exterior == 0. && self.linear == 0.
     }
-    pub(super) fn rotation(origin: f64, linear: f64) -> Self {
-        Self {
-            inside: origin,
-            exterior: origin,
-            linear,
-            radial: true,
-            direction_unproven: linear != 0.,
-        }
-    }
     fn lattice(error: f64) -> Self {
         // Each native virtual exterior corner is a linear combination of the
         // four real corners with an absolute coefficient sum of at most 5.5.
@@ -80,7 +71,7 @@ impl ParentResidual {
     pub(super) fn warp(warp: &WarpTransform, parent: ParentMap, fit: ParentMap) -> Self {
         let mut bounds = Bounds::point(warp.points[0]);
         let (mut inside, mut corners) = (0.0f64, 0.0f64);
-        let [x, y] = fit.warp_basis.unwrap();
+        let [x, y] = fit.basis;
         for (i, &p) in warp.points.iter().enumerate() {
             bounds.include(p);
             let row = i / (warp.columns as usize + 1);
@@ -104,7 +95,7 @@ impl ParentResidual {
         let inherited = parent.residual.bound(bounds);
         // A separable, monotone rectangular lattice maps every vertical probe
         // to the same direction, even when its spacing has construction rounding.
-        // This property composes through another such lattice or a Rotation
+        // This property composes through another such lattice or a Bone
         // whose direction is already proved. Float32 evaluation still uses the
         // conversion's independent rounding envelope and native snapshot check.
         let stride = warp.columns as usize + 1;
@@ -143,18 +134,16 @@ impl Model<'_> {
         id: &str,
         control: &ConversionControl,
     ) -> Result<Bounds, Status> {
-        let origin = self
-            .get_transform(id)
-            .and_then(Transform::rotation)
-            .map_or(Vec2::default(), |r| {
-                Vec2::new(r.pose.origin.x as f32, r.pose.origin.y as f32)
-            });
+        let bone = self.content.bones.get(id).map(|r| &r.bone);
+        let origin = bone.map_or(Vec2::default(), |b| {
+            Vec2::new(b.setup.x as f32, b.setup.y as f32)
+        });
         let base = self
             .get_mesh(id)
             .map(|m| m.base_positions.as_slice())
             .or_else(|| {
                 self.get_transform(id)
-                    .and_then(Transform::warp)
+                    .map(|t| &t.warp)
                     .map(|w| w.points.as_slice())
             })
             .unwrap_or_else(|| std::slice::from_ref(&origin));
@@ -165,23 +154,19 @@ impl Model<'_> {
                 bounds.include_points(points, control)?;
             }
         }
-        if let Some(binding) = self.binding_for_scene(id) {
-            match &binding.track {
-                SceneTrack::Warp { keyforms, .. } => {
-                    for form in keyforms {
-                        bounds.include_points(&form.positions, control)?;
-                    }
+        for binding in self.bindings_for_scene(id) {
+            let group = binding.track.properties().unwrap();
+            if let Some(forms) = group.lattices() {
+                for row in forms {
+                    bounds.include_points(&row.positions, control)?;
                 }
-                SceneTrack::Rotation { keyforms, .. } => {
-                    for form in keyforms {
-                        control.checkpoint()?;
-                        bounds.include(Vec2::new(
-                            form.rotation.origin.x as f32,
-                            form.rotation.origin.y as f32,
-                        ));
-                    }
+            }
+            if let Some(b) = bone {
+                for slot in 0..group.len() {
+                    control.checkpoint()?;
+                    let pose = group.bone_local(slot, b.setup)?;
+                    bounds.include(Vec2::new(pose.x as f32, pose.y as f32));
                 }
-                _ => unreachable!(),
             }
         }
         // Ordinary interpolation is convex. Each active BlendShape contributes
@@ -199,7 +184,7 @@ impl Model<'_> {
                         delta.include_points(&form.points, control)?;
                     }
                 }
-                DeltaKeyforms::Rotation(forms) => {
+                DeltaKeyforms::Bone(forms) => {
                     for form in forms {
                         control.checkpoint()?;
                         if let Some(origin) = form.origin {
@@ -228,9 +213,7 @@ impl Model<'_> {
         let direction_unproven = |id: &str| {
             Status::error(
                 "PARAMETER_DOMAIN_UNPROVEN",
-                format!(
-                    "{id}: a rounded Warp can change Rotation direction over the parameter domain"
-                ),
+                format!("{id}: a rounded Warp can change Bone direction over the parameter domain"),
             )
         };
         for id in &plan.affected {
@@ -247,9 +230,7 @@ impl Model<'_> {
             if old.residual.is_zero() && new.residual.is_zero() {
                 continue;
             }
-            let rotation = self
-                .get_transform(id)
-                .is_some_and(|t| t.rotation().is_some());
+            let rotation = self.content.bones.contains_key(id);
             if rotation
                 && ((!old.residual.is_zero() && old.residual.direction_unproven)
                     || (!new.residual.is_zero() && new.residual.direction_unproven))
@@ -263,14 +244,29 @@ impl Model<'_> {
                     .residual
                     .bound(candidate.reparent_position_bounds(id, control)?);
             maximum = maximum.max(error);
-            if self.get_transform(id).is_some() {
+            if self.get_mesh(id).is_none() {
                 errors.insert(id.clone(), (error, rotation));
             }
         }
         // A Warp stores its lattice in world space before applying it to its
         // descendants. Propagate the worst lattice error through every unchanged
         // descendant's full ordinary/BlendShape coordinate envelope.
-        for id in self.sorted_transforms().iter().chain(self.mesh_order()) {
+        let bones = self.content.rig.map_or(&[][..], |r| r.bones.as_slice());
+        let graph = zipzi_eval::GeometryOrder::from_model(
+            bones.iter(),
+            self.transform_order()
+                .iter()
+                .map(|id| self.get_transform(id).unwrap()),
+        )?;
+        for id in graph
+            .order()
+            .iter()
+            .map(|&node| match node {
+                zipzi_eval::GeometryNode::Warp(i) => &self.transform_order()[i],
+                zipzi_eval::GeometryNode::Bone(i) => &bones[i].id,
+            })
+            .chain(self.mesh_order())
+        {
             control.checkpoint()?;
             if errors.contains_key(id) {
                 continue;
@@ -282,25 +278,22 @@ impl Model<'_> {
             if error == 0. {
                 continue;
             }
-            // A direction-preserving Rotation conversion changes only its
+            // A direction-preserving Bone conversion changes only its
             // world origin at each pose. Every descendant shares that translation,
-            // including nonlinear lattices and inherited Rotation frames.
+            // including nonlinear lattices and inherited Bone frames.
             if translation {
-                if self.get_transform(id).is_some() {
+                if self.get_mesh(id).is_none() {
                     errors.insert(id.clone(), (error, true));
                 }
                 continue;
             }
-            if self
-                .get_transform(id)
-                .is_some_and(|t| t.rotation().is_some())
-            {
+            if self.content.bones.contains_key(id) {
                 return Err(direction_unproven(id));
             }
             let error =
                 ParentResidual::lattice(error).bound(self.reparent_position_bounds(id, control)?);
             maximum = maximum.max(error);
-            if self.get_transform(id).is_some() {
+            if self.get_mesh(id).is_none() {
                 errors.insert(id.clone(), (error, false));
             }
         }

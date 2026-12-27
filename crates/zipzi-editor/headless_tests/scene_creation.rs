@@ -376,7 +376,6 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
     for (offset, (label, kind)) in [
         ("New Mesh", K::Mesh),
         ("New Warp", K::WarpDeformer),
-        ("New Rotation", K::RotationDeformer),
         ("New Bone", K::Skeletal(zipzi_editor_core::ObjectKind::Bone)),
     ]
     .into_iter()
@@ -1157,8 +1156,8 @@ fn object_clipboard_bone_tree_pastes_under_the_named_bone(cx: &mut TestAppContex
         let copy = &view.editor.workspace_selection()[0];
         assert_eq!(state.bone_order().len(), 3);
         assert_eq!(
-            state.bone(&copy.id).unwrap().parent_id.as_ref(),
-            Some(&parent.id)
+            state.bone(&copy.id).unwrap().parent_bone(),
+            Some(parent.id.as_str())
         );
         assert_eq!(state.bone(&source.id).unwrap().parent_id, None);
     });

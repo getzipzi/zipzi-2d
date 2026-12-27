@@ -261,6 +261,16 @@ impl Workspace {
         p.topology
             .tree
             .skin_worlds(&out.worlds, &self.scratch.locals, &mut self.skin_worlds);
+        if let (Some(c), Some(v)) = (&p.controls, &mut out.controls) {
+            v.scene.spaces(
+                c,
+                p,
+                &self.locals,
+                &mut out.worlds,
+                &self.skin_worlds,
+                &mut v.meshes,
+            )?;
+        }
         let skin_worlds = if self.skin_worlds.is_empty() {
             &out.worlds
         } else {
@@ -345,15 +355,6 @@ impl Workspace {
                 }
                 return finite(&out.positions);
             }
-        }
-        if let (Some(c), Some(v)) = (&p.controls, &mut out.controls) {
-            v.scene.spaces(
-                c,
-                &out.worlds,
-                skin_worlds,
-                p.topology.skin_bind(),
-                &mut v.meshes,
-            )?;
         }
         out.fixed = None;
         let mut ranked;
@@ -563,6 +564,9 @@ impl Workspace {
                     true,
                 )
                 .append(shaped.unwrap_or(&g.base), &mut out.positions)?;
+                if let Some(parent) = g.parent {
+                    out.worlds[parent].apply_points(&mut out.positions[start..]);
+                }
             } else {
                 let frame_positions = frame.and_then(|f| f.positions.as_deref());
                 if offsets == [None, None] && (shaped.is_none() || frame_positions.is_none()) {
@@ -703,10 +707,7 @@ impl Workspace {
 fn append_rigid(base: &[Vec2], parent: Option<usize>, worlds: &[BoneWorld], out: &mut Vec<Vec2>) {
     if let Some(parent) = parent {
         let world = &worlds[parent];
-        out.extend(base.iter().map(|v| {
-            let [x, y] = world.point([v.x.into(), v.y.into()]);
-            Vec2::new(x as f32, y as f32)
-        }));
+        out.extend(base.iter().map(|&v| world.geometry_point(v)));
     } else {
         out.extend_from_slice(base);
     }

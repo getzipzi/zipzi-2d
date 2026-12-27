@@ -151,8 +151,8 @@ impl DocumentBuilder {
                         || (constraint.bones.len() == 2
                             && this
                                 .bone(&constraint.bones[1])
-                                .and_then(|b| b.parent_id.as_ref())
-                                != constraint.bones.first())
+                                .and_then(|b| b.parent_bone())
+                                != constraint.bones.first().map(String::as_str))
                     {
                         return Err(invalid());
                     }
@@ -161,7 +161,7 @@ impl DocumentBuilder {
                         if bones.contains(&bone.id) {
                             return Err(invalid());
                         }
-                        target = bone.parent_id.as_ref().and_then(|id| this.bone(id));
+                        target = bone.parent_bone().and_then(|id| this.bone(id));
                     }
                 }
                 ConstraintKind::Physics(_)
@@ -637,7 +637,7 @@ impl DocumentBuilder {
                 self.content
                     .bones
                     .get(bone)
-                    .map(|record| record.part_id.as_str())
+                    .and_then(|record| record.part_id.as_ref().map(|id| id.as_str()))
             })
             .collect();
         let model = self.content.model();

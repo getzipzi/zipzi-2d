@@ -317,12 +317,7 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
         CommandSource::NativeMenu,
         CommandSource::Shortcut,
     ] {
-        for id in [
-            C::CreateMesh,
-            C::CreateWarp,
-            C::CreateRotation,
-            C::CreateBone,
-        ] {
+        for id in [C::CreateMesh, C::CreateWarp, C::CreateBone] {
             select(&h, part.clone(), cx);
             invoke(&h, id, source, cx);
             history += 1;
@@ -732,12 +727,7 @@ fn bone_number_inputs_truncate_at_rest_and_reopen_with_the_authored_precision(
     expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
     expand_bone_section(&h, crate::properties::bone::DISPLAY_SECTION, cx);
     for (control, label, raw, readout) in [
-        (
-            "property-input-x",
-            "properties.rotation_origin_x",
-            "1.23456",
-            "1.2",
-        ),
+        ("property-input-x", "skeletal.origin_x", "1.23456", "1.2"),
         (
             "property-input-icon_rotation",
             "skeletal.icon_rotation",
@@ -866,17 +856,17 @@ fn bone_setup_slide_previews_and_commits_once(cx: &mut TestAppContext) {
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
             let model = doc.skeletal_document();
-            let x = f64::from(model.rig().unwrap().bone(&bone.id).unwrap().setup.x);
+            let x = model.rig().unwrap().bone(&bone.id).unwrap().setup.x;
             (x, doc.history_lengths())
         })
     };
-    assert_eq!(read(cx), (f64::from(0.1f32), (1, 0)));
+    assert_eq!(read(cx), (0.1f64, (1, 0)));
     h.in_window(cx, |w, cx| {
         slide(w, origin + point(px(16.), px(0.)), false, cx);
         release(w, origin + point(px(16.), px(0.)), cx);
     });
     cx.run_until_parked();
-    assert_eq!(read(cx), (f64::from(0.2f32), (2, 0)));
+    assert_eq!(read(cx), (0.2f64, (2, 0)));
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     assert_eq!(read(cx), (0., (1, 1)));
 }

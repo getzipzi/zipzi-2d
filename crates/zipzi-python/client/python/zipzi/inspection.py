@@ -49,7 +49,7 @@ class BonePixelHit:
 
     bone_id: str
     name: str
-    parent_id: str | None
+    parent_id: v.SpaceParentId | None
     part: str
     distance_px: float
 
@@ -101,7 +101,9 @@ def pick_bones(
             if shaft_rank < rank:
                 rank, part, distance = shaft_rank, "shaft", shaft_distance
         if rank[1] <= radius_px:
-            hit = BonePixelHit(target["bone_id"], target["name"], target["parent_id"], part, distance)
+            parent = target["parent_id"]
+            parent_id = v.SpaceParentId.from_wire(parent) if parent is not None else None
+            hit = BonePixelHit(target["bone_id"], target["name"], parent_id, part, distance)
             ranked.append((rank, -order, hit))
     return tuple(hit for _, _, hit in sorted(ranked, key=lambda entry: entry[:2]))
 
@@ -121,8 +123,8 @@ def preview_bone_chain(session: Session, packet: Packet, bone_id: str) -> Packet
     children: dict[str, list[str]] = {}
     for target in targets:
         parent = target["parent_id"]
-        if parent is not None:
-            children.setdefault(parent, []).append(target["bone_id"])
+        if parent is not None and parent["kind"] == "bone":
+            children.setdefault(parent["value"], []).append(target["bone_id"])
     ids = [bone_id]
     seen = {bone_id}
     while len(next_ids := children.get(ids[-1], [])) == 1:

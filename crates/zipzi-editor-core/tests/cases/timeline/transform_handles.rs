@@ -38,7 +38,7 @@ fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)>
                 },
                 ..Default::default()
             };
-            edit.create_bone(id(2).into(), bone.clone())?;
+            edit.create_bone(Some(id(2).into()), bone.clone())?;
             edit.set_bone_properties(
                 bone,
                 Some(BoneDisplay {

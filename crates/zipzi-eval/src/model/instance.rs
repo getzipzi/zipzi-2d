@@ -86,7 +86,8 @@ pub struct Instance {
 }
 #[derive(Default)]
 pub(super) struct Workspace {
-    locals: Vec<BoneLocal>,
+    pub(super) locals: Vec<BoneLocal>,
+    direct_bones: Vec<usize>,
     pub scratch: constraints::Workspace,
     pub skin_worlds: Vec<BoneWorld>,
     pub mixed: Option<Box<layers::Mixed>>,
@@ -656,8 +657,14 @@ impl Workspace {
 
     fn sample(&mut self, p: &Program, plan: &MotionPlan, time: f32) {
         let setup = p.topology.tree.setup();
+        self.direct_bones.clear();
         self.locals.clear();
         self.locals.extend_from_slice(setup);
+        if let Some(values) = &self.output.controls {
+            for &(i, local) in &values.scene.locals {
+                self.locals[i] = local;
+            }
+        }
         self.slider_images.clear();
         let driven = p.controls.as_ref().is_some_and(|c| c.character_colors);
         if driven {
@@ -681,7 +688,14 @@ impl Workspace {
         self.channels.resize_with(p.steps.len(), Default::default);
         for (channel, i, v) in plan.samples(time, calls) {
             match channel {
-                Channel::Bone(c) => c.set(&mut self.locals[i], c.compose(c.value(setup[i]), v)),
+                Channel::Bone(c) => {
+                    c.apply(&mut self.locals[i], v);
+                    if p.rig.bones[i].inherit == crate::Inherit::Direction
+                        || c.appearance().is_some()
+                    {
+                        self.direct_bones.push(i);
+                    }
+                }
                 Channel::Constraint(c) => self.channels[i].set(c, Some(v)),
                 c => {
                     let j = SlotColorChannel::from_channel(c).unwrap() as usize;
@@ -691,6 +705,11 @@ impl Workspace {
                     }
                 }
             }
+        }
+    }
+    fn finish_direct_bones(&mut self, p: &Program) {
+        for i in self.direct_bones.drain(..) {
+            crate::shape::finish_direct(&p.rig.bones[i], &mut self.locals[i]);
         }
     }
     fn solve(

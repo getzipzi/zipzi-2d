@@ -3,7 +3,7 @@ use crate::{authoring::constraints::Solver, ui::object_reference::object_icon};
 use gpui_kit::component::Icon;
 use zipzi_core::{
     document::MeshAppearanceChannel as Appearance,
-    function::{FunctionDef, PropertyKey as Property, RotationChannel},
+    function::{FunctionDef, PropertyKey as Property},
     skeleton::{BoneChannel, SlotColorChannel},
 };
 use zipzi_editor_core::{MeshColumn, ObjectKind, ParameterGridKind as Grid};
@@ -44,7 +44,7 @@ impl FunctionEditor {
         let doc = host
             .as_ref()
             .and_then(|host| host.read(cx).editor.document());
-        let kind = doc.and_then(|doc| Kind::object(doc, object));
+        let kind = Kind::object(object);
         if let Some(color) = doc
             .and_then(|doc| doc.display_color(object))
             .or_else(|| kind?.preference(cx))
@@ -54,7 +54,6 @@ impl FunctionEditor {
         let node = match kind {
             Some(Kind::Mesh) => Tree::Mesh,
             Some(Kind::Warp) => Tree::WarpDeformer,
-            Some(Kind::Rotation) => Tree::RotationDeformer,
             Some(Kind::Part | Kind::ParameterGroup) => return theme::modified(cx.theme()),
             Some(_) => Tree::Skeletal(object.kind),
             None => return cx.theme().primary,
@@ -153,14 +152,7 @@ pub(super) fn property(key: &Property) -> Icon {
     match key {
         PartOrder { .. } | MeshOrder { .. } => Icon::new(IconName::ListOrdered),
         GlueIntensity { .. } | Constraint { .. } => Icon::new(IconName::Link),
-        DeformerAppearance { channel, .. } | MeshAppearance { channel, .. } => appearance(channel),
-        Rotation { channel, .. } => match channel {
-            RotationChannel::OriginX => svg!("track-position-x"),
-            RotationChannel::OriginY => svg!("track-position-y"),
-            RotationChannel::Angle => Icon::new(IconName::RotateCcw),
-            RotationChannel::Scale => Icon::new(IconName::Maximize),
-            RotationChannel::ReflectX | RotationChannel::ReflectY => Icon::new(IconName::Repeat),
-        },
+        WarpAppearance { channel, .. } | MeshAppearance { channel, .. } => appearance(channel),
         WarpPoints { .. } => svg!("warp-visible"),
         Parameter { .. } => object_icon(ObjectKind::Parameter),
         MeshGeometry { .. } => svg!("mesh-edit"),
@@ -208,7 +200,7 @@ pub(super) fn definition(def: &FunctionDef) -> Icon {
         PhysicsRig(_) => Solver::Physics.icon(),
         PoseGroup(_) => Icon::new(IconName::Shapes),
         Steps(_) => svg!("track-steps"),
-        PartGrid(_) | GlueGrid(_) | WarpGrid(_) | RotationGrid(_) | BoneGrid(_) => {
+        PartGrid(_) | GlueGrid(_) => {
             svg!("track-keyform")
         }
         MappedAppearance(_) => Icon::new(IconName::Blend),

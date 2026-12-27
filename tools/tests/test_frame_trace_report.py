@@ -258,7 +258,7 @@ class TraceReportTest(unittest.TestCase):
         self.assertFalse(summary["issues"])
         self.assertEqual(len(rows), 8)
         self.assertEqual(set(summary["modes"]),
-                         {"mesh_single_vertex", "mesh_multi_vertex", "warp_deformer", "rotation_deformer"})
+                         {"mesh_single_vertex", "mesh_multi_vertex", "warp_deformer", "bone_rotate"})
         for mode in summary["modes"].values():
             self.assertEqual(mode["outcomes"], {"presented": 1})
 

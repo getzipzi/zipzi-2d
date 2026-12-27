@@ -386,8 +386,6 @@ impl EditorView {
                 | CommandId::CreateBoneTreeMesh
                 | CommandId::CreateWarp
                 | CommandId::CreateDeformationWarp
-                | CommandId::CreateRotation
-                | CommandId::CreateDeformationRotation
                 | CommandId::CreateBone
                 | CommandId::CreateSlot
                 | CommandId::CreateSkin

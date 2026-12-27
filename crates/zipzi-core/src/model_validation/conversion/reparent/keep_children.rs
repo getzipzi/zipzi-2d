@@ -1,8 +1,8 @@
-//! Constant coordinate conversion for static Warp and Rotation edits, including
+//! Constant coordinate conversion for static Warp and Bone edits, including
 //! every stored child channel. Nonlinear maps never use node-only inversion.
 use super::*;
 use crate::model_validation::organization::Delta;
-use crate::{DeltaKeyforms, SceneTrack, TransformData, WarpTransform};
+use crate::{DeformerOriginalShape as Shape, DeltaKeyforms, WarpTransform};
 use std::collections::HashMap;
 
 impl ParentMap {
@@ -44,13 +44,10 @@ impl ParentMap {
             ..parent
         };
         let mut result = Self {
-            base: 0.,
-            angle: 0.,
             scale: parent.scale,
             origin: PsmVec2::new(origin.x, origin.y),
-            rx: false,
-            ry: false,
-            warp_basis: Some([linear.point(x), linear.point(y)]),
+            warp: true,
+            basis: [linear.point(x), linear.point(y)],
             residual: ParentResidual::default(),
         };
         result.residual = ParentResidual::warp(w, parent, result);
@@ -63,15 +60,14 @@ impl Model<'_> {
     pub(crate) fn deformer_keep_children_delta(
         &self,
         id: &str,
-        next: &TransformData,
+        next: &Shape,
         control: &ConversionControl,
     ) -> Result<(Delta, Vec<String>, f64, usize), Status> {
         self.authoring_unlocked(id)?;
-        let transform = self
-            .get_transform(id)
-            .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
-        let kind = match (&transform.data, next) {
-            (TransformData::Warp(old), TransformData::Warp(next)) => {
+        let current = self.original_shape_data(id, &crate::document::ShapeTarget::Base)?;
+        let mut delta = Delta::default();
+        let kind = match (&current, next) {
+            (Shape::Warp { warp: old, .. }, Shape::Warp { warp: next, .. }) => {
                 if (old.rows, old.columns, old.quad) != (next.rows, next.columns, next.quad) {
                     return Err(Status::error(
                         "WARP_PRESERVATION_TOPOLOGY",
@@ -87,22 +83,33 @@ impl Model<'_> {
                 if let Some(controller) = &next.bezier {
                     controller.validate().into_result()?;
                 }
+                let replacement = Transform {
+                    warp: next.clone(),
+                    ..self.get_transform(id).unwrap().clone()
+                };
+                self.validate_transform(&replacement).into_result()?;
+                delta.transforms.push(replacement);
                 "WARP"
             }
-            (TransformData::Rotation(_), TransformData::Rotation(_)) => "ROTATION",
+            (Shape::Bone { .. }, Shape::Bone { pose }) => {
+                let mut bone = self.content.bones.get(id).unwrap().bone.clone();
+                bone.setup = *pose;
+                if !bone.valid_setup() {
+                    return Err(Status::error("INVALID_BONE_SETUP", id));
+                }
+                delta.bones.push(bone);
+                "BONE"
+            }
             _ => return Err(Status::error("WRONG_SHAPE_TARGET", id)),
         };
-        let mut replacement = transform.clone();
-        replacement.data = next.clone();
-        self.validate_transform(&replacement).into_result()?;
         let mut ancestor = id;
         while !ancestor.is_empty() {
             if self
                 .get_transform(ancestor)
                 .is_some_and(|t| t.warp_skinning.is_some())
-                || self.binding_for_scene(ancestor).is_some()
+                || self.bindings_for_scene(ancestor).next().is_some()
                 || !self.blend_bindings_for_target(ancestor).is_empty()
-                || (self.bone_part(ancestor).is_some()
+                || (self.content.bones.contains_key(ancestor)
                     && !self.reparent_drivers(ancestor)?.is_empty())
             {
                 return Err(Status::error(
@@ -112,24 +119,18 @@ impl Model<'_> {
                     ),
                 ));
             }
-            ancestor = self.get_transform(ancestor).map_or("", Transform::parent);
+            ancestor = self.scene_deformer_parent(ancestor).unwrap_or("");
         }
         let context = ReparentContext::default();
-        let parent = self.reparent_parent_map(transform.parent(), &context, false, true)?;
-        let (old_map, new_map) = match (&transform.data, next) {
-            (TransformData::Warp(old), TransformData::Warp(next)) => (
+        let parent = self.reparent_parent_map(self.spatial_parent(id)?, &context, false, true)?;
+        let (old_map, new_map) = match (&current, next) {
+            (Shape::Warp { warp: old, .. }, Shape::Warp { warp: next, .. }) => (
                 ParentMap::warp(old, parent)?,
                 ParentMap::warp(next, parent)?,
             ),
             _ => {
                 let mut candidate = SceneWorkspace::new(self);
-                {
-                    candidate
-                        .transforms
-                        .insert(replacement.id.clone(), Arc::new(replacement.clone()));
-                    Status::ok()
-                }
-                .into_result()?;
+                candidate.apply(&delta);
                 (
                     self.reparent_parent_map(id, &context, false, true)?,
                     candidate
@@ -142,6 +143,7 @@ impl Model<'_> {
             .mesh_order()
             .iter()
             .chain(self.transform_order())
+            .chain(self.spatial_bone_ids())
             .filter(|child| {
                 let mut parent = self.scene_deformer_parent(child).unwrap_or("");
                 while !parent.is_empty() && parent != id {
@@ -168,7 +170,7 @@ impl Model<'_> {
                 .binding_for_mesh(child)
                 .map(|b| &b.id)
                 .into_iter()
-                .chain(self.binding_for_scene(child).map(|b| &b.id))
+                .chain(self.bindings_for_scene(child).map(|b| &b.id))
                 .chain(self.blend_bindings_for_target(child).iter().map(|b| &b.id))
                 .cloned()
                 .collect();
@@ -177,14 +179,10 @@ impl Model<'_> {
                 affected.push(binding);
             }
         }
-        if transform.data == *next
-            || matches!((&transform.data, next),
-            (TransformData::Warp(old), TransformData::Warp(next)) if old.points == next.points)
+        if current == *next
+            || matches!((&current, next),
+            (Shape::Warp{warp:old,..},Shape::Warp{warp:next,..}) if old.points == next.points)
         {
-            let mut delta = Delta::default();
-            if transform.data != *next {
-                delta.transforms.push(replacement);
-            }
             return Ok((delta, affected, 0., 0));
         }
         let mut measured = 0f64;
@@ -215,9 +213,7 @@ impl Model<'_> {
             }
             Ok(())
         };
-        let mut delta = Delta::default();
-        let mut rotation_error = 0f64;
-        delta.transforms.push(replacement);
+        let mut bone_error = 0f64;
         for child in descendants
             .iter()
             .filter(|child| self.scene_deformer_parent(child) == Some(id))
@@ -234,36 +230,31 @@ impl Model<'_> {
                     }
                     delta.bindings.push(binding);
                 }
-            } else if let Some(warp) = self.get_transform(child).and_then(Transform::warp) {
-                let mut transform = self.get_transform(child).unwrap().clone();
-                let mut warp = warp.clone();
-                convert(&mut warp.points, false)?;
-                convert_controller(&mut warp.bezier, &mut convert)?;
-                *transform.warp_mut().unwrap() = warp;
-                delta.transforms.push(transform);
-                if let Some(binding) = self.binding_for_scene(child) {
-                    let mut binding = binding.clone();
-                    if let SceneTrack::Warp { keyforms, .. } = &mut binding.track {
-                        for form in keyforms {
-                            convert(&mut form.positions, false)?;
-                            convert_controller(&mut form.bezier, &mut convert)?;
-                        }
-                    }
-                    delta.scene_bindings.push(binding);
-                }
+            } else if self.get_transform(child).is_some() {
+                let mut change = self.convert_warp_channels(child, id, &mut convert)?;
+                self.compensate_warp_bone_scale(
+                    child,
+                    old_map.scale,
+                    new_map.scale,
+                    &mut change,
+                    control,
+                )?;
+                delta.transforms.extend(change.transforms);
+                delta.bones.extend(change.bones);
+                delta.scene_bindings.extend(change.bindings);
+                delta.blends.extend(change.blends);
+                continue;
             } else {
-                // Native Rotation inherits direction and scalar Rotation scale,
-                // not the Warp basis lengths. Reuse the shared channel plan.
-                let changed = self.convert_rotation_parent(child, id, old_map, new_map, control)?;
+                let changed = self.convert_bone_parent(child, id, old_map, new_map, control)?;
                 if !changed.error.is_finite() {
                     return Err(Status::error(
                         format!("{kind}_PRESERVATION_TOLERANCE"),
                         "Non-finite preservation error",
                     ));
                 }
-                rotation_error = rotation_error.max(changed.error);
-                delta.transforms.push(changed.transform);
-                delta.scene_bindings.extend(changed.binding);
+                bone_error = bone_error.max(changed.error);
+                delta.bones.push(changed.bone);
+                delta.scene_bindings.extend(changed.bindings);
                 delta.blends.extend(changed.blends);
                 continue;
             }
@@ -288,8 +279,8 @@ impl Model<'_> {
         // Independent interior/exterior samples exercise native bilinear/triangle
         // mapping, not just the control nodes used to derive the affine basis.
         drop(convert);
-        measured = measured.max(rotation_error);
-        if let (TransformData::Warp(old), TransformData::Warp(next)) = (&transform.data, next) {
+        measured = measured.max(bone_error);
+        if let (Shape::Warp { warp: old, .. }, Shape::Warp { warp: next, .. }) = (&current, next) {
             let flat =
                 |w: &WarpTransform| w.points.iter().flat_map(|p| [p.x, p.y]).collect::<Vec<_>>();
             let old_flat = flat(old);
@@ -343,7 +334,7 @@ impl Model<'_> {
                     .into_iter()
                     .flat_map(|b| &b.axes)
                     .chain(
-                        self.binding_for_scene(child)
+                        self.bindings_for_scene(child)
                             .into_iter()
                             .flat_map(|b| &b.axes),
                     )
@@ -386,6 +377,22 @@ impl Model<'_> {
                 &mut after,
             )
             .into_result()?;
+            for (a, b) in before
+                .bones
+                .iter()
+                .zip(&after.bones)
+                .filter(|(a, _)| descendants.contains(&a.id))
+            {
+                let vec = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
+                for (p, q) in [
+                    (a.origin, b.origin),
+                    (a.x_axis, b.x_axis),
+                    (a.y_axis, b.y_axis),
+                ] {
+                    measure_error(&mut measured, vec(p), vec(q))?;
+                    samples += 1;
+                }
+            }
             for a in before
                 .drawables
                 .iter()

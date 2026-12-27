@@ -297,27 +297,24 @@ fn preparing_and_sampling_a_scene_grid_does_not_materialize_the_authoring_track(
     let mut builder = empty().builder();
     builder.create_parameter(parameter(A)).unwrap();
     builder
-        .create_transform(Transform {
-            id: B.into(),
-            runtime_id: B.into(),
-            ..Default::default()
-        })
+        .create_bone(
+            None,
+            crate::skeleton::Bone {
+                id: B.into(),
+                runtime_id: B.into(),
+                ..Default::default()
+            },
+        )
         .unwrap();
     let id = "00000000-0000-0000-0000-000000000004";
     builder
         .create_scene_binding(SceneBinding {
             id: id.into(),
             axes: vec![BindingAxis::new(A, vec![0., 1.])],
-            track: SceneTrack::Rotation {
-                target_id: B.to_owned().into(),
-                keyforms: [0., 1.]
-                    .into_iter()
-                    .map(|value| RotationKeyform {
-                        keys: vec![value],
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(crate::ShapeSamples::uniform_bone(
+                B.into(),
+                &[Default::default(); 2],
+            )),
         })
         .unwrap();
     let state = builder.freeze().unwrap().state;

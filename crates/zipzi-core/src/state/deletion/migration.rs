@@ -78,11 +78,21 @@ impl Model<'_> {
     ) -> Result<(), Status> {
         let removed_ids: BTreeSet<_> = removed
             .keys()
-            .filter(|o| matches!(o.kind, DeletionKind::Part | DeletionKind::Deformer))
+            .filter(|o| {
+                matches!(
+                    o.kind,
+                    DeletionKind::Part | DeletionKind::Deformer | DeletionKind::Bone
+                )
+            })
             .map(|o| o.id.as_str())
             .collect();
         let mut offscreen_destinations = BTreeSet::new();
-        for id in self.transform_order().iter().chain(self.mesh_order()) {
+        for id in self
+            .transform_order()
+            .iter()
+            .chain(self.spatial_bone_ids())
+            .chain(self.mesh_order())
+        {
             control.checkpoint()?;
             let owner = self.deletion_scene_object(id).unwrap();
             if removed.contains_key(&owner) {
@@ -94,7 +104,7 @@ impl Model<'_> {
             }
             let mut destination = parent;
             while !destination.is_empty() && removed_ids.contains(destination) {
-                destination = self.get_transform(destination).map_or("", |t| t.parent());
+                destination = self.scene_deformer_parent(destination).unwrap_or("");
             }
             let strategy = request
                 .reparent
@@ -130,7 +140,7 @@ impl Model<'_> {
             report.rewritten.push(DeletionRelation {
                 owner: owner.clone(),
                 field: DeletionField::DeformationParent,
-                target: object(DeletionKind::Deformer, parent),
+                target: self.deletion_scene_object(parent).unwrap(),
             });
             report.migrations.push(DeletionMigration {
                 object: owner,
@@ -195,7 +205,7 @@ impl Model<'_> {
                 } else {
                     let mapping = placement.and_then(|p| p.mapping.as_ref());
                     let count = self
-                        .binding_for_scene(destination)
+                        .part_binding(destination)
                         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                         .map_or(1, |b| b.track.len());
                     let needs_mapping = !os.part_keyform_indices.is_empty() && mapping.is_none();
@@ -246,7 +256,7 @@ impl Model<'_> {
                         part: root.object(),
                         enabled: self.get_part(id).unwrap().enabled,
                         animated_order: self
-                            .binding_for_scene(id)
+                            .part_binding(id)
                             .is_some_and(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                             || self
                                 .iter_active_blend_bindings_for_target(id)
@@ -300,7 +310,7 @@ impl Model<'_> {
                         source_range: [group.min_order, group.max_order],
                         destination_range: [destination.min_order, destination.max_order],
                         dynamic_order: self
-                            .binding_for_scene(&group.owner)
+                            .part_binding(&group.owner)
                             .is_some_and(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                             || self
                                 .iter_active_blend_bindings_for_target(&group.owner)
@@ -343,7 +353,7 @@ impl Model<'_> {
             let mut parent = self.scene_deformer_parent(&m.object.id).unwrap_or("");
             while !parent.is_empty() {
                 depth += 1;
-                parent = self.get_transform(parent).map_or("", |t| t.parent());
+                parent = self.scene_deformer_parent(parent).unwrap_or("");
             }
             (std::cmp::Reverse(depth), m.object.clone())
         });
@@ -429,9 +439,7 @@ impl Model<'_> {
                 if let Some(object) = local.get(parent) {
                     migration.limited_by.push(object.clone());
                 }
-                parent = candidate_model
-                    .get_transform(parent)
-                    .map_or("", |t| t.parent());
+                parent = candidate_model.scene_deformer_parent(parent).unwrap_or("");
             }
             if !migration.limited_by.is_empty() {
                 migration.guarantee = None;
@@ -451,6 +459,10 @@ impl Model<'_> {
                 part.parent_id = destination.into();
             } else if let Some(t) = candidate.transforms_mut(&migration.object.id) {
                 t.part_id = (!destination.is_empty()).then(|| destination.to_owned().into());
+            } else if let Some(record) = candidate.content.bones.get(&migration.object.id) {
+                let mut record = record.clone();
+                record.part_id = (!destination.is_empty()).then(|| destination.to_owned().into());
+                candidate.put_bone_record(record);
             } else if let Some(m) = candidate.meshes_mut(&migration.object.id) {
                 m.part_id = destination.into();
             } else if let Some(os) = candidate.offscreens_mut(&migration.object.id) {
@@ -478,6 +490,20 @@ impl Model<'_> {
                 && self.get_transform(id) != candidate.content.model().get_transform(id)
             {
                 converted.push(object(DeletionKind::Deformer, id));
+            }
+        }
+        for id in self.spatial_bone_ids() {
+            if !removed_ids.contains(id.as_str())
+                && self.content.bones.get(id) != candidate.content.bones.get(id)
+            {
+                converted.push(object(DeletionKind::Bone, id));
+            }
+        }
+        for id in self.scene_binding_order() {
+            if !removed_ids.contains(id.as_str())
+                && self.get_scene_binding(id) != candidate.content.model().get_scene_binding(id)
+            {
+                converted.push(object(DeletionKind::SceneBinding, id));
             }
         }
         for id in self.binding_order() {

@@ -5,7 +5,7 @@ use super::organization::lifecycle::{mapped, new_id};
 use super::organization::{Delta, OrganizationChanges};
 use super::*;
 use crate::draw_order::DrawOrderGroup;
-use crate::{RotationTransform, TransformData, Vec2, WarpTransform};
+use crate::{Vec2, WarpTransform};
 use std::collections::HashSet;
 mod drawing;
 mod fields;
@@ -35,10 +35,9 @@ impl Model<'_> {
     /// collection kinds retain their native collection validation path.
     pub fn validate_scene_collection(&self, c: &SceneCollection) -> Result<(), Status> {
         if let SceneCollection::Deformation { parent_id } = c {
-            if let Some(id) = parent_id
-                .as_ref()
-                .filter(|id| self.get_transform(id).is_none() && self.bone_part(id).is_none())
-            {
+            if let Some(id) = parent_id.as_ref().filter(|id| {
+                self.get_transform(id).is_none() && !self.content.bones.contains_key(id)
+            }) {
                 return Err(Status::error("MISSING_TRANSFORM", id));
             }
             Ok(())
@@ -62,6 +61,7 @@ impl Model<'_> {
                     .deformation
                     .iter()
                     .chain(self.transform_order())
+                    .chain(self.spatial_bone_ids())
                     .chain(self.mesh_order())
                     .filter(|id| {
                         seen.insert(id.as_str()) && self.scene_deformer_parent(id) == Some(parent)
@@ -109,10 +109,17 @@ impl Model<'_> {
         }
         Ok(())
     }
+    pub(crate) fn spatial_bone_ids(&self) -> impl Iterator<Item = &String> {
+        self.content
+            .rig
+            .into_iter()
+            .flat_map(|r| r.bones.iter().map(|b| &b.id))
+    }
     pub fn scene_deformer_parent(&self, id: &str) -> Option<&str> {
         self.get_mesh(id)
             .map(|m| m.parent())
             .or_else(|| self.get_transform(id).map(Transform::parent))
+            .or_else(|| self.content.bones.get(id).map(|b| b.bone.parent()))
     }
 
     pub fn plan_scene_edit_with_control(
@@ -181,7 +188,6 @@ impl Model<'_> {
                     plan.domain.effects.deformation_preserved = !matches!(
                         value,
                         SceneFieldValue::Warp(_)
-                            | SceneFieldValue::Rotation(_)
                             | SceneFieldValue::GlueEndpoints { .. }
                             | SceneFieldValue::GlueIntensity(_)
                     );
@@ -382,6 +388,7 @@ impl Model<'_> {
             .deformation
             .iter()
             .chain(self.transform_order())
+            .chain(self.spatial_bone_ids())
             .chain(self.mesh_order())
             .filter(|id| seen.insert(id.as_str()))
             .cloned()

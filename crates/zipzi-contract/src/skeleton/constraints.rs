@@ -265,7 +265,9 @@ pub enum SolverSource {
 )]
 #[serde(deny_unknown_fields)]
 pub struct RotationOutput {
+    /// Function output port providing an angle in degrees.
     pub port: String,
+    /// Multiplier applied to the angle before adding it to the local rotation.
     pub weight: f32,
 }
 

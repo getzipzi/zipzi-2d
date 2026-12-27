@@ -607,7 +607,7 @@ impl TimelineEdit {
                     .source
                     .document()
                     .transform(deformer)
-                    .and_then(|t| t.warp())
+                    .map(|t| &t.warp)
                     .ok_or_else(|| anyhow::anyhow!("Missing Warp"))?;
                 ensure!(
                     *row <= w.rows && *column <= w.columns,

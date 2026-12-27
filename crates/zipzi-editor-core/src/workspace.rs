@@ -1010,6 +1010,7 @@ impl Editor {
                 t.kind,
                 crate::ViewportInteractionKind::AnimationSelection
                     | crate::ViewportInteractionKind::AnimationWeights
+                    | crate::ViewportInteractionKind::Pose
             )
         }) {
             self.cancel_viewport_interaction(token);

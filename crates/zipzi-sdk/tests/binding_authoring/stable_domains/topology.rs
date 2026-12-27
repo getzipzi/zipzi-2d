@@ -80,7 +80,7 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
     let mut s = base();
     let transform = Transform {
         id: id(2120),
-        data: TransformData::Warp(WarpTransform {
+        warp: WarpTransform {
             rows: 1,
             columns: 1,
             quad: true,
@@ -91,16 +91,18 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
                 Vec2::new(1., 1.),
             ],
             bezier: None,
-        }),
+        },
         ..Default::default()
     };
     let binding = SceneBinding {
         id: id(2121),
         axes: vec![BindingAxis::new("", vec![0.])],
-        track: SceneTrack::Warp {
-            target_id: transform.id.clone().into(),
-            keyforms: vec![],
-        },
+        track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+            transform.id.clone(),
+            transform.warp.rows,
+            transform.warp.columns,
+            [],
+        )),
     };
     s.edit("warp fixture", |e| {
         crate::support::insert_transform(e, transform.clone())?;
@@ -126,8 +128,8 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
         .unwrap();
     let mut empty = binding.clone();
     empty.axes.clear();
-    if let SceneTrack::Warp { keyforms, .. } = &mut empty.track {
-        keyforms.clear();
+    for column in empty.track.properties_mut().unwrap().outputs.values_mut() {
+        column.clear();
     }
     let version = s.version();
     assert_eq!(

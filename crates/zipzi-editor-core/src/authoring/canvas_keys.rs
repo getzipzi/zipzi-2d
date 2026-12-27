@@ -527,13 +527,14 @@ impl ParameterBoneSources {
         // The usual property preview is valid only for the same stored cell.
         if drivers.iter().all(Option::is_none)
             && let Some(CanvasSample::Cell(cell)) = &shape
-            && let crate::PropertyScope::BoneKeyform { binding, samples } = scope
-            && *binding == cell.row().binding
-            && cell
-                .coordinates()
-                .iter()
-                .map(|c| &c.sample)
-                .eq(samples.iter())
+            && channels.iter().all(|channel| {
+                scope.group(channel.port()).is_some_and(|g| {
+                    g.binding == cell.row().binding
+                        && g.samples.as_ref().is_some_and(|samples| {
+                            cell.coordinates().iter().map(|c| &c.sample).eq(samples)
+                        })
+                })
+            })
         {
             return Ok(None);
         }
@@ -615,7 +616,7 @@ impl Document {
         &mut self,
         object: &ObjectRef,
         target: &mut ParameterBoneEdit,
-        values: [Option<f32>; 2],
+        values: [Option<f64>; 2],
     ) -> Result<()> {
         let mask = values.map(|v| v.is_some());
         let mut keys = vec![];
@@ -627,7 +628,7 @@ impl Document {
                 continue;
             };
             let value = channel
-                .contribution(driver.contribution, value)
+                .contribution(driver.contribution, value as f32)
                 .ok_or_else(|| anyhow!("Invalid bone scale"))?;
             if let Some(curve) = &driver.curve {
                 let scaled = channel
@@ -642,7 +643,7 @@ impl Document {
                     value: channel.neutral() + (scaled - channel.neutral()) / curve.weight,
                 });
             } else {
-                pose.push((channel, value));
+                pose.push((channel, f64::from(value)));
             }
         }
         if target.serial.is_none() {
@@ -690,18 +691,39 @@ impl Document {
                 } else {
                     before.document()
                 };
-                let binding = model
-                    .binding_for_scene(&object.id)
-                    .ok_or_else(|| anyhow!("Missing bone binding"))?;
                 let slot = shape.ordinary_slot(model)?;
-                let zipzi_core::SceneTrack::Bone { keyforms, .. } = &binding.track else {
-                    anyhow::bail!("Missing bone pose")
-                };
-                let mut form = keyforms[slot].clone();
                 for (channel, value) in pose {
-                    channel.set(&mut form.local, value);
+                    let key = PropertyKey::Bone {
+                        bone: object.id.clone(),
+                        channel,
+                    };
+                    let binding = model
+                        .binding_for_property(&key)
+                        .ok_or_else(|| anyhow!("Missing bone property sample"))?;
+                    if let CanvasSample::Cell(cell) = shape {
+                        ensure!(
+                            binding.id == cell.row().binding,
+                            "Selected property belongs to another table"
+                        );
+                    }
+                    let samples = zipzi_core::function::GridLayout::new(&binding.axes)
+                        .sample_ids(slot)
+                        .ok_or_else(|| anyhow!("Missing bone sample"))?;
+                    let mut local = zipzi_core::skeleton::BoneLocal::default();
+                    match channel {
+                        BoneChannel::X => local.x = value,
+                        BoneChannel::Y => local.y = value,
+                        _ => channel.set(&mut local, value as f32),
+                    };
+                    commands.set_scene_keyform(
+                        &binding.id,
+                        zipzi_core::SceneKeyform::Property {
+                            samples,
+                            key,
+                            value: zipzi_core::ShapeValue::bone(channel, local),
+                        },
+                    )?;
                 }
-                commands.set_scene_keyform(&binding.id, zipzi_core::SceneKeyform::Bone(form))?;
             }
             if !keys.is_empty() {
                 commands.edit_function_batch(keys)?;

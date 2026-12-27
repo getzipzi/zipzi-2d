@@ -1,11 +1,10 @@
 use std::sync::Arc;
-use zipzi_core::SceneTrackEvaluation;
+
 use zipzi_core::WarpBezierEvaluation;
 
 use zipzi_core::{
-    BindingAxis, Canvas, Parameter, Part, PartKeyform, PreviewValues, RotationKeyform,
-    RotationPose, RotationTransform, SceneBinding, SceneKeyform, SceneTrack, Transform,
-    TransformData, Vec2, WarpKeyform, WarpTransform,
+    BindingAxis, Canvas, Parameter, Part, PartKeyform, PreviewValues, SceneBinding, SceneKeyform,
+    SceneTrack, Transform, Vec2, WarpTransform,
 };
 
 use zipzi_sdk::{rectangle_mesh, AuthoringSession};
@@ -42,8 +41,8 @@ fn warp() -> Transform {
     Transform {
         id: id(6),
         part_id: Some(id(4).into()),
-        parent_id: Some(id(5).into()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::bone(id(5)),
+        warp: WarpTransform {
             bezier: None,
             rows: 1,
             columns: 1,
@@ -54,7 +53,7 @@ fn warp() -> Transform {
                 Vec2::new(0.0, 1.0),
                 Vec2::new(1.0, 1.0),
             ],
-        }),
+        },
         ..Default::default()
     }
 }
@@ -90,7 +89,7 @@ fn new_warp_defaults_to_five_grid_cells_and_two_bezier_cells_and_undoes_atomical
         .transform(&id(6))
         .cloned()
         .unwrap();
-    let grid = transform.warp().unwrap();
+    let grid = &transform.warp;
     assert_eq!((grid.rows, grid.columns, grid.points.len()), (5, 5, 36));
     assert_eq!(grid.points[0], Vec2::new(10., 20.));
     assert_eq!(grid.points[35], Vec2::new(110., 220.));
@@ -161,27 +160,25 @@ fn parts_transforms_and_distinct_parent_relations_publish_atomically() {
                 parent_id: id(4),
                 ..Default::default()
             })?;
-            crate::support::insert_transform(
-                c,
-                Transform {
+            c.create_bone(
+                Some(id(4).into()),
+                zipzi_core::skeleton::Bone {
                     id: id(5),
-                    part_id: Some(id(4).into()),
-                    data: TransformData::Rotation(RotationTransform {
-                        base_angle: 5.,
-                        ..Default::default()
-                    }),
+                    base_angle: 5.,
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )?;
             let mut transform = warp();
             transform.part_id = Some(id(11).into());
-            for p in &mut transform.warp_mut().unwrap().points {
+            for p in &mut transform.warp.points {
                 p.x += 0.1;
             }
             crate::support::insert_transform(c, transform)?;
             let mut mesh = c.read_document()?.mesh(&id(3)).unwrap().clone();
             mesh.part_id = id(11);
-            mesh.parent_id = zipzi_core::SpaceParentId::transform(id(6));
+            mesh.parent_id = zipzi_core::SpaceParentId::warp(id(6));
             c.replace_mesh(mesh)
         })
         .unwrap();
@@ -189,29 +186,19 @@ fn parts_transforms_and_distinct_parent_relations_publish_atomically() {
     assert_eq!(receipt.version.revision, original.revision + 1);
     let state = sdk.snapshot().document();
     assert_eq!(state.part_order(), &[id(4), id(11)]);
-    assert_eq!(state.transform_order(), &[id(5), id(6)]);
+    assert_eq!(state.bone_order(), &[id(5)]);
+    assert_eq!(state.transform_order(), &[id(6)]);
     assert_eq!(state.mesh(&id(3)).unwrap().parent(), id(6));
     assert_eq!(state.transform(&id(6)).unwrap().part(), id(11));
     assert_eq!(state.transform(&id(6)).unwrap().parent(), id(5));
-    assert_eq!(
-        state
-            .transform(&id(5))
-            .unwrap()
-            .rotation()
-            .unwrap()
-            .base_angle,
-        5.
-    );
-    assert_eq!(
-        state.transform(&id(6)).unwrap().warp().unwrap().points[0].x,
-        0.1
-    );
+    assert_eq!(state.bone(&id(5)).unwrap().base_angle, 5.);
+    assert_eq!(state.transform(&id(6)).unwrap().warp.points[0].x, 0.1);
     assert!(crate::support::frame(sdk.snapshot(), &Default::default()).is_ok());
     let stale = sdk.begin_draft();
     assert!(crate::support::prepared(&sdk, |c| {
-        let mut t = c.read_document()?.transform(&id(5)).unwrap().clone();
-        t.parent_id = Some(id(6).into());
-        c.replace_transform(t)
+        let mut t = c.read_document()?.bone(&id(5)).unwrap().clone();
+        t.parent_id = zipzi_core::SpaceParentId::warp(id(6));
+        c.set_bone_definition(t)
     })
     .is_err());
     assert!(crate::support::prepared(&sdk, |c| {
@@ -264,11 +251,12 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
                 ..Default::default()
             },
         )?;
-        crate::support::insert_transform(
-            edit,
-            Transform {
+        edit.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: id(5),
-                data: TransformData::Rotation(RotationTransform::default()),
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
@@ -295,37 +283,35 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
         edit.create_scene_binding(SceneBinding {
             id: id(9),
             axes: vec![axis.clone()],
-            track: SceneTrack::Rotation {
-                target_id: id(5).into(),
-                keyforms: vec![0.0, 1.0]
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                id(5),
+                &[0.0, 1.0]
                     .into_iter()
-                    .map(|key| RotationKeyform {
-                        keys: vec![key],
-                        rotation: RotationPose {
-                            angle: key * 30.0,
-                            ..Default::default()
-                        },
+                    .map(|key| zipzi_core::skeleton::BoneLocal {
+                        rotation: key * 30.0,
                         ..Default::default()
                     })
-                    .collect(),
-            },
+                    .collect::<Vec<_>>(),
+            )),
         })?;
-        let base = warp().warp().unwrap().points.clone();
+        let base = warp().warp.points.clone();
         edit.create_scene_binding(SceneBinding {
             id: id(10),
             axes: vec![axis],
-            track: SceneTrack::Warp {
-                target_id: id(6).into(),
-                keyforms: vec![0.0, 1.0]
-                    .into_iter()
-                    .map(|key| WarpKeyform {
-                        bezier: None,
-                        keys: vec![key],
-                        positions: base.iter().map(|p| Vec2::new(p.x + key, p.y)).collect(),
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(6),
+                1,
+                1,
+                [0.0, 1.0].into_iter().map(|key| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: base.iter().map(|p| Vec2::new(p.x + key, p.y)).collect(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })
     })
     .unwrap();
@@ -344,7 +330,8 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
             .cloned()
             .unwrap()
             .track
-            .sample(0)
+            .part_keyforms_mut()
+            .unwrap()[0]
             .keys,
         [0.0]
     );
@@ -385,7 +372,8 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
             .cloned()
             .unwrap()
             .track
-            .sample(1)
+            .part_keyforms_mut()
+            .unwrap()[1]
             .draw_order,
         20.0
     );
@@ -397,7 +385,8 @@ fn scene_tracks_require_complete_typed_forms_and_support_replacement() {
             .cloned()
             .unwrap()
             .track
-            .sample(1)
+            .part_keyforms_mut()
+            .unwrap()[1]
             .draw_order,
         10.0
     );
@@ -561,17 +550,20 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
                 parameter_id: id(7),
                 keys: vec![0., 1.],
             }],
-            track: SceneTrack::Warp {
-                target_id: id(6).into(),
-                keyforms: vec![0., 1.]
-                    .into_iter()
-                    .map(|key| WarpKeyform {
-                        keys: vec![key],
-                        positions: warp().warp().unwrap().points.clone(),
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(6),
+                1,
+                1,
+                [0., 1.].into_iter().map(|_| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: warp().warp.points.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })
     })
     .unwrap();
@@ -590,7 +582,7 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
     let version = sdk.version();
     for invalid_grid in [false, true] {
         let mut changed = original.clone();
-        let w = changed.warp_mut().unwrap();
+        let w = &mut changed.warp;
         if invalid_grid {
             w.rows = 2;
             w.points = vec![Vec2::new(0., 0.); 6];
@@ -771,11 +763,11 @@ fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
         })?;
         for (n, parent) in [(30, None), (31, Some(30)), (32, None)] {
             cmd.create_bone(
-                id(4).into(),
+                Some(id(4).into()),
                 Bone {
                     id: id(n),
                     name: format!("Bone {n}"),
-                    parent_id: parent.map(id),
+                    parent_id: (parent.map(id)).map(zipzi_core::SpaceParentId::Bone),
                     length: 5.,
                     setup: Default::default(),
                     surface_anchor: None,
@@ -871,7 +863,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
             ..Default::default()
         })?;
         commands.create_bone(
-            id(4).into(),
+            Some(id(4).into()),
             Bone {
                 id: id(30),
                 name: "Root".into(),

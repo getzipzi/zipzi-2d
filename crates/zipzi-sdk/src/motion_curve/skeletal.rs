@@ -544,7 +544,7 @@ fn insert_bone_key(
     if track.keys().any(|(existing, _)| existing == id) {
         return Err(error("DUPLICATE_ID", id));
     }
-    let discrete = matches!(track.channel, Channel::Constraint(c) if c.is_discrete());
+    let discrete = track.channel.is_discrete();
     let sampled = CompiledCurve::from_channel(track).sample(time, restricted);
     let curve = &mut track.curve;
     let index = curve

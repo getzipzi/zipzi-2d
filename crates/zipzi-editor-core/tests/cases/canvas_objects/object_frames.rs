@@ -164,68 +164,23 @@ fn gesture(
 }
 
 #[test]
-fn frame_axis_and_ring_update_angle_steps_on_key_changes_without_pointer_motion()
--> anyhow::Result<()> {
-    for target in 0..3 {
+fn frame_ring_update_angle_steps_on_key_changes_without_pointer_motion() -> anyhow::Result<()> {
+    {
         for cancel in [false, true] {
-            let (mut editor, _dir, object) = if target == 0 {
-                mesh_editor()?
-            } else {
-                deformer_editor(true)?
-            };
+            let (mut editor, _dir, object) = mesh_editor()?;
             let frame = shown(&mut editor)?;
-            let before = if target == 0 {
-                vertices(&mut editor, &object)?
-            } else {
-                control_points(&mut editor, &object)?
-            };
-            let pivot = if target == 0 {
-                ModelPoint {
-                    x: (before[0].x + before[2].x) / 2.,
-                    y: (before[0].y + before[2].y) / 2.,
-                }
-            } else {
-                before[0]
+            let before = vertices(&mut editor, &object)?;
+            let pivot = ModelPoint {
+                x: (before[0].x + before[2].x) / 2.,
+                y: (before[0].y + before[2].y) / 2.,
             };
             let center = frame.transform.to_viewport(pivot);
-            let start = if target == 0 {
-                editor.overlay().handles.last().unwrap().position
-            } else {
-                let c = frame
-                    .geometry
-                    .controls
-                    .iter()
-                    .find(|c| c.object == object)
-                    .unwrap();
-                if target == 1 {
-                    rotation_body_pointer(
-                        center,
-                        frame.geometry.control_points(c, frame.transform)[1],
-                    )
-                } else {
-                    frame
-                        .geometry
-                        .deformer_gizmo(c, frame.transform)
-                        .unwrap()
-                        .outline[1]
-                        .0
-                }
-            };
+            let start = editor.overlay().handles.last().unwrap().position;
             let angle = |editor: &mut Editor| -> anyhow::Result<f64> {
-                if target == 0 {
-                    let after = vertices(editor, &object)?;
-                    let (x0, y0) = (before[0].x - pivot.x, before[0].y - pivot.y);
-                    let (x1, y1) = (after[0].x - pivot.x, after[0].y - pivot.y);
-                    Ok((x0 * y1 - y0 * x1).atan2(x0 * x1 + y0 * y1).to_degrees() as f64)
-                } else {
-                    Ok(editor
-                        .document()
-                        .unwrap()
-                        .object_details_json(&object)
-                        .unwrap()["rotation"]["pose"]["angle"]
-                        .as_f64()
-                        .unwrap())
-                }
+                let after = vertices(editor, &object)?;
+                let (x0, y0) = (before[0].x - pivot.x, before[0].y - pivot.y);
+                let (x1, y1) = (after[0].x - pivot.x, after[0].y - pivot.y);
+                Ok((x0 * y1 - y0 * x1).atan2(x0 * x1 + y0 * y1).to_degrees() as f64)
             };
             pointer_input(
                 &mut editor,
@@ -276,7 +231,7 @@ fn frame_axis_and_ring_update_angle_steps_on_key_changes_without_pointer_motion(
                     pointer_input(&mut editor, CanvasInput::ModifiersChanged { shift, alt })?;
                     assert!(
                         (angle(&mut editor)? - expected).abs() < 0.002,
-                        "target={target} shift={shift} alt={alt}"
+                        "shift={shift} alt={alt}"
                     );
                     assert!(!pointer_input(
                         &mut editor,
@@ -301,11 +256,7 @@ fn frame_axis_and_ring_update_angle_steps_on_key_changes_without_pointer_motion(
             if !cancel {
                 editor.execute(EditorCommand::Undo)?;
             }
-            let restored = if target == 0 {
-                vertices(&mut editor, &object)?
-            } else {
-                control_points(&mut editor, &object)?
-            };
+            let restored = vertices(&mut editor, &object)?;
             assert_eq!(restored, before);
         }
     }
@@ -313,23 +264,12 @@ fn frame_axis_and_ring_update_angle_steps_on_key_changes_without_pointer_motion(
 }
 
 #[test]
-fn frame_and_rotation_translation_release_and_reacquire_axis_and_fine_steps_live()
--> anyhow::Result<()> {
-    for rotation in [false, true] {
-        let (mut editor, _dir, object) = if rotation {
-            deformer_editor(true)?
-        } else {
-            mesh_editor()?
-        };
+fn frame_translation_release_and_reacquire_axis_and_fine_steps_live() -> anyhow::Result<()> {
+    {
+        let (mut editor, _dir, object) = mesh_editor()?;
         let frame = shown(&mut editor)?;
-        let before = if rotation {
-            control_points(&mut editor, &object)?
-        } else {
-            vertices(&mut editor, &object)?
-        };
-        let start = if rotation {
-            frame.transform.to_viewport(before[0])
-        } else {
+        let before = vertices(&mut editor, &object)?;
+        let start = {
             let handles = editor.overlay().handles.clone();
             handles.iter().find(|h| h.movement).unwrap().position
         };
@@ -338,15 +278,11 @@ fn frame_and_rotation_translation_release_and_reacquire_axis_and_fine_steps_live
             y: start.y + y * frame.transform.scale,
         };
         let check = |editor: &mut Editor, dx: f32, dy: f32| -> anyhow::Result<()> {
-            let after = if rotation {
-                control_points(editor, &object)?
-            } else {
-                vertices(editor, &object)?
-            };
+            let after = vertices(editor, &object)?;
             for (a, b) in before.iter().zip(after) {
                 assert!(
                     (b.x - a.x - dx).abs() < 0.002 && (b.y - a.y - dy).abs() < 0.002,
-                    "rotation={rotation}: {a:?} -> {b:?}, expected=({dx},{dy})"
+                    "{a:?} -> {b:?}, expected=({dx},{dy})"
                 );
             }
             Ok(())
@@ -934,87 +870,16 @@ fn part_frame_moves_its_contents_and_parent_child_selection_moves_only_once() ->
     Ok(())
 }
 #[test]
-fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow::Result<()> {
-    rotation_snap(zipzi_editor_core::ShortcutPreset::Zipzi, 30.)
-}
-
-#[test]
-fn bone_transform_live2d_snap_is_shared_with_rotation() -> anyhow::Result<()> {
-    rotation_snap(zipzi_editor_core::ShortcutPreset::Live2D, 45.)
-}
-
-fn rotation_snap(style: zipzi_editor_core::ShortcutPreset, expected: f64) -> anyhow::Result<()> {
-    let (mut editor, _dir, object) = deformer_editor(true)?;
-    editor.shortcut_preset = style;
-    let canvas = shown(&mut editor)?;
-    let control = canvas
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object == object)
-        .unwrap();
-    let gizmo = canvas
-        .geometry
-        .deformer_gizmo(control, canvas.transform)
-        .unwrap();
-    let overlay = editor.overlay();
-    assert!(overlay.warp_frame_lines.is_empty());
-    assert_eq!(overlay.handles.len(), 1);
-    assert!(overlay.handles.iter().all(|h| !h.round));
-    let tip = canvas.geometry.control_points(control, canvas.transform)[1];
-    pointer_input(
-        &mut editor,
-        CanvasInput::Move {
-            point: ViewportPoint {
-                x: tip.x + 12.,
-                y: tip.y - 12.,
-            },
-            left_down: false,
-        },
-    )?;
-    assert!(
-        editor.overlay().feedback.active_handle.is_none(),
-        "removed frame corners must not intercept input"
-    );
-    let center = gizmo.center;
-    let start = gizmo.outline[1].0;
-    let before = control_points(&mut editor, &object)?;
-    let a = -23f32.to_radians();
-    let (s, c) = a.sin_cos();
-    let (x, y) = (start.x - center.x, start.y - center.y);
-    gesture(
-        &mut editor,
-        start,
-        ViewportPoint {
-            x: center.x + x * c - y * s,
-            y: center.y + x * s + y * c,
-        },
-        true,
-        false,
-        false,
-    )?;
-    let index_view = editor.document().unwrap().view();
-    let angle = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
-        .as_f64()
-        .unwrap();
-    assert!((angle - expected).abs() < 0.01, "{angle}");
-    assert_eq!(control_points(&mut editor, &object)?[0], before[0]);
-    assert!(editor.overlay().warp_frame_lines.is_empty());
-    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-    Ok(())
-}
-
-#[test]
-fn mixed_mesh_rotation_selection_frame_only_transforms_the_mesh() -> anyhow::Result<()> {
+fn mixed_mesh_bone_selection_frame_only_transforms_the_mesh() -> anyhow::Result<()> {
     let (mut editor, _dir, mesh) = mesh_editor()?;
     let before = vertices(&mut editor, &mesh)?;
     let frame_lines = editor.overlay().warp_frame_lines.clone();
-    let rotation = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(5).to_string());
+    let bone = ObjectRef::new(ObjectKind::Bone, uuid::Uuid::from_u128(5).to_string());
     editor.execute(EditorCommand::SelectObjects(vec![
-        rotation.clone(),
+        bone.clone(),
         mesh.clone(),
     ]))?;
-    let rotation_before = control_points(&mut editor, &rotation)?;
+    let bone_before = control_points(&mut editor, &bone)?;
     shown(&mut editor)?;
     assert_eq!(editor.overlay().warp_frame_lines, frame_lines);
     let handles = editor.overlay().handles.clone();
@@ -1033,14 +898,14 @@ fn mixed_mesh_rotation_selection_frame_only_transforms_the_mesh() -> anyhow::Res
     for (a, b) in before.iter().zip(vertices(&mut editor, &mesh)?) {
         assert!((b.x - a.x - 10.).abs() < 0.002);
     }
-    assert_eq!(control_points(&mut editor, &rotation)?, rotation_before);
+    assert_eq!(control_points(&mut editor, &bone)?, bone_before);
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     Ok(())
 }
 
 #[test]
-fn object_frame_rotation_axis_and_ring_share_angle_steps() -> anyhow::Result<()> {
-    for target in 0..3 {
+fn object_frame_ring_respects_angle_steps() -> anyhow::Result<()> {
+    {
         for sign in [-1., 1.] {
             for (shift, alt, expected) in [
                 (false, false, 23.4),
@@ -1048,58 +913,15 @@ fn object_frame_rotation_axis_and_ring_share_angle_steps() -> anyhow::Result<()>
                 (true, false, 30.),
                 (true, true, 23.),
             ] {
-                let (mut editor, _dir, object) = if target == 0 {
-                    mesh_editor()?
-                } else {
-                    deformer_editor(true)?
-                };
+                let (mut editor, _dir, object) = mesh_editor()?;
                 let canvas = shown(&mut editor)?;
-                let before = if target == 0 {
-                    vertices(&mut editor, &object)?
-                } else {
-                    control_points(&mut editor, &object)?
-                };
-                let pivot = if target == 0 {
-                    ModelPoint {
-                        x: (before[0].x + before[2].x) / 2.,
-                        y: (before[0].y + before[2].y) / 2.,
-                    }
-                } else {
-                    before[0]
+                let before = vertices(&mut editor, &object)?;
+                let pivot = ModelPoint {
+                    x: (before[0].x + before[2].x) / 2.,
+                    y: (before[0].y + before[2].y) / 2.,
                 };
                 let center = canvas.transform.to_viewport(pivot);
-                let start = if target == 0 {
-                    editor.overlay().handles.last().unwrap().position
-                } else {
-                    let control = canvas
-                        .geometry
-                        .controls
-                        .iter()
-                        .find(|c| c.object == object)
-                        .unwrap();
-                    if target == 1 {
-                        let tip = canvas.geometry.control_points(control, canvas.transform)[1];
-                        rotation_body_pointer(center, tip)
-                    } else {
-                        let point = canvas
-                            .geometry
-                            .deformer_gizmo(control, canvas.transform)
-                            .unwrap()
-                            .outline[1]
-                            .0;
-                        assert_eq!(
-                            canvas.geometry.hit(
-                                point,
-                                canvas.transform,
-                                std::slice::from_ref(&object),
-                                ToolId::Select,
-                                Default::default()
-                            ),
-                            Some(HitTarget::RotationHandle(object.clone()))
-                        );
-                        point
-                    }
-                };
+                let start = editor.overlay().handles.last().unwrap().position;
                 let (sin, cos) = (-sign * 23.4f32.to_radians()).sin_cos();
                 let (x, y) = (start.x - center.x, start.y - center.y);
                 gesture(
@@ -1113,71 +935,19 @@ fn object_frame_rotation_axis_and_ring_share_angle_steps() -> anyhow::Result<()>
                     alt,
                     false,
                 )?;
-                let angle = if target == 0 {
+                let angle = {
                     let after = vertices(&mut editor, &object)?;
                     let (x0, y0) = (before[0].x - pivot.x, before[0].y - pivot.y);
                     let (x1, y1) = (after[0].x - pivot.x, after[0].y - pivot.y);
                     (x0 * y1 - y0 * x1).atan2(x0 * x1 + y0 * y1).to_degrees() as f64
-                } else {
-                    editor
-                        .document()
-                        .unwrap()
-                        .object_details_json(&object)
-                        .unwrap()["rotation"]["pose"]["angle"]
-                        .as_f64()
-                        .unwrap()
                 };
                 assert!(
                     (angle - sign as f64 * expected).abs() < 0.002,
-                    "target={target} shift={shift} alt={alt}: {angle}"
+                    "shift={shift} alt={alt}: {angle}"
                 );
                 assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
             }
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn rotation_native_scale_steps_and_cancellation_preserve_the_origin() -> anyhow::Result<()> {
-    for (shift, alt, cancel, expected) in [
-        (true, false, false, 1.237),
-        (true, true, false, 1.),
-        (true, true, true, 1.),
-    ] {
-        let (mut editor, _dir, object) = deformer_editor(true)?;
-        let canvas = shown(&mut editor)?;
-        let control = canvas
-            .geometry
-            .controls
-            .iter()
-            .find(|c| c.object == object)
-            .unwrap();
-        let origin = control.points[0];
-        let gizmo = canvas
-            .geometry
-            .deformer_gizmo(control, canvas.transform)
-            .unwrap();
-        let start = gizmo.handles[0].1;
-        let center = gizmo.center;
-        gesture(
-            &mut editor,
-            start,
-            rotation_scale_pointer(center, start, 1.237),
-            shift,
-            alt,
-            cancel,
-        )?;
-        let index_view = editor.document().unwrap().view();
-        let scale = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["scale"]
-            .as_f64()
-            .unwrap();
-        assert!((scale - expected).abs() < 0.0001, "{scale}");
-        assert_eq!(control_points(&mut editor, &object)?[0], origin);
-        assert_eq!(
-            editor.document().unwrap().history_lengths(),
-            (usize::from(!cancel), 0)
-        );
     }
     Ok(())
 }
@@ -1207,29 +977,18 @@ fn frame_scale_fine_steps_are_uniform_and_centered() -> anyhow::Result<()> {
 }
 
 #[test]
-fn object_frame_and_rotation_center_share_translation_constraints_and_frozen_axis()
--> anyhow::Result<()> {
-    for rotation in [false, true] {
+fn object_frame_translation_constraints_and_frozen_axis() -> anyhow::Result<()> {
+    {
         for (shift, alt, expected) in [
             (false, false, [5.6, -30.4]),
             (false, true, [5.6, -30.4]),
             (true, false, [5.6, 0.]),
             (true, true, [6., 0.]),
         ] {
-            let (mut editor, _dir, object) = if rotation {
-                deformer_editor(true)?
-            } else {
-                mesh_editor()?
-            };
+            let (mut editor, _dir, object) = mesh_editor()?;
             let canvas = shown(&mut editor)?;
-            let before = if rotation {
-                control_points(&mut editor, &object)?
-            } else {
-                vertices(&mut editor, &object)?
-            };
-            let start = if rotation {
-                canvas.transform.to_viewport(before[0])
-            } else {
+            let before = vertices(&mut editor, &object)?;
+            let start = {
                 let handles = editor.overlay().handles.clone();
                 handles.iter().find(|h| h.movement).unwrap().position
             };
@@ -1267,92 +1026,19 @@ fn object_frame_and_rotation_center_share_translation_constraints_and_frozen_axi
                     point: at(5.6, 30.4),
                 },
             )?;
-            let after = if rotation {
-                control_points(&mut editor, &object)?
-            } else {
-                vertices(&mut editor, &object)?
-            };
+            let after = vertices(&mut editor, &object)?;
             for (a, b) in before.iter().zip(after) {
                 assert!(
                     (b.x - a.x - expected[0]).abs() < 0.002,
-                    "rotation={rotation} shift={shift} alt={alt}: {a:?} -> {b:?}"
+                    "shift={shift} alt={alt}: {a:?} -> {b:?}"
                 );
                 assert!((b.y - a.y - expected[1]).abs() < 0.002);
             }
             assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
             editor.execute(EditorCommand::Undo)?;
-            let restored = if rotation {
-                control_points(&mut editor, &object)?
-            } else {
-                vertices(&mut editor, &object)?
-            };
+            let restored = vertices(&mut editor, &object)?;
             assert_eq!(restored, before);
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn rotation_axis_and_ring_fine_steps_accumulate_across_full_turns() -> anyhow::Result<()> {
-    for axis in [false, true] {
-        let (mut editor, _dir, object) = deformer_editor(true)?;
-        let canvas = shown(&mut editor)?;
-        let control = canvas
-            .geometry
-            .controls
-            .iter()
-            .find(|c| c.object == object)
-            .unwrap();
-        let gizmo = canvas
-            .geometry
-            .deformer_gizmo(control, canvas.transform)
-            .unwrap();
-        let start = if axis {
-            rotation_body_pointer(gizmo.center, gizmo.handles[0].1)
-        } else {
-            gizmo.outline[1].0
-        };
-        let center = gizmo.center;
-        pointer_input(
-            &mut editor,
-            CanvasInput::Down {
-                point: start,
-                shift: true,
-                alt: true,
-                primary: false,
-            },
-        )?;
-        let mut end = start;
-        for angle in [60f32, 120., 180., 240., 300., 360., 420.4] {
-            let (s, c) = (-angle.to_radians()).sin_cos();
-            let (x, y) = (start.x - center.x, start.y - center.y);
-            end = ViewportPoint {
-                x: center.x + x * c - y * s,
-                y: center.y + x * s + y * c,
-            };
-            pointer_input(
-                &mut editor,
-                CanvasInput::Move {
-                    point: end,
-                    left_down: true,
-                },
-            )?;
-        }
-        pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-        let index_view = editor.document().unwrap().view();
-        let angle = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
-            .as_f64()
-            .unwrap();
-        assert!((angle - 420.).abs() < 0.01, "axis={axis}: {angle}");
-        editor.execute(EditorCommand::Undo)?;
-        assert_eq!(
-            editor
-                .document()
-                .unwrap()
-                .object_details_json(&object)
-                .unwrap()["rotation"]["pose"]["angle"],
-            0.
-        );
     }
     Ok(())
 }
@@ -1386,146 +1072,6 @@ fn frame_rotation_fine_steps_transform_about_the_frozen_center() -> anyhow::Resu
         let (x, y) = (a.x - center.x, a.y - center.y);
         assert!((b.x - center.x - x * c + y * s).abs() < 0.002);
         assert!((b.y - center.y - x * s - y * c).abs() < 0.002);
-    }
-    Ok(())
-}
-
-#[test]
-fn native_rotation_scale_in_a_mixed_selection_never_writes_the_mesh() -> anyhow::Result<()> {
-    let (mut editor, _dir, mesh) = mesh_editor()?;
-    let before = vertices(&mut editor, &mesh)?;
-    let rotation = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(5).to_string());
-    editor.execute(EditorCommand::SelectObjects(vec![
-        mesh.clone(),
-        rotation.clone(),
-    ]))?;
-    let canvas = shown(&mut editor)?;
-    let control = canvas
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object == rotation)
-        .unwrap();
-    let gizmo = canvas
-        .geometry
-        .deformer_gizmo(control, canvas.transform)
-        .unwrap();
-    let start = gizmo.handles[0].1;
-    let center = gizmo.center;
-    gesture(
-        &mut editor,
-        start,
-        rotation_scale_pointer(center, start, 1.237),
-        false,
-        false,
-        false,
-    )?;
-    let index_view = editor.document().unwrap().view();
-    assert!(
-        (index_view.object_details_json(&rotation).unwrap()["rotation"]["pose"]["scale"]
-            .as_f64()
-            .unwrap()
-            - 1.237)
-            .abs()
-            < 0.0001
-    );
-    assert_eq!(vertices(&mut editor, &mesh)?, before);
-    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
-    Ok(())
-}
-
-#[test]
-fn rotation_steps_follow_canvas_motion_under_a_reflected_parent() -> anyhow::Result<()> {
-    let (mut document, dir, warp, rotation, _) = rich_document()?;
-    let saved = document.save(&dir.path().join("reflection"))?;
-    let mut sdk = crate::support::open_fixture(&saved.path)?;
-    let mut parent = sdk.snapshot().document().transform(&warp).unwrap().clone();
-    for p in &mut parent.warp_mut().unwrap().points {
-        p.x = 256. - p.x;
-    }
-    let mut child = sdk
-        .snapshot()
-        .document()
-        .transform(&rotation)
-        .unwrap()
-        .clone();
-    child.parent_id = Some(warp.clone().into());
-    child.rotation_mut().unwrap().pose.origin = zipzi_core::PreciseVec2::new(0.5, 0.5);
-    crate::support::publish_fixture(&mut sdk, "Reflected fixture", |e| {
-        e.replace_transform(parent)?;
-        e.replace_transform(child)?;
-        Ok(())
-    })?;
-    crate::support::save_fixture(&mut sdk, &saved.path)?;
-    for axis in [false, true] {
-        let mut editor = crate::support::editor_from_document(Document::open(&saved.path)?);
-        editor.set_canvas_metrics(ViewportMetrics {
-            width: 512.,
-            height: 512.,
-            scale_factor: 1.,
-        });
-        let object = ObjectRef::new(ObjectKind::Deformer, &rotation);
-        editor.execute(EditorCommand::SelectObject(object.clone()))?;
-        let canvas = shown(&mut editor)?;
-        let control = canvas
-            .geometry
-            .controls
-            .iter()
-            .find(|c| c.object == object)
-            .unwrap();
-        let gizmo = canvas
-            .geometry
-            .deformer_gizmo(control, canvas.transform)
-            .unwrap();
-        let start = if axis {
-            rotation_body_pointer(gizmo.center, gizmo.handles[0].1)
-        } else {
-            gizmo.outline[1].0
-        };
-        let center = gizmo.center;
-        let (s, c) = (-23.4f32.to_radians()).sin_cos();
-        let (x, y) = (start.x - center.x, start.y - center.y);
-        gesture(
-            &mut editor,
-            start,
-            ViewportPoint {
-                x: center.x + x * c - y * s,
-                y: center.y + x * s + y * c,
-            },
-            true,
-            true,
-            false,
-        )?;
-        let angle = editor
-            .document()
-            .unwrap()
-            .object_details_json(&object)
-            .unwrap()["rotation"]["pose"]["angle"]
-            .as_f64()
-            .unwrap();
-        assert!((angle - 23.).abs() < 0.01, "axis={axis}: {angle}");
-        // Check the visible bone as well as the stored value: mirroring the
-        // parent does not reverse the child's additive evaluated pose angle.
-        let after = shown(&mut editor)?;
-        let control = after
-            .geometry
-            .controls
-            .iter()
-            .find(|c| c.object == object)
-            .unwrap();
-        let actual = after
-            .geometry
-            .deformer_gizmo(control, after.transform)
-            .unwrap();
-        let tip = gizmo.handles[0].1;
-        let (sin, cos) = (-23_f32.to_radians()).sin_cos();
-        let (x, y) = (tip.x - center.x, tip.y - center.y);
-        let expected = ViewportPoint {
-            x: center.x + x * cos - y * sin,
-            y: center.y + x * sin + y * cos,
-        };
-        let tip = actual.handles[0].1;
-        assert!((tip.x - expected.x).hypot(tip.y - expected.y) < 0.01);
     }
     Ok(())
 }

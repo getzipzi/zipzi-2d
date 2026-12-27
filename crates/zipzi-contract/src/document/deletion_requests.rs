@@ -170,7 +170,17 @@ pub enum DeletionTarget {
         /// Delete this Part organization subtree; external deformation members remain and migrate.
         String,
     ),
-    /// Delete a deformation subtree, including meshes across Parts.
+    /// Delete this bone and its entire geometry subtree across Parts.
+    BoneSubtree(
+        /// Root bone ID. The scope includes Warp descendants and their children.
+        String,
+    ),
+    /// Remove the bone and migrate retained geometry children.
+    RemoveBone(
+        /// Bone ID. Existing solver and skinning dependencies block removal.
+        String,
+    ),
+    /// Delete a Warp subtree, including meshes and bones across Parts.
     Deformer(
         /// Delete this deformation subtree, including meshes across organization Parts.
         String,
@@ -230,6 +240,7 @@ impl DeletionTarget {
             Self::Glue(id) => (DeletionKind::Glue, id),
             Self::Offscreen(id) => (DeletionKind::Offscreen, id),
             Self::Part(id) | Self::DissolvePart(id) => (DeletionKind::Part, id),
+            Self::BoneSubtree(id) | Self::RemoveBone(id) => (DeletionKind::Bone, id),
             Self::Deformer(id) | Self::RemoveDeformer(id) => (DeletionKind::Deformer, id),
         };
         DeletionObject {

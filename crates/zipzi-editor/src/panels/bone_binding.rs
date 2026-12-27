@@ -46,7 +46,6 @@ fn controls(e: &Editor, o: &ObjectRef) -> Option<Controls> {
         (&a.name, &a.parent_id)
     } else {
         let a = m.transform(&o.id)?;
-        a.warp()?;
         (&a.name, &a.parent_id)
     };
     let mut parts = vec![
@@ -96,7 +95,7 @@ fn controls(e: &Editor, o: &ObjectRef) -> Option<Controls> {
     }
     let mut inherited = false;
     let mut ancestor = parent;
-    while let Some(SpaceParentId::Transform(id)) = ancestor {
+    while let Some(SpaceParentId::Warp(id)) = ancestor {
         let a = m.transform(id)?;
         if a.warp_skinning.is_some() || matches!(a.parent_id, Some(SpaceParentId::Bone(_))) {
             inherited = true;

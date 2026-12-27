@@ -32,8 +32,16 @@ impl Document {
         if self.has_pending_edit() {
             return None;
         }
-        (object.kind == ObjectKind::Deformer).then_some(())?;
-        self.model().transform(&object.id)?;
+        let model = self.model();
+        match object.kind {
+            ObjectKind::Deformer => {
+                model.transform(&object.id)?;
+            }
+            ObjectKind::Bone => {
+                model.bone(&object.id)?;
+            }
+            _ => return None,
+        }
         Some(DeformerOriginalTarget {
             object: object.clone(),
             session: self.session.id,
@@ -45,8 +53,12 @@ impl Document {
     }
     pub fn deformer_original_info(&self, object: &ObjectRef) -> Option<DeformerOriginalInfo> {
         let model = self.model();
-        let t = model.transform(&object.id)?;
-        let record = t.original_shape.as_ref();
+        let t = model.transform(&object.id);
+        let record = match object.kind {
+            ObjectKind::Bone => model.bone(&object.id)?.original_shape.as_ref(),
+            ObjectKind::Deformer => t?.original_shape.as_ref(),
+            _ => return None,
+        };
         let snapshot = record.and_then(|r| r.snapshot.as_ref());
         let mut info = DeformerOriginalInfo {
             source: snapshot.map(|s| s.source),
@@ -56,24 +68,24 @@ impl Document {
             interpolation_change: false,
         };
         if let Some(DeformerOriginalShape::Warp { warp: saved, .. }) = snapshot.map(|s| &s.shape) {
-            if let Some(current) = t.warp() {
-                if (current.columns, current.rows) != (saved.columns, saved.rows) {
-                    info.conversion_grid =
-                        Some(([current.columns, current.rows], [saved.columns, saved.rows]));
-                }
-                info.interpolation_change = current.quad != saved.quad;
-                if let Some(controller) = &saved.bezier {
-                    if let Some(grid) = t
-                        .warp_authoring
-                        .as_ref()
-                        .and_then(|s| s.bezier_grid)
-                        .filter(|g| (g.columns, g.rows) != (controller.columns, controller.rows))
-                    {
-                        info.controller_grid = Some((
-                            [grid.columns, grid.rows],
-                            [controller.columns, controller.rows],
-                        ));
-                    }
+            let t = t?;
+            let current = &t.warp;
+            if (current.columns, current.rows) != (saved.columns, saved.rows) {
+                info.conversion_grid =
+                    Some(([current.columns, current.rows], [saved.columns, saved.rows]));
+            }
+            info.interpolation_change = current.quad != saved.quad;
+            if let Some(controller) = &saved.bezier {
+                if let Some(grid) = t
+                    .warp_authoring
+                    .as_ref()
+                    .and_then(|s| s.bezier_grid)
+                    .filter(|g| (g.columns, g.rows) != (controller.columns, controller.rows))
+                {
+                    info.controller_grid = Some((
+                        [grid.columns, grid.rows],
+                        [controller.columns, controller.rows],
+                    ));
                 }
             }
         }
@@ -94,10 +106,26 @@ impl Document {
             (_, DeformerOriginalAction::AutoUpdate { .. }) | (PropertyScope::Object, _) => {
                 zipzi_contract::document::ShapeTarget::Base
             }
-            (PropertyScope::DeformerKeyform { binding, samples }, _) => {
-                zipzi_contract::document::ShapeTarget::Ordinary {
-                    binding_id: binding.clone(),
-                    samples: samples.clone(),
+            (PropertyScope::Shape { groups }, _) => {
+                let mut geometry = groups.iter().filter(|g| {
+                    g.fields
+                        .iter()
+                        .any(|f| !zipzi_core::function::APPEARANCE_PORTS.contains(&f.as_str()))
+                });
+                if let Some(g) = geometry.next() {
+                    ensure!(
+                        geometry.next().is_none(),
+                        "Group the bone geometry before editing a single stored original"
+                    );
+                    zipzi_contract::document::ShapeTarget::Ordinary {
+                        binding_id: g.binding.clone(),
+                        samples: g
+                            .samples
+                            .clone()
+                            .ok_or_else(|| anyhow::anyhow!("Select a stored geometry sample"))?,
+                    }
+                } else {
+                    zipzi_contract::document::ShapeTarget::Base
                 }
             }
             _ => bail!("Select a stored deformer shape before updating or restoring its original"),

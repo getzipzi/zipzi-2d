@@ -301,7 +301,6 @@ impl ToolController {
         view: &ModelingOverlay<'_>,
         gesture: Option<&Gesture>,
     ) -> Option<CanvasSelectionOperation> {
-        let scene = &view.frame.geometry;
         let selection = view.selection;
         let hovered_target = view.hovered;
         if let Some(gesture) = gesture {
@@ -311,11 +310,7 @@ impl ToolController {
                 tools::region::SelectionOperation::from_modifiers(self.shift, self.alt).into()
             })
         } else if let Some(HitTarget::Component(component)) = hovered_target {
-            let rotation_center = component.id == 0
-                && scene
-                    .control(&component.object.id)
-                    .is_some_and(|control| control.kind == ControlKind::Rotation);
-            if self.alt && !rotation_center {
+            if self.alt {
                 Some(CanvasSelectionOperation::Remove)
             } else if self.shift && self.components.contains(component) {
                 Some(CanvasSelectionOperation::Toggle)
@@ -347,7 +342,7 @@ impl ToolController {
         access: &EditAccess,
         out: &mut OverlaySnapshot,
     ) {
-        let (document, frame) = (view.document, view.frame);
+        let frame = view.frame;
         let scene = &frame.geometry;
         let t = frame.transform;
         let deformer_handles = view.deformer_handles;
@@ -420,7 +415,7 @@ impl ToolController {
         out.feedback.deformer_keep_children = active_target.is_some_and(|target| {
             scene
                 .control(&target.object().id)
-                .is_some_and(|c| matches!(c.kind, ControlKind::Warp | ControlKind::Rotation))
+                .is_some_and(|c| c.kind == ControlKind::Warp)
         }) && self
             .gesture
             .as_ref()
@@ -428,16 +423,8 @@ impl ToolController {
             && !out.feedback.warp_frame_adjusting;
         out.feedback.active_handle = active_target.and_then(|hit| match hit {
             HitTarget::DeformerHandle(_, handle) => Some(*handle),
-            HitTarget::RotationHandle(_) => Some(crate::DeformerHandle::Rotate),
             _ => None,
         });
-        out.feedback.rotation_length_adjusting = match self.gesture.as_ref() {
-            Some(tools::gesture::Gesture::Controls(g)) => g.adjusting_bone_length(),
-            Some(_) => false,
-            None => {
-                self.alt && out.feedback.active_handle == Some(crate::DeformerHandle::RotationScale)
-            }
-        };
         let active_control = active_target.and_then(|hit| scene.control(&hit.object().id));
         out.feedback.active_control_kind = active_control.map(|control| control.kind);
         out.feedback.active_handle_radians = active_control
@@ -448,20 +435,10 @@ impl ToolController {
                 out.feedback.point_unavailable = Some(reason.into());
             }
         } else if let Some(target) = active_target {
-            if matches!(
-                target,
-                HitTarget::DeformerHandle(..) | HitTarget::RotationHandle(..)
-            ) {
-                out.feedback.point_unavailable = if out.feedback.rotation_length_adjusting {
-                    document
-                        .ensure_editable(std::slice::from_ref(target.object()))
-                        .err()
-                        .map(|e| e.to_string())
-                } else {
-                    access
-                        .object_restriction(target.object())
-                        .map(str::to_owned)
-                };
+            if matches!(target, HitTarget::DeformerHandle(..)) {
+                out.feedback.point_unavailable = access
+                    .object_restriction(target.object())
+                    .map(str::to_owned);
             }
         }
     }
@@ -557,10 +534,9 @@ impl ToolController {
                 continue;
             }
             let selected = view.selection.contains(&control.object);
-            let hovered = control.kind != ControlKind::Rotation
-                && view
-                    .hovered
-                    .is_some_and(|hit| hit.object() == &control.object);
+            let hovered = view
+                .hovered
+                .is_some_and(|hit| hit.object() == &control.object);
             if control.kind == ControlKind::Warp && display == ControlDisplayMode::Outline {
                 let color = view.display_color(&control.object);
                 out.deformers
@@ -732,7 +708,6 @@ impl ToolController {
                 out.handles.push(OverlayHandle {
                     movement: false,
                     tangent: true,
-                    rotation: false,
                     position: t.to_viewport(*b),
                     round: true,
                     editable: !adjusting_frame && matches!(access.probe(&c), Some(Ok(()))),
@@ -742,51 +717,25 @@ impl ToolController {
             }
         }
         {
-            if control.kind != ControlKind::Rotation {
-                deformer.lines.extend(
-                    control
-                        .edges
-                        .iter()
-                        .filter_map(|&(a, b)| Some((*points.get(a)?, *points.get(b)?))),
-                );
-            }
-            if control.kind == ControlKind::Rotation && (!selected || !deformer_handles) {
-                if let Some(gizmo) = scene.deformer_gizmo(control, t) {
-                    out.rotation_bones.push(scene.rotation_bone_overlay(
-                        control,
-                        t,
-                        &gizmo.outline,
-                        color,
-                        selected,
-                        !selected
-                            && hovered_target.is_some_and(|hit| hit.object() == &control.object),
-                    ));
-                }
-            }
-            if selected && (control.kind == ControlKind::Rotation || view.show_points) {
+            deformer.lines.extend(
+                control
+                    .edges
+                    .iter()
+                    .filter_map(|&(a, b)| Some((*points.get(a)?, *points.get(b)?))),
+            );
+            if selected && view.show_points {
                 for (i, p) in points.iter().enumerate() {
-                    // The bone tip is the scale handle, not a second rotation component.
-                    if control.kind == ControlKind::Rotation && i == 1 {
-                        continue;
-                    }
                     let c = ComponentRef {
                         object: control.object.clone(),
                         id: i as u32,
                     };
                     out.vertices.push(OverlayVertex {
                         id: i as u32,
-                        kind: match (control.kind, i) {
-                            (ControlKind::Rotation, 0) => OverlayVertexKind::RotationCenter,
-                            (ControlKind::Rotation, _) => OverlayVertexKind::RotationTip,
-                            _ => OverlayVertexKind::WarpGrid,
-                        },
+                        kind: OverlayVertexKind::WarpGrid,
                         editable: !adjusting_frame && matches!(access.probe(&c), Some(Ok(()))),
                         position: *p,
                         selected: access.component_selected(&c),
-                        hovered: hovered_target == Some(&HitTarget::Component(c.clone()))
-                            || (i == 1
-                                && hovered_target
-                                    == Some(&HitTarget::RotationHandle(control.object.clone()))),
+                        hovered: hovered_target == Some(&HitTarget::Component(c)),
                     });
                 }
             }
@@ -808,24 +757,11 @@ impl ToolController {
                 }
             }
             if let Some(gizmo) = (deformer_handles
-                && (control.kind == ControlKind::Rotation
-                    || !warp_selection.is_some_and(|s| !s.objects.is_empty())))
+                && !warp_selection.is_some_and(|s| !s.objects.is_empty()))
             .then(|| scene.gizmo_for_selection(control, t, warp_selection))
             .flatten()
             {
-                if control.kind == ControlKind::Rotation {
-                    out.rotation_bones.push(scene.rotation_bone_overlay(
-                        control,
-                        t,
-                        &gizmo.outline,
-                        color,
-                        true,
-                        false,
-                    ));
-                } else {
-                    out.warp_frame_lines.extend(gizmo.outline);
-                }
-                let adjusting_length = out.feedback.rotation_length_adjusting;
+                out.warp_frame_lines.extend(gizmo.outline);
                 out.handles
                     .extend(
                         gizmo
@@ -834,26 +770,16 @@ impl ToolController {
                             .map(|(kind, position)| OverlayHandle {
                                 movement: kind == crate::DeformerHandle::Move,
                                 tangent: false,
-                                rotation: control.kind == ControlKind::Rotation,
                                 position,
-                                editable: if adjusting_length
-                                    && control.kind == ControlKind::Rotation
-                                {
-                                    document
-                                        .ensure_editable(std::slice::from_ref(&control.object))
-                                        .is_ok()
-                                } else {
-                                    access.object_editable(&control.object)
-                                },
+                                editable: access.object_editable(&control.object),
                                 round: matches!(kind, crate::DeformerHandle::Rotate),
-                                selected: !adjusting_length
-                                    && self.gesture.as_ref().is_some_and(|p| {
-                                        p.target()
-                                            == Some(&HitTarget::DeformerHandle(
-                                                control.object.clone(),
-                                                kind,
-                                            ))
-                                    }),
+                                selected: self.gesture.as_ref().is_some_and(|p| {
+                                    p.target()
+                                        == Some(&HitTarget::DeformerHandle(
+                                            control.object.clone(),
+                                            kind,
+                                        ))
+                                }),
                                 hovered: hovered_target
                                     == Some(&HitTarget::DeformerHandle(
                                         control.object.clone(),
@@ -881,7 +807,6 @@ impl ToolController {
                     .extend(gizmo.handles.iter().map(|(kind, position)| OverlayHandle {
                         movement: *kind == crate::DeformerHandle::Move,
                         tangent: false,
-                        rotation: false,
                         position: *position,
                         editable,
                         round: matches!(kind, crate::DeformerHandle::Rotate),

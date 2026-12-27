@@ -302,7 +302,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
         ..Default::default()
     });
     input.skeletal.bones.push(BoneRecord {
-        part_id: id(5).into(),
+        part_id: Some(id(5).into()),
         skin_required: false,
         bone: Bone {
             id: id(6),
@@ -564,8 +564,7 @@ fn v53_geometry_state(objects: usize, vertices: usize, forms: usize) -> Document
 fn v53_warps_and_deltas(warps: usize, points: usize, forms: usize) -> Vec<u8> {
     use zipzi_core::{
         BindingSample, BlendShapeBinding, BlendShapeKeyTable, BlendShapeTargetKind, DeltaKeyforms,
-        DeltaWarpKeyform, ParameterKind, SceneBinding, SceneTrack, Transform, TransformData,
-        WarpKeyform, WarpTransform,
+        DeltaWarpKeyform, ParameterKind, SceneBinding, SceneTrack, Transform, WarpTransform,
     };
 
     let mut input = OwnedDocument {
@@ -619,33 +618,35 @@ fn v53_warps_and_deltas(warps: usize, points: usize, forms: usize) -> Vec<u8> {
         input.transforms.push(Transform {
             id: tid.clone(),
             runtime_id: format!("warp{n}"),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 bezier: None,
                 rows,
                 columns: cols,
                 quad: false,
                 points: lattice.clone(),
-            }),
+            },
             ..Default::default()
         });
         if forms > 0 {
             let axis = BindingAxis::new(id(2), (0..forms).map(|i| i as f32).collect());
-            let keyforms = axis
-                .samples
-                .iter()
-                .map(|s| WarpKeyform {
-                    samples: vec![s.id.clone()],
-                    positions: lattice.clone(),
-                    ..Default::default()
-                })
-                .collect();
+            let columns = zipzi_core::ShapeSamples::warp(
+                tid.clone(),
+                rows,
+                cols,
+                axis.samples.iter().map(|_| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: lattice.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            );
             input.scene_bindings.push(SceneBinding {
                 id: id(101 + n * 4),
                 axes: vec![axis],
-                track: SceneTrack::Warp {
-                    target_id: tid.clone().into(),
-                    keyforms,
-                },
+                track: SceneTrack::Properties(columns),
             });
         }
         input.blend_bindings.push(BlendShapeBinding {
@@ -692,7 +693,7 @@ fn v53_skinned_mesh(vertices: usize, influences_per_vertex: usize) -> Vec<u8> {
     });
     for b in 0..influences_per_vertex {
         input.skeletal.bones.push(BoneRecord {
-            part_id: id(2).into(),
+            part_id: Some(id(2).into()),
             skin_required: false,
             bone: Bone {
                 id: id(10 + b),
@@ -773,7 +774,7 @@ fn v53_dense_geometry_skinning_and_functions_fit_smaller_decode_budget() {
         if warps > 1 {
             assert!(
                 estimate(&bytes) < generic_estimate(&bytes) / 3,
-                "{name} did not gain expected v53 WarpGrid/Delta discount"
+                "{name} did not gain expected v53 lattice column/Delta discount"
             );
         }
     }

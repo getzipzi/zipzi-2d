@@ -1368,7 +1368,7 @@ fn attachment_clear_atlas_trim_and_model_visibility_apply_at_sample_time() {
     let mut replacement = rig.bones[2].clone();
     let old = std::mem::replace(&mut replacement.id, id(778));
     draft
-        .create_bone(id(2).into(), replacement.clone())
+        .create_bone(Some(id(2).into()), replacement.clone())
         .unwrap();
     let mut motion = hidden.motion(&motion_id).unwrap().clone();
     std::sync::Arc::make_mut(&mut motion.skeletal.as_mut().unwrap().channels).scalars[0].target =
@@ -1810,8 +1810,7 @@ fn native_motion_queue_blends_before_solving_and_rewinds() {
 #[test]
 fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     use zipzi_core::{
-        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneKeyform,
-        SceneTrack,
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneKeyform, SceneTrack,
     };
     let json: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/spine_compat/export/ordered-constraints.json"
@@ -1891,15 +1890,11 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     let binding = id(6);
     let axis = BindingAxis::new(&parameter, vec![0., 1.]);
     let driver = &rig.bones[1];
-    let forms = [0., 10.]
-        .into_iter()
-        .zip(&axis.samples)
-        .map(|(y, sample)| BoneKeyform {
-            local: zipzi_core::skeleton::BoneLocal { y, ..driver.setup },
-            samples: vec![sample.id.clone()],
-            ..Default::default()
-        })
-        .collect::<Vec<_>>();
+    let forms = [0., 10.].map(|y| zipzi_core::skeleton::BoneLocal { y, ..driver.setup });
+    let property = zipzi_core::function::PropertyKey::Bone {
+        bone: driver.id.clone(),
+        channel: zipzi_core::skeleton::BoneChannel::Y,
+    };
     let mut draft = s.begin_draft();
     draft
         .batch(draft.source(), |edit| {
@@ -1912,10 +1907,12 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
             edit.create_scene_binding(SceneBinding {
                 id: binding.clone(),
                 axes: vec![axis.clone()],
-                track: SceneTrack::Bone {
-                    target_id: driver.id.clone(),
-                    keyforms: forms.clone(),
-                },
+                track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                    driver.id.clone(),
+                    true,
+                    &[zipzi_core::skeleton::BoneChannel::Y],
+                    &forms,
+                )),
             })
         })
         .unwrap();
@@ -1988,9 +1985,14 @@ fn ordered_constraints_weighted_path_and_physics_replay_without_local_assets() {
     let mut draft = s.begin_draft();
     draft
         .batch(draft.source(), |edit| {
-            let mut updated = forms[1].clone();
-            updated.local.y = 20.;
-            edit.set_scene_keyform(&binding, SceneKeyform::Bone(updated))
+            edit.set_scene_keyform(
+                &binding,
+                SceneKeyform::Property {
+                    samples: vec![axis.samples[1].id.clone()],
+                    key: property,
+                    value: zipzi_core::ShapeValue::Coordinate { value: 20. },
+                },
+            )
         })
         .unwrap();
     assert!(s

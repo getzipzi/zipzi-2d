@@ -70,7 +70,7 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
                 &mesh.part_id
             };
             c.create_bone(
-                part.clone().into(),
+                Some(part.clone().into()),
                 Bone {
                     id: id.clone(),
                     name: id.clone(),
@@ -1444,10 +1444,7 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
     present_canvas(&h, cx);
     h.in_window(cx, |w, cx| {
         let state = h.document(cx).skeletal_document();
-        assert_ne!(
-            state.bone_record(&bones[4]).unwrap().part_id.as_str(),
-            mesh.part_id
-        );
+        assert_ne!(state.bone_record(&bones[4]).unwrap().part(), mesh.part_id);
         w.click("weight-bind", cx);
         w.click(format!("bone-item-Skeletal(Bone):{}", bones[4]), cx);
         w.click("weight-bind", cx);
@@ -2583,7 +2580,7 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
 }
 
 fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String) {
-    use zipzi_core::{Transform, TransformData, Vec2, WarpTransform};
+    use zipzi_core::{Transform, Vec2, WarpTransform};
     let (mut doc, assets) = document_fixture::sample_document_with_parts().unwrap();
     let path = doc.save(&assets.path().join("grid.zipzi")).unwrap().path;
     let model = doc.skeletal_document();
@@ -2595,7 +2592,7 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
     document_fixture::publish_fixture(&mut session, "Grid", |c| {
         for b in &bones {
             c.create_bone(
-                mesh.part_id.clone().into(),
+                Some(mesh.part_id.clone().into()),
                 Bone {
                     id: b.clone(),
                     name: b.clone(),
@@ -2615,7 +2612,7 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
                 id: id.clone(),
                 part_id: Some(mesh.part_id.clone().into()),
                 name: "Hair".into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -2626,12 +2623,12 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
                         Vec2::new(64., 192.),
                         Vec2::new(192., 192.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
         let mut child = mesh.clone();
-        child.parent_id = zipzi_core::SpaceParentId::transform(id.clone());
+        child.parent_id = zipzi_core::SpaceParentId::warp(id.clone());
         for p in &mut child.base_positions {
             p.x = (p.x - 64.) / 128.;
             p.y = (p.y - 64.) / 128.;

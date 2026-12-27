@@ -172,11 +172,11 @@ fn sample_parameters_mao(doc: &DocumentState) -> Vec<Vec<f32>> {
         if let Some(mesh) = doc.mesh(target) {
             target = mesh.parent();
         }
-        while let Some(transform) = doc.transform(target) {
-            if let Some(b) = doc.binding_for_scene(target) {
-                normal.extend(b.axes.iter().map(|a| a.parameter_id.as_str()));
+        while let Some(parent) = doc.scene_deformer_parent(target) {
+            for binding in doc.bindings_for_scene(target) {
+                normal.extend(binding.axes.iter().map(|a| a.parameter_id.as_str()));
             }
-            target = transform.parent();
+            target = parent;
         }
         dependencies.sort();
         dependencies.dedup();

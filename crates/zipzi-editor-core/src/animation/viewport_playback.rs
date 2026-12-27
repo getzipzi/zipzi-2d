@@ -64,8 +64,8 @@ impl Editor {
             if self.viewport_isolated(binding)
                 || self.animation_pointer_present(binding)
                 || (bones || deformers)
-                    && self.regular_deformers_visible(binding, crate::ControlKind::Rotation)
-                || deformers && self.regular_deformers_visible(binding, crate::ControlKind::Warp)
+                    && self.regular_deformers_visible(binding, crate::ControlLayer::Bones)
+                || deformers && self.regular_deformers_visible(binding, crate::ControlLayer::Warps)
             {
                 return;
             }

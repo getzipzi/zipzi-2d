@@ -33,8 +33,8 @@ Import from `zipzi.values.scene_edit` or `zipzi.values`; both expose the same cl
 - [zipzi.values.SceneCollectionDrawing](values-scene_edit.md#zipzi-values-scenecollectiondrawing)
 - [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate)
 - [zipzi.values.SceneCreateMesh](values-scene_edit.md#zipzi-values-scenecreatemesh)
+- [zipzi.values.SceneCreateBone](values-scene_edit.md#zipzi-values-scenecreatebone)
 - [zipzi.values.SceneCreateWarp](values-scene_edit.md#zipzi-values-scenecreatewarp)
-- [zipzi.values.SceneCreateRotation](values-scene_edit.md#zipzi-values-scenecreaterotation)
 - [zipzi.values.SceneCreateOffscreen](values-scene_edit.md#zipzi-values-scenecreateoffscreen)
 - [zipzi.values.SceneCreateGlue](values-scene_edit.md#zipzi-values-scenecreateglue)
 - [zipzi.values.SceneEdit](values-scene_edit.md#zipzi-values-sceneedit)
@@ -58,7 +58,6 @@ Import from `zipzi.values.scene_edit` or `zipzi.values`; both expose the same cl
 - [zipzi.values.SceneFieldValueMasks](values-scene_edit.md#zipzi-values-scenefieldvaluemasks)
 - [zipzi.values.SceneFieldValueMeshDrawing](values-scene_edit.md#zipzi-values-scenefieldvaluemeshdrawing)
 - [zipzi.values.SceneFieldValueWarp](values-scene_edit.md#zipzi-values-scenefieldvaluewarp)
-- [zipzi.values.SceneFieldValueRotation](values-scene_edit.md#zipzi-values-scenefieldvaluerotation)
 - [zipzi.values.SceneFieldValueGlueEndpoints](values-scene_edit.md#zipzi-values-scenefieldvalueglueendpoints)
 - [zipzi.values.SceneFieldValueGlueIntensity](values-scene_edit.md#zipzi-values-scenefieldvalueglueintensity)
 - [zipzi.values.SceneFieldValueOffscreen](values-scene_edit.md#zipzi-values-scenefieldvalueoffscreen)
@@ -438,7 +437,7 @@ class SceneCreate(Value)
 
 Select the kind and options for creating a scene object.
 
-Variants: [SceneCreateMesh](values-scene_edit.md#zipzi-values-scenecreatemesh), [SceneCreateWarp](values-scene_edit.md#zipzi-values-scenecreatewarp), [SceneCreateRotation](values-scene_edit.md#zipzi-values-scenecreaterotation), [SceneCreateOffscreen](values-scene_edit.md#zipzi-values-scenecreateoffscreen), [SceneCreateGlue](values-scene_edit.md#zipzi-values-scenecreateglue)
+Variants: [SceneCreateMesh](values-scene_edit.md#zipzi-values-scenecreatemesh), [SceneCreateBone](values-scene_edit.md#zipzi-values-scenecreatebone), [SceneCreateWarp](values-scene_edit.md#zipzi-values-scenecreatewarp), [SceneCreateOffscreen](values-scene_edit.md#zipzi-values-scenecreateoffscreen), [SceneCreateGlue](values-scene_edit.md#zipzi-values-scenecreateglue)
 
 <a id="zipzi-values-scenecreatemesh"></a>
 
@@ -456,6 +455,22 @@ Create a mesh with an explicit texture reference.
 
 Related: [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate), [zipzi.values.SceneReference](values-scene.md#zipzi-values-scenereference)
 
+<a id="zipzi-values-scenecreatebone"></a>
+
+## zipzi.values.SceneCreateBone
+
+```python
+class SceneCreateBone(SceneCreate)
+```
+
+Insert a new bone into the organization and deformation orders.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `origin` | `common.PreciseVec2 \| None` | `null` (`None`) | Local pivot, or the content center when grouping a selection. |
+
+Related: [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2), [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate)
+
 <a id="zipzi-values-scenecreatewarp"></a>
 
 ## zipzi.values.SceneCreateWarp
@@ -471,22 +486,6 @@ Create a warp transform with optional parent-space bounds.
 | `bounds` | `tuple[float, ...] \| None` | `null` (`None`) | Optional [left, bottom, right, top] warp bounds in parent coordinates; None requests<br>native defaults. |
 
 Related: [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate)
-
-<a id="zipzi-values-scenecreaterotation"></a>
-
-## zipzi.values.SceneCreateRotation
-
-```python
-class SceneCreateRotation(SceneCreate)
-```
-
-Create a rotation transform with optional parent-space origin.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `origin` | `common.PreciseVec2 \| None` | `null` (`None`) | Optional rotation origin in parent coordinates. None uses (0, 0) for an empty<br>deformer, or the current content center when grouping a selection. |
-
-Related: [zipzi.values.PreciseVec2](values-common.md#zipzi-values-precisevec2), [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate)
 
 <a id="zipzi-values-scenecreateoffscreen"></a>
 
@@ -547,7 +546,7 @@ Create a typed scene object at explicit organization and deformation positions.
 | `part_id` | `str \| None` | `null` (`None`) | Organizational Part owner ID; independent of the deformation parent. None selects<br>the root/unassigned container. |
 | `parent_id` | `str \| None` | `null` (`None`) | Parent object ID in this hierarchy; independent of storage and drawing order. None<br>selects the root/unassigned container. |
 | `before` | `str \| None` | `null` (`None`) | Stable anchor in the organization collection (`part_id`), or the<br>connection collection for Glue. None appends to that collection. |
-| `deformation_before` | `str \| None` | `null` (`None`) | Independent stable anchor in the deformation collection (`parent_id`).<br>Only Mesh/Warp/Rotation support this position; None appends. |
+| `deformation_before` | `str \| None` | `null` (`None`) | Independent stable anchor in the deformation collection (`parent_id`).<br>Only Mesh/Warp support this position; None appends. |
 
 Related: [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreate), [zipzi.values.SceneEdit](values-scene_edit.md#zipzi-values-sceneedit)
 
@@ -737,7 +736,7 @@ class SceneFieldValue(Value)
 
 Typed scene property value used for exact-precondition patches.
 
-Variants: [SceneFieldValueLabel](values-scene_edit.md#zipzi-values-scenefieldvaluelabel), [SceneFieldValueRuntimeId](values-scene_edit.md#zipzi-values-scenefieldvalueruntimeid), [SceneFieldValueEnabled](values-scene_edit.md#zipzi-values-scenefieldvalueenabled), [SceneFieldValueAppearance](values-scene_edit.md#zipzi-values-scenefieldvalueappearance), [SceneFieldValueTexture](values-scene_edit.md#zipzi-values-scenefieldvaluetexture), [SceneFieldValueMasks](values-scene_edit.md#zipzi-values-scenefieldvaluemasks), [SceneFieldValueMeshDrawing](values-scene_edit.md#zipzi-values-scenefieldvaluemeshdrawing), [SceneFieldValueWarp](values-scene_edit.md#zipzi-values-scenefieldvaluewarp), [SceneFieldValueRotation](values-scene_edit.md#zipzi-values-scenefieldvaluerotation), [SceneFieldValueGlueEndpoints](values-scene_edit.md#zipzi-values-scenefieldvalueglueendpoints), [SceneFieldValueGlueIntensity](values-scene_edit.md#zipzi-values-scenefieldvalueglueintensity), [SceneFieldValueOffscreen](values-scene_edit.md#zipzi-values-scenefieldvalueoffscreen), [SceneFieldValueContext](values-scene_edit.md#zipzi-values-scenefieldvaluecontext)
+Variants: [SceneFieldValueLabel](values-scene_edit.md#zipzi-values-scenefieldvaluelabel), [SceneFieldValueRuntimeId](values-scene_edit.md#zipzi-values-scenefieldvalueruntimeid), [SceneFieldValueEnabled](values-scene_edit.md#zipzi-values-scenefieldvalueenabled), [SceneFieldValueAppearance](values-scene_edit.md#zipzi-values-scenefieldvalueappearance), [SceneFieldValueTexture](values-scene_edit.md#zipzi-values-scenefieldvaluetexture), [SceneFieldValueMasks](values-scene_edit.md#zipzi-values-scenefieldvaluemasks), [SceneFieldValueMeshDrawing](values-scene_edit.md#zipzi-values-scenefieldvaluemeshdrawing), [SceneFieldValueWarp](values-scene_edit.md#zipzi-values-scenefieldvaluewarp), [SceneFieldValueGlueEndpoints](values-scene_edit.md#zipzi-values-scenefieldvalueglueendpoints), [SceneFieldValueGlueIntensity](values-scene_edit.md#zipzi-values-scenefieldvalueglueintensity), [SceneFieldValueOffscreen](values-scene_edit.md#zipzi-values-scenefieldvalueoffscreen), [SceneFieldValueContext](values-scene_edit.md#zipzi-values-scenefieldvaluecontext)
 
 <a id="zipzi-values-scenefieldvaluelabel"></a>
 
@@ -870,22 +869,6 @@ Select a complete Warp definition.
 | `value` | `scene.WarpTransform` | Required | Complete replacement warp lattice and controller definition. |
 
 Related: [zipzi.values.SceneFieldValue](values-scene_edit.md#zipzi-values-scenefieldvalue), [zipzi.values.WarpTransform](values-scene.md#zipzi-values-warptransform)
-
-<a id="zipzi-values-scenefieldvaluerotation"></a>
-
-## zipzi.values.SceneFieldValueRotation
-
-```python
-class SceneFieldValueRotation(SceneFieldValue)
-```
-
-Select a complete Rotation definition.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `scene.RotationTransform` | Required | Complete replacement rotation definition. |
-
-Related: [zipzi.values.RotationTransform](values-scene.md#zipzi-values-rotationtransform), [zipzi.values.SceneFieldValue](values-scene_edit.md#zipzi-values-scenefieldvalue)
 
 <a id="zipzi-values-scenefieldvalueglueendpoints"></a>
 

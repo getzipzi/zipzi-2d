@@ -250,6 +250,9 @@ pub struct DrawableFrame {
     pub render_plan: Vec<RenderCommand>,
     /// Editor controls evaluated in the same pose as the drawables.
     pub deformers: Vec<EvaluatedDeformer>,
+    /// Final bone bases and inherited visibility, in global bone order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bones: Vec<EvaluatedBone>,
     /// Evaluated clipping polygons and the drawable indices they affect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub polygon_clips: Vec<PolygonClip>,
@@ -285,25 +288,33 @@ pub struct PolygonClip {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryOutput,
 )]
-/// Evaluated deformer control points and optional Rotation basis in model space.
+/// Evaluated Warp control points in model space.
 pub struct EvaluatedDeformer {
-    /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,
-    /// Whether this object participates in evaluation; editor hiding is a separate state.
     pub enabled: bool,
-    /// Final model coordinates (X-right/Y-up), matching
-    /// Drawable::positions. Warp points are row-major; rotation points are the
-    /// transformed origin and unit X/Y axes.
+    /// Absolute lattice, in row-major order.
     pub points: Vec<Vec2>,
-    /// Unit direction of the rotation's local X axis in model space, evaluated
-    /// without translation or scale so tiny imported scales retain their angle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rotation_axis: Option<Vec2>,
-    /// Local X/Y basis vectors with evaluated scale and reflections, before
-    /// translation. Unlike subtracting points, these retain small rotation
-    /// coefficients at large model origins.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rotation_basis: Option<[Vec2; 2]>,
+    pub appearance: crate::model::Appearance,
+    pub inherited_scale: f32,
+}
+#[derive(
+    Debug,
+    Clone,
+    Default,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryOutput,
+)]
+pub struct EvaluatedBone {
+    pub id: String,
+    pub enabled: bool,
+    pub appearance: crate::model::Appearance,
+    pub origin: [f64; 2],
+    pub x_axis: [f64; 2],
+    pub y_axis: [f64; 2],
+    pub direction_scale: Option<f32>,
 }
 
 fn renderable_default() -> bool {

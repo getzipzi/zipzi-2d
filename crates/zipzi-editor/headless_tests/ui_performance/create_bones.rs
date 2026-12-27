@@ -103,9 +103,8 @@ fn create_bones_on_a_blank_canvas_previews_each_move_and_publishes_on_release(
             doc.skeletal_document()
                 .bone(&child.id)
                 .unwrap()
-                .parent_id
-                .as_ref(),
-            Some(&root.id)
+                .parent_bone(),
+            Some(root.id.as_str())
         );
         for (key, history) in [
             ("secondary-z", (1, 1)),
@@ -218,7 +217,7 @@ fn create_bones_hover_and_click_an_existing_bone_to_branch(cx: &mut TestAppConte
         let branch = model
             .bone(&doc.context().selection.as_ref().unwrap().id)
             .unwrap();
-        assert_eq!(branch.parent_id.as_ref(), Some(&root));
+        assert_eq!(branch.parent_bone(), Some(root.as_str()));
         assert_eq!(doc.history_lengths(), (3, 0));
     });
 }

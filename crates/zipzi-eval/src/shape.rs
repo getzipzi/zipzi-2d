@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use zipzi_contract::{
     document::MeshAppearanceChannel as Color,
     function::{Column, MixMode, ShapeSamples, APPEARANCE_PORTS, WARP_POINTS},
-    model::{Appearance, DeltaRotationKeyform, Status, Vec2},
+    model::{Appearance, DeltaBoneKeyform, Status, Vec2},
     skeleton::{Bone, BoneChannel as Channel, BoneLocal},
 };
 
@@ -33,8 +33,8 @@ impl<'a> ShapeColumns<'a> {
     pub fn column(&self, name: &str) -> Option<&'a Column> {
         self.outputs.get(self.ports.get(name)?)
     }
-    /// Keep input coordinates precise in the authoring table. At runtime
-    /// accumulate in the same arithmetic as the lattice geometry boundary.
+    /// Exact cells retain their authored pivot. Between samples, accumulate
+    /// in the same arithmetic as the lattice geometry boundary.
     pub fn sample_bone(&self, s: &Selection, local: &mut BoneLocal) -> Result<(), Status> {
         if s.indices.is_empty() {
             return Ok(());
@@ -43,6 +43,16 @@ impl<'a> ShapeColumns<'a> {
             let Some(column) = self.column(ch.port()) else {
                 continue;
             };
+            if let (Column::Coordinate { values }, [i], [1.]) =
+                (column, s.indices.as_slice(), s.weights.as_slice())
+            {
+                match ch {
+                    Channel::X => local.x = values[*i],
+                    Channel::Y => local.y = values[*i],
+                    _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", ch.port())),
+                }
+                continue;
+            }
             let v = match column {
                 Column::Coordinate { values } if matches!(ch, Channel::X | Channel::Y) => s
                     .indices
@@ -77,13 +87,20 @@ impl<'a> ShapeColumns<'a> {
         if let Some(Column::WarpPoints { values, .. }) = self.column(WARP_POINTS) {
             grid::blend_positions(s, |i| &values[i].positions, points)?;
         }
+        self.sample_appearance(s, appearance);
+        Ok(())
+    }
+
+    pub fn sample_appearance(&self, s: &Selection, appearance: &mut Appearance) {
+        if s.indices.is_empty() {
+            return;
+        }
         for ch in Color::ALL {
             if let Some(Column::Scalar { values, .. }) = self.column(APPEARANCE_PORTS[ch as usize])
             {
                 ch.set(appearance, grid::scalar_cell(s, values, false));
             }
         }
-        Ok(())
     }
 }
 
@@ -92,7 +109,7 @@ impl<'a> ShapeColumns<'a> {
 pub fn apply_bone_deltas<'a>(
     bone: &Bone,
     local: &mut BoneLocal,
-    bindings: impl Iterator<Item = (&'a [DeltaRotationKeyform], &'a [(usize, f32)])>,
+    bindings: impl Iterator<Item = (&'a [DeltaBoneKeyform], &'a [(usize, f32)])>,
 ) {
     let mut present = false;
     for (rows, selection) in bindings {
@@ -126,7 +143,17 @@ pub fn apply_bone_deltas<'a>(
     }
 }
 
-pub fn clamp_uniform(bone: &Bone, local: &mut BoneLocal) {
+/// The direct layer inherits the angular and uniform-scale limits of
+/// direction bones. Keep untouched ordinary samples (including zero) intact.
+/// Matrix-inheriting bones retain the native signed-scale contract.
+pub fn finish_direct(bone: &Bone, local: &mut BoneLocal) {
+    if bone.inherit == zipzi_contract::skeleton::Inherit::Direction {
+        clamp_uniform(bone, local);
+    }
+    grid::clamp_blend(&mut local.appearance);
+}
+
+fn clamp_uniform(bone: &Bone, local: &mut BoneLocal) {
     local.rotation = local.rotation.clamp(-3600., 3600.);
     let (lo, hi) = bone.scale_bounds();
     local.scale_x = local.scale_x.clamp(lo, hi);
@@ -171,6 +198,88 @@ impl Branch {
             scale: world.uniform_scale(),
         }
     }
+}
+
+use zipzi_contract::{
+    document::MeshAppearanceChannel,
+    function::{PropertyKey, Unit},
+    model::SpaceParentId,
+    skeleton::BoneChannel,
+};
+pub fn validate_shape_column(
+    key: &PropertyKey,
+    column: &Column,
+    warp_size: Option<(u32, u32)>,
+) -> Result<(), Status> {
+    let invalid = || Status::error("INCOMPATIBLE_FUNCTION_TARGET", format!("{key:?}"));
+    let color = match (key, column) {
+        (
+            PropertyKey::Bone {
+                channel: BoneChannel::X | BoneChannel::Y,
+                ..
+            },
+            Column::Coordinate { .. },
+        ) => return Ok(()),
+        (PropertyKey::Bone { channel, .. }, Column::Reflection { .. }) if channel.discrete() => {
+            return Ok(())
+        }
+        (PropertyKey::Bone { channel, .. }, Column::Scalar { unit, .. })
+            if !matches!(channel, BoneChannel::X | BoneChannel::Y)
+                && !channel.discrete()
+                && *unit == channel.unit() =>
+        {
+            channel.appearance()
+        }
+        (
+            PropertyKey::WarpAppearance { channel, .. },
+            Column::Scalar {
+                unit: Unit::Ratio, ..
+            },
+        ) => Some(*channel),
+        (PropertyKey::WarpPoints { .. }, Column::WarpPoints { rows, columns, .. }) => {
+            if warp_size != Some((*rows, *columns)) {
+                return Err(Status::error(
+                    "INCOMPATIBLE_WARP_LAYOUT",
+                    key.object().unwrap(),
+                ));
+            }
+            return Ok(());
+        }
+        _ => return Err(invalid()),
+    };
+    if let (Some(ch), Column::Scalar { values, .. }) = (color, column) {
+        if values
+            .iter()
+            .any(|&v| v < 0. || (ch != MeshAppearanceChannel::Opacity && v > 1.))
+        {
+            return Err(Status::error("INVALID_APPEARANCE", format!("{key:?}")));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_shape_samples(
+    id: &str,
+    samples: &ShapeSamples,
+    warp_size: Option<(u32, u32)>,
+) -> Result<(), Status> {
+    if samples.target.as_str().is_empty()
+        || (matches!(samples.target, SpaceParentId::Warp(_)) != warp_size.is_some())
+        || (samples.ports.is_empty() && !samples.domain)
+    {
+        return Err(Status::error("INVALID_SHAPE_TARGET", id));
+    }
+    for (field, port) in &samples.ports {
+        let key = samples
+            .property(field)
+            .ok_or_else(|| Status::error("INVALID_SHAPE_PROPERTY", field))?;
+        let column = samples
+            .outputs
+            .get(port)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
+        validate_shape_column(&key, column, warp_size)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -309,6 +418,31 @@ mod tests {
         assert_eq!(app.opacity, 0.5);
     }
     #[test]
+    fn direct_limits_are_local_to_the_modified_direction_bone() {
+        let local = BoneLocal {
+            rotation: 7201.,
+            scale_x: -1.,
+            scale_y: 0.,
+            ..Default::default()
+        };
+        let mut p = local;
+        finish_direct(&Bone::default(), &mut p);
+        assert_eq!(p, local);
+        let bone = Bone {
+            inherit: zipzi_contract::skeleton::Inherit::Direction,
+            scale_unit: 5.,
+            ..Default::default()
+        };
+        apply_bone_deltas(&bone, &mut p, std::iter::empty());
+        assert_eq!(p, local);
+        finish_direct(&bone, &mut p);
+        assert_eq!(p.rotation, 3600.);
+        assert_eq!(
+            (p.scale_x, p.scale_y),
+            (bone.scale_bounds().0, bone.scale_bounds().0)
+        );
+    }
+    #[test]
     fn deltas_accumulate_before_clamping_and_motion_scale_remains_multiplicative() {
         let bone = Bone {
             scale_unit: 2.,
@@ -325,7 +459,7 @@ mod tests {
         p.scale_x = 1.;
         p.scale_y = 1.;
         Channel::ScaleX.apply(&mut p, 3.);
-        let deltas = [1., -1.].map(|v| DeltaRotationKeyform {
+        let deltas = [1., -1.].map(|v| DeltaBoneKeyform {
             opacity: Some(v),
             scale: Some(v * 500.),
             angle: Some(v * 500.),

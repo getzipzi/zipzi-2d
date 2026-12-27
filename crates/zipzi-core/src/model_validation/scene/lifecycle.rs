@@ -25,20 +25,22 @@ impl Model<'_> {
         }
         if let Some(parent) = &parent_id {
             if self.get_transform(parent).is_none() {
-                let required_part = (!matches!(object, SceneCreate::Mesh { .. }))
-                    .then(|| part_id.as_deref().unwrap_or(""));
-                self.validate_bone_owner(parent, required_part, &id)
-                    .into_result()?;
-                if !matches!(object, SceneCreate::Warp { .. } | SceneCreate::Mesh { .. }) {
-                    return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", &id));
+                if !self.content.bones.contains_key(parent) {
+                    return Err(Status::error("MISSING_TRANSFORM", parent));
+                }
+                if !matches!(
+                    object,
+                    SceneCreate::Warp { .. } | SceneCreate::Mesh { .. } | SceneCreate::Bone { .. }
+                ) {
+                    return Err(Status::error("EXPECTED_DEFORMATION_MEMBERS", &id));
                 }
             }
             self.authoring_unlocked(parent)?;
         }
         let label = match &object {
             SceneCreate::Mesh { .. } => "Mesh",
+            SceneCreate::Bone { .. } => "Bone",
             SceneCreate::Warp { .. } => "Warp",
-            SceneCreate::Rotation { .. } => "Rotation",
             SceneCreate::Offscreen => "Offscreen",
             SceneCreate::Glue { .. } => "Glue",
         };
@@ -59,7 +61,7 @@ impl Model<'_> {
         if let Some(anchor) = &deformation_before {
             if !matches!(
                 object,
-                SceneCreate::Mesh { .. } | SceneCreate::Warp { .. } | SceneCreate::Rotation { .. }
+                SceneCreate::Mesh { .. } | SceneCreate::Warp { .. } | SceneCreate::Bone { .. }
             ) {
                 return Err(Status::error("NO_DEFORMATION_COLLECTION", &id));
             }
@@ -110,17 +112,54 @@ impl Model<'_> {
                     plan.domain.delta.drawing = Some(groups);
                 }
             }
-            SceneCreate::Rotation { .. } | SceneCreate::Warp { .. } => {
-                let warp_authoring = matches!(&object, SceneCreate::Warp { .. }).then(|| {
-                    crate::WarpAuthoringSettings {
-                        bezier_grid: Some(crate::WarpBezierGrid {
-                            rows: 2,
-                            columns: 2,
-                        }),
-                        ..Default::default()
+            SceneCreate::Bone { origin } => {
+                use crate::skeleton::{Bone, BoneLocal, BoneRecord, Inherit};
+                let parent_id = self.resolve_space_parent(parent_id.as_deref().unwrap_or_default());
+                let inherit = if matches!(parent_id, Some(crate::SpaceParentId::Warp(_))) {
+                    Inherit::Direction
+                } else {
+                    Inherit::Normal
+                };
+                let origin = origin.unwrap_or_else(|| {
+                    if inherit == Inherit::Direction {
+                        crate::PreciseVec2::new(0.5, 0.5)
+                    } else {
+                        Default::default()
                     }
                 });
-                let data = if let SceneCreate::Warp { bounds } = object {
+                let bone = Bone {
+                    id: id.clone(),
+                    runtime_id: id.clone(),
+                    name,
+                    parent_id,
+                    inherit,
+                    length: Bone::DEFAULT_CREATION_LENGTH,
+                    setup: BoneLocal {
+                        x: origin.x,
+                        y: origin.y,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                if !bone.valid_setup() {
+                    return Err(Status::error("INVALID_BONE_SETUP", &id));
+                }
+                plan.domain.delta.created_bones.push(BoneRecord {
+                    bone,
+                    part_id: part_id.clone().map(Into::into),
+                    display: None,
+                    skin_required: false,
+                });
+            }
+            SceneCreate::Warp { bounds } => {
+                let warp_authoring = Some(crate::WarpAuthoringSettings {
+                    bezier_grid: Some(crate::WarpBezierGrid {
+                        rows: 2,
+                        columns: 2,
+                    }),
+                    ..Default::default()
+                });
+                let warp = {
                     let canvas = self.source_canvas();
                     let [x0, y0, x1, y1] = bounds.unwrap_or([
                         0.,
@@ -132,7 +171,7 @@ impl Model<'_> {
                         return Err(Status::error("INVALID_WARP_BOUNDS", &id));
                     }
                     let (rows, columns) = (5, 5);
-                    TransformData::Warp(WarpTransform {
+                    WarpTransform {
                         bezier: None,
                         rows,
                         columns,
@@ -146,18 +185,7 @@ impl Model<'_> {
                                 })
                             })
                             .collect(),
-                    })
-                } else {
-                    let SceneCreate::Rotation { origin } = object else {
-                        unreachable!()
-                    };
-                    TransformData::Rotation(RotationTransform {
-                        pose: crate::RotationPose {
-                            origin: origin.unwrap_or_default(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    })
+                    }
                 };
                 let t = Transform {
                     id: id.clone(),
@@ -165,7 +193,7 @@ impl Model<'_> {
                     name,
                     part_id: part_id.clone().map(Into::into),
                     parent_id: self.resolve_space_parent(parent_id.as_deref().unwrap_or_default()),
-                    data,
+                    warp,
                     warp_authoring,
                     ..Default::default()
                 };
@@ -228,6 +256,7 @@ impl Model<'_> {
                 .iter()
                 .chain(self.part_order())
                 .chain(self.transform_order())
+                .chain(self.spatial_bone_ids())
                 .chain(self.mesh_order())
                 .chain(self.offscreen_order())
             {
@@ -243,7 +272,10 @@ impl Model<'_> {
             })?;
             order.insert(at, id.clone());
             hierarchy.organization = order;
-            if !plan.domain.delta.meshes.is_empty() || !plan.domain.delta.transforms.is_empty() {
+            if !plan.domain.delta.meshes.is_empty()
+                || !plan.domain.delta.transforms.is_empty()
+                || !plan.domain.delta.created_bones.is_empty()
+            {
                 hierarchy.deformation = self.scene_deformation_order();
                 let at = deformation_before.as_ref().map_or(
                     Ok(hierarchy.deformation.len()),

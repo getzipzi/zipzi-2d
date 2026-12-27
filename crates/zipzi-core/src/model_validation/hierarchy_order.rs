@@ -10,7 +10,7 @@ impl Model<'_> {
         }
         for (mesh, bone) in &order.mesh_bone_owners {
             if members.contains(mesh.as_str())
-                || self.bone_part(bone).is_none()
+                || !self.content.bones.contains_key(bone)
                 || !self.get_mesh(mesh).is_some_and(|m| m.parent_id.is_none())
             {
                 issues.push(StructureIssue {
@@ -38,7 +38,7 @@ impl Model<'_> {
         for (ids, organization) in [(&order.organization, true), (&order.deformation, false)] {
             let mut seen = HashSet::new();
             for id in ids {
-                let valid = self.bone_part(id).is_some()
+                let valid = self.content.bones.contains_key(id)
                     || self.content.meshes.contains_key(id)
                     || self.content.transforms.contains_key(id)
                     || (organization

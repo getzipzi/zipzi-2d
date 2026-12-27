@@ -775,8 +775,7 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
 #[test]
 fn moc3_rejects_bone_local_geometry_without_slots() {
     use zipzi_core::{
-        skeleton::SkeletalRecords, state::OwnedDocument, Transform, TransformData, Vec2,
-        WarpTransform,
+        skeleton::SkeletalRecords, state::OwnedDocument, Transform, Vec2, WarpTransform,
     };
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
@@ -810,7 +809,7 @@ fn moc3_rejects_bone_local_geometry_without_slots() {
                 runtime_id: "Warp".into(),
                 part_id: Some(rig.bone_part(bone).unwrap().into()),
                 parent_id: Some(zipzi_core::SpaceParentId::Bone(bone.clone())),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: false,
@@ -821,10 +820,10 @@ fn moc3_rejects_bone_local_geometry_without_slots() {
                         Vec2::new(0., 1.),
                         Vec2::new(1., 1.),
                     ],
-                }),
+                },
                 ..Default::default()
             });
-            mesh.parent_id = zipzi_core::SpaceParentId::transform(id.clone());
+            mesh.parent_id = zipzi_core::SpaceParentId::warp(id.clone());
             id
         } else {
             mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(bone.clone()));
@@ -1339,22 +1338,15 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     let axis = zipzi_core::BindingAxis::new(&parameter, vec![0., 1.]);
     let binding = uid();
     let mut edit = draft.builder();
-    let keyforms = axis
-        .samples
-        .iter()
-        .map(|s| zipzi_core::BoneKeyform {
-            samples: vec![s.id.clone()],
-            local: bone.setup,
-            ..Default::default()
-        })
-        .collect();
     edit.create_scene_binding(zipzi_core::SceneBinding {
         id: binding.clone(),
         axes: vec![axis],
-        track: zipzi_core::SceneTrack::Bone {
-            target_id: bone.id.clone(),
-            keyforms,
-        },
+        track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+            bone.id.clone(),
+            false,
+            &zipzi_core::skeleton::BoneChannel::ALL[..7],
+            &[bone.setup; 2],
+        )),
     })
     .unwrap();
     let blocked = checked(edit.freeze().unwrap().state);

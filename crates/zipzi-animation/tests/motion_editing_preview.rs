@@ -318,23 +318,54 @@ fn model_opacity_follows_character_except_when_overridden_by_motion() {
     assert_eq!(player.seek(3.).unwrap().model_opacity, 0.25);
 }
 
+fn add_bone_track(
+    clip: &mut zipzi_core::document::MotionClipView,
+    track: u32,
+    key: u32,
+    channel: zipzi_core::skeleton::BoneChannel,
+    time: f32,
+    value: f32,
+) {
+    use zipzi_core::{
+        document::MotionPoint,
+        skeleton::{BoundChannel, Channel, NumericCurve, SkeletalMotion},
+    };
+    let motion = clip.skeletal.get_or_insert_with(|| SkeletalMotion {
+        binding_name: clip.name.clone(),
+        channels: Default::default(),
+    });
+    std::sync::Arc::make_mut(&mut motion.channels)
+        .scalars
+        .push(BoundChannel {
+            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+            id: id(track),
+            initial_key_id: id(key),
+            target: id(21),
+            channel: Channel::Bone(channel),
+            curve: NumericCurve {
+                initial: MotionPoint { time, value },
+                segments: Default::default(),
+            },
+        });
+}
+
 #[test]
 fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
     use zipzi_core::{
-        document::{MotionKey, MotionTrack, MotionTrackTarget},
-        function::{
-            FunctionArgument, FunctionEdit, FunctionValue, PropertyKey, RotationChannel, Unit,
-        },
-        Transform,
+        function::{FunctionArgument, FunctionEdit, FunctionValue, Unit},
+        skeleton::{Bone, BoneChannel as R},
     };
     let doc = document();
     let mut builder = doc.builder();
     builder
-        .create_transform(Transform {
-            id: id(21),
-            runtime_id: "Head".into(),
-            ..Default::default()
-        })
+        .create_bone(
+            None,
+            Bone {
+                id: id(21),
+                runtime_id: "Head".into(),
+                ..Default::default()
+            },
+        )
         .unwrap();
     let mut child = doc.motion(&id(6)).unwrap().clone();
     child.tracks = Default::default();
@@ -346,29 +377,11 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
     parent.id = id(30);
     parent.name = "Caller".into();
     builder.create_motion(parent).unwrap();
-    child.push_curve_track(MotionTrack {
-        before_first: zipzi_contract::function::BeforeFirst::Evaluate,
-        id: id(31),
-        target: MotionTrackTarget::Property {
-            key: PropertyKey::Rotation {
-                deformer: id(21),
-                channel: RotationChannel::ReflectX,
-            },
-        },
-        initial: MotionKey {
-            id: id(32),
-            time: 0.5,
-            value: 1.,
-        },
-        segments: Default::default(),
-        fade_in: None,
-        fade_out: None,
-        extensions: Default::default(),
-    });
+    add_bone_track(&mut child, 31, 32, R::ReflectX, 0.5, 1.);
     builder.replace_authored_motion(child).unwrap();
     let doc = builder.freeze().unwrap().state;
     let owner = &doc.motion_source(&id(30)).unwrap().function_id;
-    for (seconds, expected) in [(0.25, None), (0.5, Some(true))] {
+    for (seconds, expected) in [(0.25, false), (0.5, true)] {
         let mut builder = doc.builder();
         builder
             .edit_function_batch(vec![
@@ -394,20 +407,28 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
             .unwrap();
         let state = builder.freeze().unwrap().state;
         let mut editing = MotionEditingPreview::new(&state);
-        let reflect = |s: &zipzi_animation::MotionSnapshot| {
-            s.scene_offsets.get(&id(21)).and_then(|v| v.reflect_x)
-        };
+        editing.sample(Some(&id(6)), seconds).unwrap();
         assert_eq!(
-            reflect(editing.sample(Some(&id(6)), seconds).unwrap()),
+            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x,
             expected
         );
+        editing.sample(Some(&id(30)), 0.75).unwrap();
         assert_eq!(
-            reflect(editing.sample(Some(&id(30)), 0.75).unwrap()),
+            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x,
             expected
         );
         let mut playback = MotionPreview::new(&state);
         playback.schedule_motion(&id(30), 0.).unwrap();
-        assert_eq!(reflect(playback.advance(0.).unwrap()), expected);
+        playback.advance(0.).unwrap();
+        assert_eq!(
+            {
+                let mut pose = Default::default();
+                playback.evaluate_drawables_with_pose(&mut pose).unwrap();
+                pose.locals[0]
+            }
+            .reflect_x,
+            expected
+        );
     }
 }
 
@@ -415,11 +436,9 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
 fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     use zipzi_core::{
         document::{MeshAppearanceChannel as C, MotionKey, MotionTrack, MotionTrackTarget},
-        function::{
-            FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, RotationChannel as R,
-            Unit,
-        },
-        Glue, GlueVertexPair, Mesh, Transform,
+        function::{FunctionEdit, FunctionValue, PropertyAddress, PropertyKey as K, Unit},
+        skeleton::{Bone, BoneChannel as R},
+        Glue, GlueVertexPair, Mesh,
     };
     let mut draft = document().builder();
     draft
@@ -431,11 +450,14 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         })
         .unwrap();
     draft
-        .create_transform(Transform {
-            id: id(21),
-            runtime_id: "Head".into(),
-            ..Default::default()
-        })
+        .create_bone(
+            None,
+            Bone {
+                id: id(21),
+                runtime_id: "Head".into(),
+                ..Default::default()
+            },
+        )
         .unwrap();
     draft
         .create_asset(zipzi_core::state::AssetRecord {
@@ -455,7 +477,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
                 runtime_id: format!("Mesh{n}"),
                 texture_asset_id: id(22).into(),
                 part_id: id(20).into(),
-                parent_id: (n == 23).then(|| id(21).into()),
+                parent_id: (n == 23).then(|| zipzi_core::SpaceParentId::Bone(id(21))),
                 vertex_ids: vec![1, 2, 3],
                 base_positions: vec![Vec2::new(x, 0.), Vec2::new(x + 1., 0.), Vec2::new(x, 1.)],
                 uvs: vec![Vec2::default(); 3],
@@ -480,14 +502,11 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         })
         .unwrap();
     let state = draft.freeze().unwrap().state;
-    let rotation = |channel| K::Rotation {
-        deformer: id(21),
+    let bone = |channel| K::Bone {
+        bone: id(21),
         channel,
     };
-    let opacity = K::DeformerAppearance {
-        deformer: id(21),
-        channel: C::Opacity,
-    };
+    let opacity = bone(R::Opacity);
     let order = K::PartOrder { part: id(20) };
     let glue = K::GlueIntensity { glue: id(25) };
     let mut draft = state.builder();
@@ -512,10 +531,10 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     clip.track_order.clear();
     let keys = [
         (opacity, -0.4),
-        (rotation(R::OriginX), 2.),
-        (rotation(R::Angle), 90.),
-        (rotation(R::Scale), 2.),
-        (rotation(R::ReflectX), 1.),
+        (bone(R::X), 2.),
+        (bone(R::Rotation), 90.),
+        (bone(R::ScaleX), 2.),
+        (bone(R::ReflectX), 1.),
         (order, 4.),
         (glue, 1.),
     ];
@@ -526,13 +545,24 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         ] {
             assert!(state.properties(host).unwrap().iter().any(|p| p.key == key));
         }
+        if let K::Bone { channel, .. } = key {
+            add_bone_track(
+                &mut clip,
+                100 + n as u32,
+                200 + n as u32,
+                channel,
+                if channel.discrete() { 0.5 } else { 0. },
+                value,
+            );
+            continue;
+        }
         clip.push_curve_track(MotionTrack {
             before_first: zipzi_contract::function::BeforeFirst::Evaluate,
             id: id(100 + n as u32),
             target: MotionTrackTarget::Property { key },
             initial: MotionKey {
                 id: id(200 + n as u32),
-                time: if n == 4 { 0.5 } else { 0. },
+                time: 0.,
                 value,
             },
             segments: Default::default(),
@@ -545,13 +575,10 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     draft.replace_authored_motion(clip).unwrap();
     let state = draft.freeze().unwrap().state;
     let mut editing = MotionEditingPreview::new(&state);
-    assert!(
-        editing.sample(Some(&id(6)), 0.25).unwrap().scene_offsets[&id(21)]
-            .reflect_x
-            .is_none()
-    );
-    let at = editing.sample(Some(&id(6)), 0.5).unwrap();
-    assert_eq!(at.scene_offsets[&id(21)].reflect_x, Some(true));
+    editing.sample(Some(&id(6)), 0.25).unwrap();
+    assert!(!editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x);
+    editing.sample(Some(&id(6)), 0.5).unwrap();
+    assert!(editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x);
     let full = editing.evaluate_drawables().unwrap();
     assert_eq!(full.part_draw_orders[2], 14);
     assert!((full.drawables[0].opacity - 0.4).abs() < 1e-5);
@@ -569,9 +596,13 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         zero.drawables[0].positions[0],
         zero.drawables[1].positions[0]
     );
-    let mid = playback.advance(0.5).unwrap();
-    let local = &mid.scene_offsets[&id(21)];
-    assert!((local.scale - 1.5).abs() < 1e-5 && (local.angle - 45.).abs() < 1e-5);
+    playback.advance(0.5).unwrap();
+    let local = {
+        let mut pose = Default::default();
+        playback.evaluate_drawables_with_pose(&mut pose).unwrap();
+        pose.locals[0]
+    };
+    assert!((local.scale_x - 1.5).abs() < 1e-5 && (local.rotation - 45.).abs() < 1e-5);
     assert_eq!(
         playback.evaluate_drawables().unwrap().part_draw_orders[2],
         12
@@ -620,10 +651,14 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     playback.advance(0.).unwrap();
     let frame = playback.advance(0.125).unwrap();
     assert_eq!(frame.motion_positions.len(), 2);
-    let local = &frame.scene_offsets[&id(21)];
-    assert_eq!(local.angle, 180.);
-    assert_eq!(local.scale, 4.);
-    assert_eq!(local.origin[0], 4.);
-    assert_eq!(local.reflect_x, None);
     assert_eq!(frame.mesh_offsets[&id(23)][C::Opacity as usize], -0.25);
+    let local = {
+        let mut pose = Default::default();
+        playback.evaluate_drawables_with_pose(&mut pose).unwrap();
+        pose.locals[0]
+    };
+    assert_eq!(local.rotation, 180.);
+    assert_eq!(local.scale_x, 4.);
+    assert_eq!(local.x, 4.);
+    assert!(!local.reflect_x);
 }

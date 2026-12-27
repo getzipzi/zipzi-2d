@@ -55,7 +55,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | Shift+K | 给主骨补齐当前变换组的关键帧，仅暂停且可编辑的 Motion | `bone.key-transform` |
 | G / H | 编辑 Glue 权重 / 抓手 | `tool.glue` / `tool.hand` |
 | N / Shift+B | 画骨链 / 骨骼绑定 | `tool.draw-bone-chain` / `tool.bone-weights` |
-| Shift+H / Shift+W | 显示未选骨骼与旋转变形器 / 显示全部 Warp 网格 | `view.bones` / `view.deformers` |
+| Shift+H / Shift+W | 显示未选骨骼 / 显示全部 Warp 网格 | `view.bones` / `view.deformers` |
 | 主键+E | 进入或退出网格编辑 | `tool.manual-mesh` |
 | 主键+G / 主键+Shift+G | 绑定 / 解绑 Glue 点 | `tool.glue-bind` / `tool.glue-unbind` |
 | Shift+M | 生成网格 | `tool.generate-mesh` |
@@ -99,7 +99,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | X 缩放 | ←→ 减加 X，↓↑ 减加 Y，每次 0.01 | 首次越过阈值时按局部投影锁定一轴 | ScaleX、ScaleY |
 | Z 剪切 | ←→ 减加 X，↓↑ 减加 Y，每次 1° | 用方向键或属性栏调整，拖动不变形 | ShearX、ShearY |
 
-Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换键不会打键。Shift+K 只补缺失的通道，已有键保留。Spine 预设用 Shift 细调、Alt 粗调、L 补键，Live2D 用 Shift 按 45° 吸附骨骼与 Rotation。两者用 V 平移，分别用 B 和 A 返回直接操作。[方向键处理](../../crates/zipzi-editor/src/input_routing/bone.rs) · [变换目标](../../crates/zipzi-editor-core/src/viewport/pose/transform.rs)
+Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换键不会打键。Shift+K 只补缺失的通道，已有键保留。Spine 预设用 Shift 细调、Alt 粗调、L 补键，Live2D 用 Shift 按 45° 吸附骨骼。两者用 V 平移，分别用 B 和 A 返回直接操作。[方向键处理](../../crates/zipzi-editor/src/input_routing/bone.rs) · [变换目标](../../crates/zipzi-editor-core/src/viewport/pose/transform.rs)
 
 **按 V 后拖关节移动，拖骨身或圆环旋转，拖外框末端或侧边分别缩放 X 或 Y。** 在基础建模中，拖骨尖的长度手柄会改骨长。剪切 X/Y 在属性面板的“局部变换”（Transform）分组中。新建单骨仍从菜单进入。
 
@@ -115,9 +115,8 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | 绑定拾取 | Enter / Esc，或在目标画布按 Space | 确认 / 取消。此时 Space 优先确认，要求无修饰键、无捕获，且不在光标物理或手动网格编辑中 |
 | 骨骼权重 | Alt / 主键拖动 / 按住 B 横拖 | 临时互换添加与移除 / 追加框选 / 调整笔刷直径。此时 B 保持配权工具。Spine 预设下可按住 G 或 Y 横拖。Direct 和 Replace 不反转 |
 | IK、变换或路径约束草稿 | Shift 点骨，路径目标阶段 Shift 点插槽，Enter / Esc | 增减受控骨 / 进入绘制路径 / 完成可提交的路径 / 取消草稿。IK 选目标时可点末骨或空白建目标 |
-| 旋转变形器（Rotation） | 拖根部 / 骨身 / 方形末端，Alt 起拖末端 | 平移 / 旋转 / 等比缩放，Alt 只调显示长度。操作在按下时确定 |
-| Rotation 与 Warp 的可用控制柄 | 主键起拖 | 在支持的编辑范围内保持子级形状。受父空间和可写性限制 |
-| 对象框及变形器控制 | Shift 拖平移、旋转或框角，Alt 缩放框，Shift+Alt | 可锁主方向、15° 步进或等比缩放，Alt 以中心缩放。组合键按操作取整到模型单位、1° 或 0.01 比例。Alt 起拖 Rotation 末端仍是显示长度 |
+| Warp 的可用控制柄 | 主键起拖 | 在支持的编辑范围内保持子级形状。受父空间和可写性限制 |
+| 对象框及变形器控制 | Shift 拖平移、旋转或框角，Alt 缩放框，Shift+Alt | 可锁主方向、15° 步进或等比缩放，Alt 以中心缩放。组合键按操作取整到模型单位、1° 或 0.01 比例。 |
 
 **K 只给键盘焦点所在区域补键。** 鼠标停在另一区域不会改变写入目标。`view.key-selection` 和 `timeline.key-selection` 可以共用同一按键，也能分别改键或解绑。按住不会连发。输入框、输入法组字、弹窗和拖动期间，打键命令让出按键。
 
@@ -228,7 +227,6 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | 添加表情成员 | `expression-entry.create` | Document |
 | 新建网格 | `scene.create-mesh` | Document |
 | 新建弯曲变形器 | `scene.create-warp` | Document |
-| 新建旋转变形器 | `scene.create-rotation` | Document |
 | 新建骨骼 | `scene.create-bone` | Document |
 | 新建插槽 | `scene.create-slot` | Document |
 | 新建皮肤 | `scene.create-skin` | Document |
@@ -237,7 +235,6 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | 在骨骼树中新建网格 | `skeleton.create-mesh` | Document |
 | 在变形树中新建网格 | `deformation.create-mesh` | Document |
 | 在变形树中新建曲面变形器 | `deformation.create-warp` | Document |
-| 在变形树中新建旋转变形器 | `deformation.create-rotation` | Document |
 | 新增参数 | `parameter.create` | Document |
 | 编辑参数 | `parameter.edit` | Document |
 | 删除参数 | `parameter.delete` | Document |

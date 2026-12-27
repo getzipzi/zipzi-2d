@@ -19,6 +19,9 @@ impl Model<'_> {
         changed!(get_mesh, Mesh);
         changed!(get_part, Part);
         changed!(get_transform, Deformer);
+        if self.content.bones.get(id) != candidate.content.bones.get(id) {
+            return Some(object(DeletionKind::Bone, id));
+        }
         changed!(get_glue, Glue);
         changed!(get_offscreen, Offscreen);
         changed!(get_binding, MeshBinding);
@@ -208,6 +211,11 @@ impl Model<'_> {
         for host in disabled {
             match host.kind {
                 DeletionKind::Mesh => candidate.meshes_mut(&host.id).unwrap().enabled = false,
+                DeletionKind::Bone => {
+                    let mut bone = candidate.bone(&host.id).unwrap().clone();
+                    bone.enabled = false;
+                    candidate.update_spatial_bone(bone)?;
+                }
                 DeletionKind::Deformer => {
                     candidate.transforms_mut(&host.id).unwrap().enabled = false
                 }
@@ -217,7 +225,7 @@ impl Model<'_> {
                     if let Some(id) = candidate
                         .content
                         .model()
-                        .binding_for_scene(&host.id)
+                        .part_binding(&host.id)
                         .map(|b| b.id.clone())
                     {
                         if let Some(binding) = candidate.scene_bindings_mut(&id) {

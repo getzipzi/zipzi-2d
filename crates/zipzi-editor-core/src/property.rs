@@ -475,7 +475,9 @@ pub mod parameter;
 pub mod parameter_group;
 pub mod part;
 pub mod physics;
+mod shape;
 pub mod texture;
+pub use shape::ShapeGroup;
 
 pub const SLOT_DRAW_ORDER: PropertySpec = PropertySpec::new(
     ObjectKind::Slot,
@@ -640,9 +642,10 @@ pub enum PropertyScope {
         binding: String,
         samples: Vec<String>,
     },
-    BoneKeyform {
-        binding: String,
-        samples: Vec<String>,
+    /// Each group owns its own sample coordinates. A missing cell only
+    /// makes its own members read-only.
+    Shape {
+        groups: Vec<ShapeGroup>,
     },
     /// Deformer BlendShapes currently require returning to their base shape.
     BlendShapeBaseRequired,
@@ -670,6 +673,9 @@ pub enum PropertyScope {
 
 impl PropertyScope {
     pub fn shape_editable(&self) -> bool {
+        if let Self::Shape { groups } = self {
+            return groups.iter().any(|g| g.samples.is_some());
+        }
         !matches!(
             self,
             Self::Interpolated
@@ -728,7 +734,7 @@ impl PropertyPatch {
             {
                 PropertyWrite::FromBaseline
             } else if write == PropertyWrite::BoneKeyformPose
-                && !matches!(self.scope, PropertyScope::BoneKeyform { .. })
+                && !matches!(self.scope, PropertyScope::Shape { .. })
             {
                 PropertyWrite::FromBaseline
             } else {

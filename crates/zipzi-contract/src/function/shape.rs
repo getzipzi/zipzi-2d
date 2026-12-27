@@ -21,15 +21,58 @@ pub const APPEARANCE_PORTS: [&str; 7] = [
     "screen_b",
 ];
 
+impl ShapeValue {
+    /// Preserve an authored pivot's full precision until the runtime pose boundary.
+    pub fn bone(channel: Channel, local: BoneLocal) -> Self {
+        match channel {
+            Channel::X => Self::Coordinate { value: local.x },
+            Channel::Y => Self::Coordinate { value: local.y },
+            Channel::ReflectX => Self::Reflection {
+                value: local.reflect_x,
+            },
+            Channel::ReflectY => Self::Reflection {
+                value: local.reflect_y,
+            },
+            _ => Self::Scalar {
+                value: channel.value(local),
+            },
+        }
+    }
+}
+
 /// A cell edit always names just one column. Coordinates and reflection
 /// switches keep their own representations up to the evaluation boundary.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, zipzi_api_derive::ApiShape)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShapeValue {
-    Coordinate { value: f64 },
-    Scalar { value: f32 },
-    Reflection { value: bool },
-    Lattice { shape: WarpShape },
+    /// Set a local pivot coordinate.
+    Coordinate {
+        /// Local X or Y, or U or V when the immediate parent is a Warp.
+        value: f64,
+    },
+    /// Set a continuous property.
+    Scalar {
+        /// Absolute sample in the property’s unit.
+        value: f32,
+    },
+    /// Set a discrete axis reflection.
+    Reflection {
+        /// True mirrors the corresponding local axis.
+        value: bool,
+    },
+    /// Replace one sampled lattice.
+    Lattice {
+        /// Local positions and optional Bezier control points for this sample.
+        shape: WarpShape,
+    },
 }
 
 #[derive(
@@ -42,12 +85,15 @@ pub enum ShapeValue {
     zipzi_api_derive::BinaryWire,
 )]
 #[serde(deny_unknown_fields)]
+/// Property wiring and outputs for one ordinary Bone or Warp table call.
 pub struct ShapeSamples {
+    /// Bone or Warp whose local properties read these ports.
     pub target: SpaceParentId,
     /// Only the original range application may disable this branch.
     pub domain: bool,
     /// Canonical property name -> local output port of the table call.
     pub ports: BTreeMap<String, String>,
+    /// Table columns by output port. A port may feed several properties.
     pub outputs: BTreeMap<String, Column>,
 }
 
@@ -56,7 +102,7 @@ impl PropertyKey {
         match self {
             Self::Bone { channel, .. } => Some(channel.port()),
             Self::WarpPoints { .. } => Some(WARP_POINTS),
-            Self::DeformerAppearance { channel, .. } => Some(APPEARANCE_PORTS[*channel as usize]),
+            Self::WarpAppearance { channel, .. } => Some(APPEARANCE_PORTS[*channel as usize]),
             _ => None,
         }
     }
@@ -128,7 +174,7 @@ impl ShapeSamples {
         columns: u32,
         forms: impl IntoIterator<Item = (WarpShape, Appearance)>,
     ) -> Self {
-        let mut samples = Self::empty(SpaceParentId::Transform(id), true);
+        let mut samples = Self::empty(SpaceParentId::Warp(id), true);
         let (shapes, appearance): (Vec<_>, Vec<_>) = forms
             .into_iter()
             .map(|(shape, a)| (Arc::new(shape), a))
@@ -169,10 +215,10 @@ impl ShapeSamples {
                 bone: id.clone(),
                 channel: Channel::ALL.into_iter().find(|c| c.port() == field)?,
             },
-            SpaceParentId::Transform(id) if field == WARP_POINTS => PropertyKey::WarpPoints {
+            SpaceParentId::Warp(id) if field == WARP_POINTS => PropertyKey::WarpPoints {
                 deformer: id.clone(),
             },
-            SpaceParentId::Transform(id) => PropertyKey::DeformerAppearance {
+            SpaceParentId::Warp(id) => PropertyKey::WarpAppearance {
                 deformer: id.clone(),
                 channel: Color::ALL[APPEARANCE_PORTS.iter().position(|&p| p == field)?],
             },
@@ -195,6 +241,66 @@ impl ShapeSamples {
             Column::WarpPoints { values, .. } => Some(Arc::make_mut(values).as_mut_slice()),
             _ => None,
         }
+    }
+    /// Write only the geometric columns owned by this call. Resolve shared
+    /// outputs first so an incompatible scale pair cannot partially update it.
+    pub fn write_bone_geometry(&mut self, index: usize, pose: BoneLocal) -> Result<(), Status> {
+        let mut writes = BTreeMap::new();
+        for c in Channel::ALL {
+            if c.appearance().is_some() {
+                continue;
+            }
+            let Some(port) = self.ports.get(c.port()) else {
+                continue;
+            };
+            let v = match c {
+                Channel::X => ShapeValue::Coordinate { value: pose.x },
+                Channel::Y => ShapeValue::Coordinate { value: pose.y },
+                Channel::ReflectX => ShapeValue::Reflection {
+                    value: pose.reflect_x,
+                },
+                Channel::ReflectY => ShapeValue::Reflection {
+                    value: pose.reflect_y,
+                },
+                _ => ShapeValue::Scalar {
+                    value: c.value(pose),
+                },
+            };
+            if let Some(old) = writes.insert(port, v.clone()) {
+                if old != v {
+                    return Err(Status::error("SHARED_COLUMN_CONFLICT", port));
+                }
+            }
+        }
+        if writes.is_empty() {
+            return Err(Status::error("WRONG_SHAPE_TARGET", self.target.as_str()));
+        }
+        for (port, value) in writes {
+            self.outputs
+                .get_mut(port)
+                .ok_or_else(|| Status::error("MISSING_OUTPUT", port))?
+                .set_shape_value(index, value)?;
+        }
+        Ok(())
+    }
+
+    /// Overlay only the ports present in this group, without rounding authored coordinates.
+    pub fn bone_local(&self, index: usize, mut base: BoneLocal) -> Result<BoneLocal, Status> {
+        for c in Channel::ALL {
+            let Some(col) = self.column(c.port()) else {
+                continue;
+            };
+            match col.shape_value(index) {
+                Some(ShapeValue::Coordinate { value }) if c == Channel::X => base.x = value,
+                Some(ShapeValue::Coordinate { value }) if c == Channel::Y => base.y = value,
+                Some(ShapeValue::Reflection { value }) if c.discrete() => {
+                    c.set(&mut base, f32::from(value))
+                }
+                Some(ShapeValue::Scalar { value }) if !c.discrete() => c.set(&mut base, value),
+                _ => return Err(Status::error("INVALID_BONE_KEYFORM", c.port())),
+            }
+        }
+        Ok(base)
     }
     pub fn appearance(&self, index: usize, mut base: Appearance) -> Appearance {
         for c in Color::ALL {

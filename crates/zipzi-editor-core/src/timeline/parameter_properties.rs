@@ -71,8 +71,7 @@ pub(super) fn scene_property(
             let g = model.glue(glue)?;
             (&g.name, &g.runtime_id)
         }
-        StateProperty::Rotation { deformer, .. }
-        | StateProperty::DeformerAppearance { deformer, .. } => {
+        StateProperty::WarpAppearance { deformer, .. } => {
             let t = model.transform(deformer)?;
             (&t.name, &t.runtime_id)
         }

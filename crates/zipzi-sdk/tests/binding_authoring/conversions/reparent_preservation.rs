@@ -1,8 +1,7 @@
 use super::*;
 use zipzi_core::document::DeletionRequest;
 use zipzi_core::{
-    BindingAxisEditing, SceneBinding, SceneTrack, WarpBezier, WarpBezierEvaluation, WarpKeyform,
-    WarpTransform,
+    BindingAxisEditing, SceneBinding, WarpBezier, WarpBezierEvaluation, WarpTransform,
 };
 
 use zipzi_core::document::DeletionTarget;
@@ -18,8 +17,7 @@ fn add_blend(s: &mut AuthoringSession, target: &str, warp: bool) {
             .document()
             .transform(target)
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points
             .len()
     } else {
@@ -190,19 +188,19 @@ fn rounded_warp_fixture(into_warp: bool, end: f32, quad: bool) -> AuthoringSessi
     *binding.columns.positions_mut(0).unwrap() = positions(0.1);
     *binding.columns.positions_mut(1).unwrap() = positions(end);
     mesh.base_positions = binding.columns.positions(0).unwrap().to_vec();
-    mesh.parent_id = zipzi_core::SpaceParentId::transform(if into_warp { "" } else { R });
+    mesh.parent_id = zipzi_core::SpaceParentId::warp(if into_warp { "" } else { R });
     s.edit("rounded affine lattice", |e| {
         crate::support::insert_transform(
             e,
             Transform {
                 id: R.into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 2,
                     quad,
                     points,
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -355,8 +353,8 @@ fn rounded_warp_subtree_residual_accounts_for_descendant_extrapolation() {
             e,
             Transform {
                 id: T.into(),
-                parent_id: Some(R.into()),
-                data: TransformData::Warp(WarpTransform {
+                parent_id: zipzi_core::SpaceParentId::warp(R),
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -367,7 +365,7 @@ fn rounded_warp_subtree_residual_accounts_for_descendant_extrapolation() {
                         Vec2::new(0.5, 1.),
                     ],
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -419,21 +417,22 @@ fn rounded_warp_rotation_direction_requires_a_proof_for_domain_preservation() {
     let mut s = rounded_warp_fixture(false, 0.5, true);
     let mut parent = s.snapshot().document().transform(R).unwrap().clone();
     // Different residuals on the two rows change the local probe direction.
-    parent.warp_mut().unwrap().points[4].x -= 0.0036;
-    s.edit("rotation child", |e| {
+    parent.warp.points[4].x -= 0.0036;
+    s.edit("child bone", |e| {
         e.replace_transform(parent)?;
-        crate::support::insert_transform(
-            e,
-            Transform {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: T.into(),
-                parent_id: Some(R.into()),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose {
-                        origin: zipzi_core::PreciseVec2::new(0.1, 0.2),
-                        ..Default::default()
-                    },
-                }),
+                parent_id: Some(zipzi_core::SpaceParentId::Warp(R.into())),
+                base_angle: 0.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 0.1,
+                    y: 0.2,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
@@ -474,7 +473,7 @@ fn created_rectangular_warp_deletion_preserves_world_geometry_with_default_toler
             e,
             Transform {
                 id: R.into(),
-                data: TransformData::Warp(regular_warp()),
+                warp: regular_warp(),
                 ..Default::default()
             },
         )?;
@@ -512,17 +511,18 @@ fn created_rectangular_warp_deletion_preserves_world_geometry_with_default_toler
 }
 
 #[test]
-fn translated_rotation_deletion_preserves_geometry_with_default_tolerance() {
+fn translated_bone_deletion_preserves_geometry_with_default_tolerance() {
     let mut s = bound();
-    rotation(&mut s, 1.);
-    let mut rotation = s.snapshot().document().transform(R).unwrap().clone();
-    rotation.rotation_mut().unwrap().base_angle = 0.;
-    rotation.rotation_mut().unwrap().pose = RotationPose {
-        origin: zipzi_core::PreciseVec2::new(81.04255676269531, -333.5),
+    direction_bone(&mut s, 1.);
+    let mut rotation = s.snapshot().document().bone(R).unwrap().clone();
+    rotation.base_angle = 0.;
+    rotation.setup = zipzi_core::skeleton::BoneLocal {
+        x: f64::from((zipzi_core::PreciseVec2::new(81.04255676269531, -333.5)).x),
+        y: f64::from((zipzi_core::PreciseVec2::new(81.04255676269531, -333.5)).y),
         ..Default::default()
     };
     s.edit("large offset", |e| {
-        e.replace_transform(rotation)?;
+        e.set_bone_definition(rotation)?;
         e.edit_scene(
             zipzi_core::document::SceneEdit::Reparent {
                 edit: ReparentEdit::keep_local(vec![(MESH_ID).to_string()], (R).to_string()),
@@ -537,7 +537,7 @@ fn translated_rotation_deletion_preserves_geometry_with_default_tolerance() {
     let plan = crate::support::prepared(&s, |c| {
         c.edit_deletion(
             &DeletionRequest {
-                roots: vec![DeletionTarget::RemoveDeformer(R.into())],
+                roots: vec![DeletionTarget::RemoveBone(R.into())],
                 ..Default::default()
             },
             Default::default(),
@@ -550,10 +550,10 @@ fn translated_rotation_deletion_preserves_geometry_with_default_tolerance() {
 }
 
 #[test]
-fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotation_scale() {
+fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_bone_scale() {
     for delete in [false, true] {
         let mut s = bound();
-        rotation(&mut s, 2.);
+        direction_bone(&mut s, 2.);
         let mut warp = regular_warp();
         warp.bezier = Some(WarpBezier::from_lattice(
             warp.rows,
@@ -564,52 +564,57 @@ fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotati
         let peer = "00000000-0000-4000-8000-000000000420";
         let mut mesh = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
         mesh.id = peer.into();
-        mesh.runtime_id = "rotation-child-mesh".into();
-        mesh.parent_id = zipzi_core::SpaceParentId::transform(Q);
+        mesh.runtime_id = "bone-child-mesh".into();
+        mesh.parent_id = zipzi_core::SpaceParentId::bone(Q);
         let controller = warp.bezier.clone();
         s.edit("subtree", |e| {
             crate::support::insert_transform(
                 e,
                 Transform {
                     id: T.into(),
-                    parent_id: Some(R.into()),
-                    data: TransformData::Warp(warp.clone()),
+                    parent_id: zipzi_core::SpaceParentId::bone(R),
+                    warp: warp.clone(),
                     ..Default::default()
                 },
             )?;
             e.create_scene_binding(SceneBinding {
                 id: "00000000-0000-4000-8000-000000000421".into(),
                 axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                track: SceneTrack::Warp {
-                    target_id: T.into(),
-                    keyforms: [0., 1.]
-                        .map(|key| WarpKeyform {
-                            keys: vec![key],
-                            positions: warp
-                                .points
-                                .iter()
-                                .map(|p| Vec2::new(p.x + key * 10., p.y - key * 4.))
-                                .collect(),
-                            bezier: controller.clone(),
-                            ..Default::default()
-                        })
-                        .into(),
-                },
-            })?;
-            crate::support::insert_transform(
-                e,
-                Transform {
-                    id: Q.into(),
-                    parent_id: Some(T.into()),
-                    data: TransformData::Rotation(RotationTransform {
-                        base_angle: 0.,
-                        pose: RotationPose {
-                            origin: zipzi_core::PreciseVec2::new(0.4, 0.6),
-                            scale: 0.7,
-                            angle: 20.,
-                            ..Default::default()
-                        },
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    T.into(),
+                    warp.rows,
+                    warp.columns,
+                    [0., 1.].map(|key| {
+                        (
+                            zipzi_core::WarpShape {
+                                positions: warp
+                                    .points
+                                    .iter()
+                                    .map(|p| Vec2::new(p.x + key * 10., p.y - key * 4.))
+                                    .collect(),
+                                bezier: controller.clone(),
+                            },
+                            Default::default(),
+                        )
                     }),
+                )),
+            })?;
+            e.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: Q.into(),
+                    parent_id: Some(zipzi_core::SpaceParentId::Warp(T.into())),
+                    base_angle: 0.,
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        x: 0.4,
+                        y: 0.6,
+                        rotation: 20.,
+                        scale_x: 0.7,
+                        scale_y: 0.7,
+                        ..Default::default()
+                    },
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )?;
@@ -630,7 +635,7 @@ fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotati
             let plan = crate::support::prepared(&s, |c| {
                 c.edit_deletion(
                     &DeletionRequest {
-                        roots: vec![DeletionTarget::RemoveDeformer(R.into())],
+                        roots: vec![DeletionTarget::RemoveBone(R.into())],
                         ..Default::default()
                     },
                     Default::default(),
@@ -650,24 +655,13 @@ fn warp_subtree_reparent_and_parent_deletion_preserve_driven_children_and_rotati
         for (i, a) in before.iter().enumerate() {
             assert_geometry(a, &frame(&s, i as f32 / 8., 0.));
         }
-        assert_eq!(
-            s.snapshot()
-                .document()
-                .transform(Q)
-                .unwrap()
-                .rotation()
-                .unwrap()
-                .pose
-                .scale,
-            1.4
-        );
+        assert_eq!(s.snapshot().document().bone(Q).unwrap().setup.scale_x, 1.4);
         assert!(s
             .snapshot()
             .document()
             .transform(T)
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .bezier
             .is_some());
         s.undo(s.version()).unwrap();
@@ -688,7 +682,7 @@ fn nonlinear_mesh_baking_requires_explicit_edit_state_and_retains_binding_identi
             e,
             Transform {
                 id: R.into(),
-                data: TransformData::Warp(warp),
+                warp: warp,
                 ..Default::default()
             },
         )?;
@@ -741,38 +735,20 @@ fn nonlinear_subtrees_bake_current_pose_without_flattening_on_delete_and_reparen
                     (0..=2).map(move |x| Vec2::new(0.2 + x as f32 * 0.3, 0.2 + y as f32 * 0.3))
                 })
                 .collect();
-            let data = if warp_child {
-                TransformData::Warp(WarpTransform {
-                    rows: 2,
-                    columns: 2,
-                    quad: true,
-                    bezier: Some(WarpBezier::from_lattice(2, 2, true, &points)),
-                    points: points.clone(),
-                })
-            } else {
-                TransformData::Rotation(RotationTransform {
-                    base_angle: 10.,
-                    pose: RotationPose {
-                        origin: zipzi_core::PreciseVec2::new(0.4, 0.6),
-                        scale: 0.7,
-                        angle: 20.,
-                        ..Default::default()
-                    },
-                })
-            };
             let binding_id = "00000000-0000-4000-8000-000000000422";
             s.edit("nonlinear subtree", |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
+                e.create_bone(
+                    None,
+                    zipzi_core::skeleton::Bone {
                         id: Q.into(),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 0.,
-                            pose: RotationPose {
-                                scale: 2.,
-                                ..Default::default()
-                            },
-                        }),
+                        base_angle: 0.,
+                        setup: zipzi_core::skeleton::BoneLocal {
+                            scale_x: 2.,
+                            scale_y: 2.,
+                            ..Default::default()
+                        },
+                        inherit: zipzi_core::skeleton::Inherit::Direction,
+                        part_visibility: true,
                         ..Default::default()
                     },
                 )?;
@@ -780,53 +756,68 @@ fn nonlinear_subtrees_bake_current_pose_without_flattening_on_delete_and_reparen
                     e,
                     Transform {
                         id: R.into(),
-                        parent_id: Some(Q.into()),
-                        data: TransformData::Warp(outer),
-                        ..Default::default()
-                    },
-                )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: T.into(),
-                        parent_id: Some(R.into()),
-                        data: data.clone(),
+                        parent_id: zipzi_core::SpaceParentId::bone(Q),
+                        warp: outer,
                         ..Default::default()
                     },
                 )?;
                 let track = if warp_child {
-                    SceneTrack::Warp {
-                        target_id: T.into(),
-                        keyforms: [0., 1.]
-                            .map(|key| WarpKeyform {
-                                keys: vec![key],
-                                positions: points
-                                    .iter()
-                                    .map(|p| Vec2::new(p.x + key * 0.04, p.y))
-                                    .collect(),
-                                ..Default::default()
-                            })
-                            .into(),
-                    }
-                } else {
-                    SceneTrack::Rotation {
-                        target_id: T.into(),
-                        keyforms: [0., 1.]
-                            .map(|key| zipzi_core::RotationKeyform {
-                                keys: vec![key],
-                                rotation: RotationPose {
-                                    origin: zipzi_core::PreciseVec2::new(
-                                        0.4 + f64::from(key) * 0.1,
-                                        0.6,
-                                    ),
-                                    angle: 20. + key * 5.,
-                                    scale: 0.7 + key * 0.1,
-                                    ..Default::default()
+                    crate::support::insert_transform(
+                        e,
+                        Transform {
+                            id: T.into(),
+                            parent_id: zipzi_core::SpaceParentId::warp(R),
+                            warp: WarpTransform {
+                                rows: 2,
+                                columns: 2,
+                                quad: true,
+                                bezier: Some(WarpBezier::from_lattice(2, 2, true, &points)),
+                                points: points.clone(),
+                            },
+                            ..Default::default()
+                        },
+                    )?;
+                    zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                        T.into(),
+                        2,
+                        2,
+                        [0., 1.].map(|key| {
+                            (
+                                zipzi_core::WarpShape {
+                                    positions: points
+                                        .iter()
+                                        .map(|p| Vec2::new(p.x + key * 0.04, p.y))
+                                        .collect(),
+                                    bezier: None,
                                 },
-                                ..Default::default()
-                            })
-                            .into(),
-                    }
+                                Default::default(),
+                            )
+                        }),
+                    ))
+                } else {
+                    let local = |key: f32| zipzi_core::skeleton::BoneLocal {
+                        x: 0.4 + f64::from(key) * 0.1,
+                        y: 0.6,
+                        rotation: 20. + key * 5.,
+                        scale_x: 0.7 + key * 0.1,
+                        scale_y: 0.7 + key * 0.1,
+                        ..Default::default()
+                    };
+                    e.create_bone(
+                        None,
+                        zipzi_core::skeleton::Bone {
+                            id: T.into(),
+                            parent_id: zipzi_core::SpaceParentId::warp(R),
+                            inherit: zipzi_core::skeleton::Inherit::Direction,
+                            base_angle: 10.,
+                            setup: local(0.),
+                            ..Default::default()
+                        },
+                    )?;
+                    zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                        T.into(),
+                        &[0., 1.].map(local),
+                    ))
                 };
                 e.create_scene_binding(SceneBinding {
                     id: binding_id.into(),
@@ -884,10 +875,7 @@ fn nonlinear_subtrees_bake_current_pose_without_flattening_on_delete_and_reparen
                 apply(&mut s, E::Reparent(edit));
             }
             assert_geometry(&before, &frame(&s, 0.5, 0.));
-            assert_eq!(
-                s.snapshot().document().binding_for_scene(T).unwrap().id,
-                binding_id
-            );
+            assert_eq!(s.snapshot().document().scene_binding_ids(T), &[binding_id]);
             assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), T);
             s.undo(s.version()).unwrap();
             assert_geometry(&before, &frame(&s, 0.5, 0.));
@@ -910,7 +898,7 @@ fn ordinary_interpolation_and_active_blendshapes_survive_affine_conversion_and_c
                 e,
                 Transform {
                     id: R.into(),
-                    data: TransformData::Warp(outer),
+                    warp: outer,
                     ..Default::default()
                 },
             )?;
@@ -919,8 +907,8 @@ fn ordinary_interpolation_and_active_blendshapes_survive_affine_conversion_and_c
                     e,
                     Transform {
                         id: T.into(),
-                        parent_id: Some(R.into()),
-                        data: TransformData::Warp(WarpTransform {
+                        parent_id: zipzi_core::SpaceParentId::warp(R),
+                        warp: WarpTransform {
                             rows: 1,
                             columns: 1,
                             quad: true,
@@ -931,7 +919,7 @@ fn ordinary_interpolation_and_active_blendshapes_survive_affine_conversion_and_c
                                 Vec2::new(0.8, 0.8),
                             ],
                             bezier: None,
-                        }),
+                        },
                         ..Default::default()
                     },
                 )?;

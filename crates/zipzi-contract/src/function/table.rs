@@ -37,8 +37,10 @@ pub struct SampleTable {
 )]
 #[serde(deny_unknown_fields)]
 pub struct WarpShape {
+    /// Local lattice points, ordered by row and then column.
     pub positions: Vec<Vec2>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Optional control handles belonging to this lattice sample.
     pub bezier: Option<crate::warp_bezier::WarpBezier>,
 }
 
@@ -52,32 +54,49 @@ pub struct WarpShape {
     zipzi_api_derive::BinaryWire,
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+/// One typed output of a sampled table. The first active axis varies fastest.
 pub enum Column {
     /// Bone-local X or Y. A native round trip must not narrow a translated pivot.
     Coordinate {
+        /// Full-precision local pivot values in table order.
         values: Arc<Vec<f64>>,
     },
     /// Ordered selection, never a threshold applied to a continuous curve.
     Reflection {
+        /// One reflection switch per cell.
         values: Arc<Vec<bool>>,
     },
+    /// Absolute lattice and optional controller per cell.
     WarpPoints {
+        /// Vertical cell count shared by all samples.
         rows: u32,
+        /// Horizontal cell count shared by all samples.
         columns: u32,
+        /// Absolute lattice and optional controller per cell.
         values: Arc<Vec<Arc<WarpShape>>>,
     },
+    /// Scalar samples with a common unit.
     Scalar {
+        /// Unit shared by all values of the output port.
         unit: Unit,
+        /// Scalar samples with a common unit.
         values: Arc<Vec<f32>>,
     },
+    /// Mesh positions in stable vertex order.
     Positions {
+        /// Stable mesh vertex identifiers in the order stored by each cell.
         vertex_ids: Arc<Vec<VertexId>>,
+        /// Mesh positions in stable vertex order.
         values: Arc<Vec<Arc<Vec<Vec2>>>>,
     },
+    /// Sparse vertex displacement samples.
     VertexOffsets {
+        /// Sparse vertex displacement samples.
         values: Arc<Vec<Arc<Vec<MeshVertexOffset>>>>,
     },
+    /// Optional drawing priority per sample.
     OptionalOrder {
+        /// Optional drawing priority per sample.
         values: Arc<Vec<Option<f32>>>,
     },
 }

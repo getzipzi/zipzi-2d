@@ -3,7 +3,8 @@
 use super::*;
 use crate::{
     grid::{self, BlendSelection, BlendSelectionInput, Selection},
-    transform::{self, TransformState},
+    shape::{self, Branch, ShapeColumns},
+    transform::{self, Space, TransformState},
 };
 use zipzi_contract::{
     animation::SceneDelta,
@@ -13,10 +14,7 @@ use zipzi_contract::{
 
 type Axes = Vec<(usize, Vec<f32>, f32)>;
 struct Parent {
-    needed_when_hidden: bool,
     skin: Option<crate::skinning::PreparedSkinning>,
-    bone: Option<usize>,
-    transform: Option<usize>,
     part: Option<usize>,
 }
 struct Seam {
@@ -29,8 +27,11 @@ pub(super) struct Scene {
     axes: Vec<Axes>,
     bindings: HashMap<String, usize>,
     parents: Vec<Parent>,
-    mesh_parents: Vec<Option<usize>>,
-    pub(super) bases: Vec<(usize, usize)>,
+    mesh_parents: Vec<Option<GeometryNode<usize>>>,
+    bone_parts: Vec<Option<usize>>,
+    tables: HashMap<String, Vec<usize>>,
+    pub(super) bases: Vec<(usize, Vec<usize>)>,
+    bone_deltas: Vec<usize>,
     blend: Vec<BlendSelectionInput>,
     targets: HashMap<String, Vec<usize>>,
     seams: Vec<Option<Seam>>,
@@ -42,6 +43,8 @@ pub(in crate::model) struct Frame {
     blend: Vec<BlendSelection>,
     points: Vec<Vec2>,
     transforms: Vec<TransformState>,
+    domains: Vec<bool>,
+    branches: Vec<Branch>,
     pub changes: BTreeMap<String, SceneDelta>,
     pub locals: Vec<(usize, BoneLocal)>,
     pub groups: Vec<OffscreenFrame>,
@@ -89,129 +92,151 @@ impl Scene {
     pub fn prepare(
         input: &ControlInput,
         geometry: &[MeshInput],
-        rig: &HashMap<String, usize>,
+        topology: &Topology,
+        skeleton: &Skeleton,
         params: &HashMap<String, usize>,
         meshes: &HashMap<String, usize>,
         parts: &HashMap<String, usize>,
         motions: &[MotionInput],
     ) -> Result<Self, Status> {
-        let transforms = index(input.transforms.iter().map(|t| &t.id))?;
-        let mut parents = vec![];
-        for (i, t) in input.transforms.iter().enumerate() {
-            let mut p = Parent {
-                needed_when_hidden: false,
+        let graph = topology.tree.geometry();
+        let transforms = graph.warp_indices();
+        let rig = topology.tree.indices();
+        let mut parents = Vec::with_capacity(input.transforms.len());
+        for t in &input.transforms {
+            if let Some(weights) = &t.warp_skinning {
+                graph.validate_skinning(&t.id, &weights.binding)?;
+            }
+            let w = &t.warp;
+            if !(1..=1024).contains(&w.rows)
+                || !(1..=1024).contains(&w.columns)
+                || w.points.len() != ((w.rows + 1) * (w.columns + 1)) as usize
+            {
+                return Err(invalid(&t.id));
+            }
+            crate::geometry::validate_positions(&w.points).into_result()?;
+            parents.push(Parent {
                 skin: crate::skinning::PreparedSkinning::warp(t, rig)?,
                 part: t
                     .part_id
                     .as_ref()
                     .map(|id| find(parts, id.as_str()))
                     .transpose()?,
-                bone: None,
-                transform: None,
-            };
-            match &t.parent_id {
-                Some(SpaceParentId::Bone(id)) => p.bone = Some(find(rig, id)?),
-                Some(SpaceParentId::Transform(id)) => {
-                    let parent = find(&transforms, id)?;
-                    if parent >= i {
-                        return Err(invalid(id));
-                    }
-                    p.transform = Some(parent);
-                }
-                None => {}
-            }
-            if let Some(w) = t.warp() {
-                if !(1..=1024).contains(&w.rows)
-                    || !(1..=1024).contains(&w.columns)
-                    || w.points.len() != ((w.rows + 1) * (w.columns + 1)) as usize
-                {
-                    return Err(invalid(&t.id));
-                }
-                crate::geometry::validate_positions(&w.points).into_result()?;
-            }
-            if t.rotation_scale_unit
-                .is_some_and(|x| !x.is_finite() || x <= 0.)
-            {
-                return Err(invalid(&t.id));
-            }
-            parents.push(p);
+            });
         }
+        let bone_parts = skeleton
+            .bones
+            .iter()
+            .map(|b| {
+                skeleton
+                    .bone_part(&b.id)
+                    .filter(|_| b.part_visibility)
+                    .map(|id| find(parts, id))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         for motion in motions {
             for (id, track) in &motion.channels.warps {
-                let w = input.transforms[find(&transforms, id)?]
-                    .warp()
-                    .ok_or_else(|| invalid(id))?;
-                calls::validate_warp(id, w, &track.keys)?;
+                calls::validate_warp(
+                    id,
+                    &input.transforms[find(transforms, id)?].warp,
+                    &track.keys,
+                )?;
             }
         }
         let mesh_parents = geometry
             .iter()
-            .map(|m| match &m.mesh.parent_id {
-                Some(SpaceParentId::Transform(id)) => find(&transforms, id).map(Some),
-                _ => Ok(None),
+            .map(|m| {
+                m.mesh
+                    .parent_id
+                    .as_ref()
+                    .map(|p| graph.resolve(&m.mesh.id, p.into()))
+                    .transpose()
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // draw_layout retains mask sources and, for Glue, every hidden mesh
-        // until seams have been applied. Their entire parent path needs geometry
-        // even when visibility would normally skip the lattice evaluation.
-        let mut require_parent = |mesh: usize| {
-            if let Some(i) = mesh_parents[mesh] {
-                parents[i].needed_when_hidden = true;
-            }
-        };
-        if input.glue.is_empty() {
-            for id in geometry
-                .iter()
-                .flat_map(|m| &m.mesh.masks)
-                .chain(input.offscreens.iter().flat_map(|g| &g.masks))
-            {
-                require_parent(find(meshes, id)?);
-            }
-        } else {
-            for i in 0..geometry.len() {
-                require_parent(i);
-            }
-        }
-        for i in (0..parents.len()).rev() {
-            if parents[i].needed_when_hidden {
-                if let Some(j) = parents[i].transform {
-                    parents[j].needed_when_hidden = true;
-                }
-            }
-        }
+        let mut tables = HashMap::<String, Vec<usize>>::new();
+        let mut sources = HashSet::new();
+        let mut domains = HashSet::new();
         let mut grids = vec![];
         let mut bindings = HashMap::new();
-        let mut bases = vec![];
         for (slot, b) in input.scene_bindings.iter().enumerate() {
             let (a, n) = axes(input, params, &b.axes)?;
             grids.push(a);
+            let id = b.target_id();
             if grids[slot].is_empty() {
                 continue;
             }
-            let id = b.track.target_id();
-            if bindings.insert(id.into(), slot).is_some() || b.track.len() != n {
-                return Err(invalid(id));
-            }
             match &b.track {
-                SceneTrack::Bone { .. } => bases.push((find(rig, id)?, slot)),
-                SceneTrack::Part { .. } => {
+                SceneTrack::Part { keyforms, .. } => {
                     find(parts, id)?;
-                }
-                SceneTrack::Rotation { .. } => {
-                    input.transforms[find(&transforms, id)?]
-                        .rotation()
-                        .ok_or_else(|| invalid(id))?;
-                }
-                SceneTrack::Warp { keyforms, .. } => {
-                    let w = input.transforms[find(&transforms, id)?]
-                        .warp()
-                        .ok_or_else(|| invalid(id))?;
-                    if keyforms.iter().any(|k| k.positions.len() != w.points.len()) {
+                    if bindings.insert(id.into(), slot).is_some() || keyforms.len() != n {
                         return Err(invalid(id));
                     }
                 }
+                SceneTrack::Properties(samples) => {
+                    let size = match &samples.target {
+                        SpaceParentId::Bone(id) => {
+                            find(rig, id)?;
+                            None
+                        }
+                        SpaceParentId::Warp(id) => {
+                            let w = &input.transforms[find(transforms, id)?].warp;
+                            Some((w.rows, w.columns))
+                        }
+                    };
+                    shape::validate_shape_samples(&b.id, samples, size)?;
+                    if samples.domain && !domains.insert(id) {
+                        return Err(invalid(id));
+                    }
+                    for key in samples.ports.keys() {
+                        if !sources.insert((id, key)) {
+                            return Err(invalid(id));
+                        }
+                    }
+                    for column in samples.outputs.values() {
+                        use zipzi_contract::function::Column;
+                        if column.cells() != n
+                            || !match column {
+                                Column::Scalar { values, unit } => {
+                                    values.iter().all(|&n| unit.accepts(n))
+                                }
+                                Column::Coordinate { values } => {
+                                    values.iter().all(|&n| (n as f32).is_finite())
+                                }
+                                Column::Reflection { .. } => true,
+                                Column::WarpPoints {
+                                    values,
+                                    rows,
+                                    columns,
+                                } => {
+                                    size == Some((*rows, *columns))
+                                        && values.iter().all(|v| {
+                                            v.positions.len()
+                                                == ((rows + 1) * (columns + 1)) as usize
+                                                && crate::geometry::validate_positions(&v.positions)
+                                                    .is_ok()
+                                                && v.bezier
+                                                    .as_ref()
+                                                    .is_none_or(|b| b.validate().is_ok())
+                                        })
+                                }
+                                _ => false,
+                            }
+                        {
+                            return Err(invalid(&b.id));
+                        }
+                    }
+                    tables.entry(id.into()).or_default().push(slot);
+                }
             }
         }
+        let bases = skeleton
+            .bones
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| tables.get(&b.id).map(|slots| (i, slots.clone())))
+            .collect();
+        let mut bone_deltas = Vec::new();
         let mut targets = HashMap::<String, Vec<usize>>::new();
         let mut blend = vec![];
         for (i, b) in input.blends.iter().enumerate() {
@@ -247,6 +272,24 @@ impl Scene {
                     return Err(invalid(id));
                 }
                 constraints.push((find(params, &c.parameter_id)?, c));
+            }
+            if let DeltaKeyforms::Bone(_) = &b.keyforms {
+                let bone = find(rig, &b.target_id)?;
+                if !targets.contains_key(&b.target_id) {
+                    bone_deltas.push(bone);
+                }
+            }
+            if let DeltaKeyforms::Warp(forms) = &b.keyforms {
+                let n = input.transforms[find(transforms, &b.target_id)?]
+                    .warp
+                    .points
+                    .len();
+                if forms
+                    .iter()
+                    .any(|f| !f.points.is_empty() && f.points.len() != n)
+                {
+                    return Err(invalid(&b.id));
+                }
             }
             if let DeltaKeyforms::Mesh(forms) = &b.keyforms {
                 let n = geometry[find(meshes, &b.target_id)?].mesh.vertex_ids.len();
@@ -329,6 +372,9 @@ impl Scene {
             bindings,
             parents,
             mesh_parents,
+            bone_parts,
+            tables,
+            bone_deltas,
             bases,
             blend,
             targets,
@@ -347,6 +393,18 @@ impl Scene {
             .flatten()
             .map(|&i| (&c.input.blends[i].keyforms, i))
     }
+}
+fn tables<'a>(
+    c: &'a ControlPlan,
+    selections: &'a [Selection],
+    id: &str,
+) -> impl Iterator<Item = (ShapeColumns<'a>, &'a Selection)> + 'a {
+    c.scene.tables.get(id).into_iter().flatten().map(|&j| {
+        (
+            ShapeColumns::from(c.input.scene_bindings[j].track.properties().unwrap()),
+            &selections[j],
+        )
+    })
 }
 impl Frame {
     pub fn sample(
@@ -370,19 +428,18 @@ impl Frame {
             s.sample_with(b, |i| values[i]);
         }
         self.locals.clear();
-        for &(i, slot) in &scene.bases {
-            if let SceneTrack::Bone { keyforms, .. } = &input.scene_bindings[slot].track {
-                let s = &self.selections[slot];
-                self.locals.push((
-                    i,
-                    grid::blend_locals(
-                        s.indices
-                            .iter()
-                            .zip(&s.weights)
-                            .map(|(&k, &w)| (keyforms[k].local, w)),
-                    ),
-                ));
+        self.domains.clear();
+        self.domains.resize(p.rig.bones.len(), true);
+        for (i, slots) in &scene.bases {
+            let mut local = p.topology.tree.setup()[*i];
+            for &slot in slots {
+                let columns =
+                    ShapeColumns::from(input.scene_bindings[slot].track.properties().unwrap());
+                let selection = &self.selections[slot];
+                self.domains[*i] &= columns.enabled(selection);
+                columns.sample_bone(selection, &mut local)?;
             }
+            self.locals.push((*i, local));
         }
         self.enabled.clear();
         for part in &input.parts {
@@ -530,69 +587,122 @@ impl Frame {
         Ok(())
     }
 
-    pub fn anchor(&self, c: &ControlPlan, locals: &mut [BoneLocal]) -> Result<(), Status> {
+    pub fn local_base(&self, i: usize) -> Option<BoneLocal> {
+        self.locals
+            .iter()
+            .find_map(|&(j, base)| (j == i).then_some(base))
+    }
+    pub fn finish_bones(&self, c: &ControlPlan, p: &Program, locals: &mut [BoneLocal]) {
+        for &i in &c.scene.bone_deltas {
+            let b = &p.rig.bones[i];
+            shape::apply_bone_deltas(
+                b,
+                &mut locals[i],
+                c.scene.rows(c, &b.id).filter_map(|(rows, slot)| {
+                    let DeltaKeyforms::Bone(rows) = rows else {
+                        return None;
+                    };
+                    Some((rows.as_slice(), self.blend[slot].as_slice()))
+                }),
+            );
+        }
+    }
+    pub fn anchor(
+        &self,
+        c: &ControlPlan,
+        rig: &Skeleton,
+        locals: &mut [BoneLocal],
+    ) -> Result<(), Status> {
         c.surfaces.apply(
+            rig,
             locals,
             |id| c.input.transforms.iter().find(|t| t.id == id),
-            |id| {
-                let j = *c.scene.bindings.get(id)?;
-                Some((
-                    (&c.input.scene_bindings[j].track).into(),
-                    self.selections[j].clone(),
-                ))
-            },
+            |id| tables(c, &self.selections, id),
         )
     }
     pub fn spaces(
         &mut self,
         c: &ControlPlan,
-        worlds: &[BoneWorld],
+        p: &Program,
+        locals: &[BoneLocal],
+        worlds: &mut [BoneWorld],
         skin_worlds: &[BoneWorld],
-        bind_worlds: &[BoneWorld],
         appearance: &mut [Appearance],
     ) -> Result<(), Status> {
         let s = &c.scene;
-        if s.parents.is_empty() {
+        let graph = p.topology.tree.geometry();
+        if graph.order().is_empty() {
             return Ok(());
         }
         self.transforms
             .resize_with(s.parents.len(), Default::default);
-        for (i, (parent, t)) in s.parents.iter().zip(&c.input.transforms).enumerate() {
-            let (prev, out) = self.transforms.split_at_mut(i);
-            let binding = s.bindings.get(&t.id);
-            transform::evaluate(
-                t,
-                parent.part.is_none_or(|part| self.enabled[part]),
-                parent.transform.map(|j| &prev[j]),
-                parent.bone.map(|j| &worlds[j]),
-                parent.skin.as_ref().map(|plan| {
-                    let skin = t.warp_skinning.as_ref().unwrap();
-                    plan.pose(
-                        &skin.binding,
-                        &skin.setup,
-                        bind_worlds,
-                        skin_worlds,
-                        [None, None],
-                        true,
-                    )
-                }),
-                None,
-                binding.map(|&j| (&c.input.scene_bindings[j].track).into()),
-                binding.map(|&j| &self.selections[j]),
-                self.changes.get(&t.id).into_iter(),
-                s.rows(c, &t.id),
-                &self.blend,
-                parent.needed_when_hidden,
-                &mut self.points,
-                &mut out[0],
-            )
-            .into_result()?;
+        self.branches.resize(worlds.len(), Branch::default());
+        for &node in graph.order() {
+            let parent =
+                Space::resolve(graph.parent(node), worlds, &self.branches, &self.transforms);
+            match node {
+                GeometryNode::Bone(i) => {
+                    let b = &p.rig.bones[i];
+                    if graph.nearest_warp(i).is_some() {
+                        worlds[i] = parent.child(b, locals[i])?;
+                    }
+                    self.branches[i] = Branch::bone(
+                        b,
+                        locals[i],
+                        s.bone_parts[i].is_none_or(|j| self.enabled[j]),
+                        self.domains[i],
+                        worlds[i],
+                        parent.branch(),
+                    );
+                }
+                GeometryNode::Warp(i) => {
+                    let t = &c.input.transforms[i];
+                    let options = &s.parents[i];
+                    let skin = options.skin.as_ref().map(|plan| {
+                        let data = t.warp_skinning.as_ref().unwrap();
+                        plan.pose(
+                            &data.binding,
+                            &data.setup,
+                            p.topology.skin_bind(),
+                            if skin_worlds.is_empty() {
+                                worlds
+                            } else {
+                                skin_worlds
+                            },
+                            [None, None],
+                            true,
+                        )
+                    });
+                    let mut next = std::mem::take(&mut self.transforms[i]);
+                    let parent = Space::resolve(
+                        graph.parent(node),
+                        worlds,
+                        &self.branches,
+                        &self.transforms,
+                    );
+                    transform::evaluate(
+                        t,
+                        options.part.is_none_or(|j| self.enabled[j]),
+                        parent,
+                        skin,
+                        None,
+                        tables(c, &self.selections, &t.id),
+                        self.changes.get(&t.id).into_iter(),
+                        s.rows(c, &t.id),
+                        &self.blend,
+                        &mut self.points,
+                        &mut next,
+                    )?;
+                    self.transforms[i] = next;
+                }
+            }
         }
-        for (a, parent) in appearance.iter_mut().zip(&s.mesh_parents) {
-            if let Some(i) = parent {
-                let parent = &self.transforms[*i];
-                grid::inherit_appearance(a, &parent.appearance);
-                if !parent.enabled {
+        for (a, &parent) in appearance.iter_mut().zip(&s.mesh_parents) {
+            if parent.is_some() {
+                let branch =
+                    Space::resolve(parent, worlds, &self.branches, &self.transforms).branch();
+                grid::inherit_appearance(a, &branch.appearance);
+                if !branch.enabled {
                     a.opacity = 0.;
                 }
             }
@@ -600,7 +710,7 @@ impl Frame {
         Ok(())
     }
     pub fn apply(&self, c: &ControlPlan, mesh: usize, points: &mut [Vec2]) {
-        if let Some(i) = c.scene.mesh_parents[mesh] {
+        if let Some(GeometryNode::Warp(i)) = c.scene.mesh_parents[mesh] {
             self.transforms[i].apply(points);
         }
     }

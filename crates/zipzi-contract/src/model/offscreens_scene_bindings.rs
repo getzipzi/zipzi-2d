@@ -249,20 +249,11 @@ pub struct MeshBinding {
 )]
 /// Target and ordinary keyforms driven by a scene binding.
 pub enum SceneTrack {
-    /// Drive a warp transform with ordinary lattice shapes.
-    Warp {
-        /// Stable warp transform ID driven by this ordinary binding.
-        target_id: TransformId,
-        /// Ordered Warp shape records whose samples refer to this binding's active axes.
-        keyforms: Vec<WarpKeyform>,
-    },
-    /// Drive a rotation transform with ordinary poses.
-    Rotation {
-        /// Stable rotation transform ID driven by this ordinary binding.
-        target_id: TransformId,
-        /// Ordered Rotation shape records whose samples refer to this binding's active axes.
-        keyforms: Vec<RotationKeyform>,
-    },
+    /// One ordinary table call. Sample identity belongs to the axes.
+    Properties(
+        /// Linked properties, output columns and visibility policy for this call.
+        crate::function::ShapeSamples,
+    ),
     /// Drive a Part with ordinary drawing-order samples.
     Part {
         /// Stable Part ID driven by this ordinary binding.
@@ -270,39 +261,34 @@ pub enum SceneTrack {
         /// Ordered Part shape records whose samples refer to this binding's active axes.
         keyforms: Vec<PartKeyform>,
     },
-    /// Drive a bone's local pose before animation and constraints.
-    Bone {
-        /// Stable ID of the bone driven by this ordinary binding.
-        target_id: String,
-        /// Ordered local poses whose samples refer to this binding's active axes.
-        keyforms: Vec<BoneKeyform>,
-    },
 }
 impl SceneTrack {
     pub fn target_id(&self) -> &str {
         match self {
-            Self::Warp { target_id, .. } | Self::Rotation { target_id, .. } => target_id.as_str(),
             Self::Part { target_id, .. } => target_id.as_str(),
-            Self::Bone { target_id, .. } => target_id,
+            Self::Properties(samples) => samples.target.as_str(),
         }
     }
+    /// Stored values per column. A domain-only call has no value columns.
     pub fn len(&self) -> usize {
         match self {
-            Self::Warp { keyforms, .. } => keyforms.len(),
-            Self::Rotation { keyforms, .. } => keyforms.len(),
             Self::Part { keyforms, .. } => keyforms.len(),
-            Self::Bone { keyforms, .. } => keyforms.len(),
+            Self::Properties(samples) => samples.len(),
         }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    pub fn sample_ids(&self, index: usize) -> &[String] {
+    pub fn properties(&self) -> Option<&crate::function::ShapeSamples> {
         match self {
-            Self::Warp { keyforms, .. } => &keyforms[index].samples,
-            Self::Rotation { keyforms, .. } => &keyforms[index].samples,
-            Self::Part { keyforms, .. } => &keyforms[index].samples,
-            Self::Bone { keyforms, .. } => &keyforms[index].samples,
+            Self::Properties(s) => Some(s),
+            Self::Part { .. } => None,
+        }
+    }
+    pub fn properties_mut(&mut self) -> Option<&mut crate::function::ShapeSamples> {
+        match self {
+            Self::Properties(s) => Some(s),
+            Self::Part { .. } => None,
         }
     }
     pub fn part_keyforms_mut(&mut self) -> Option<&mut Vec<PartKeyform>> {
@@ -322,7 +308,7 @@ impl SceneTrack {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-/// Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
+/// Ordinary parameter grid driving a Warp, Part or Bone track.
 pub struct SceneBinding {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,

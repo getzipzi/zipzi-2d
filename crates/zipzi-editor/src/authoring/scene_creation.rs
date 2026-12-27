@@ -3,20 +3,18 @@
 use super::*;
 use zipzi_editor_core::{Command, CommandId, PaletteProjection, SceneObjectType};
 
-pub(crate) const COMMANDS: [CommandId; 7] = [
+pub(crate) const COMMANDS: [CommandId; 6] = [
     CommandId::CreatePart,
     CommandId::CreateMesh,
     CommandId::CreateWarp,
-    CommandId::CreateRotation,
     CommandId::CreateBone,
     CommandId::CreateSlot,
     CommandId::CreatePlaceholder,
 ];
 
-pub(crate) const DEFORMATION_COMMANDS: [CommandId; 3] = [
+pub(crate) const DEFORMATION_COMMANDS: [CommandId; 2] = [
     CommandId::CreateDeformationMesh,
     CommandId::CreateDeformationWarp,
-    CommandId::CreateDeformationRotation,
 ];
 pub(crate) fn all_commands() -> impl Iterator<Item = CommandId> {
     COMMANDS.into_iter().chain(DEFORMATION_COMMANDS).chain([
@@ -35,7 +33,6 @@ pub(crate) fn default_name(kind: SceneObjectType) -> String {
         SceneObjectType::Part => "editor.tree_type_part",
         SceneObjectType::Mesh => "editor.tree_type_mesh",
         SceneObjectType::Warp => "editor.tree_type_warp",
-        SceneObjectType::Rotation => "editor.tree_type_rotation",
         SceneObjectType::Offscreen => "editor.tree_type_offscreen",
     })
     .into_owned()
@@ -75,7 +72,10 @@ impl EditorView {
         };
         self.create_scene_object(
             context,
-            command.id.scene_creation_projection().unwrap(),
+            command
+                .id
+                .scene_creation_projection_for(&selection)
+                .unwrap(),
             kind,
             &selection,
             window,

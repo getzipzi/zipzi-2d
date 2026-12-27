@@ -145,7 +145,7 @@ impl Document {
         match bones {
             [id] if model.bone(id).is_some() => Ok(()),
             [a, b] => {
-                let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_id.as_deref());
+                let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_bone());
                 if parent(a) == Some(b) {
                     bones.reverse();
                 } else if parent(b) != Some(a) {
@@ -167,9 +167,7 @@ impl Document {
             if record.bones.iter().any(|bone| bone == candidate) {
                 return Err(ConstraintSelectionError::IkTargetCycle);
             }
-            id = model
-                .bone(candidate)
-                .and_then(|bone| bone.parent_id.as_deref());
+            id = model.bone(candidate).and_then(|bone| bone.parent_bone());
         }
         Ok(())
     }
@@ -333,7 +331,12 @@ impl Document {
         let edit = EditPreview::prepare(&self.session, label, None, move |commands| {
             if let Some(spec) = control {
                 commands.create_bone_segment(
-                    part,
+                    part.ok_or_else(|| {
+                        zipzi_core::Status::error(
+                            "MISSING_PART",
+                            "Choose a Part for the IK control",
+                        )
+                    })?,
                     spec,
                     Default::default(),
                     &Default::default(),
@@ -422,10 +425,8 @@ fn evaluate_constraint_pose(
     if !status.is_ok() {
         return Err(status);
     }
-    Ok((
-        frame,
-        crate::picking::CanvasSkeleton::from_evaluated(candidate, &pose),
-    ))
+    let skeleton = crate::picking::CanvasSkeleton::from_evaluated(candidate, &pose, &frame);
+    Ok((frame, skeleton))
 }
 
 impl crate::Editor {

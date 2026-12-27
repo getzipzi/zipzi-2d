@@ -10,7 +10,7 @@ use gpui_kit::{
     test::{ClickOptions, TestWindowExt},
 };
 fn object(n: u128) -> ObjectRef {
-    ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(n).to_string())
+    ObjectRef::new(ObjectKind::Bone, uuid::Uuid::from_u128(n).to_string())
 }
 fn setup(cx: &mut TestAppContext, driven: bool) -> (Harness, Vec<ObjectRef>) {
     let (d, assets) = document_fixture::sample_document_for_reparent(driven).unwrap();
@@ -154,7 +154,7 @@ fn fixed_review_reports_native_proof_and_commits_once_with_selection_and_undo(
     });
     cx.update_window(h.window, |_, window, cx| {
         window.click("deformer-tree-search", cx);
-        window.input("Source rotation", cx);
+        window.input("Source bone", cx);
     })
     .unwrap();
     settle(cx);
@@ -227,7 +227,7 @@ fn fixed_review_reports_native_proof_and_commits_once_with_selection_and_undo(
     cx.update_window(h.window, |_, window, cx| {
         assert_eq!(
             window.find("deformer-tree-search").value(),
-            Some("Source rotation")
+            Some("Source bone")
         );
         assert_eq!(
             v.read(cx)
@@ -336,7 +336,7 @@ fn destination_search_and_paint_never_plan_until_chosen_and_stale_preview_cancel
     .unwrap();
     settle(cx);
     cx.update_window(h.window, |_, window, cx| {
-        window.input("Destination rotation", cx);
+        window.input("Destination bone", cx);
     })
     .unwrap();
     settle(cx);
@@ -598,7 +598,7 @@ fn mesh_drag_into_warp_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAppContext) {
+fn mesh_drag_into_bone_preserves_rendered_positions_and_undo(cx: &mut TestAppContext) {
     let (h, objects) = setup(cx, false);
     let (before, organization, history) = h.view.update(cx, |v, _| {
         (
@@ -613,7 +613,7 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
             .bounds()
             .center();
         let to = window
-            .find(format!("deformer-item-RotationDeformer:{}", object(502).id))
+            .find(format!("deformer-item-Skeletal(Bone):{}", object(502).id))
             .bounds()
             .center();
         window.drag(from, to, cx);
@@ -665,7 +665,7 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn whole_rotation_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppContext) {
+fn whole_bone_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppContext) {
     let (h, _) = setup(cx, false);
     let warp = h.view.update(cx, |v, cx| {
         let document = v.editor.active_id().unwrap();
@@ -696,13 +696,13 @@ fn whole_rotation_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppC
             v.editor.document().unwrap().history_lengths(),
         )
     });
-    for (step, (kind, target)) in [("WarpDeformer", warp), ("RotationDeformer", object(502))]
+    for (step, (kind, target)) in [("WarpDeformer", warp), ("Skeletal(Bone)", object(502))]
         .into_iter()
         .enumerate()
     {
         cx.update_window(h.window, |_, window, cx| {
             let from = window
-                .find(format!("deformer-item-RotationDeformer:{}", object(501).id))
+                .find(format!("deformer-item-Skeletal(Bone):{}", object(501).id))
                 .bounds()
                 .center();
             let to = window
@@ -725,7 +725,7 @@ fn whole_rotation_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppC
                     .unwrap()
                     .object_details_json(&object(501))
                     .unwrap()["parent_id"],
-                target.id
+                serde_json::json!({"kind":if target.kind == ObjectKind::Bone {"bone"} else {"warp"},"value":target.id})
             );
             let after = v.editor.preview().unwrap().scene.runtime_frame;
             for before in &original.drawables {

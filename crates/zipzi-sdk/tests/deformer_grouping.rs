@@ -2,9 +2,8 @@ use zipzi_core::document::SceneCollection;
 use zipzi_core::document::SceneCreate;
 use zipzi_core::document::SceneEdit;
 use zipzi_core::{
-    BindingAxis, BlendShapeBinding, BlendShapeTargetKind, DeltaKeyforms, DeltaRotationKeyform,
-    DeltaWarpKeyform, DrawableFrame, ModelSetup, RotationKeyform, RotationPose, SceneBinding,
-    SceneTrack, Transform, TransformData, Vec2, WarpKeyform, WarpTransform,
+    BindingAxis, BlendShapeBinding, BlendShapeTargetKind, DeltaBoneKeyform, DeltaKeyforms,
+    DeltaWarpKeyform, DrawableFrame, ModelSetup, SceneBinding, Transform, Vec2, WarpTransform,
 };
 use zipzi_sdk::{AuthoringSession, ReparentContext, ReparentEdit, ReparentStrategy};
 #[path = "../../../fixtures/mesh-edit-dependencies.rs"]
@@ -28,7 +27,7 @@ fn creation(id: u32, warp: bool) -> SceneEdit {
         object: if warp {
             SceneCreate::Warp { bounds: None }
         } else {
-            SceneCreate::Rotation { origin: None }
+            SceneCreate::Bone { origin: None }
         },
         part_id: None,
         parent_id: None,
@@ -72,7 +71,7 @@ fn same(before: &[DrawableFrame], after: &[DrawableFrame]) {
 }
 
 #[test]
-fn rotation_group_centers_default_pose_content_through_rotation_and_warp_parents() {
+fn bone_group_centers_default_pose_content_through_bone_and_warp_parents() {
     for (source, warp_parent) in [(4, false), (3, false), (2, false), (2, true)] {
         let mut s = setup();
         if warp_parent {
@@ -81,8 +80,8 @@ fn rotation_group_centers_default_pose_content_through_rotation_and_warp_parents
                     e,
                     Transform {
                         id: fixture::id(500),
-                        parent_id: Some(fixture::id(3).into()),
-                        data: TransformData::Warp(WarpTransform {
+                        parent_id: zipzi_core::SpaceParentId::bone(fixture::id(3)),
+                        warp: WarpTransform {
                             rows: 1,
                             columns: 1,
                             quad: false,
@@ -93,7 +92,7 @@ fn rotation_group_centers_default_pose_content_through_rotation_and_warp_parents
                                 Vec2::new(10., 40.),
                                 Vec2::new(20., 40.),
                             ],
-                        }),
+                        },
                         ..Default::default()
                     },
                 )?;
@@ -142,11 +141,12 @@ fn rotation_group_centers_default_pose_content_through_rotation_and_warp_parents
         s.publish(plan.1).unwrap();
         let created = crate::support::frame(s.snapshot(), &values).unwrap();
         let origin = created
-            .deformers
+            .bones
             .iter()
             .find(|d| d.id == fixture::id(400))
             .unwrap()
-            .points[0];
+            .origin;
+        let origin = Vec2::new(origin[0] as f32, origin[1] as f32);
         assert!(
             (origin.x - center.x).hypot(origin.y - center.y) < 0.001,
             "source={source}, warp={warp_parent}: {origin:?} vs {center:?}"
@@ -167,13 +167,13 @@ fn rotation_group_centers_default_pose_content_through_rotation_and_warp_parents
 }
 
 #[test]
-fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_rotation() {
+fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_bone() {
     for warp in [false, true] {
         let mut s = setup();
         s.edit("Driven deformers", |e| {
             e.edit_scene(creation(500, true), Default::default(), &Default::default())?;
             let model = e.read_document().unwrap();
-            let grid = model.transform(&fixture::id(500)).unwrap().warp().unwrap();
+            let grid = &model.transform(&fixture::id(500)).unwrap().warp;
             let (rows, columns, point_count) = (grid.rows, grid.columns, grid.points.len());
             e.edit_scene(
                 SceneEdit::Reparent {
@@ -189,30 +189,33 @@ fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_rotation()
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                track: SceneTrack::Warp {
-                    target_id: fixture::id(500).into(),
-                    keyforms: [0., 1.]
-                        .into_iter()
-                        .map(|v| WarpKeyform {
-                            keys: vec![v],
-                            positions: (0..=rows)
-                                .flat_map(|row| {
-                                    (0..=columns).map(move |column| {
-                                        let x = column as f32 / columns as f32;
-                                        let y = row as f32 / rows as f32;
-                                        Vec2::new(
-                                            (10. * (1. - x) + (50. + v) * x) * (1. - y)
-                                                + (9. * (1. - x) + 48. * x) * y,
-                                            ((20. + v) * (1. - x) + 21. * x) * (1. - y)
-                                                + (60. * (1. - x) + (63. + v) * x) * y,
-                                        )
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    fixture::id(500),
+                    rows,
+                    columns,
+                    [0., 1.].into_iter().map(|v| {
+                        (
+                            zipzi_core::WarpShape {
+                                positions: (0..=rows)
+                                    .flat_map(|row| {
+                                        (0..=columns).map(move |column| {
+                                            let x = column as f32 / columns as f32;
+                                            let y = row as f32 / rows as f32;
+                                            Vec2::new(
+                                                (10. * (1. - x) + (50. + v) * x) * (1. - y)
+                                                    + (9. * (1. - x) + 48. * x) * y,
+                                                ((20. + v) * (1. - x) + 21. * x) * (1. - y)
+                                                    + (60. * (1. - x) + (63. + v) * x) * y,
+                                            )
+                                        })
                                     })
-                                })
-                                .collect(),
-                            ..Default::default()
-                        })
-                        .collect(),
-                },
+                                    .collect(),
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+                )),
             })?;
             e.create_scene_binding(SceneBinding {
                 id: fixture::id(502),
@@ -221,22 +224,20 @@ fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_rotation()
                     keys: vec![0., 1.],
                     ..Default::default()
                 }],
-                track: SceneTrack::Rotation {
-                    target_id: fixture::id(3).into(),
-                    keyforms: [0., 1.]
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                    fixture::id(3),
+                    &[0., 1.]
                         .into_iter()
-                        .map(|v| RotationKeyform {
-                            keys: vec![v],
-                            rotation: RotationPose {
-                                origin: Vec2::new(13. + v, 9. - v).into(),
-                                angle: 21. + v * 20.,
-                                scale: 1.2 + v * 0.2,
-                                ..Default::default()
-                            },
+                        .map(|v| zipzi_core::skeleton::BoneLocal {
+                            x: f64::from((Vec2::new(13. + v, 9. - v)).x),
+                            y: f64::from((Vec2::new(13. + v, 9. - v)).y),
+                            rotation: 21. + v * 20.,
+                            scale_x: 1.2 + v * 0.2,
+                            scale_y: 1.2 + v * 0.2,
                             ..Default::default()
                         })
-                        .collect(),
-                },
+                        .collect::<Vec<_>>(),
+                )),
             })?;
             for (id, target, kind, keyforms) in [
                 (
@@ -257,10 +258,10 @@ fn grouping_converts_ordinary_and_blend_channels_of_selected_warp_and_rotation()
                 (
                     504,
                     3,
-                    BlendShapeTargetKind::Rotation,
-                    DeltaKeyforms::Rotation(vec![
-                        DeltaRotationKeyform::default(),
-                        DeltaRotationKeyform {
+                    BlendShapeTargetKind::Bone,
+                    DeltaKeyforms::Bone(vec![
+                        DeltaBoneKeyform::default(),
+                        DeltaBoneKeyform {
                             origin: Some(Vec2::new(-2., 3.)),
                             angle: Some(7.),
                             scale: Some(0.1),
@@ -341,7 +342,7 @@ fn grouping_preserves_parameter_shapes_blends_nested_selection_and_one_history_s
         assert_eq!(
             s.snapshot()
                 .document()
-                .transform(&fixture::id(3))
+                .bone(&fixture::id(3))
                 .unwrap()
                 .parent(),
             fixture::id(400)
@@ -369,8 +370,8 @@ fn grouping_preserves_parameter_shapes_blends_nested_selection_and_one_history_s
             original.mesh(&fixture::id(4))
         );
         assert_eq!(
-            s.snapshot().document().transform(&fixture::id(3)),
-            original.transform(&fixture::id(3))
+            s.snapshot().document().bone(&fixture::id(3)),
+            original.bone(&fixture::id(3))
         );
         s.redo(s.version()).unwrap();
         assert_eq!(
@@ -397,10 +398,7 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
         fixture::id(401),
         fixture::id(402),
     );
-    for (id, parent) in [
-        (&root, None),
-        (&nested, SpaceParentId::transform(root.clone())),
-    ] {
+    for (id, parent) in [(&root, None), (&nested, SpaceParentId::warp(root.clone()))] {
         b.create_transform(Transform {
             id: id.clone(),
             runtime_id: id.clone(),
@@ -411,7 +409,7 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
         .unwrap();
     }
     let mut hidden = b.mesh(&mesh).unwrap().clone();
-    hidden.parent_id = SpaceParentId::transform(nested.clone());
+    hidden.parent_id = SpaceParentId::warp(nested.clone());
     hidden.enabled = false;
     b.replace_mesh(hidden).unwrap();
     for (id, parent_id) in [
@@ -419,11 +417,11 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
         (fixture::id(21), Some(fixture::id(20))),
     ] {
         b.create_bone(
-            part.clone().into(),
+            Some(part.clone().into()),
             Bone {
                 name: id.clone(),
                 id,
-                parent_id,
+                parent_id: (Option::<String>::from(parent_id)).map(zipzi_core::SpaceParentId::Bone),
                 length: 1.,
                 surface_anchor: None,
                 motion_space: None,
@@ -480,10 +478,14 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
         (Some(root.clone()), nested.clone()),
         (Some(nested.clone()), mesh.clone()),
     ] {
+        let mut children = vec![child];
+        if parent_id.is_none() {
+            children.push(fixture::id(20));
+        }
         assert_eq!(
             doc.scene_collection(&SceneCollection::Deformation { parent_id })
                 .unwrap(),
-            [child]
+            children
         );
     }
     assert_eq!(doc.hierarchy_order().skeleton, hierarchy.skeleton);
@@ -504,7 +506,7 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
 
     let mut impossible = creation(400, false);
     if let SceneEdit::Create { object, .. } = &mut impossible {
-        *object = SceneCreate::Rotation {
+        *object = SceneCreate::Bone {
             origin: Some(zipzi_core::PreciseVec2::new(1e10, 1e10)),
         };
     }
@@ -540,13 +542,13 @@ fn grouping_warp_under_driven_non_affine_warp_preserves_the_existing_lattice() {
             edit,
             Transform {
                 id: fixture::id(500),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 2,
                     columns: 2,
                     quad: false,
                     bezier: None,
                     points: points.clone(),
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -557,24 +559,30 @@ fn grouping_warp_under_driven_non_affine_warp_preserves_the_existing_lattice() {
                 keys: vec![0., 1.],
                 ..Default::default()
             }],
-            track: SceneTrack::Warp {
-                target_id: fixture::id(500).into(),
-                keyforms: vec![
-                    WarpKeyform {
-                        keys: vec![0.],
-                        positions: points.clone(),
-                        ..Default::default()
-                    },
-                    WarpKeyform {
-                        keys: vec![1.],
-                        positions: points
-                            .iter()
-                            .map(|p| Vec2::new(p.x + 2., p.y - 1.))
-                            .collect(),
-                        ..Default::default()
-                    },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                fixture::id(500),
+                2,
+                2,
+                [
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    ),
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points
+                                .iter()
+                                .map(|p| Vec2::new(p.x + 2., p.y - 1.))
+                                .collect(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    ),
                 ],
-            },
+            )),
         })?;
         edit.edit_scene(
             SceneEdit::Reparent {
@@ -619,13 +627,12 @@ fn grouping_warp_under_driven_non_affine_warp_preserves_the_existing_lattice() {
     })
     .unwrap();
     s.publish(plan.1).unwrap();
-    let w = s
+    let w = &s
         .snapshot()
         .document()
         .transform(&fixture::id(400))
         .unwrap()
-        .warp()
-        .unwrap();
+        .warp;
     assert_eq!((w.rows, w.columns), (2, 2));
     same(&before, &samples(&mut s));
     assert_eq!(
@@ -640,7 +647,7 @@ fn grouping_warp_under_driven_non_affine_warp_preserves_the_existing_lattice() {
     );
 }
 #[test]
-fn grouping_rotation_under_static_affine_warp_preserves_child_coordinates() {
+fn grouping_bone_under_static_affine_warp_preserves_child_coordinates() {
     let mut s = setup();
     s.edit("Parent", |edit| {
         edit.edit_scene(creation(500, true), Default::default(), &Default::default())?;
@@ -650,7 +657,7 @@ fn grouping_rotation_under_static_affine_warp_preserves_child_coordinates() {
             .transform(&fixture::id(500))
             .unwrap()
             .clone();
-        for p in &mut parent.warp_mut().unwrap().points {
+        for p in &mut parent.warp.points {
             *p = Vec2::new(10. + p.x, 20. + p.y * 2.);
         }
         edit.replace_transform(parent)?;
@@ -727,7 +734,7 @@ fn non_affine_and_collapsed_warp_moves_reject_without_changing_meshes_or_redo() 
                 .transform(&fixture::id(500))
                 .unwrap()
                 .clone();
-            let points = &mut warp.warp_mut().unwrap().points;
+            let points = &mut warp.warp.points;
             if collapsed {
                 for p in points {
                     p.x = 0.;
@@ -793,17 +800,17 @@ fn mesh_moves_into_and_out_of_rectangular_warp_preserve_ordinary_and_blend_shape
                 let mut rotation = e
                     .read_document()
                     .unwrap()
-                    .transform(&fixture::id(3))
+                    .bone(&fixture::id(3))
                     .unwrap()
                     .clone();
-                rotation.rotation_mut().unwrap().pose.reflect_x = nested;
-                e.replace_transform(rotation)?;
+                rotation.setup.reflect_x = nested;
+                e.set_bone_definition(rotation)?;
                 crate::support::insert_transform(
                     e,
                     Transform {
                         id: fixture::id(500),
-                        parent_id: nested.then(|| fixture::id(3).into()),
-                        data: TransformData::Warp(WarpTransform {
+                        parent_id: nested.then(|| zipzi_core::SpaceParentId::Bone(fixture::id(3))),
+                        warp: WarpTransform {
                             rows: 2,
                             columns: 3,
                             quad,
@@ -818,24 +825,25 @@ fn mesh_moves_into_and_out_of_rectangular_warp_preserve_ordinary_and_blend_shape
                                     })
                                 })
                                 .collect(),
-                        }),
+                        },
                         ..Default::default()
                     },
                 )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
+                e.create_bone(
+                    None,
+                    zipzi_core::skeleton::Bone {
                         id: fixture::id(600),
-                        parent_id: Some(fixture::id(500).into()),
-                        data: TransformData::Rotation(zipzi_core::RotationTransform {
-                            pose: RotationPose {
-                                origin: Vec2::new(0.2, 0.1).into(),
-                                angle: 12.,
-                                scale: 0.8,
-                                ..Default::default()
-                            },
+                        parent_id: Some(zipzi_core::SpaceParentId::Warp(fixture::id(500).into())),
+                        setup: zipzi_core::skeleton::BoneLocal {
+                            x: f64::from(0.2f32),
+                            y: f64::from(0.1f32),
+                            rotation: 12.,
+                            scale_x: 0.8,
+                            scale_y: 0.8,
                             ..Default::default()
-                        }),
+                        },
+                        inherit: zipzi_core::skeleton::Inherit::Direction,
+                        part_visibility: true,
                         ..Default::default()
                     },
                 )
@@ -885,7 +893,7 @@ fn mesh_moves_into_and_out_of_rectangular_warp_preserve_ordinary_and_blend_shape
 }
 
 #[test]
-fn mesh_moves_between_nested_rotations_preserve_shapes_with_scale_pivots_and_reflections() {
+fn mesh_moves_between_nested_bones_preserve_shapes_with_scale_pivots_and_reflections() {
     for reflect_x in [false, true] {
         for reflect_y in [false, true] {
             for nested in [false, true] {
@@ -923,22 +931,25 @@ fn mesh_moves_between_nested_rotations_preserve_shapes_with_scale_pivots_and_ref
                             reflect_x,
                         ),
                     ] {
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
+                        e.create_bone(
+                            None,
+                            zipzi_core::skeleton::Bone {
                                 id: fixture::id(id),
-                                parent_id: parent.map(|id| fixture::id(id).into()),
-                                data: TransformData::Rotation(zipzi_core::RotationTransform {
-                                    base_angle: base,
-                                    pose: RotationPose {
-                                        origin: origin.into(),
-                                        angle,
-                                        scale,
-                                        reflect_x: rx,
-                                        reflect_y: ry,
-                                        ..Default::default()
-                                    },
-                                }),
+                                parent_id: (parent.map(|id| fixture::id(id).into()))
+                                    .map(zipzi_core::SpaceParentId::Bone),
+                                base_angle: base,
+                                setup: zipzi_core::skeleton::BoneLocal {
+                                    x: f64::from((origin).x),
+                                    y: f64::from((origin).y),
+                                    rotation: angle,
+                                    scale_x: scale,
+                                    scale_y: scale,
+                                    reflect_x: rx,
+                                    reflect_y: ry,
+                                    ..Default::default()
+                                },
+                                inherit: zipzi_core::skeleton::Inherit::Direction,
+                                part_visibility: true,
                                 ..Default::default()
                             },
                         )?;
@@ -993,7 +1004,7 @@ fn mesh_moves_between_nested_rotations_preserve_shapes_with_scale_pivots_and_ref
 }
 
 #[test]
-fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotation() {
+fn whole_bone_reparent_preserves_animated_subtree_with_nested_warp_and_bone() {
     for reflect in [false, true] {
         for clamped_angle in [false, true] {
             let mut s = setup();
@@ -1003,22 +1014,25 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                     (500, None, 1.75, -133., Vec2::new(23., -19.)),
                     (600, Some(500), 0.7, 43., Vec2::new(-11., 8.)),
                 ] {
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
+                    e.create_bone(
+                        None,
+                        zipzi_core::skeleton::Bone {
                             id: fixture::id(id),
-                            parent_id: parent.map(|id| fixture::id(id).into()),
-                            data: TransformData::Rotation(zipzi_core::RotationTransform {
-                                base_angle: 13.,
-                                pose: RotationPose {
-                                    origin: origin.into(),
-                                    angle,
-                                    scale,
-                                    reflect_x: reflect,
-                                    reflect_y: if id == 550 { reflect } else { clamped_angle },
-                                    ..Default::default()
-                                },
-                            }),
+                            parent_id: (parent.map(|id| fixture::id(id).into()))
+                                .map(zipzi_core::SpaceParentId::Bone),
+                            base_angle: 13.,
+                            setup: zipzi_core::skeleton::BoneLocal {
+                                x: f64::from((origin).x),
+                                y: f64::from((origin).y),
+                                rotation: angle,
+                                scale_x: scale,
+                                scale_y: scale,
+                                reflect_x: reflect,
+                                reflect_y: if id == 550 { reflect } else { clamped_angle },
+                                ..Default::default()
+                            },
+                            inherit: zipzi_core::skeleton::Inherit::Direction,
+                            part_visibility: true,
                             ..Default::default()
                         },
                     )?;
@@ -1035,8 +1049,8 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                     e,
                     Transform {
                         id: fixture::id(520),
-                        parent_id: Some(fixture::id(3).into()),
-                        data: TransformData::Warp(WarpTransform {
+                        parent_id: zipzi_core::SpaceParentId::bone(fixture::id(3)),
+                        warp: WarpTransform {
                             rows: 1,
                             columns: 1,
                             quad: true,
@@ -1047,25 +1061,27 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                                 Vec2::new(-1., 20.),
                                 Vec2::new(23., 26.),
                             ],
-                        }),
+                        },
                         ..Default::default()
                     },
                 )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
+                e.create_bone(
+                    None,
+                    zipzi_core::skeleton::Bone {
                         id: fixture::id(530),
-                        parent_id: Some(fixture::id(520).into()),
-                        data: TransformData::Rotation(zipzi_core::RotationTransform {
-                            base_angle: 7.,
-                            pose: RotationPose {
-                                origin: Vec2::new(0.3, 0.4).into(),
-                                angle: 17.,
-                                scale: 0.5,
-                                reflect_y: reflect,
-                                ..Default::default()
-                            },
-                        }),
+                        parent_id: Some(zipzi_core::SpaceParentId::Warp(fixture::id(520).into())),
+                        base_angle: 7.,
+                        setup: zipzi_core::skeleton::BoneLocal {
+                            x: f64::from(0.3f32),
+                            y: f64::from(0.4f32),
+                            rotation: 17.,
+                            scale_x: 0.5,
+                            scale_y: 0.5,
+                            reflect_y: reflect,
+                            ..Default::default()
+                        },
+                        inherit: zipzi_core::skeleton::Inherit::Direction,
+                        part_visibility: true,
                         ..Default::default()
                     },
                 )?;
@@ -1074,8 +1090,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                     .unwrap()
                     .transform(&fixture::id(520))
                     .unwrap()
-                    .warp()
-                    .unwrap()
+                    .warp
                     .points
                     .clone();
                 e.create_scene_binding(SceneBinding {
@@ -1085,21 +1100,24 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                         keys: vec![0., 1.],
                         ..Default::default()
                     }],
-                    track: SceneTrack::Warp {
-                        target_id: fixture::id(520).into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| WarpKeyform {
-                                keys: vec![v],
-                                positions: points
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(i, p)| Vec2::new(p.x + i as f32 * v, p.y - 2. * v))
-                                    .collect(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
+                    track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                        fixture::id(520),
+                        1,
+                        1,
+                        [0., 1.].into_iter().map(|v| {
+                            (
+                                zipzi_core::WarpShape {
+                                    positions: points
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, p)| Vec2::new(p.x + i as f32 * v, p.y - 2. * v))
+                                        .collect(),
+                                    bezier: None,
+                                },
+                                Default::default(),
+                            )
+                        }),
+                    )),
                 })?;
                 e.create_scene_binding(SceneBinding {
                     id: fixture::id(531),
@@ -1108,22 +1126,22 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                         keys: vec![0., 1.],
                         ..Default::default()
                     }],
-                    track: SceneTrack::Rotation {
-                        target_id: fixture::id(530).into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| RotationKeyform {
-                                keys: vec![v],
-                                rotation: RotationPose {
-                                    origin: Vec2::new(0.3 + 0.1 * v, 0.4).into(),
-                                    angle: 17. + 12. * v,
-                                    scale: 0.5 + 0.1 * v,
+                    track: zipzi_core::SceneTrack::Properties(
+                        zipzi_core::ShapeSamples::uniform_bone(
+                            fixture::id(530),
+                            &[0., 1.]
+                                .into_iter()
+                                .map(|v| zipzi_core::skeleton::BoneLocal {
+                                    x: f64::from((Vec2::new(0.3 + 0.1 * v, 0.4)).x),
+                                    y: f64::from((Vec2::new(0.3 + 0.1 * v, 0.4)).y),
+                                    rotation: 17. + 12. * v,
+                                    scale_x: 0.5 + 0.1 * v,
+                                    scale_y: 0.5 + 0.1 * v,
                                     ..Default::default()
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
                 })?;
                 e.edit_scene(
                     SceneEdit::Reparent {
@@ -1139,39 +1157,40 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                         keys: vec![0., 1.],
                         ..Default::default()
                     }],
-                    track: SceneTrack::Rotation {
-                        target_id: fixture::id(3).into(),
-                        keyforms: [0., 1.]
-                            .into_iter()
-                            .map(|v| RotationKeyform {
-                                keys: vec![v],
-                                rotation: RotationPose {
-                                    origin: Vec2::new(11. + 2. * v, 7. - v).into(),
-                                    angle: if clamped_angle {
+                    track: zipzi_core::SceneTrack::Properties(
+                        zipzi_core::ShapeSamples::uniform_bone(
+                            fixture::id(3),
+                            &[0., 1.]
+                                .into_iter()
+                                .map(|v| zipzi_core::skeleton::BoneLocal {
+                                    reflect_x: reflect,
+                                    reflect_y: v == 1. && reflect,
+                                    x: f64::from((Vec2::new(11. + 2. * v, 7. - v)).x),
+                                    y: f64::from((Vec2::new(11. + 2. * v, 7. - v)).y),
+                                    rotation: if clamped_angle {
                                         3500. + 200. * v
                                     } else {
                                         -35. + 76. * v
                                     },
-                                    scale: 0.7 + 1.1 * v,
-                                    reflect_x: reflect,
-                                    reflect_y: v == 1. && reflect,
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
+                                    scale_x: 0.7 + 1.1 * v,
+                                    scale_y: 0.7 + 1.1 * v,
+                                    ..Default::default()
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
                 })?;
                 {
                     let binding = BlendShapeBinding {
                         constraint_mix: Default::default(),
                         id: fixture::id(502),
                         target_id: fixture::id(3),
-                        target_kind: BlendShapeTargetKind::Rotation,
+                        target_kind: BlendShapeTargetKind::Bone,
                         key_table_id: fixture::id(11),
                         constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Rotation(vec![
-                            DeltaRotationKeyform::default(),
-                            DeltaRotationKeyform {
+                        keyforms: DeltaKeyforms::Bone(vec![
+                            DeltaBoneKeyform::default(),
+                            DeltaBoneKeyform {
                                 origin: Some(Vec2::new(-2., 3.)),
                                 angle: Some(if clamped_angle { 200. } else { 15. }),
                                 scale: Some(0.1),
@@ -1225,7 +1244,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
             let original_root = s
                 .snapshot()
                 .document()
-                .transform(&fixture::id(3))
+                .bone(&fixture::id(3))
                 .unwrap()
                 .clone();
             let original_binding = s
@@ -1244,7 +1263,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                 assert_eq!(
                     s.snapshot()
                         .document()
-                        .transform(&fixture::id(3))
+                        .bone(&fixture::id(3))
                         .unwrap()
                         .parent(),
                     if parent == 0 {
@@ -1281,7 +1300,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
                 s.undo(s.version()).unwrap();
             }
             assert_eq!(
-                s.snapshot().document().transform(&fixture::id(3)).unwrap(),
+                s.snapshot().document().bone(&fixture::id(3)).unwrap(),
                 &original_root
             );
             assert_eq!(
@@ -1298,7 +1317,7 @@ fn whole_rotation_reparent_preserves_animated_subtree_with_nested_warp_and_rotat
 }
 
 #[test]
-fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
+fn bone_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
     let mut s = setup();
     s.edit("Clamped rotation", |e| {
         e.edit_scene(
@@ -1309,22 +1328,23 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
         let mut parent = e
             .read_document()
             .unwrap()
-            .transform(&fixture::id(500))
+            .bone(&fixture::id(500))
             .unwrap()
             .clone();
-        parent.rotation_mut().unwrap().pose.scale = 2.;
-        e.replace_transform(parent)?;
+        parent.setup.scale_x = 2.;
+        parent.setup.scale_y = 2.;
+        e.set_bone_definition(parent)?;
         {
             let binding = BlendShapeBinding {
                 constraint_mix: Default::default(),
                 id: fixture::id(501),
                 target_id: fixture::id(3),
-                target_kind: BlendShapeTargetKind::Rotation,
+                target_kind: BlendShapeTargetKind::Bone,
                 key_table_id: fixture::id(11),
                 constraint_ids: vec![],
-                keyforms: DeltaKeyforms::Rotation(vec![
-                    DeltaRotationKeyform::default(),
-                    DeltaRotationKeyform {
+                keyforms: DeltaKeyforms::Bone(vec![
+                    DeltaBoneKeyform::default(),
+                    DeltaBoneKeyform {
                         scale: Some(100.),
                         ..Default::default()
                     },
@@ -1352,7 +1372,7 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
     let original = s
         .snapshot()
         .document()
-        .transform(&fixture::id(3))
+        .bone(&fixture::id(3))
         .unwrap()
         .clone();
     let error = crate::support::prepared(&s, |candidate_commands| {
@@ -1365,7 +1385,7 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
         )
     })
     .unwrap_err();
-    assert_eq!(error.code.as_str(), "ROTATION_SCALE_CLAMP_UNPROVEN");
+    assert_eq!(error.code.as_str(), "BONE_SCALE_CLAMP_UNPROVEN");
     assert_eq!(
         {
             let history = s.history_state();
@@ -1374,7 +1394,7 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
         history
     );
     assert_eq!(
-        s.snapshot().document().transform(&fixture::id(3)).unwrap(),
+        s.snapshot().document().bone(&fixture::id(3)).unwrap(),
         &original
     );
     same(&before, &samples(&mut s));
@@ -1382,23 +1402,24 @@ fn rotation_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
     let mut parent = s
         .snapshot()
         .document()
-        .transform(&fixture::id(500))
+        .bone(&fixture::id(500))
         .unwrap()
         .clone();
-    parent.rotation_mut().unwrap().pose.scale = 1.;
-    s.edit("Compatible parent", |e| e.replace_transform(parent))
+    parent.setup.scale_x = 1.;
+    parent.setup.scale_y = 1.;
+    s.edit("Compatible parent", |e| e.set_bone_definition(parent))
         .unwrap();
     preserving_move(&mut s, &[3], 500);
     same(&before, &samples(&mut s));
 }
 
 #[test]
-fn rotation_group_rejects_static_and_keyframed_reflections_without_consuming_redo() {
+fn bone_group_rejects_static_and_keyframed_reflections_without_consuming_redo() {
     for animated in [false, true] {
         for reflect_x in [false, true] {
             let mut s = setup();
-            let reflected = RotationPose {
-                reflect_x,
+            let reflected = zipzi_core::skeleton::BoneLocal {
+                reflect_x: reflect_x,
                 reflect_y: !reflect_x,
                 ..Default::default()
             };
@@ -1411,30 +1432,22 @@ fn rotation_group_rejects_static_and_keyframed_reflections_without_consuming_red
                             keys: vec![0., 1.],
                             ..Default::default()
                         }],
-                        track: SceneTrack::Rotation {
-                            target_id: fixture::id(3).into(),
-                            keyforms: vec![
-                                RotationKeyform {
-                                    keys: vec![0.],
-                                    ..Default::default()
-                                },
-                                RotationKeyform {
-                                    keys: vec![1.],
-                                    rotation: reflected,
-                                    ..Default::default()
-                                },
-                            ],
-                        },
+                        track: zipzi_core::SceneTrack::Properties(
+                            zipzi_core::ShapeSamples::uniform_bone(
+                                fixture::id(3),
+                                &[zipzi_core::skeleton::BoneLocal::default(), reflected],
+                            ),
+                        ),
                     })
                 } else {
                     let mut parent = edit
                         .read_document()
                         .unwrap()
-                        .transform(&fixture::id(3))
+                        .bone(&fixture::id(3))
                         .unwrap()
                         .clone();
-                    parent.rotation_mut().unwrap().pose = reflected;
-                    edit.replace_transform(parent)
+                    parent.setup = reflected;
+                    edit.set_bone_definition(parent)
                 }
             })
             .unwrap();
@@ -1464,9 +1477,7 @@ fn rotation_group_rejects_static_and_keyframed_reflections_without_consuming_red
             })
             .unwrap_err();
             assert!(
-                error
-                    .to_string()
-                    .contains("ROTATION_GROUP_REFLECTION_UNPROVEN"),
+                error.to_string().contains("BONE_GROUP_REFLECTION_UNPROVEN"),
                 "{error}"
             );
             assert_eq!(
@@ -1476,11 +1487,7 @@ fn rotation_group_rejects_static_and_keyframed_reflections_without_consuming_red
                 },
                 history
             );
-            assert!(s
-                .snapshot()
-                .document()
-                .transform(&fixture::id(400))
-                .is_none());
+            assert!(s.snapshot().document().bone(&fixture::id(400)).is_none());
             assert_eq!(s.snapshot().document().mesh(&fixture::id(2)), Some(&mesh));
             same(&before, &samples(&mut s));
             // A Warp still carries the reflected mapping and remains supported.

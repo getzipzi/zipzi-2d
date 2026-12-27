@@ -145,13 +145,28 @@ fn bone_commands_and_query_share_an_identity_through_history() {
                     },
                 },
                 Command::CreateBone {
-                    part_id: id(2).into(),
+                    part_id: Some(id(2).into()),
                     bone: bone.clone(),
                 },
             ],
         )
         .unwrap();
     let created = rt.publish(client, draft, "Create bone").unwrap();
+    let original = rt.read_snapshot(client, created.version.session).unwrap();
+    let captured = original.snapshot.document().bone(&bone.id).unwrap();
+    assert_eq!(captured.setup, bone.setup);
+    assert_eq!(
+        captured
+            .original_shape
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .source,
+        zipzi_core::DeformerOriginalSource::Created
+    );
+    let bone = captured.clone();
     let draft = rt.begin_draft(client, created.version).unwrap();
     let display = BoneDisplay {
         icon: "circle".into(),
@@ -181,7 +196,7 @@ fn bone_commands_and_query_share_an_identity_through_history() {
     assert_eq!(
         read(&rt, changed.version),
         BoneRecord {
-            part_id: id(2).into(),
+            part_id: Some(id(2).into()),
             skin_required: false,
             bone: bone.clone(),
             display: Some(display)
@@ -191,7 +206,7 @@ fn bone_commands_and_query_share_an_identity_through_history() {
     assert_eq!(
         read(&rt, undone.version),
         BoneRecord {
-            part_id: id(2).into(),
+            part_id: Some(id(2).into()),
             skin_required: false,
             bone,
             display: None

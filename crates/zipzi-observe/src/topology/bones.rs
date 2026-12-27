@@ -97,7 +97,7 @@ fn outline(color: [u8; 4]) -> [u8; 4] {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct BonePickTarget {
     pub bone_id: String,
-    pub parent_id: Option<String>,
+    pub parent_id: Option<zipzi_core::SpaceParentId>,
     pub name: String,
     pub root: [f64; 2],
     pub tip: [f64; 2],
@@ -135,7 +135,7 @@ impl ScreenBone<'_> {
         });
         BonePickTarget {
             bone_id: pose.bone_id.into(),
-            parent_id: pose.parent_id.map(str::to_owned),
+            parent_id: pose.parent_id.cloned(),
             name: pose.name.into(),
             root: [self.root.0, self.root.1],
             tip: [self.tip.0, self.tip.1],
@@ -289,6 +289,7 @@ pub(crate) fn draw_bones(
             .record
             .pose
             .parent_id
+            .and_then(zipzi_core::SpaceParentId::bone_id)
             .and_then(|id| indices.get(id))
             .copied()
         else {

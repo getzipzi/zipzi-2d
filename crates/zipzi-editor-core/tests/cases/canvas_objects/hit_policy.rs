@@ -37,10 +37,10 @@ fn selected_mesh_surface_wins_over_the_front_mesh() -> anyhow::Result<()> {
 }
 
 #[test]
-fn selected_mesh_surface_wins_over_an_unselected_rotation() -> anyhow::Result<()> {
-    let (mut doc, _assets, _, rotation, _) = rich_document()?;
+fn selected_mesh_surface_wins_over_an_unselected_bone() -> anyhow::Result<()> {
+    let (mut doc, _assets, _, bone, _) = rich_document()?;
     let mesh = doc.context().selection.clone().unwrap();
-    let rotation = ObjectRef::new(ObjectKind::Deformer, rotation);
+    let bone = ObjectRef::new(ObjectKind::Bone, bone);
     let source = pixel_scene(&mut doc)?;
     let scene = CanvasScene::new(&doc, source);
     let transform = ViewportTransform::new(
@@ -52,13 +52,7 @@ fn selected_mesh_surface_wins_over_an_unselected_rotation() -> anyhow::Result<()
         ViewState::default(),
     )
     .unwrap();
-    let control = scene
-        .controls
-        .iter()
-        .find(|c| c.object == rotation)
-        .unwrap();
-    let points = scene.control_points(control, transform);
-    let point = rotation_body_pointer(points[0], points[1]);
+    let point = transform.to_viewport(ModelPoint { x: 160., y: 128. });
     let hit = |selection: &[ObjectRef]| {
         scene.hit(
             point,
@@ -68,7 +62,7 @@ fn selected_mesh_surface_wins_over_an_unselected_rotation() -> anyhow::Result<()
             DeformerVisibility::default(),
         )
     };
-    assert_eq!(hit(&[]), Some(HitTarget::Object(rotation)));
+    assert_eq!(hit(&[]), Some(HitTarget::Object(bone)));
     assert_eq!(
         hit(std::slice::from_ref(&mesh)),
         Some(HitTarget::Object(mesh))
@@ -218,54 +212,5 @@ fn point_and_line_hit_limits_are_screen_space_and_points_win() -> anyhow::Result
             );
         }
     }
-    Ok(())
-}
-
-#[test]
-fn unselected_rotation_surface_has_no_outside_padding() -> anyhow::Result<()> {
-    let (mut editor, _assets, rotation) = deformer_editor(true)?;
-    let frame = shown(&mut editor)?;
-    let control = frame
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object == rotation)
-        .unwrap();
-    let gizmo = frame
-        .geometry
-        .deformer_gizmo(control, frame.transform)
-        .unwrap();
-    let center = ViewportPoint {
-        x: gizmo.outline.iter().map(|(p, _)| p.x).sum::<f32>() / 4.,
-        y: gizmo.outline.iter().map(|(p, _)| p.y).sum::<f32>() / 4.,
-    };
-    let hit = |p| {
-        frame.geometry.hit(
-            p,
-            frame.transform,
-            &[],
-            ToolId::Select,
-            DeformerVisibility::default(),
-        )
-    };
-    assert_eq!(hit(center), Some(HitTarget::Object(rotation.clone())));
-    let (a, b) = gizmo.outline[1];
-    let middle = ViewportPoint {
-        x: (a.x + b.x) / 2.,
-        y: (a.y + b.y) / 2.,
-    };
-    let (mut nx, mut ny) = (b.y - a.y, a.x - b.x);
-    if nx * (middle.x - center.x) + ny * (middle.y - center.y) < 0. {
-        nx = -nx;
-        ny = -ny;
-    }
-    let length = nx.hypot(ny);
-    assert_ne!(
-        hit(ViewportPoint {
-            x: middle.x + nx / length,
-            y: middle.y + ny / length
-        }),
-        Some(HitTarget::Object(rotation))
-    );
     Ok(())
 }

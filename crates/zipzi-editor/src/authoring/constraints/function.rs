@@ -135,7 +135,7 @@ pub(crate) fn open(
         .iter()
         .filter_map(|k| model.bone_record(k))
         .map(|r| {
-            let label = model.part(r.part_id.as_str()).map_or_else(
+            let label = model.part(r.part()).map_or_else(
                 || r.bone.name.clone(),
                 |part| format!("{} / {}", part.name, r.bone.name),
             );

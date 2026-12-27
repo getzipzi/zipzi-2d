@@ -68,15 +68,6 @@ pub struct EditorState {
     /// Explicit editor state keyed by globally unique object ID. Defaults are omitted.
     #[serde(default)]
     pub objects: BTreeMap<String, ObjectEditorState>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    /// Rotation control lengths in model pixels at their display reference scale, keyed by transform ID.
-    pub rotation_bone_lengths: BTreeMap<String, f32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    /// Evaluated Rotation scale at the display baseline, including inherited coordinate conversion.
-    pub rotation_bone_reference_scales: BTreeMap<String, f32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    /// Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.
-    pub rotation_bone_angle_offsets: BTreeMap<String, f32>,
     /// Custom cursor mappings by parameter UUID. None uses standard parameter IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_preview_bindings: Option<BTreeMap<String, CursorPreviewBinding>>,
@@ -99,9 +90,6 @@ impl EditorState {
     }
     pub fn is_empty(&self) -> bool {
         self.objects.is_empty()
-            && self.rotation_bone_lengths.is_empty()
-            && self.rotation_bone_reference_scales.is_empty()
-            && self.rotation_bone_angle_offsets.is_empty()
             && self.cursor_preview_bindings.is_none()
             && self.breath_preview_parameters.is_none()
             && self.breath_preset.is_none()

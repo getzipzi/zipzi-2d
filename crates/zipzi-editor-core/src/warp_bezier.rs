@@ -3,7 +3,7 @@ use crate::control_edit::ControlSpace;
 use crate::{CanvasScene, ModelPoint, ObjectRef};
 use std::sync::OnceLock;
 use zipzi_core::WarpBezierEvaluation;
-use zipzi_core::{SceneTrack, Vec2, WarpBezier};
+use zipzi_core::{Vec2, WarpBezier};
 
 pub(crate) const BEZIER_ID: u32 = 1 << 31;
 pub(crate) fn component_id(node: usize, part: usize) -> u32 {
@@ -81,14 +81,12 @@ pub(crate) fn authored(
     parameters: &zipzi_core::PreviewValues,
 ) -> Option<LazyBezierGeometry> {
     let transform = model.transform(&object.id)?;
-    let warp = transform.warp()?;
+    let warp = &transform.warp;
     let (stored, positions) = if let Some(b) = model
-        .binding_for_scene(&object.id)
+        .warp_binding(&object.id)
         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
     {
-        let SceneTrack::Warp { keyforms, .. } = &b.track else {
-            return None;
-        };
+        let keyforms = b.track.properties()?.lattices()?;
         let slot = zipzi_core::evaluation::stored_keyform_slot(model, parameters, &b.axes)?;
         let form = &keyforms[slot];
         (&form.bezier, &form.positions)
@@ -114,7 +112,7 @@ pub(crate) fn authored(
         parent_id: transform.parent().into(),
         parent_shape: model
             .transform(transform.parent())
-            .and_then(|t| t.warp())
+            .map(|t| &t.warp)
             .map(|w| (w.rows as usize, w.columns as usize, w.quad)),
         geometry: OnceLock::new(),
     })

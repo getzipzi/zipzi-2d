@@ -98,26 +98,9 @@ impl DocumentBuilder {
                             .filter(|a| !a.parameter_id.is_empty())
                             .count();
                         b.axes[a.axis].set_values(a.keys);
-                        match &mut b.track {
-                            crate::SceneTrack::Warp { keyforms, .. } => {
-                                for f in keyforms {
-                                    map(&mut f.keys[dimension]);
-                                }
-                            }
-                            crate::SceneTrack::Rotation { keyforms, .. } => {
-                                for f in keyforms {
-                                    map(&mut f.keys[dimension]);
-                                }
-                            }
-                            crate::SceneTrack::Part { keyforms, .. } => {
-                                for f in keyforms {
-                                    map(&mut f.keys[dimension]);
-                                }
-                            }
-                            crate::SceneTrack::Bone { keyforms, .. } => {
-                                for f in keyforms {
-                                    map(&mut f.keys[dimension]);
-                                }
+                        if let crate::SceneTrack::Part { keyforms, .. } = &mut b.track {
+                            for f in keyforms {
+                                map(&mut f.keys[dimension]);
                             }
                         }
                         this.replace_scene_binding(b)?;
@@ -239,6 +222,9 @@ impl DocumentBuilder {
         self.put_meshes(w.meshes)?;
         self.put_bindings(w.mesh_bindings)?;
         self.put_transforms(w.transforms)?;
+        for bone in w.bones {
+            self.update_spatial_bone(bone)?;
+        }
         self.put_scene_bindings(w.scene_bindings)?;
         self.put_parts(w.parts)?;
         self.put_glues(w.glues)?;

@@ -1625,8 +1625,8 @@ fn transfer_affine_parent_subdivision_preserves_sampled_uv_position_field() {
     assert!(maximum < 2e-5, "UV sample error {maximum}");
 }
 #[test]
-fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
-    use zipzi_core::{Transform, TransformData, WarpTransform};
+fn transfer_nested_warp_and_bone_report_nonlinear_parent_chain() {
+    use zipzi_core::{Transform, WarpTransform};
     let id = dependencies::id;
     let mut s = mixed();
     s.edit("warp ancestor", |e| {
@@ -1634,7 +1634,7 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
             e,
             Transform {
                 id: id(50),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -1645,18 +1645,18 @@ fn transfer_nested_warp_and_rotation_report_nonlinear_parent_chain() {
                         Vec2::new(6., 7.),
                     ],
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )?;
-        let mut rotation = e
-            .read_document()
-            .unwrap()
-            .transform(&id(3))
-            .unwrap()
-            .clone();
-        rotation.parent_id = zipzi_core::SpaceParentId::transform(id(50));
-        e.replace_transform(rotation)
+        e.edit_scene(
+            zipzi_core::document::SceneEdit::Reparent {
+                edit: zipzi_sdk::ReparentEdit::keep_local(vec![id(3)], id(50)),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
     })
     .unwrap();
     let e = s.begin_draft();

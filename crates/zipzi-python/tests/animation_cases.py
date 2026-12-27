@@ -64,7 +64,7 @@ def scene(session):
                     bone=v.Bone(
                         id=i,
                         name=name,
-                        parent_id=parent,
+                        parent_id=v.SpaceParentIdBone(value=parent) if parent else None,
                         length=1,
                         inherit=v.Inherit.NORMAL,
                         setup=rest,

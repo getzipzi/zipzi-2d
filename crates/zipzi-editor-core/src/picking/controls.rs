@@ -1,8 +1,7 @@
 //! Control display eligibility and viewport-dependent control points.
 use super::{CanvasScene, ControlGeometry, ControlKind};
 use crate::{
-    DeformerVisibility, ObjectRef, OverlayDeformer, OverlayRotationBone, ToolId, ViewportPoint,
-    ViewportTransform,
+    DeformerVisibility, ObjectRef, OverlayDeformer, ToolId, ViewportPoint, ViewportTransform,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,7 +49,6 @@ impl CanvasScene {
     ) -> Option<OverlayDeformer> {
         let lines = match control.kind {
             ControlKind::Warp => self.warp_outline(control, transform),
-            ControlKind::Rotation => self.deformer_gizmo(control, transform)?.outline.to_vec(),
             ControlKind::Glue => return None,
         };
         Some(OverlayDeformer {
@@ -61,24 +59,6 @@ impl CanvasScene {
             hovered,
             lines,
         })
-    }
-
-    pub(crate) fn rotation_bone_overlay(
-        &self,
-        control: &ControlGeometry,
-        transform: ViewportTransform,
-        outline: &[(ViewportPoint, ViewportPoint)],
-        display_color: Option<[u8; 3]>,
-        selected: bool,
-        hovered: bool,
-    ) -> OverlayRotationBone {
-        OverlayRotationBone {
-            display_color,
-            points: std::array::from_fn(|i| outline[i].0),
-            scale: self.rotation_screen_length(control, transform) / control.rotation_bone_length,
-            selected,
-            hovered,
-        }
     }
 
     pub fn control_visible(
@@ -93,7 +73,6 @@ impl CanvasScene {
             && (selection.contains(&c.object)
                 || match c.kind {
                     ControlKind::Warp => !visibility.hide_unselected_warps,
-                    ControlKind::Rotation => !visibility.hide_unselected_bone_controls,
                     ControlKind::Glue => {
                         self.topology.glue(&c.object.id).is_some_and(|g| {
                             selection
@@ -135,30 +114,7 @@ impl CanvasScene {
             })
             .collect()
     }
-    /// Rotation tips share the pose-scaled bone used for painting and picking.
     pub fn control_points(&self, c: &ControlGeometry, t: ViewportTransform) -> Vec<ViewportPoint> {
-        let mut points: Vec<_> = c.points.iter().map(|p| t.to_viewport(*p)).collect();
-        if c.kind == ControlKind::Rotation && points.len() >= 2 {
-            // Do not subtract nearby viewport/world points to recover a tiny
-            // authored axis: translation and camera offsets erase its low bits.
-            let axis = c.rotation_axis.unwrap_or(crate::ModelVector {
-                x: c.points[1].x - c.points[0].x,
-                y: c.points[1].y - c.points[0].y,
-            });
-            let d = ViewportPoint {
-                x: axis.x,
-                y: -axis.y,
-            };
-            let length = d.x.hypot(d.y);
-            if length > 1e-6 {
-                let axis_length = self.rotation_screen_length(c, t);
-                points[1] = ViewportPoint {
-                    x: points[0].x + d.x / length * axis_length,
-                    y: points[0].y + d.y / length * axis_length,
-                };
-            }
-            points.truncate(2);
-        }
-        points
+        c.points.iter().map(|p| t.to_viewport(*p)).collect()
     }
 }

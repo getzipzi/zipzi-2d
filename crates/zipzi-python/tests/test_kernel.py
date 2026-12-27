@@ -827,7 +827,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
         rest = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
         wrist_setup = replace(rest, x=5)
         def bone(identity, setup, parent=None):
-            return v.Bone(id=identity, name=identity, parent_id=parent, length=8,
+            return v.Bone(id=identity, name=identity, parent_id=v.SpaceParentIdBone(value=parent) if parent else None, length=8,
                           inherit=v.Inherit.NORMAL, setup=setup)
         tip_bone = bone(tip, replace(rest, x=8), root)
         forearm = bone(arm, replace(rest, x=3, rotation=12), upper)
@@ -852,9 +852,11 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                     v.CommandCreateSceneBinding(value=v.SceneBinding(id=str(uuid4()), axes=(
                         v.BindingAxis(id=str(uuid4()), parameter_id=bend, samples=(
                             v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1))),),
-                        track=v.SceneTrackBone(target_id=wrist, keyforms=(
-                            v.BoneKeyform(samples=(first,), local=wrist_setup),
-                            v.BoneKeyform(samples=(last,), local=replace(wrist_setup, y=4, rotation=70)))))),
+                        track=v.SceneTrackProperties(value=v.ShapeSamples(
+                            target=v.SpaceParentIdBone(value=wrist), domain=False,
+                            ports={"y": "y", "rotation": "rotation"},
+                            outputs={"y": v.ColumnCoordinate(values=(wrist_setup.y, 4.0)),
+                                     "rotation": v.ColumnScalar(unit=v.Unit.DEGREES, values=(wrist_setup.rotation, 70))})))),
                     v.CommandRig(edit=v.RigEditCreateSlot(id=slot, bone=arm, name='Blade', placeholders=(v.Placeholder(id=placeholder, name='Blade'),), setup_placeholder_id=placeholder)),
                     v.CommandRig(edit=v.RigEditSetSlotDrawOrder(slot=slot, value=12)),
                 )
@@ -1541,7 +1543,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
         case = json.loads((ROOT / 'fixtures/sparse-weights.json').read_text())
         part = case['setup'][0]['value']['id']
         create_segment = v.CommandCreateBoneSegment(part_id=v.PartId(value=part), spec=v.BoneSegmentSpec(
-            id=str(uuid4()), name='Child', parent=case['bone'], endpoints=((8, 1), (8, 4)),
+            id=str(uuid4()), name='Child', parent=v.SpaceParentIdBone(value=case['bone']), endpoints=((8, 1), (8, 4)),
             context=v.ReparentContext(parameter_values={}, parameter_domain=(), edit_time_seconds=0), meshes=()))
         group, node = str(uuid4()), str(uuid4())
         with self.factory() as runtime:
@@ -1589,7 +1591,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                         spec=v.MeshCreateSpec(id=mesh, name='Triangle', geometry=geometry)))
                 authored, = draft.query(v.QueryObjects(addresses=(v.ObjectAddress(
                     kind=v.ObjectKind.MESH, id=left),))).records(v.Mesh)
-                draft.apply(v.CommandPutMesh(value=replace(authored, parent_id=v.SpaceParentIdTransform(value=warp))))
+                draft.apply(v.CommandPutMesh(value=replace(authored, parent_id=v.SpaceParentIdWarp(value=warp))))
                 created, = draft.apply(v.CommandBindMatchedGlueVertices(mesh_a=left, mesh_b=right,
                     vertices_a=(42,), vertices_b=(42,)))
                 glue = created['created']
@@ -3584,7 +3586,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
         setup = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
         def bone(id, name, parent=None):
             return v.CommandCreateBone(part_id=v.PartId(value=part), bone=v.Bone(
-                id=id, name=name, length=1, parent_id=parent, inherit=v.Inherit.NORMAL, setup=setup))
+                id=id, name=name, length=1, parent_id=v.SpaceParentIdBone(value=parent) if parent else None, inherit=v.Inherit.NORMAL, setup=setup))
         query = v.QueryHierarchySiblings(projection=v.HierarchyProjection.BONE, id=first)
         with self.factory() as runtime:
             session = runtime.sessions.create()
@@ -3610,7 +3612,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                                                     parent_id="", enabled=True, draw_order=0))
         def bone(id, parent):
             return v.CommandCreateBone(part_id=v.PartId(value=source), bone=v.Bone(
-                id=id, name=id, length=1, parent_id=parent, inherit=v.Inherit.NORMAL, setup=setup))
+                id=id, name=id, length=1, parent_id=v.SpaceParentIdBone(value=parent) if parent else None, inherit=v.Inherit.NORMAL, setup=setup))
         def siblings(id, projection=v.HierarchyProjection.BONE):
             return v.QueryHierarchySiblings(projection=projection, id=id)
         with self.factory() as runtime:
@@ -3674,7 +3676,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 self.assertEqual(draft.query(v.QueryMeshPlacement(mesh=axe)).value["slot"], slot)
                 draft.apply(v.CommandRig(edit=v.RigEditAddMeshToSlot(mesh=existing, slot=slot)))
             self.assertEqual(session.query(v.QueryMeshPlacement(mesh=existing)).value,
-                             {"part": part, "parent": {"kind": "transform", "value": warp}, "slot": slot})
+                             {"part": part, "parent": {"kind": "warp", "value": warp}, "slot": slot})
             def read_slot():
                 obj, = session.query(v.QueryObjects(addresses=(target,))).records(v.Slot)
                 return obj
@@ -4241,8 +4243,11 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
             session = runtime.sessions.create()
             part, bone, parameter, binding, axis, first, last = (str(uuid4()) for _ in range(7))
             setup = v.BoneLocal(x=0, y=0, rotation=20, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
-            initial = v.BoneKeyform(samples=(first,), local=setup)
-            final = v.BoneKeyform(samples=(last,), local=replace(setup, rotation=30))
+            def track(end):
+                return v.SceneTrackProperties(value=v.ShapeSamples(
+                    target=v.SpaceParentIdBone(value=bone), domain=False,
+                    ports={"rotation": "turn"},
+                    outputs={"turn": v.ColumnScalar(unit=v.Unit.DEGREES, values=(setup.rotation, end))}))
             with session.draft('Bone parameter binding') as draft:
                 draft.apply(
                     v.CommandCreatePart(value=v.Part(
@@ -4254,8 +4259,10 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                         id=binding,
                         axes=(v.BindingAxis(id=axis, parameter_id=parameter, samples=(
                             v.BindingSample(id=first, value=0), v.BindingSample(id=last, value=1))),),
-                        track=v.SceneTrackBone(target_id=bone, keyforms=(initial, replace(final, local=setup))))),
-                    v.CommandSceneKeyform(binding=binding, value=v.SceneKeyformBone(value=final)),
+                        track=track(setup.rotation))),
+                    v.CommandSceneKeyform(binding=binding, value=v.SceneKeyformProperty(
+                        key=v.PropertyKeyBone(bone=bone, channel=v.BoneChannel.ROTATION),
+                        samples=(last,), value=v.ShapeValueScalar(value=30))),
                 )
             path = Path(directory) / 'bone.zipzi'
             with session.save(path) as job:
@@ -4264,7 +4271,7 @@ class LocalLifecycle(Lifecycle,unittest.TestCase):
                 job.wait()
             request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.SCENE_BINDING, id=binding),))
             saved, = session.query(request).records(v.SceneBinding)
-            self.assertEqual(saved.track, v.SceneTrackBone(target_id=bone, keyforms=(initial, final)))
+            self.assertEqual(saved.track, track(30))
             self.assertEqual(saved.axes[0].id, axis)
 
     def test_documented_first_local_run_saves_a_reopenable_project(self):

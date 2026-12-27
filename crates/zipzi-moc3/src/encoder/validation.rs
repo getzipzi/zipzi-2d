@@ -131,6 +131,9 @@ pub fn model_issues(doc: &DocumentState) -> Vec<ModelIssue> {
     for id in doc.transform_order() {
         check(id, &doc.transform(id).unwrap().runtime_id);
     }
+    for id in doc.bone_order() {
+        check(id, &doc.bone(id).unwrap().runtime_id);
+    }
     for id in doc.glue_order() {
         check(id, &doc.glue(id).unwrap().runtime_id);
     }

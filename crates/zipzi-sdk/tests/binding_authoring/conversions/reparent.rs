@@ -13,7 +13,7 @@ fn static_affine_reparent_preserves_unbound_and_bound_mesh_over_domain() {
                 s.edit("parameter", |e| e.create_parameter(parameter(false)))
                     .unwrap();
             }
-            rotation(&mut s, 1.75);
+            direction_bone(&mut s, 1.75);
             let original: Vec<_> = (0..=16)
                 .map(|i| frame(&s, i as f32 / 16., 0.).drawables[0].positions.clone())
                 .collect();
@@ -59,7 +59,7 @@ fn static_affine_reparent_preserves_unbound_and_bound_mesh_over_domain() {
 #[test]
 fn singular_driven_and_nonlinear_parents_reject_without_mutation() {
     let mut s = bound();
-    rotation(&mut s, 0.0);
+    direction_bone(&mut s, 0.0);
     let version = s.version();
     assert_eq!(
         crate::support::binding(
@@ -72,9 +72,10 @@ fn singular_driven_and_nonlinear_parents_reject_without_mutation() {
         "SINGULAR_PARENT"
     );
     assert_eq!(s.version(), version);
-    let mut t = s.snapshot().document().transform(R).unwrap().clone();
-    t.rotation_mut().unwrap().pose.scale = 1.0;
-    s.edit("scale", |e| e.replace_transform(t)).unwrap();
+    let mut t = s.snapshot().document().bone(R).unwrap().clone();
+    t.setup.scale_x = 1.;
+    t.setup.scale_y = 1.;
+    s.edit("scale", |e| e.set_bone_definition(t)).unwrap();
     s.edit("drive", |e| {
         e.create_scene_binding(zipzi_core::SceneBinding {
             id: T.into(),
@@ -84,23 +85,16 @@ fn singular_driven_and_nonlinear_parents_reject_without_mutation() {
                 parameter_id: PARAMETER_ID.into(),
                 keys: vec![0.0, 1.0],
             }],
-            track: zipzi_core::SceneTrack::Rotation {
-                target_id: R.into(),
-                keyforms: vec![
-                    zipzi_core::RotationKeyform {
-                        keys: vec![0.0],
-                        ..Default::default()
-                    },
-                    zipzi_core::RotationKeyform {
-                        keys: vec![1.0],
-                        rotation: RotationPose {
-                            angle: 30.0,
-                            ..Default::default()
-                        },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                R.into(),
+                &[
+                    zipzi_core::skeleton::BoneLocal::default(),
+                    zipzi_core::skeleton::BoneLocal {
+                        rotation: 30.0,
                         ..Default::default()
                     },
                 ],
-            },
+            )),
         })
     })
     .unwrap();
@@ -129,24 +123,24 @@ fn singular_driven_and_nonlinear_parents_reject_without_mutation() {
 }
 
 #[test]
-fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
+fn parent_cycle_descendant_lock_nonlinear_and_nested_direction_bone_are_covered() {
     use zipzi_core::*;
     let mut s = bound();
-    rotation(&mut s, 1.25);
-    s.edit("child rotation", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+    direction_bone(&mut s, 1.25);
+    s.edit("child bone", |e| {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: T.into(),
-                parent_id: Some(R.into()),
-                data: TransformData::Rotation(RotationTransform {
-                    pose: RotationPose {
-                        angle: -32.0,
-                        scale: 0.75,
-                        ..Default::default()
-                    },
+                parent_id: Some(zipzi_core::SpaceParentId::Bone(R.into())),
+                setup: zipzi_core::skeleton::BoneLocal {
+                    rotation: -32.0,
+                    scale_x: 0.75,
+                    scale_y: 0.75,
                     ..Default::default()
-                }),
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )
@@ -216,7 +210,7 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
             e,
             Transform {
                 id: Q.into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -227,7 +221,7 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
                         Vec2::new(1.0, 1.1),
                     ],
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -248,7 +242,7 @@ fn parent_cycle_descendant_lock_nonlinear_and_nested_rotation_are_covered() {
 #[test]
 fn grid_and_parent_changes_are_directional_on_undo_redo() {
     let mut s = bound();
-    rotation(&mut s, 1.);
+    direction_bone(&mut s, 1.);
     s.take_events();
     let receipt = apply(
         &mut s,
@@ -285,7 +279,7 @@ fn grid_and_parent_changes_are_directional_on_undo_redo() {
 #[test]
 fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
     let mut s = bound();
-    rotation(&mut s, 1.0);
+    direction_bone(&mut s, 1.0);
     s.edit("destination", |e| {
         crate::support::insert_transform(
             e,
@@ -319,7 +313,7 @@ fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
     );
     assert_eq!(receipt.version.revision, before.revision + 1);
     assert!(receipt.writes.records().iter().any(|w| w.id == R));
-    assert_eq!(s.snapshot().document().transform(R).unwrap().parent(), T);
+    assert_eq!(s.snapshot().document().bone(R).unwrap().parent(), T);
     assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     assert_eq!(
         s.snapshot()
@@ -331,29 +325,23 @@ fn keep_local_multi_selection_moves_only_roots_and_undoes_together() {
     );
 
     s.undo(s.version()).unwrap();
-    assert!(s
-        .snapshot()
-        .document()
-        .transform(R)
-        .unwrap()
-        .parent()
-        .is_empty());
+    assert!(s.snapshot().document().bone(R).unwrap().parent().is_empty());
     assert_eq!(s.snapshot().document().mesh(MESH_ID).unwrap().parent(), R);
     assert!(s.snapshot().document().builder().freeze().is_ok());
 }
 
 #[test]
-fn pending_rotation_axes_do_not_block_static_reparent() {
+fn pending_bone_axes_do_not_block_static_reparent() {
     let mut s = bound();
-    rotation(&mut s, 1.75);
+    direction_bone(&mut s, 1.75);
     s.edit("pending parent binding", |e| {
         e.create_scene_binding(zipzi_core::SceneBinding {
             id: T.into(),
             axes: vec![BindingAxis::new("", vec![])],
-            track: zipzi_core::SceneTrack::Rotation {
-                target_id: R.into(),
-                keyforms: vec![],
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                R.into(),
+                &[],
+            )),
         })
     })
     .unwrap();
@@ -373,7 +361,7 @@ fn pending_rotation_axes_do_not_block_static_reparent() {
         E::Blend(zipzi_sdk::BlendAuthoringEdit::CreateBinding {
             id: "00000000-0000-4000-8000-000000000409".into(),
             target_id: R.into(),
-            target_kind: zipzi_core::BlendShapeTargetKind::Rotation,
+            target_kind: zipzi_core::BlendShapeTargetKind::Bone,
             key_table_id: String::new(),
         }),
     );
@@ -456,8 +444,8 @@ fn pending_rotation_axes_do_not_block_static_reparent() {
     }
 }
 
-fn driven_rotation(s: &mut AuthoringSession) {
-    rotation(s, 1.0);
+fn driven_direction_bone(s: &mut AuthoringSession) {
+    direction_bone(s, 1.0);
     s.edit("driver", |e| {
         e.create_parameter(Parameter {
             id: Q.into(),
@@ -468,29 +456,23 @@ fn driven_rotation(s: &mut AuthoringSession) {
         e.create_scene_binding(zipzi_core::SceneBinding {
             id: T.into(),
             axes: vec![BindingAxis::new(Q, vec![0., 1.])],
-            track: zipzi_core::SceneTrack::Rotation {
-                target_id: R.into(),
-                keyforms: vec![
-                    zipzi_core::RotationKeyform {
-                        keys: vec![0.],
-                        rotation: RotationPose {
-                            angle: -15.,
-                            scale: 0.8,
-                            ..Default::default()
-                        },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                R.into(),
+                &[
+                    zipzi_core::skeleton::BoneLocal {
+                        rotation: -15.,
+                        scale_x: 0.8,
+                        scale_y: 0.8,
                         ..Default::default()
                     },
-                    zipzi_core::RotationKeyform {
-                        keys: vec![1.],
-                        rotation: RotationPose {
-                            angle: 35.,
-                            scale: 1.4,
-                            ..Default::default()
-                        },
+                    zipzi_core::skeleton::BoneLocal {
+                        rotation: 35.,
+                        scale_x: 1.4,
+                        scale_y: 1.4,
                         ..Default::default()
                     },
                 ],
-            },
+            )),
         })
     })
     .unwrap();
@@ -499,7 +481,7 @@ fn driven_rotation(s: &mut AuthoringSession) {
 #[test]
 fn driven_edit_snapshot_succeeds_without_claiming_a_varying_domain() {
     let mut s = bound();
-    driven_rotation(&mut s);
+    driven_direction_bone(&mut s);
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveEditState, R) else {
         panic!()
     };
@@ -558,7 +540,7 @@ fn driven_edit_snapshot_succeeds_without_claiming_a_varying_domain() {
 #[test]
 fn preservation_requires_complete_finite_context_and_does_not_relax_tolerance() {
     let mut s = bound();
-    rotation(&mut s, 1.75);
+    direction_bone(&mut s, 1.75);
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveEditState, R) else {
         panic!()
     };
@@ -612,15 +594,15 @@ fn preservation_requires_complete_finite_context_and_does_not_relax_tolerance() 
 }
 
 #[test]
-fn support_matrix_includes_rotation_warp_subtrees_and_same_parent_noop() {
+fn support_matrix_includes_bone_warp_subtrees_and_same_parent_noop() {
     let mut s = bound();
-    rotation(&mut s, 1.0);
+    direction_bone(&mut s, 1.0);
     s.edit("warp", |e| {
         crate::support::insert_transform(
             e,
             Transform {
                 id: T.into(),
-                data: TransformData::Warp(zipzi_core::WarpTransform {
+                warp: zipzi_core::WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -631,7 +613,7 @@ fn support_matrix_includes_rotation_warp_subtrees_and_same_parent_noop() {
                         Vec2::new(1., 1.),
                     ],
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -666,7 +648,7 @@ fn support_matrix_includes_rotation_warp_subtrees_and_same_parent_noop() {
 #[test]
 fn domain_can_fix_an_ancestor_driver_and_dynamic_singularity_requires_a_plan() {
     let mut s = bound();
-    driven_rotation(&mut s);
+    driven_direction_bone(&mut s);
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveParameterDomain, R) else {
         panic!()
     };
@@ -694,9 +676,19 @@ fn domain_can_fix_an_ancestor_driver_and_dynamic_singularity_requires_a_plan() {
     }
     s.undo(s.version()).unwrap();
     let mut binding = s.snapshot().document().scene_binding(T).unwrap().clone();
-    if let zipzi_core::SceneTrack::Rotation { keyforms, .. } = &mut binding.track {
-        keyforms[0].rotation.scale = 0.;
-    }
+    binding
+        .track
+        .properties_mut()
+        .unwrap()
+        .set(
+            0,
+            &zipzi_core::function::PropertyKey::Bone {
+                bone: R.into(),
+                channel: zipzi_core::skeleton::BoneChannel::ScaleX,
+            },
+            zipzi_core::ShapeValue::Scalar { value: 0. },
+        )
+        .unwrap();
     s.edit("singular sample", |e| e.replace_scene_binding(binding))
         .unwrap();
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveEditState, R) else {
@@ -721,7 +713,7 @@ fn domain_can_fix_an_ancestor_driver_and_dynamic_singularity_requires_a_plan() {
 fn snapshot_uses_runtime_blend_driver_normalization_and_rotation_clamps() {
     use zipzi_core::*;
     let mut s = bound();
-    rotation(&mut s, 1.0);
+    direction_bone(&mut s, 1.0);
     s.edit("blend parent", |e| {
         e.create_parameter(Parameter {
             id: Q.into(),
@@ -749,13 +741,13 @@ fn snapshot_uses_runtime_blend_driver_normalization_and_rotation_clamps() {
                 constraint_mix: Default::default(),
                 id: "00000000-0000-4000-8000-000000000499".into(),
                 target_id: R.into(),
-                target_kind: BlendShapeTargetKind::Rotation,
+                target_kind: BlendShapeTargetKind::Bone,
                 key_table_id: T.into(),
                 constraint_ids: vec![],
-                keyforms: DeltaKeyforms::Rotation(
+                keyforms: DeltaKeyforms::Bone(
                     [-0.5, 0., 0.5]
                         .into_iter()
-                        .map(|v| DeltaRotationKeyform {
+                        .map(|v| DeltaBoneKeyform {
                             angle: Some(v * 30.),
                             scale: Some(v),
                             origin: Some(Vec2::new(v, v)),
@@ -816,7 +808,7 @@ fn snapshot_uses_runtime_blend_driver_normalization_and_rotation_clamps() {
 #[test]
 fn reparent_budget_includes_driven_ancestor_sampling() {
     let mut s = fixture();
-    driven_rotation(&mut s);
+    driven_direction_bone(&mut s);
     let edit = ReparentEdit {
         placement: None,
         strategy: ReparentStrategy::PreserveEditState,
@@ -856,11 +848,11 @@ fn snapshot_scene_reparent_combines_conversion_and_exact_order_in_one_history_en
     use zipzi_core::document::SceneEdit;
     use zipzi_sdk::ReparentPlacement;
     let mut s = bound();
-    rotation(&mut s, 1.75);
+    direction_bone(&mut s, 1.75);
     let mut sibling = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
     sibling.id = T.into();
     sibling.runtime_id = "sibling".into();
-    sibling.parent_id = zipzi_core::SpaceParentId::transform(R);
+    sibling.parent_id = zipzi_core::SpaceParentId::bone(R);
     s.edit("Sibling", |e| e.create_mesh(sibling)).unwrap();
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveParameterDomain, R) else {
         panic!()
@@ -967,7 +959,7 @@ fn reparent_placement_rejects_foreign_anchor_and_cancelled_worker_without_discar
     use zipzi_core::document::SceneEdit;
     use zipzi_sdk::{ConversionControl, ReparentPlacement};
     let mut s = bound();
-    rotation(&mut s, 1.75);
+    direction_bone(&mut s, 1.75);
     let E::Reparent(mut edit) = parent_edit(ReparentStrategy::PreserveParameterDomain, R) else {
         panic!()
     };

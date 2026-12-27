@@ -7,7 +7,7 @@ pub(super) struct StateReadCache {
     prepared: OnceLock<Result<crate::evaluation::PreparedEvaluation, Status>>,
     projection: OnceLock<Arc<SceneProjection>>,
     mesh_bindings: OnceLock<HashMap<String, String>>,
-    scene_bindings: OnceLock<HashMap<String, String>>,
+    scene_bindings: OnceLock<HashMap<String, Vec<String>>>,
     blend_bindings: OnceLock<HashMap<String, Vec<String>>>,
     part_offscreens: OnceLock<HashMap<String, String>>,
     pub(super) organization:
@@ -59,20 +59,46 @@ impl DocumentState {
         });
         index.get(id).map(String::as_str)
     }
-    pub fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
-        self.scene_binding(self.scene_binding_id(id)?)
-    }
-    pub(super) fn scene_binding_id(&self, id: &str) -> Option<&str> {
+    pub fn scene_binding_ids(&self, id: &str) -> &[String] {
         let index = self.read_cache.scene_bindings.get_or_init(|| {
-            self.scene_binding_order()
-                .iter()
-                .filter_map(|id| {
-                    let target = self.scene_function(id)?.layout().target;
-                    Some((target.to_owned(), id.clone()))
-                })
-                .collect()
+            let mut index = HashMap::<String, Vec<String>>::new();
+            for binding in self.scene_binding_order() {
+                let target = self.scene_function(binding).unwrap().layout().target;
+                index
+                    .entry(target.to_owned())
+                    .or_default()
+                    .push(binding.clone());
+            }
+            index
         });
-        index.get(id).map(String::as_str)
+        index.get(id).map_or(&[], Vec::as_slice)
+    }
+    pub fn bindings_for_scene(&self, id: &str) -> impl Iterator<Item = &SceneBinding> {
+        self.scene_binding_ids(id)
+            .iter()
+            .filter_map(|b| self.scene_binding(b))
+    }
+    pub fn binding_for_property(
+        &self,
+        key: &crate::function::PropertyKey,
+    ) -> Option<&SceneBinding> {
+        let field = key.shape_field()?;
+        self.bindings_for_scene(key.object()?).find(|b| {
+            b.track.properties().is_some_and(|s| {
+                s.ports.contains_key(field) && s.property(field).as_ref() == Some(key)
+            })
+        })
+    }
+    pub fn part_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.bindings_for_scene(id)
+            .find(|v| matches!(v.track, SceneTrack::Part { .. }))
+    }
+    pub fn warp_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.bindings_for_scene(id).find(|v| {
+            v.track
+                .properties()
+                .is_some_and(|s| s.ports.contains_key(crate::function::WARP_POINTS))
+        })
     }
     pub fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         let index = self.read_cache.part_offscreens.get_or_init(|| {
@@ -108,6 +134,25 @@ impl DocumentState {
     }
     pub fn sorted_transforms(&self) -> Vec<String> {
         self.content.model().sorted_transforms()
+    }
+    /// Parent-first global deformer indices for formats with a single mixed array.
+    pub fn spatial_order(&self) -> Result<Vec<String>, Status> {
+        use zipzi_eval::{GeometryNode, GeometryOrder};
+        let bones = self.rig().map_or(&[][..], |r| r.bones.as_slice());
+        let graph = GeometryOrder::from_model(
+            bones.iter(),
+            self.transform_order()
+                .iter()
+                .map(|id| self.transform(id).unwrap()),
+        )?;
+        Ok(graph
+            .order()
+            .iter()
+            .map(|node| match *node {
+                GeometryNode::Bone(i) => bones[i].id.clone(),
+                GeometryNode::Warp(i) => self.transform_order()[i].clone(),
+            })
+            .collect())
     }
     pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
         self.prepared_evaluation().map(|p| p.rig.as_deref())

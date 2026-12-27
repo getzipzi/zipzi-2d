@@ -610,52 +610,43 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
             present_motion(view, cx, &mut AnimationEvaluator::default())
         });
         window.render_frame(cx);
-        for (button, kind) in [
-            ("btn_warp_deformers", zipzi_editor_core::ControlKind::Warp),
-            (
-                "btn_bone_rotation",
-                zipzi_editor_core::ControlKind::Rotation,
-            ),
-        ] {
+        for button in ["btn_warp_deformers", "btn_bones"] {
             assert_eq!(window.find(button).checked(), Some(true));
             window.click(button, cx);
             window.render_frame(cx);
             assert_eq!(window.find(button).checked(), Some(false));
-            assert!(
-                h.editor(cx)
-                    .animation_object_overlay(identity)
-                    .deformers
-                    .iter()
-                    .all(|d| d.kind != kind)
-            );
+            if button == "btn_warp_deformers" {
+                assert!(
+                    h.editor(cx)
+                        .animation_object_overlay(identity)
+                        .deformers
+                        .is_empty()
+                );
+            } else {
+                assert!(
+                    h.editor(cx)
+                        .animation_object_overlay(identity)
+                        .bones
+                        .is_empty()
+                );
+            }
             window.click(button, cx);
             window.render_frame(cx);
-            assert!(
-                h.editor(cx)
-                    .animation_object_overlay(identity)
-                    .deformers
-                    .iter()
-                    .any(|d| d.kind == kind)
-            );
+            if button == "btn_warp_deformers" {
+                assert!(
+                    !h.editor(cx)
+                        .animation_object_overlay(identity)
+                        .deformers
+                        .is_empty()
+                );
+            }
         }
         let history = h.document(cx).history_lengths();
-        // Hit the warp's left edge, then the rotation control just below the grid.
-        for (position, id, kind, shown, hidden) in [
-            (
-                ModelPoint { x: 0., y: 128. },
-                502,
-                "warp",
-                deformer::ROWS,
-                deformer::ANGLE,
-            ),
-            (
-                ModelPoint { x: 23., y: -5. },
-                501,
-                "rotation",
-                deformer::ANGLE,
-                deformer::ROWS,
-            ),
-        ] {
+        {
+            let position = ModelPoint { x: 0., y: 128. };
+            let id = 502;
+            let shown = deformer::ROWS;
+            let hidden = zipzi_editor_core::property::bone::ROTATION;
             let point_in_view = transform.to_viewport(position);
             let cursor = window.find("canvas-body").bounds().origin
                 + point(px(point_in_view.x), px(point_in_view.y));
@@ -684,8 +675,15 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
                 document_fixture::object(ObjectKind::Deformer, id)
             );
             assert_eq!(
-                target.values(editor).unwrap()[&deformer::KIND.key],
-                PropertyValue::Text(kind.into())
+                target.values(editor).unwrap()[&deformer::ROWS.key],
+                PropertyValue::Integer(i64::from(
+                    h.document(cx)
+                        .skeletal_document()
+                        .transform(&target.object.id)
+                        .unwrap()
+                        .warp
+                        .rows
+                ))
             );
             let form = target.definition(editor);
             assert!(form.field(shown.key).unwrap().binding.readonly);
@@ -707,19 +705,16 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         slide(window, end, true, cx);
         release(window, end, cx);
         let editor = &h.view.read(cx).editor;
-        // A small Shift marquee does not enclose the Warp. Keep the rotation selection.
-        let rotation = document_fixture::object(ObjectKind::Deformer, 501);
+        // A small Shift marquee does not enclose the Warp. Keep the current selection.
+        let parent = document_fixture::object(ObjectKind::Deformer, 501);
         let warp = document_fixture::object(ObjectKind::Deformer, 502);
-        assert_eq!(
-            editor.workspace_selection(),
-            std::slice::from_ref(&rotation)
-        );
+        assert_eq!(editor.workspace_selection(), std::slice::from_ref(&warp));
         assert!(editor.current_viewport_interaction().is_none());
         window.press("secondary-a", cx);
         window.render_frame(cx);
         let selected = h.editor(cx).workspace_selection();
         assert_eq!(selected.len(), 2);
-        assert!(selected.contains(&rotation) && selected.contains(&warp));
+        assert!(selected.contains(&parent) && selected.contains(&warp));
         window.press("escape", cx);
         window.render_frame(cx);
         window.click("btn_warp_deformers", cx);
@@ -728,7 +723,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         window.press("secondary-a", cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
-        assert_eq!(editor.workspace_selection(), &[rotation]);
+        assert_eq!(editor.workspace_selection(), &[]);
         assert!(editor.canvas_components().is_empty());
         assert_eq!(editor.document().unwrap().history_lengths(), history);
         crate::workspace::choose_layout(window, "layout-modeling", cx);

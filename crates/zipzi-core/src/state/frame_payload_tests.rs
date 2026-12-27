@@ -1,4 +1,29 @@
 use super::*;
+use crate::{
+    skeleton::{BoneChannel, BoneLocal},
+    ShapeSamples, ShapeValue, WarpShape,
+};
+
+fn shape_cell(
+    binding: &SceneBinding,
+    index: usize,
+    field: &str,
+    value: ShapeValue,
+) -> SceneKeyform {
+    let samples = crate::function::GridLayout::new(&binding.axes)
+        .sample_ids(index)
+        .unwrap();
+    let key = binding.track.properties().unwrap().property(field).unwrap();
+    SceneKeyform::Property {
+        samples,
+        key,
+        value,
+    }
+}
+fn lattice(binding: &SceneBinding, index: usize) -> WarpShape {
+    (*binding.track.properties().unwrap().lattices().unwrap()[index]).clone()
+}
+
 use zipzi_contract::authoring::MeshCellEdit;
 fn cell(binding: &MeshBinding, slot: usize, value: MeshCellValue) -> MeshCellEdit {
     MeshCellEdit {
@@ -53,31 +78,39 @@ fn fixture(bound: bool) -> DocumentState {
             default_value: 0.,
             ..Default::default()
         }],
-        transforms: vec![
-            Transform {
-                id: id(4),
-                runtime_id: "rotation".into(),
-                ..Default::default()
+        skeletal: crate::skeleton::SkeletalRecords {
+            bones: vec![crate::skeleton::BoneRecord {
+                part_id: None,
+                skin_required: false,
+                display: None,
+                bone: crate::skeleton::Bone {
+                    id: id(4),
+                    runtime_id: "joint".into(),
+                    inherit: crate::skeleton::Inherit::Direction,
+                    part_visibility: true,
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        },
+        transforms: vec![Transform {
+            id: id(5),
+            runtime_id: "warp".into(),
+            parent_id: crate::SpaceParentId::bone(id(4)),
+            warp: crate::WarpTransform {
+                rows: 1,
+                columns: 1,
+                quad: true,
+                points: points.clone(),
+                bezier: None,
             },
-            Transform {
-                id: id(5),
-                runtime_id: "warp".into(),
-                parent_id: Some(id(4).into()),
-                data: crate::TransformData::Warp(crate::WarpTransform {
-                    rows: 1,
-                    columns: 1,
-                    quad: true,
-                    points: points.clone(),
-                    bezier: None,
-                }),
-                ..Default::default()
-            },
-        ],
+            ..Default::default()
+        }],
         meshes: vec![Mesh {
             id: id(6),
             runtime_id: "mesh".into(),
             texture_asset_id: id(2).into(),
-            parent_id: crate::SpaceParentId::transform(id(5)),
+            parent_id: crate::SpaceParentId::warp(id(5)),
             vertex_ids: vec![0, 1, 2],
             base_positions: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
             uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
@@ -107,33 +140,31 @@ fn fixture(bound: bool) -> DocumentState {
             SceneBinding {
                 id: id(8),
                 axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-                track: SceneTrack::Rotation {
-                    target_id: id(4).into(),
-                    keyforms: [0., 1.]
-                        .map(|key| RotationKeyform {
-                            keys: vec![key],
-                            rotation: crate::RotationPose {
-                                angle: key * 20.,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        })
-                        .into(),
-                },
+                track: SceneTrack::Properties(ShapeSamples::uniform_bone(
+                    id(4),
+                    &[0., 20.].map(|rotation| BoneLocal {
+                        rotation,
+                        ..Default::default()
+                    }),
+                )),
             },
             SceneBinding {
                 id: id(9),
                 axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-                track: SceneTrack::Warp {
-                    target_id: id(5).into(),
-                    keyforms: [0., 1.]
-                        .map(|key| WarpKeyform {
-                            keys: vec![key],
-                            positions: points.clone(),
-                            ..Default::default()
-                        })
-                        .into(),
-                },
+                track: SceneTrack::Properties(ShapeSamples::warp(
+                    id(5),
+                    1,
+                    1,
+                    (0..2).map(|_| {
+                        (
+                            WarpShape {
+                                positions: points.clone(),
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+                )),
             },
         ];
     }
@@ -408,7 +439,7 @@ fn cached_binding_validation_is_invalidated_by_domains_targets_and_ownership() {
     }
     let mut builder = base.builder();
     let mut warp = builder.transform(&id(5)).unwrap().clone();
-    let grid = warp.warp_mut().unwrap();
+    let grid = &mut warp.warp;
     grid.columns = 2;
     grid.points = vec![
         Vec2::new(0., 0.),
@@ -420,7 +451,10 @@ fn cached_binding_validation_is_invalidated_by_domains_targets_and_ownership() {
     ];
     builder.replace_transform(warp).unwrap();
     take_validation_counts();
-    assert_eq!(builder.freeze().unwrap_err().code, "INVALID_LENGTH");
+    assert_eq!(
+        builder.freeze().unwrap_err().code,
+        "INCOMPATIBLE_WARP_LAYOUT"
+    );
     assert!(take_validation_counts().1 > 0);
 }
 
@@ -758,7 +792,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
     let bone = |n, parent, x, y| Bone {
         id: id(n),
         name: format!("bone{n}"),
-        parent_id: parent,
+        parent_id: (Option::<String>::from(parent)).map(crate::SpaceParentId::Bone),
         length: 5.,
         surface_anchor: None,
         motion_space: None,
@@ -911,11 +945,11 @@ fn bone_setup_preview_rejects_non_finite_worlds_from_finite_locals() {
     for n in 31..=39 {
         builder
             .create_bone(
-                part.clone().into(),
+                Some(part.clone().into()),
                 Bone {
                     id: id(n),
                     name: format!("bone{n}"),
-                    parent_id: (n > 31).then(|| id(n - 1)),
+                    parent_id: ((n > 31).then(|| id(n - 1))).map(crate::SpaceParentId::Bone),
                     length: 1.,
                     surface_anchor: None,
                     motion_space: None,
@@ -982,26 +1016,28 @@ fn admitted_deformer_keyform_drags_match_full_validation() {
     let mut builder = base.builder();
     builder.validate_candidate().unwrap();
     for step in 0..6 {
-        let SceneTrack::Rotation { keyforms, .. } = &builder.scene_binding(&id(8)).unwrap().track
-        else {
-            unreachable!()
-        };
-        let mut rotation = keyforms[step % 2].clone();
-        rotation.rotation.angle += step as f32 * 10.;
-        rotation.keys.clear();
-        let SceneTrack::Warp { keyforms, .. } = &builder.scene_binding(&id(9)).unwrap().track
-        else {
-            unreachable!()
-        };
-        let mut warp = keyforms[step % 2].clone();
-        warp.positions[1].x += step as f32;
-        warp.samples.clear();
-
+        let i = step % 2;
+        let a = builder.scene_binding(&id(8)).unwrap();
+        let p = a
+            .track
+            .properties()
+            .unwrap()
+            .bone_local(i, Default::default())
+            .unwrap();
+        let rotation = shape_cell(
+            a,
+            i,
+            "rotation",
+            ShapeValue::Scalar {
+                value: p.rotation + step as f32 * 10.,
+            },
+        );
+        let b = builder.scene_binding(&id(9)).unwrap();
+        let mut shape = lattice(b, i);
+        shape.positions[1].x += step as f32;
+        let warp = shape_cell(b, i, "points", ShapeValue::Lattice { shape });
         let mut oracle = builder.clone();
-        for (binding, form) in [
-            (id(8), SceneKeyform::Rotation(rotation)),
-            (id(9), SceneKeyform::Warp(warp)),
-        ] {
+        for (binding, form) in [(id(8), rotation), (id(9), warp)] {
             oracle.validation = CandidateValidation::NeedsValidation;
             oracle.set_scene_keyform(&binding, form.clone()).unwrap();
             builder.set_scene_keyform(&binding, form).unwrap();
@@ -1031,19 +1067,19 @@ fn admitted_deformer_keyform_drags_match_full_validation() {
 #[test]
 fn admitted_deformer_keyform_edits_preserve_errors_and_recheck_dependencies() {
     let base = fixture(true);
-    let SceneTrack::Rotation { keyforms, .. } = &base.scene_binding(&id(8)).unwrap().track else {
-        unreachable!()
-    };
-    let mut rotation = keyforms[0].clone();
-    rotation.rotation.scale = f32::NAN;
-    let SceneTrack::Warp { keyforms, .. } = &base.scene_binding(&id(9)).unwrap().track else {
-        unreachable!()
-    };
-    let mut warp = keyforms[0].clone();
-    warp.positions.pop();
+    let scale = shape_cell(
+        base.scene_binding(&id(8)).unwrap(),
+        0,
+        "scale_x",
+        ShapeValue::Scalar { value: f32::NAN },
+    );
+    let b = base.scene_binding(&id(9)).unwrap();
+    let mut shape = lattice(b, 0);
+    shape.positions.pop();
+    let warp = shape_cell(b, 0, "points", ShapeValue::Lattice { shape });
     for (binding, form, code) in [
-        (id(8), SceneKeyform::Rotation(rotation), "INVALID_ROTATION"),
-        (id(9), SceneKeyform::Warp(warp), "INVALID_LENGTH"),
+        (id(8), scale, "INVALID_GRID_VALUE"),
+        (id(9), warp, "INVALID_LENGTH"),
     ] {
         let mut builder = base.builder();
         builder.validate_candidate().unwrap();
@@ -1063,7 +1099,14 @@ fn admitted_deformer_keyform_edits_preserve_errors_and_recheck_dependencies() {
     let mut parameter = builder.parameter(&id(3)).unwrap().clone();
     parameter.maximum = 0.5;
     builder.replace_parameter(parameter).unwrap();
-    let form = SceneKeyform::Warp(keyforms[0].clone());
+    let form = shape_cell(
+        b,
+        0,
+        "points",
+        ShapeValue::Lattice {
+            shape: lattice(b, 0),
+        },
+    );
     assert_eq!(
         builder.set_scene_keyform(&id(9), form).unwrap_err().code,
         "INVALID_KEYS"
@@ -1140,7 +1183,7 @@ fn admitted_keyform_drag_keeps_prior_structural_changes_and_new_layout() {
     let base = fixture(true);
     let mut builder = base.builder();
     let mut mesh = builder.mesh(&id(6)).unwrap().clone();
-    mesh.parent_id = crate::SpaceParentId::transform(id(4));
+    mesh.parent_id = crate::SpaceParentId::bone(id(4));
     builder.replace_mesh(mesh).unwrap();
     builder.validate_candidate().unwrap();
     assert!(matches!(
@@ -1185,11 +1228,18 @@ fn compare_edit(
             frame(&mut evaluator, &base, 0.5);
             base.ordered_parameter_ids();
             base.binding_for_mesh(&id(6));
-            base.binding_for_scene(&id(5));
+            base.warp_binding(&id(5));
         }
         let mut builder = base.builder();
-        edit(&mut builder).unwrap();
-        if shared {
+        if let Err(status) = edit(&mut builder) {
+            assert_eq!(Some(status.code.as_str()), error);
+            assert_eq!(builder.freeze().unwrap_err(), status);
+            continue;
+        }
+        let rig_setup = builder.touched.contains_key(&RecordDomain::Bone);
+        if rig_setup {
+            assert!(builder.prepare_rig_setup_payload().unwrap().is_some());
+        } else if shared {
             match builder.validate_frame_payload() {
                 Ok(eligible) => assert!(eligible, "fixture missed the fast path"),
                 Err(status) => assert_eq!(Some(status.code.as_str()), error),
@@ -1203,12 +1253,22 @@ fn compare_edit(
             continue;
         }
         let (fast, full) = (fast.unwrap(), full.unwrap());
-        assert_eq!(Arc::ptr_eq(&base.read_cache, &fast.read_cache), shared);
+        assert_eq!(
+            Arc::ptr_eq(&base.read_cache, &fast.read_cache),
+            shared && !rig_setup
+        );
         assert_eq!(
             base.evaluation_layout_id() == fast.evaluation_layout_id(),
-            shared
+            shared && !rig_setup
         );
         assert!(!Arc::ptr_eq(&base.read_cache, &full.read_cache));
+        assert_eq!(fast.bone_order(), full.bone_order());
+        if rig_setup {
+            assert_eq!(base.canvas_topology_id(), fast.canvas_topology_id());
+        }
+        for id in fast.bone_order() {
+            assert_eq!(fast.bone_record(id), full.bone_record(id));
+        }
         assert_eq!(fast.mesh_order(), full.mesh_order());
         assert_eq!(fast.transform_order(), full.transform_order());
         for id in fast.mesh_order() {
@@ -1250,14 +1310,14 @@ fn compare_edit(
 fn base_pose_and_appearance_match_full_validation_with_cold_and_warm_caches() {
     for edit in [
         (|b: &mut DocumentBuilder| {
-            let mut t = b.transform(&id(4)).unwrap().clone();
-            t.rotation_mut().unwrap().pose.angle = 35.;
-            t.appearance.opacity = 0.6;
-            b.replace_transform(t)
+            let mut t = b.bone(&id(4)).unwrap().clone();
+            t.setup.rotation = 35.;
+            t.setup.appearance.opacity = 0.6;
+            b.replace_bone(t, None)
         }) as fn(&mut DocumentBuilder) -> Result<(), Status>,
         |b| {
             let mut t = b.transform(&id(5)).unwrap().clone();
-            t.warp_mut().unwrap().points[0].x += 2.;
+            t.warp.points[0].x += 2.;
             b.replace_transform(t)
         },
         |b| {
@@ -1282,19 +1342,25 @@ fn mesh_and_scene_keyforms_match_full_validation_through_snapshot_restoration() 
         }) as fn(&mut DocumentBuilder) -> Result<(), Status>,
         |b| {
             let mut binding = b.scene_binding(&id(8)).unwrap().clone();
-            let SceneTrack::Rotation { keyforms, .. } = &mut binding.track else {
-                unreachable!()
-            };
-            keyforms[1].rotation.angle += 15.;
-            keyforms[1].appearance.opacity = 0.6;
+            let table = binding.track.properties_mut().unwrap();
+            for (field, value) in [("rotation", 35.), ("opacity", 0.6)] {
+                let key = table.property(field).unwrap();
+                table.set(1, &key, ShapeValue::Scalar { value })?;
+            }
             b.replace_scene_binding(binding)
         },
         |b| {
             let mut binding = b.scene_binding(&id(9)).unwrap().clone();
-            let SceneTrack::Warp { keyforms, .. } = &mut binding.track else {
-                unreachable!()
-            };
-            keyforms[1].positions[0].x += 2.;
+            Arc::make_mut(
+                &mut binding
+                    .track
+                    .properties_mut()
+                    .unwrap()
+                    .lattices_mut()
+                    .unwrap()[1],
+            )
+            .positions[0]
+                .x += 2.;
             b.replace_scene_binding(binding)
         },
     ] {
@@ -1324,25 +1390,31 @@ fn invalid_payloads_fail_both_validation_paths() {
     compare_edit(
         false,
         |b| {
-            let mut t = b.transform(&id(4)).unwrap().clone();
-            t.rotation_mut().unwrap().pose.angle = f32::NAN;
-            b.replace_transform(t)
+            let mut t = b.bone(&id(4)).unwrap().clone();
+            t.setup.rotation = f32::NAN;
+            b.replace_bone(t, None)
         },
         true,
-        Some("INVALID_ROTATION"),
+        Some("INVALID_BONE_SETUP"),
     );
     compare_edit(
         true,
         |b| {
             let mut binding = b.scene_binding(&id(9)).unwrap().clone();
-            let SceneTrack::Warp { keyforms, .. } = &mut binding.track else {
-                unreachable!()
-            };
-            keyforms[1].positions.pop();
+            Arc::make_mut(
+                &mut binding
+                    .track
+                    .properties_mut()
+                    .unwrap()
+                    .lattices_mut()
+                    .unwrap()[1],
+            )
+            .positions
+            .pop();
             b.replace_scene_binding(binding)
         },
         true,
-        Some("INVALID_LENGTH"),
+        Some("INCOMPATIBLE_WARP_LAYOUT"),
     );
 }
 
@@ -1424,51 +1496,34 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
         let binding = SceneBinding {
             id: id(21),
             axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-            track: SceneTrack::Bone {
-                target_id: id(20).into(),
-                keyforms: vec![
-                    BoneKeyform {
-                        keys: vec![0.],
-                        samples: vec![],
-                        local: crate::skeleton::BoneLocal::default(),
-                    },
-                    BoneKeyform {
-                        keys: vec![1.],
-                        samples: vec![],
-                        local: crate::skeleton::BoneLocal {
-                            rotation: 30.,
-                            ..Default::default()
-                        },
-                    },
-                ],
-            },
+            track: SceneTrack::Properties(ShapeSamples::bone(
+                id(20),
+                false,
+                &BoneChannel::ALL[..7],
+                &[0., 30.].map(|rotation| BoneLocal {
+                    rotation,
+                    ..Default::default()
+                }),
+            )),
         };
         builder.create_scene_binding(binding).unwrap();
         let state = builder.freeze().unwrap().state;
         state.prepared_evaluation().unwrap();
         state
     };
-    let sample_id = base.scene_binding(&id(21)).unwrap().axes[0].samples[1]
-        .id
-        .clone();
+    let binding = base.scene_binding(&id(21)).unwrap();
     let mut builder = base.builder();
     builder.validate_candidate().unwrap();
-    builder
-        .set_scene_keyform(
-            &id(21),
-            SceneKeyform::Bone(BoneKeyform {
-                keys: vec![],
-                samples: vec![sample_id.clone()],
-                local: crate::skeleton::BoneLocal {
-                    x: 4.,
-                    y: -2.,
-                    rotation: 45.,
-                    scale_x: 1.25,
-                    ..Default::default()
-                },
-            }),
-        )
-        .unwrap();
+    for (field, value) in [
+        ("x", ShapeValue::Coordinate { value: 4. }),
+        ("y", ShapeValue::Coordinate { value: -2. }),
+        ("rotation", ShapeValue::Scalar { value: 45. }),
+        ("scale_x", ShapeValue::Scalar { value: 1.25 }),
+    ] {
+        builder
+            .set_scene_keyform(&id(21), shape_cell(binding, 1, field, value))
+            .unwrap();
+    }
     assert!(matches!(
         builder.validation,
         CandidateValidation::Validated(EvaluationReuse::Base)
@@ -1487,10 +1542,11 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
     // Even a fresh builder (NeedsValidation) validates bone keyform payload edits with shared layout.
     let mut fresh = base.builder();
     let mut binding = fresh.scene_binding(&id(21)).unwrap().clone();
-    let SceneTrack::Bone { keyforms, .. } = &mut binding.track else {
-        unreachable!()
-    };
-    keyforms[1].local.x = 7.;
+    let table = binding.track.properties_mut().unwrap();
+    let key = table.property("x").unwrap();
+    table
+        .set(1, &key, ShapeValue::Coordinate { value: 7. })
+        .unwrap();
     fresh.replace_scene_binding(binding).unwrap();
     assert!(matches!(
         fresh.validation,
@@ -1508,22 +1564,17 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
     // An untouched builder from an admitted DocumentState preserves shared layout on
     // set_scene_keyform without first calling validate_candidate or canonicalize_scene_binding.
     let mut untouched = base.builder();
-    untouched
-        .set_scene_keyform(
-            &id(21),
-            SceneKeyform::Bone(BoneKeyform {
-                keys: vec![],
-                samples: vec![sample_id.clone()],
-                local: crate::skeleton::BoneLocal {
-                    x: 11.,
-                    y: -3.,
-                    rotation: 22.,
-                    scale_x: 1.1,
-                    ..Default::default()
-                },
-            }),
-        )
-        .unwrap();
+    let original = base.scene_binding(&id(21)).unwrap();
+    for (field, value) in [
+        ("x", ShapeValue::Coordinate { value: 11. }),
+        ("y", ShapeValue::Coordinate { value: -3. }),
+        ("rotation", ShapeValue::Scalar { value: 22. }),
+        ("scale_x", ShapeValue::Scalar { value: 1.1 }),
+    ] {
+        untouched
+            .set_scene_keyform(&id(21), shape_cell(original, 1, field, value))
+            .unwrap();
+    }
     assert!(matches!(
         untouched.validation,
         CandidateValidation::Validated(EvaluationReuse::Base)
@@ -1550,18 +1601,11 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
     assert_eq!(
         bad.set_scene_keyform(
             &id(21),
-            SceneKeyform::Bone(BoneKeyform {
-                keys: vec![],
-                samples: vec![sample_id],
-                local: crate::skeleton::BoneLocal {
-                    x: f64::NAN,
-                    ..Default::default()
-                },
-            }),
+            shape_cell(original, 1, "x", ShapeValue::Coordinate { value: f64::NAN }),
         )
         .unwrap_err()
         .code,
-        "INVALID_BONE_KEYFORM"
+        "INVALID_GRID_VALUE"
     );
 }
 
@@ -1625,28 +1669,30 @@ fn grid_writes_normalize_only_the_source_before_resolving_slots() {
     let mut builder = base.builder();
     let mesh = base.binding(&id(7)).unwrap();
     let form = cell(mesh, 0, opacity(0.25));
-    let mut scene = base.scene_binding(&id(8)).unwrap().clone();
-    let SceneTrack::Rotation { keyforms, .. } = &mut scene.track else {
-        unreachable!()
-    };
-    let mut rotation = keyforms[1].clone();
-    rotation.rotation.angle = 45.;
-    keyforms.swap(0, 1);
-    builder.replace_scene_binding(scene).unwrap();
+    let scene = base.scene_binding(&id(8)).unwrap();
+    let rotation = shape_cell(scene, 1, "rotation", ShapeValue::Scalar { value: 45. });
+    builder.replace_scene_binding(scene.clone()).unwrap();
     builder.set_mesh_cell(&id(7), form.clone()).unwrap();
-    builder
-        .set_scene_keyform(&id(8), SceneKeyform::Rotation(rotation.clone()))
-        .unwrap();
+    builder.set_scene_keyform(&id(8), rotation).unwrap();
     let edited = builder.freeze().unwrap().state;
     let actual = edited.binding(&id(7)).unwrap();
     let mut expected = mesh.clone();
     Arc::make_mut(expected.columns.components[0].as_mut().unwrap())[0] = 0.25;
     assert_eq!(actual, &expected);
-    let SceneTrack::Rotation { keyforms, .. } = &edited.scene_binding(&id(8)).unwrap().track else {
-        unreachable!()
-    };
-    assert_eq!(keyforms[1], rotation);
-    assert_eq!(keyforms[0].rotation.angle, 0.);
+    let table = edited
+        .scene_binding(&id(8))
+        .unwrap()
+        .track
+        .properties()
+        .unwrap();
+    assert_eq!(
+        table.bone_local(1, Default::default()).unwrap().rotation,
+        45.
+    );
+    assert_eq!(
+        table.bone_local(0, Default::default()).unwrap().rotation,
+        0.
+    );
 }
 
 #[test]

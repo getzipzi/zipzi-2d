@@ -39,9 +39,8 @@ use zipzi_core::state::DocumentState;
 pub use overlay::{
     BoneHandleRestrictions, BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation,
     GluePointState, OverlayBone, OverlayDeformer, OverlayGeometry, OverlayGlue, OverlayGluePoint,
-    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlayRotationBone,
-    OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot, OverlayVertex,
-    OverlayVertexKind,
+    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlaySelectionBrush,
+    OverlaySelectionWeights, OverlaySnapshot, OverlayVertex, OverlayVertexKind,
 };
 
 pub(crate) const SELECTION_DRAG_DISTANCE: f32 = 3.;
@@ -125,7 +124,7 @@ pub struct ToolController {
     pub(crate) shortcut_preset: crate::ShortcutPreset,
     mesh_edit_colors: std::collections::HashMap<ObjectRef, usize>,
     pub(crate) hidden_deformer_viewports:
-        std::collections::HashSet<(crate::ViewportId, crate::ControlKind)>,
+        std::collections::HashSet<(crate::ViewportId, crate::ControlLayer)>,
     pub active: ToolId,
     selection_target: CanvasObjectTarget,
     pub deformer_visibility: DeformerVisibility,
@@ -153,10 +152,10 @@ impl ToolController {
         DeformerVisibility {
             hide_unselected_warps: self
                 .hidden_deformer_viewports
-                .contains(&(frame.version.binding.viewport, crate::ControlKind::Warp)),
+                .contains(&(frame.version.binding.viewport, crate::ControlLayer::Warps)),
             hide_unselected_bone_controls: self
                 .hidden_deformer_viewports
-                .contains(&(frame.version.binding.viewport, crate::ControlKind::Rotation)),
+                .contains(&(frame.version.binding.viewport, crate::ControlLayer::Bones)),
             ..self.deformer_visibility
         }
     }
@@ -180,19 +179,6 @@ impl ToolController {
             && matches!(&self.gesture,
             Some(Gesture::Controls(g)) if matches!(&g.target,
                 HitTarget::Component(c) if c.object.kind == crate::ObjectKind::Mesh))
-    }
-    fn rotation_length_target(&self) -> Option<&crate::ObjectRef> {
-        match &self.gesture {
-            Some(Gesture::Controls(g)) if g.adjusting_bone_length() => Some(g.target.object()),
-            Some(_) => None,
-            None if self.alt => self.hovered.as_ref().and_then(|hit| match hit {
-                HitTarget::DeformerHandle(object, crate::DeformerHandle::RotationScale) => {
-                    Some(object)
-                }
-                _ => None,
-            }),
-            None => None,
-        }
     }
     pub(crate) fn set_gesture_modifiers(&mut self, shift: bool, alt: bool) -> bool {
         let changed = self.alt != alt || self.shift != shift;
@@ -326,17 +312,6 @@ impl ToolController {
             .map(|press| press.press().version.binding.viewport)
     }
     pub(crate) fn interaction_hints(&self) -> &'static [InteractionHint] {
-        if self.gesture.is_none()
-            && matches!(
-                self.hovered,
-                Some(HitTarget::DeformerHandle(
-                    _,
-                    crate::DeformerHandle::RotationScale
-                ))
-            )
-        {
-            return controls::BONE_TIP_HINTS;
-        }
         self.gesture
             .as_ref()
             .map_or(controls::HINTS, Gesture::hints)
@@ -354,17 +329,7 @@ impl ToolController {
         {
             return inflate::HINTS;
         }
-        if matches!(
-            self.hovered,
-            Some(HitTarget::DeformerHandle(
-                _,
-                crate::DeformerHandle::RotationScale
-            ))
-        ) {
-            controls::BONE_TIP_HINTS
-        } else {
-            self.active.idle_hints()
-        }
+        self.active.idle_hints()
     }
     pub(crate) fn reconcile_component_weights(&mut self) {
         let selected: std::collections::HashSet<_> = self.components.iter().collect();
@@ -514,11 +479,7 @@ impl ToolController {
                     ObjectKind::Mesh => true,
                     ObjectKind::Deformer => {
                         crate::warp_bezier::component(component.id).is_none()
-                            && model
-                                .transform(&component.object.id)
-                                .is_some_and(|transform| {
-                                    matches!(transform.data, zipzi_core::TransformData::Warp(_))
-                                })
+                            && model.transform(&component.object.id).is_some()
                     }
                     _ => false,
                 });
@@ -710,9 +671,7 @@ fn same_component_layout(
             let Some((old, new)) = before.transform(id).zip(after.transform(id)) else {
                 return false;
             };
-            let Some((old_warp, new_warp)) = old.warp().zip(new.warp()) else {
-                return old.rotation().is_some() && new.rotation().is_some();
-            };
+            let (old_warp, new_warp) = (&old.warp, &new.warp);
             if (old_warp.rows, old_warp.columns) != (new_warp.rows, new_warp.columns) {
                 return false;
             }
@@ -733,10 +692,10 @@ fn same_component_layout(
             // A point edit can materialize an implicit controller. Compare
             // its dimensions, including the implicit default, rather than its presence.
             let keyform_grids = |model: &DocumentState, fallback| match model
-                .binding_for_scene(id)
-                .map(|binding| &binding.track)
+                .warp_binding(id)
+                .and_then(|b| b.track.properties()?.lattices())
             {
-                Some(zipzi_core::SceneTrack::Warp { keyforms, .. }) => keyforms
+                Some(keyforms) => keyforms
                     .iter()
                     .map(|form| grid(&form.bezier, fallback))
                     .collect::<Vec<_>>(),

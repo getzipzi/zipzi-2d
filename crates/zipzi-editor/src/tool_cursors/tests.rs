@@ -5,6 +5,7 @@ use CursorStyle as C;
 use ManualMeshFeedback as F;
 use ManualTool as M;
 use ToolCursor as T;
+use zipzi_editor_core::ControlKind;
 
 fn input(overlay: &OverlaySnapshot) -> CursorInput<'_> {
     CursorInput {
@@ -291,17 +292,14 @@ fn tool_cursor_bone_length_is_distinct_from_scaling_at_each_axis() {
     ] {
         let overlay = OverlaySnapshot {
             feedback: zipzi_editor_core::OverlayInteractionFeedback {
-                active_handle: Some(DeformerHandle::RotationScale),
-                active_control_kind: Some(ControlKind::Rotation),
+                active_handle: Some(DeformerHandle::Scale(3)),
+                active_control_kind: Some(ControlKind::Warp),
                 active_handle_radians: radians,
                 ..Default::default()
             },
             ..Default::default()
         };
         assert_eq!(resolve(input(&overlay)).cursor, Some(T::Standard(expected)));
-        let mut length = input(&overlay);
-        length.modifiers.alt = true;
-        assert_eq!(resolve(length).cursor, Some(T::BoneLength(direction * 4)));
         let captured = OverlaySnapshot {
             feedback: zipzi_editor_core::OverlayInteractionFeedback {
                 active_gesture: Some(G::BoneLength),
@@ -318,20 +316,19 @@ fn tool_cursor_bone_length_is_distinct_from_scaling_at_each_axis() {
 
 #[test]
 fn tool_cursor_rotation_follows_displayed_orientation_before_and_during_drag() {
-    for (radians, frame_direction, bone_direction) in [
-        (0., 0, 4),
-        (std::f32::consts::FRAC_PI_4, 2, 6),
-        (std::f32::consts::FRAC_PI_2, 4, 8),
-        (std::f32::consts::PI, 8, 12),
-        (-std::f32::consts::FRAC_PI_4, 14, 2),
-        (std::f32::consts::TAU + std::f32::consts::FRAC_PI_4, 2, 6),
-        (f32::NAN, 0, 4),
-        (f32::INFINITY, 0, 4),
+    for (radians, frame_direction) in [
+        (0., 0),
+        (std::f32::consts::FRAC_PI_4, 2),
+        (std::f32::consts::FRAC_PI_2, 4),
+        (std::f32::consts::PI, 8),
+        (-std::f32::consts::FRAC_PI_4, 14),
+        (std::f32::consts::TAU + std::f32::consts::FRAC_PI_4, 2),
+        (f32::NAN, 0),
+        (f32::INFINITY, 0),
     ] {
         for (kind, expected) in [
             (None, frame_direction),
             (Some(ControlKind::Warp), frame_direction),
-            (Some(ControlKind::Rotation), bone_direction),
         ] {
             for gesture in [None, Some(G::Rotate)] {
                 let overlay = OverlaySnapshot {

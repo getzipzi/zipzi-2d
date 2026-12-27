@@ -260,7 +260,7 @@ impl DocumentPanel {
                 .as_ref()
                 .is_some_and(|states| !states.is_locked(&object))
             && ((model.binding_for_mesh(&object.id).is_none()
-                && model.binding_for_scene(&object.id).is_none()
+                && model.scene_binding_ids(&object.id).is_empty()
                 && model.blend_bindings_for_target(&object.id).next().is_none())
                 || doc.drawing_priority(&object).is_some());
         let mut row = group_header::item_style(

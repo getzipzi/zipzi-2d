@@ -40,13 +40,13 @@ fn warp_grid() -> (AuthoringSession, String, String, String) {
             e,
             Transform {
                 id: t.clone(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
                     points,
                     bezier: Some(bezier),
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -71,13 +71,30 @@ fn warp_grid() -> (AuthoringSession, String, String, String) {
     (s, t, b, axis)
 }
 
-fn warp_rows<'a>(doc: &'a zipzi_core::state::DocumentState, owner: &str) -> &'a [WarpKeyform] {
-    let Some(zipzi_core::state::SceneFunction::Warp(warp)) = doc.scene_function(owner) else {
-        panic!("expected a Warp source");
-    };
-    &warp.definition.table.rows
+fn warp_rows<'a>(
+    doc: &'a zipzi_core::state::DocumentState,
+    owner: &str,
+) -> &'a [std::sync::Arc<WarpShape>] {
+    doc.scene_binding(owner)
+        .unwrap()
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap()
 }
-
+fn endpoint(s: &AuthoringSession, b: &str, shape: WarpShape) -> SceneKeyform {
+    let binding = s.snapshot().document().scene_binding(b).unwrap();
+    SceneKeyform::Property {
+        samples: zipzi_core::function::GridLayout::new(&binding.axes)
+            .sample_ids(1)
+            .unwrap(),
+        key: zipzi_core::function::PropertyKey::WarpPoints {
+            deformer: binding.track.target_id().into(),
+        },
+        value: ShapeValue::Lattice { shape },
+    }
+}
 fn warp_points(s: &AuthoringSession, target: &str, value: f32) -> Vec<Vec2> {
     frame(s, value, 0.)
         .deformers
@@ -90,14 +107,28 @@ fn warp_points(s: &AuthoringSession, target: &str, value: f32) -> Vec<Vec2> {
 #[test]
 fn warp_grid_mixed_controllers_insert_evaluated_lattice_but_reject_lossy_reduction() {
     let (mut s, t, b, axis) = warp_grid();
-    let mut end = warp_rows(s.snapshot().document(), &b)[1].clone();
+    let mut end = (*warp_rows(s.snapshot().document(), &b)[1]).clone();
     end.bezier = None;
-    end.appearance.opacity = 0.5;
     for p in &mut end.positions {
         p.x += 0.5;
     }
+    let form = endpoint(&s, &b, end);
+    let SceneKeyform::Property { samples, .. } = &form else {
+        unreachable!()
+    };
     s.edit("lattice endpoint", |e| {
-        e.set_scene_keyform(&b, SceneKeyform::Warp(end))
+        e.set_scene_keyform(
+            &b,
+            SceneKeyform::Property {
+                samples: samples.clone(),
+                key: zipzi_core::function::PropertyKey::WarpAppearance {
+                    deformer: t.clone(),
+                    channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+                },
+                value: ShapeValue::Scalar { value: 0.5 },
+            },
+        )?;
+        e.set_scene_keyform(&b, form.clone())
     })
     .unwrap();
     rejected_operation(
@@ -143,10 +174,21 @@ fn warp_grid_mixed_controllers_insert_evaluated_lattice_but_reject_lossy_reducti
         assert_eq!(rows.len(), 2 + count);
         assert_eq!(rows[0], endpoints[0]);
         assert_eq!(rows[count + 1], endpoints[1]);
-        for (row, (sample, value, opacity, points)) in rows[1..=count].iter().zip(&expected) {
-            assert_eq!(row.samples, std::slice::from_ref(sample));
+        let binding = after.scene_binding(&b).unwrap();
+        for (i, (row, (sample, value, opacity, points))) in
+            rows[1..=count].iter().zip(&expected).enumerate()
+        {
+            assert_eq!(&binding.axes[0].samples[i + 1].id, sample);
             assert_eq!(&row.positions, points);
-            assert_eq!(row.appearance.opacity, *opacity);
+            assert_eq!(
+                binding
+                    .track
+                    .properties()
+                    .unwrap()
+                    .appearance(i + 1, Default::default())
+                    .opacity,
+                *opacity
+            );
             assert!(row.bezier.is_none());
             assert_eq!(&warp_points(&s, &t, *value), points);
         }
@@ -162,15 +204,14 @@ fn warp_grid_mixed_controllers_insert_evaluated_lattice_but_reject_lossy_reducti
 #[test]
 fn warp_grid_rejects_incompatible_controller_topologies() {
     let (mut s, _, b, axis) = warp_grid();
-    let mut end = warp_rows(s.snapshot().document(), &b)[1].clone();
+    let mut end = (*warp_rows(s.snapshot().document(), &b)[1]).clone();
     end.bezier = Some(end.bezier.as_ref().unwrap().resized(WarpBezierGrid {
         rows: 2,
         columns: 2,
     }));
-    s.edit("mismatched controller", |e| {
-        e.set_scene_keyform(&b, SceneKeyform::Warp(end))
-    })
-    .unwrap();
+    let form = endpoint(&s, &b, end);
+    s.edit("mismatched controller", |e| e.set_scene_keyform(&b, form))
+        .unwrap();
     rejected_operation(
         &s,
         &b,
@@ -186,7 +227,7 @@ fn warp_grid_rejects_incompatible_controller_topologies() {
 #[test]
 fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
     let (mut s, t, b, axis) = warp_grid();
-    let mut f = warp_rows(s.snapshot().document(), &b)[1].clone();
+    let mut f = (*warp_rows(s.snapshot().document(), &b)[1]).clone();
     for p in &mut f.positions {
         p.x += 0.4;
     }
@@ -196,10 +237,9 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
             p.x += 0.4;
         }
     }
-    s.edit("warp pose", |e| {
-        e.set_scene_keyform(&b, SceneKeyform::Warp(f))
-    })
-    .unwrap();
+    let form = endpoint(&s, &b, f);
+    s.edit("warp pose", |e| e.set_scene_keyform(&b, form))
+        .unwrap();
     let expected = warp_points(&s, &t, 0.3);
     op(
         &mut s,
@@ -211,13 +251,13 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         },
     );
     let inserted = s.snapshot().document().clone();
-    let Some(zipzi_core::state::SceneFunction::Warp(warp)) = inserted.scene_function(&b) else {
+    let Some(zipzi_core::state::SceneFunction::Properties(warp)) = inserted.scene_function(&b)
+    else {
         panic!("expected a Warp source");
     };
     assert_eq!(warp.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
-    let row = &warp.definition.table.rows[1];
-    assert!(row.keys.is_empty());
-    assert_eq!(row.samples, [id(1622)]);
+    let row = &warp_rows(&inserted, &b)[1];
+    assert_eq!(warp.definition.axes[0].samples[1].id, id(1622));
     assert!(row.bezier.is_some());
     assert_eq!(
         roundtrip(&s).scene_function(&b),
@@ -247,13 +287,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         },
     );
     assert_eq!(
-        s.snapshot()
-            .document()
-            .transform(&t)
-            .unwrap()
-            .warp()
-            .unwrap()
-            .points,
+        s.snapshot().document().transform(&t).unwrap().warp.points,
         actual
     );
     assert!(s
@@ -261,8 +295,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         .document()
         .transform(&t)
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .bezier
         .is_some());
     roundtrip(&s);

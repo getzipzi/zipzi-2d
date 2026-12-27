@@ -71,7 +71,7 @@ After validation, opening a project or removing the last use releases these
 leaves when their kind and output ports match the generated layout. Custom
 definitions, catalog entries and calls from dormant composites are preserved.
 
-A Mesh shape uses a `table` definition with one list of `axes`, a `sampling`
+Mesh, Bone and Warp properties use a `table` definition with one list of `axes`, a `sampling`
 rule and an `outputs` map keyed by stable port ID. A scalar column owns its
 unit. A position column owns its vertex order. Each column stores one value
 per Cartesian slot, with the first assigned axis varying fastest. Unassigned
@@ -86,11 +86,25 @@ rule, axes, sample IDs and argument mapping when split from the group.
 Calls that share one table also share its axis and sample IDs. Each call
 provides its own argument mapping. The reader validates even unused
 outputs and rejects mixed layouts.
+A `shape_domain` application identifies a Bone or Warp call. Its `enable`
+flag indicates which call controls out-of-range visibility. When properties
+are split off, they keep their own table, call and exported ports. Only the
+original visibility rule can disable the branch. Each connected property
+selects one output. Several properties can read the same port. An unbound
+property takes its setup value.
+
+A Bone table can store pivot X and Y as f64 coordinates, rotation in degrees,
+two scales, two shears, two boolean reflections and seven appearance
+components. A Warp stores its entire local lattice in one `warp_points`
+column with fixed `rows` and `columns`. Each cell has row-major positions
+and an optional Bezier controller. Its seven appearance components occupy
+independent scalar columns. Discrete reflection values follow ordered sample
+selection. Direct motion reflects through a stepped `selection` track.
 The SDK command and query fields are independent of this archive layout.
 
 A `property` target pairs a typed `key` with a `contribution`. Parameter
 overwrite, addition and multiplication use `absolute`, `offset` and `factor`
-respectively. Discrete properties use `selection`. A parameter or bone
+respectively. A parameter or bone
 application can supply a `weight` argument. Omission gives full strength.
 The same key addresses a local motion track. Its channel determines the
 motion contribution. Warp keys carry the lattice dimensions, row-major
@@ -134,7 +148,9 @@ scenes use the same layout. Older documents retain their authored track and key
 IDs, interpolation, event order and opaque-source fingerprints when resaved.
 
 Bone parents, rigid Mesh parents, Bone Tree owners and skinning influences
-can reference bones in any Part. Each bone retains its organizational Part.
+can reference bones in any Part. A bone retains its optional Part, independent
+of its geometric parent. The `part_visibility` flag controls whether that Part
+also contributes to branch visibility.
 A Slot and its Mesh members share the Slot bone’s Part for drawing.
 A Slot stores switchable Mesh references and control shapes in its `members` array.
 Skin entries resolve a Slot and placeholder to the geometry's `target_id`.
@@ -144,29 +160,39 @@ their individual tracks when they target the same Mesh.
 Slots store their numeric setup draw order. Stepped keys store priorities by Slot ID in
 `values` and by independent Mesh ID in `mesh_values`. Each key replaces both
 override maps. A Mesh with no override uses its ordinary evaluated priority.
-For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its Bone
-in the tree while its geometry stays in model space. Mesh and Transform records
-use the same optional `geometry_parent`. Its value is `{"kind":"transform","id":"…"}`
-or `{"kind":"bone","id":"…"}`. Model-space geometry omits the field.
-Opening v22–v24 reads the historical Mesh `deformer_id` and Transform `parent_id`.
-Meshes and control shapes own their skinning bindings. A weighted Mesh under a
-Transform stores a fixed six-number `skinning.reference` in v53 (origin, X axis,
-Y axis, each in model XY). Skinning uses this frame and returns to parent-local
-space before the current Transform is applied. Model-space Meshes and control
-shapes omit the reference. A weighted Mesh cannot directly parent to a Bone.
-In v53, a Warp Transform may store `warp_skinning` with its cell counts
-(`rows`, `columns`), local setup lattice (`setup`) and weighted `binding`.
-Point IDs start at 1 in row-major order, with `columns + 1` points per row.
-Local shape and motion offsets relative to the setup lattice are skinned
-before applying the current parent. The binding follows the Mesh reference
-rule above. The Warp belongs to a Part and cannot have a direct Bone parent.
-Unbound Transforms omit this field.
+For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its
+Bone Tree owner separately from geometry. In v53, Mesh, Bone and Warp
+use `parent_id` with `{"kind":"warp","value":"…"}` or
+`{"kind":"bone","value":"…"}`. A missing or null parent places the object
+in model space. A Bone directly below a Warp stores its pivot in UV space.
+The `transforms` collection contains only Warp records.
+
+Opening v22–v24 reads the historical Mesh `deformer_id` and Transform
+`parent_id`. The v47–v48 reader resolves tagged `geometry_parent` records
+in the source namespaces first. In all five versions, each Rotation becomes
+a length-zero direction-inheriting Bone. Its uniform scale column drives
+both axes. The old length, reference-scale and display-angle maps are
+discarded. Existing skeletal bones retain their lengths. Their old pose
+samples become seven columns on one shared layout. Original binding IDs,
+axis order and sample IDs survive both conversions.
+
+Meshes and control shapes own their skinning bindings. A weighted Mesh or
+Warp with a geometry parent stores a fixed six-number reference frame
+(origin, X axis, Y axis, each in model XY). The inverse of this frame maps
+skinned points to parent space before applying the current Bone or Warp
+once. Model-space meshes and control shapes omit the reference. Only
+bones without Warp ancestors are eligible as influences.
+
+A Warp can store `warp_skinning` with its cell counts (`rows`, `columns`),
+setup lattice (`setup`) and weighted `binding`. Point IDs start at 1 in
+row-major order, with `columns + 1` points per row. Local shape and motion
+offsets relative to the setup lattice are skinned before applying the parent.
+Unbound Warps omit this field.
 
 Native Mesh keys address each bone influence
 by its stable ID. Mesh-local deform keys address vertices by ID.
 Skeletal timelines and keys have stable IDs. Motions own skeletal tracks
 and event payloads.
-Mesh and Warp parents retain the Transform or Bone identity encoded on disk.
 Per-mesh texture addressing was introduced in v24.
 Meshes without an override retain the legacy sampler behavior. The compatibility gate is
 `cargo test --locked -p zipzi-project --test native_compatibility`.
@@ -255,7 +281,7 @@ Native projects use ordinary `.zipzi` ZIP files. Directory projects and bare JSO
 are not user entrypoints. JSON encoding is private to the native archive boundary;
 the experimental directory and CBOR codecs have been removed.
 
-The native codec retains optional Warp/Rotation original-shape snapshots,
+The native codec retains optional Warp and Bone original-shape snapshots,
 their canvas coordinates, capture source, automatic-update policy and first-key
 marker. Missing records remain missing when older projects are opened. Copies
 and undo retain these records.
@@ -302,11 +328,12 @@ matrix, including when a vertex spans two chains. Reflections keep their sign.
 
 ### Bone surface anchors (v53)
 
-A root bone can carry an optional `surface_anchor` with a transform ID
-(`transform_id`), a finite f32 pair (`point`) and a boolean (`orient`).
-Warp points are UVs. Rotation points are local XY coordinates. The source
-and all its ancestors must be independent of bone parents and Warp skinning.
-Only parameter keyforms drive the anchor. The point's displacement relative
+A root bone can carry an optional `surface_anchor` with a typed `source`,
+a finite f32 pair (`point`) and a boolean (`orient`). A Warp source uses UV
+coordinates. A Bone source uses local XY. The source chain must be independent
+of the anchored bone, skinning and solver results. A separate read-only path
+evaluates setup and ordinary parameters without motion or BlendShape deltas.
+The point's displacement relative
 to setup is added to the root. Optional rotation follows the change in local
 horizontal tangent direction. A collapsed tangent contributes no angle.
 No sampled positions, velocities or physics history are stored.

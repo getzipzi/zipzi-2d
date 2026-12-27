@@ -97,7 +97,6 @@ pub struct CanvasPalette {
 pub struct ObjectOverlayColors {
     pub mesh: Option<Color>,
     pub warp: Option<Color>,
-    pub rotation: Option<Color>,
     pub bone: Option<Color>,
 }
 
@@ -844,7 +843,7 @@ impl Builder {
         } else {
             style::POINT_RADIUS
         };
-        let round = matches!(v.kind, K::Mesh | K::RotationCenter | K::RotationTip);
+        let round = v.kind == K::Mesh;
         if !v.editable || !matches!(v.kind, K::WarpGrid | K::Warp) {
             self.control(
                 pt(v.position),

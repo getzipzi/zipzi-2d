@@ -1,7 +1,7 @@
 //! Insert a neutral parent without changing the selected roots' evaluated shape.
 use super::super::organization::SceneWorkspace;
 use super::*;
-use crate::{DeltaKeyforms, PreciseVec2, SceneTrack, TransformData, WarpBezier};
+use crate::{skeleton::Inherit, DeltaKeyforms, PreciseVec2, WarpBezier};
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -16,10 +16,6 @@ impl Coordinates {
             (p.x as f64 / self.0[2]) as f32,
             (p.y as f64 / self.0[3]) as f32,
         )
-    }
-    fn origin(self, p: &mut PreciseVec2) {
-        p.x = (p.x - self.0[0]) / self.0[2];
-        p.y = (p.y - self.0[1]) / self.0[3];
     }
     fn points(self, points: &mut [Vec2]) {
         for p in points {
@@ -72,17 +68,14 @@ impl Model<'_> {
         else {
             return Err(Status::error(
                 "EXPECTED_DEFORMER_CREATION",
-                "Create a Warp or Rotation",
+                "Create a Warp or Bone",
             ));
         };
-        let warp = matches!(object, SceneCreate::Warp { .. });
-        let requested_origin = match &object {
-            SceneCreate::Rotation { origin } => *origin,
-            _ => None,
+        let (warp, requested_origin) = match object {
+            SceneCreate::Warp { .. } => (true, None),
+            SceneCreate::Bone { origin } => (false, origin),
+            _ => return Err(Status::error("EXPECTED_DEFORMER_CREATION", &id)),
         };
-        if !warp && !matches!(object, SceneCreate::Rotation { .. }) {
-            return Err(Status::error("EXPECTED_DEFORMER_CREATION", &id));
-        }
         let selected: HashSet<_> = sources.iter().cloned().collect();
         if selected.is_empty() || selected.len() != sources.len() {
             return Err(Status::error(
@@ -101,6 +94,7 @@ impl Model<'_> {
             .deformation
             .iter()
             .chain(self.transform_order())
+            .chain(self.spatial_bone_ids())
             .chain(self.mesh_order())
             .filter(|source| selected.contains(*source) && seen.insert((*source).clone()))
             .filter(|source| {
@@ -128,32 +122,22 @@ impl Model<'_> {
                 "Selected roots must share a deformation parent",
             ));
         }
-        // Rotation inheritance carries direction and scale, but not reflection.
-        // Check every stored pose, including inactive keyforms: a neutral child
-        // cannot preserve a reflected parent's mapping over its parameter domain.
-        if !warp
-            && self.get_transform(&parent).is_some_and(|t| {
-                t.rotation()
-                    .is_some_and(|r| r.pose.reflect_x || r.pose.reflect_y)
-                    || self.binding_for_scene(&parent).is_some_and(|b| {
-                        matches!(&b.track, SceneTrack::Rotation { keyforms, .. }
-                        if keyforms.iter().any(|f| f.rotation.reflect_x || f.rotation.reflect_y))
-                    })
-            })
-        {
-            return Err(Status::error(
-                "ROTATION_GROUP_REFLECTION_UNPROVEN",
-                "A Rotation group cannot preserve a reflected Rotation parent",
-            ));
+        let old_warp = self.get_transform(&parent).map(|t| &t.warp);
+        // Keep signed direction inheritance intact when inserting a node in
+        // a direction chain. Reflection is local and would not propagate.
+        let direction = self
+            .content
+            .bones
+            .get(&parent)
+            .is_some_and(|r| r.bone.inherit == Inherit::Direction);
+        if !warp && direction && self.mirrored_for_group(&parent) {
+            return Err(Status::error("BONE_GROUP_REFLECTION_UNPROVEN", &parent));
         }
-        let old_warp = self.get_transform(&parent).and_then(Transform::warp);
-        let rotation_coordinates = if !warp && old_warp.is_some() {
-            Some(self.rotation_group_coordinates(&parent).ok_or_else(|| {
-                Status::error(
-                    "ROTATION_GROUP_UNDER_WARP_UNPROVEN",
-                    "A Rotation cannot preserve this Warp coordinate space",
-                )
-            })?)
+        let bone_coordinates = if !warp && old_warp.is_some() {
+            Some(
+                self.bone_group_coordinates(&parent)
+                    .ok_or_else(|| Status::error("BONE_GROUP_UNDER_WARP_UNPROVEN", &parent))?,
+            )
         } else {
             None
         };
@@ -178,18 +162,12 @@ impl Model<'_> {
                     }
                 }
             } else if let Some(transform) = self.get_transform(source) {
-                if let Some(w) = transform.warp() {
-                    for p in &w.points {
-                        add(*p);
-                    }
-                } else {
-                    let canvas = self.source_canvas();
-                    add(Vec2::default());
-                    add(Vec2::new(
-                        canvas.map_or(100., |c| c.width),
-                        canvas.map_or(100., |c| c.height),
-                    ));
+                for p in &transform.warp.points {
+                    add(*p);
                 }
+            } else if let Some(record) = self.content.bones.get(source) {
+                let p = record.bone.setup;
+                add(Vec2::new(p.x as f32, p.y as f32));
             }
         }
         let bounds = bounds.unwrap_or([0., 0., 1., 1.]);
@@ -201,16 +179,14 @@ impl Model<'_> {
             bounds[2] + padding,
             bounds[3] + padding,
         ];
-        let mut coordinates = (warp && old_warp.is_none())
-            .then_some(Coordinates([
-                bounds[0],
-                bounds[1],
-                bounds[2] - bounds[0],
-                bounds[3] - bounds[1],
-            ]))
-            .or(rotation_coordinates);
+        let mut coordinates = (warp && old_warp.is_none()).then_some(Coordinates([
+            bounds[0],
+            bounds[1],
+            bounds[2] - bounds[0],
+            bounds[3] - bounds[1],
+        ]));
         let parent_id = (!parent.is_empty()).then_some(parent.clone());
-        let create = self.plan_scene_edit_with_control(
+        let mut create = self.plan_scene_edit_with_control(
             SceneEdit::Create {
                 id: id.clone(),
                 name,
@@ -223,7 +199,11 @@ impl Model<'_> {
                         }),
                     }
                 } else {
-                    SceneCreate::Rotation { origin: None }
+                    // Measure against the neutral basis at local zero. The normal
+                    // creation default under Warp is the center of its UV domain.
+                    SceneCreate::Bone {
+                        origin: Some(PreciseVec2::default()),
+                    }
                 },
                 part_id,
                 parent_id,
@@ -234,32 +214,35 @@ impl Model<'_> {
             control,
         )?;
         let mut candidate = SceneWorkspace::new(self);
+        if direction && !warp {
+            create.domain.delta.created_bones[0].bone.inherit = Inherit::Direction;
+        }
         candidate.apply(&create.domain.delta);
         if !warp {
-            // A translated neutral Rotation requires the same constant change
-            // of coordinates in every child channel, including inactive shapes.
-            let mut c = rotation_coordinates.unwrap_or(Coordinates([0., 0., 1., 1.]));
-            let origin = if let Some(origin) = requested_origin {
-                origin
-            } else {
-                candidate
+            let mut c = bone_coordinates.unwrap_or(Coordinates([0., 0., 1., 1.]));
+            let origin = match requested_origin {
+                Some(p) => p,
+                None => candidate
                     .model()
-                    .rotation_group_origin(&id, &roots, c, control)?
+                    .bone_group_origin(&id, &roots, c, control)?,
             };
             c.0[0] = origin.x;
             c.0[1] = origin.y;
             coordinates = Some(c);
-            let mut transform = candidate.model().get_transform(&id).unwrap().clone();
-            transform.rotation_mut().unwrap().pose.origin = origin;
-            candidate
-                .model()
-                .validate_transform(&transform)
-                .into_result()?;
-            candidate.transforms.insert(id.clone(), Arc::new(transform));
+            let bone = &mut create.domain.delta.created_bones[0].bone;
+            bone.setup.x = origin.x;
+            bone.setup.y = origin.y;
+            if !bone.valid_setup() {
+                return Err(Status::error("INVALID_BONE_SETUP", &id));
+            }
+            candidate.apply(&Delta {
+                bones: vec![bone.clone()],
+                ..Default::default()
+            });
         }
         if let Some(old) = old_warp.filter(|_| warp) {
             let mut transform = candidate.model().get_transform(&id).unwrap().clone();
-            let w = transform.warp_mut().unwrap();
+            let w = &mut transform.warp;
             w.rows = old.rows;
             w.columns = old.columns;
             w.quad = old.quad;
@@ -289,13 +272,15 @@ impl Model<'_> {
         candidate.apply(&reparent.domain.delta);
         // The Builder captures the final inserted deformer after all child
         // coordinate conversions have been installed and validated.
-        Arc::make_mut(candidate.transforms.get_mut(&id).unwrap()).original_shape = None;
         let mut plan = self.empty_scene_plan();
         plan.domain.affected = reparent.domain.affected;
-        plan.domain
-            .delta
-            .transforms
-            .push(candidate.model().get_transform(&id).unwrap().clone());
+        if warp {
+            let mut transform = candidate.model().get_transform(&id).unwrap().clone();
+            transform.original_shape = None;
+            plan.domain.delta.transforms.push(transform);
+        } else {
+            plan.domain.delta.created_bones = create.domain.delta.created_bones;
+        }
         plan.domain.affected.push(id.clone());
         for source in &roots {
             control.checkpoint()?;
@@ -317,34 +302,26 @@ impl Model<'_> {
                         plan.domain.delta.bindings.push(binding);
                     }
                 }
-            } else {
+            } else if self.get_transform(source).is_some() {
                 let mut transform = candidate.model().get_transform(source).unwrap().clone();
                 if let Some(c) = coordinates {
-                    match &mut transform.data {
-                        TransformData::Warp(w) => {
-                            c.points(&mut w.points);
-                            c.bezier(&mut w.bezier);
-                        }
-                        TransformData::Rotation(r) => c.origin(&mut r.pose.origin),
-                    }
+                    c.points(&mut transform.warp.points);
+                    c.bezier(&mut transform.warp.bezier);
                 }
                 plan.domain.delta.transforms.push(transform);
-                if let Some(binding) = self.binding_for_scene(source) {
+                if let Some(binding) = self.warp_binding(source) {
                     let mut binding = binding.clone();
                     if let Some(c) = coordinates {
-                        match &mut binding.track {
-                            SceneTrack::Warp { keyforms, .. } => {
-                                for form in keyforms {
-                                    c.points(&mut form.positions);
-                                    c.bezier(&mut form.bezier);
-                                }
-                            }
-                            SceneTrack::Rotation { keyforms, .. } => {
-                                for form in keyforms {
-                                    c.origin(&mut form.rotation.origin);
-                                }
-                            }
-                            _ => unreachable!(),
+                        for row in binding
+                            .track
+                            .properties_mut()
+                            .unwrap()
+                            .lattices_mut()
+                            .unwrap()
+                        {
+                            let row = Arc::make_mut(row);
+                            c.points(&mut row.positions);
+                            c.bezier(&mut row.bezier);
                         }
                     }
                     if self.get_scene_binding(&binding.id) != Some(&binding) {
@@ -352,6 +329,40 @@ impl Model<'_> {
                         plan.domain.delta.scene_bindings.push(binding);
                     }
                 }
+            } else {
+                let mut bone = candidate
+                    .model()
+                    .content
+                    .bones
+                    .get(source)
+                    .unwrap()
+                    .bone
+                    .clone();
+                if let Some(c) = coordinates {
+                    if warp && bone.inherit != Inherit::Direction && !parent.is_empty() {
+                        return Err(Status::error("BONE_SETUP_NOT_PRESERVED", source));
+                    }
+                    bone.setup.x = (bone.setup.x - c.0[0]) / c.0[2];
+                    bone.setup.y = (bone.setup.y - c.0[1]) / c.0[3];
+                    for binding in self.bindings_for_scene(source) {
+                        let mut binding = binding.clone();
+                        let samples = binding.track.properties_mut().unwrap();
+                        for (i, field) in ["x", "y"].iter().enumerate() {
+                            if let Some(crate::function::Column::Coordinate { values }) =
+                                samples.column_mut(field)
+                            {
+                                for v in Arc::make_mut(values) {
+                                    *v = (*v - c.0[i]) / c.0[i + 2];
+                                }
+                            }
+                        }
+                        if self.get_scene_binding(&binding.id) != Some(&binding) {
+                            plan.domain.affected.push(binding.id.clone());
+                            plan.domain.delta.scene_bindings.push(binding);
+                        }
+                    }
+                }
+                plan.domain.delta.bones.push(bone);
             }
             if let Some(c) = coordinates {
                 for binding in self.blend_bindings_for_target(source) {
@@ -371,7 +382,7 @@ impl Model<'_> {
                                 }
                             }
                         }
-                        DeltaKeyforms::Rotation(forms) => {
+                        DeltaKeyforms::Bone(forms) => {
                             for form in forms {
                                 if let Some(p) = &mut form.origin {
                                     *p = c.delta(*p);
@@ -395,7 +406,7 @@ impl Model<'_> {
         Ok(plan)
     }
 
-    fn rotation_group_origin(
+    fn bone_group_origin(
         &self,
         id: &str,
         roots: &[String],
@@ -431,7 +442,7 @@ impl Model<'_> {
                 while !ancestor.is_empty() && !roots.contains(ancestor) {
                     ancestor = self.scene_deformer_parent(ancestor).unwrap_or("");
                 }
-                if !ancestor.is_empty() && deformer.rotation_basis.is_none() {
+                if !ancestor.is_empty() {
                     for &point in &deformer.points {
                         add(&mut bounds, point);
                     }
@@ -439,84 +450,101 @@ impl Model<'_> {
             }
         }
         if bounds.is_none() {
-            for deformer in &frame.deformers {
-                if roots.contains(deformer.id.as_str()) {
-                    // A completely empty Rotation retains its existing center;
-                    // its axis endpoints never enlarge the content bounds.
-                    if let Some(&point) = deformer.points.first() {
-                        add(&mut bounds, point);
-                    }
+            for bone in &frame.bones {
+                if roots.contains(bone.id.as_str()) {
+                    add(
+                        &mut bounds,
+                        Vec2::new(bone.origin[0] as f32, bone.origin[1] as f32),
+                    );
                 }
             }
         }
         let Some([x0, y0, x1, y1]) = bounds else {
             return Ok(PreciseVec2::default());
         };
-        let neutral = frame.deformers.iter().find(|d| d.id == id).unwrap();
-        let [x, y] = neutral.rotation_basis.unwrap();
-        let det = f64::from(x.x) * f64::from(y.y) - f64::from(x.y) * f64::from(y.x);
+        let neutral = frame
+            .bones
+            .iter()
+            .find(|d| d.id == id)
+            .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+        let [a, b] = neutral.x_axis;
+        let [c, d] = neutral.y_axis;
+        let det = a * d - b * c;
         if !det.is_finite() || det == 0. {
             return Err(Status::error("SINGULAR_PARENT", id));
         }
-        let dx = (x0 + x1) / 2. - f64::from(neutral.points[0].x);
-        let dy = (y0 + y1) / 2. - f64::from(neutral.points[0].y);
-        // Under a Warp, the Rotation inherits upstream Rotation scale rather
-        // than the Warp lattice scale. Convert its local displacement to UV.
+        let dx = (x0 + x1) / 2. - neutral.origin[0];
+        let dy = (y0 + y1) / 2. - neutral.origin[1];
+        // A Warp maps the pivot but its lattice density is not inherited
+        // by the axes. Convert the offset from the neutral basis to UV.
         Ok(PreciseVec2::new(
-            (f64::from(y.y) * dx - f64::from(y.x) * dy) / det * coordinates.0[2],
-            (f64::from(x.x) * dy - f64::from(x.y) * dx) / det * coordinates.0[3],
+            (d * dx - c * dy) / det * coordinates.0[2],
+            (a * dy - b * dx) / det * coordinates.0[3],
         ))
     }
 
-    fn rotation_group_coordinates(&self, parent: &str) -> Option<Coordinates> {
-        if self.binding_for_scene(parent).is_some()
-            || !self.blend_bindings_for_target(parent).is_empty()
-        {
-            return None;
-        }
-        let transform = self.get_transform(parent)?;
-        let warp = transform.warp()?;
-        if warp.bezier.is_some() {
-            return None;
-        }
-        let origin = warp.points[0];
-        let x = warp.points[warp.columns as usize].x - origin.x;
-        let y = warp.points[(warp.rows * (warp.columns + 1)) as usize].y - origin.y;
-        if x <= 0. || y <= 0. {
-            return None;
-        }
-        let tolerance = x.max(y).max(1.) * 1e-5;
-        for row in 0..=warp.rows {
-            for column in 0..=warp.columns {
-                let p = warp.points[(row * (warp.columns + 1) + column) as usize];
-                if (p.x - origin.x - x * column as f32 / warp.columns as f32).abs() > tolerance
-                    || (p.y - origin.y - y * row as f32 / warp.rows as f32).abs() > tolerance
-                {
-                    return None;
-                }
-            }
-        }
-        let mut ancestor = transform.parent();
-        while !ancestor.is_empty() {
-            let transform = self.get_transform(ancestor)?;
-            let rotation = transform.rotation()?;
-            if rotation.pose.reflect_x || rotation.pose.reflect_y {
+    fn mirrored_for_group(&self, id: &str) -> bool {
+        use crate::function::Column;
+        let reflected = self.content.bones.get(id).is_some_and(|record| {
+            let p = record.bone.setup;
+            p.reflect_x || p.reflect_y
+        });
+        reflected || self.bindings_for_scene(id).any(|b| {
+            b.track.properties().is_some_and(|samples| {
+                ["reflect_x", "reflect_y"].iter().any(|field| {
+                    matches!(samples.column(field), Some(Column::Reflection { values }) if values.iter().any(|v| *v))
+                })
+            })
+        })
+    }
+
+    fn bone_group_coordinates(&self, parent: &str) -> Option<Coordinates> {
+        let mut parent = parent;
+        let (mut width, mut height) = (1f64, 1f64);
+        while let Some(transform) = self.get_transform(parent) {
+            if transform.warp_skinning.is_some()
+                || self.warp_binding(parent).is_some()
+                || !self.blend_bindings_for_target(parent).is_empty()
+            {
                 return None;
             }
-            if let Some(binding) = self.binding_for_scene(ancestor) {
-                if let SceneTrack::Rotation { keyforms, .. } = &binding.track {
-                    if keyforms
-                        .iter()
-                        .any(|form| form.rotation.reflect_x || form.rotation.reflect_y)
+            let warp = &transform.warp;
+            if warp.bezier.is_some() {
+                return None;
+            }
+            let origin = warp.points[0];
+            let x = warp.points[warp.columns as usize].x - origin.x;
+            let y = warp.points[(warp.rows * (warp.columns + 1)) as usize].y - origin.y;
+            if x <= 0. || y <= 0. {
+                return None;
+            }
+            let tolerance = x.max(y).max(1.) * 1e-5;
+            for row in 0..=warp.rows {
+                for column in 0..=warp.columns {
+                    let p = warp.points[(row * (warp.columns + 1) + column) as usize];
+                    if (p.x - origin.x - x * column as f32 / warp.columns as f32).abs() > tolerance
+                        || (p.y - origin.y - y * row as f32 / warp.rows as f32).abs() > tolerance
                     {
                         return None;
                     }
                 }
             }
-            ancestor = transform.parent();
+            width *= f64::from(x);
+            height *= f64::from(y);
+            parent = transform.parent();
         }
-        // Warp parents map origins but do not contribute their lattice scale to
-        // Rotation inheritance. Move that fixed scale into each child's inputs.
-        Some(Coordinates([0., 0., 1. / x as f64, 1. / y as f64]))
+        if !width.is_finite() || !height.is_finite() || width == 0. || height == 0. {
+            return None;
+        }
+        let mut ancestor = parent;
+        while !ancestor.is_empty() {
+            let bone = &self.content.bones.get(ancestor)?.bone;
+            if self.mirrored_for_group(ancestor) {
+                return None;
+            }
+            ancestor = bone.parent();
+        }
+        // Keep the fixed lattice scale in the child inputs.
+        Some(Coordinates([0., 0., 1. / width, 1. / height]))
     }
 }

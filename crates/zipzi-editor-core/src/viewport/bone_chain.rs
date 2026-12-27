@@ -181,8 +181,8 @@ impl Editor {
                 let model = doc.model();
                 let record = model.bone_record(&o.id)?;
                 Some(match &record.bone.parent_id {
-                    Some(id) => ObjectRef::new(ObjectKind::Bone, id),
-                    None => ObjectRef::new(ObjectKind::Part, record.part_id.as_str()),
+                    Some(id) => ObjectRef::from_parent(id),
+                    None => ObjectRef::new(ObjectKind::Part, record.part_id.as_ref()?.as_str()),
                 })
             });
         session.execute(command)?;
@@ -450,8 +450,7 @@ impl Editor {
                     doc.skeletal_document()
                         .bone_record(&bone.id)
                         .unwrap()
-                        .part_id
-                        .as_str(),
+                        .part(),
                 )
             })
         } else {

@@ -1,10 +1,10 @@
 use super::*;
-use crate::deformers::{rotation_parent_angle, rotation_points, PsmVec2};
+use crate::deformers::{rotation_parent_angle, PsmVec2};
 use std::collections::HashSet;
 mod bake;
+mod bone;
 mod keep_children;
 mod residual;
-mod rotation;
 mod warp;
 use residual::ParentResidual;
 
@@ -19,25 +19,29 @@ pub struct ReparentChanges {
     pub(crate) guarantee: ReparentGuarantee,
     pub(crate) cost: ConversionWork,
 }
-// Rotations use the same scalar implementation as evaluation. Rectangular Warp
-// lattices supply an affine basis; scale still follows Rotation inheritance,
-// rather than the Warp lattice dimensions.
+// A Warp contributes a local basis for points and independently forwards
+// the signed scale of its nearest bone. Keep these two quantities separate.
 #[derive(Clone, Copy)]
 struct ParentMap {
-    base: f32,
-    angle: f32,
-    scale: f32,
     origin: PsmVec2,
-    rx: bool,
-    ry: bool,
-    warp_basis: Option<[Vec2; 2]>,
+    basis: [Vec2; 2],
+    scale: f32,
+    warp: bool,
     residual: ParentResidual,
 }
 impl ParentMap {
+    fn identity() -> Self {
+        Self {
+            origin: PsmVec2::default(),
+            basis: [Vec2::new(1., 0.), Vec2::new(0., 1.)],
+            scale: 1.,
+            warp: false,
+            residual: ParentResidual::default(),
+        }
+    }
     fn direction(self) -> f32 {
-        let mut zero = PsmVec2::default();
         rotation_parent_angle(
-            self.warp_basis.is_none(),
+            !self.warp,
             |p| {
                 let q = Self {
                     origin: PsmVec2::default(),
@@ -46,33 +50,19 @@ impl ParentMap {
                 .point(Vec2::new(p.x, p.y));
                 PsmVec2::new(q.x, q.y)
             },
-            &mut zero,
+            &mut PsmVec2::default(),
         )
     }
     fn point(self, p: Vec2) -> Vec2 {
-        if let Some([x, y]) = self.warp_basis {
-            return Vec2::new(
-                (f64::from(self.origin.x)
-                    + f64::from(x.x) * f64::from(p.x)
-                    + f64::from(y.x) * f64::from(p.y)) as f32,
-                (f64::from(self.origin.y)
-                    + f64::from(x.y) * f64::from(p.x)
-                    + f64::from(y.y) * f64::from(p.y)) as f32,
-            );
-        }
-        let mut out = [0.0; 2];
-        rotation_points(
-            self.base,
-            self.angle,
-            self.scale,
-            self.origin,
-            self.rx,
-            self.ry,
-            &[p.x, p.y],
-            &mut out,
-            1,
-        );
-        Vec2::new(out[0], out[1])
+        let [x, y] = self.basis;
+        Vec2::new(
+            (f64::from(self.origin.x)
+                + f64::from(x.x) * f64::from(p.x)
+                + f64::from(y.x) * f64::from(p.y)) as f32,
+            (f64::from(self.origin.y)
+                + f64::from(x.y) * f64::from(p.x)
+                + f64::from(y.y) * f64::from(p.y)) as f32,
+        )
     }
     fn inverse(self, p: Vec2) -> Result<Vec2, Status> {
         let linear = Self {
@@ -106,7 +96,11 @@ impl ParentMap {
 }
 impl Model<'_> {
     pub(crate) fn reparent_drivers(&self, id: &str) -> Result<Vec<String>, Status> {
-        if let Some(rig) = self.content.rig.filter(|_| self.bone_part(id).is_some()) {
+        if let Some(rig) = self
+            .content
+            .rig
+            .filter(|_| self.content.bones.contains_key(id))
+        {
             let slot = rig
                 .bones
                 .iter()
@@ -123,7 +117,7 @@ impl Model<'_> {
                     .map(|a| a.parameter_id.clone()),
             );
         }
-        if let Some(b) = self.binding_for_scene(id) {
+        for b in self.bindings_for_scene(id) {
             out.extend(
                 b.axes
                     .iter()
@@ -225,8 +219,8 @@ impl Model<'_> {
             if let Some(m) = self.get_mesh(id) {
                 pending.push(m.parent());
             }
-            if let Some(t) = self.get_transform(id) {
-                pending.push(t.parent());
+            if let Some(p) = self.scene_deformer_parent(id) {
+                pending.push(p);
             }
         }
         Ok(Some(c))
@@ -243,7 +237,7 @@ impl Model<'_> {
             && changing
                 .iter()
                 .all(|key| self.get_mesh(key).is_some_and(|m| m.skinning.is_some()))
-            && self.get_transform(id).is_some_and(|t| t.warp().is_some())
+            && self.get_transform(id).is_some()
         {
             let mut map = self.reparent_parent_map("", context, false, false)?;
             if evaluate {
@@ -254,7 +248,9 @@ impl Model<'_> {
                 }
                 let [x, y, a, b, c, d] = space.skin_reference(id)?.map(|v| v as f32);
                 map.origin = PsmVec2::new(x, y);
-                map.warp_basis = Some([Vec2::new(a, b), Vec2::new(c, d)]);
+                map.basis = [Vec2::new(a, b), Vec2::new(c, d)];
+                map.warp = true;
+                map.scale = space.inherited_scale();
             }
             return Ok(map);
         }
@@ -267,122 +263,65 @@ impl Model<'_> {
         domain: bool,
         evaluate_driven: bool,
     ) -> Result<ParentMap, Status> {
-        if id.is_empty() {
-            return Ok(ParentMap {
-                base: 0.0,
-                angle: 0.0,
-                scale: 1.0,
-                origin: PsmVec2::default(),
-                rx: false,
-                ry: false,
-                warp_basis: None,
-                residual: ParentResidual::default(),
-            });
-        }
-        if domain {
-            for parameter in self.reparent_drivers(id)? {
-                if context
-                    .parameter_domain
-                    .iter()
-                    .any(|d| d.parameter_id == parameter && d.minimum != d.maximum)
-                {
-                    return Err(Status::error(
-                        "PARAMETER_DOMAIN_UNPROVEN",
-                        format!(
-                            "{id}: ancestor depends on varying parameter {parameter}; a constant affine conversion is unproved"
-                        ),
-                    ));
+        let mut cursor = id;
+        let mut chain = Vec::new();
+        let mut map = ParentMap::identity();
+        while !cursor.is_empty() {
+            if domain {
+                for parameter in self.reparent_drivers(cursor)? {
+                    if context
+                        .parameter_domain
+                        .iter()
+                        .any(|d| d.parameter_id == parameter && d.minimum != d.maximum)
+                    {
+                        return Err(Status::error(
+                            "PARAMETER_DOMAIN_UNPROVEN",
+                            format!("{cursor}: ancestor depends on varying parameter {parameter}"),
+                        ));
+                    }
                 }
             }
-        }
-        if let Some(world) =
-            crate::evaluation::bones::bone_world_at(self, id, &context.parameter_values)?
-        {
-            let axis = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
-            return Ok(ParentMap {
-                base: 0.,
-                angle: 0.,
-                scale: 1.,
-                origin: PsmVec2::new(world.origin[0] as f32, world.origin[1] as f32),
-                rx: false,
-                ry: false,
-                warp_basis: Some([axis(world.x_axis), axis(world.y_axis)]),
-                residual: ParentResidual::default(),
-            });
-        }
-        let t = self
-            .get_transform(id)
-            .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
-        if let Some(warp) = t.warp() {
-            // Reuse the construction envelope used by keep-children edits.
-            // Equivalent float32 lattice construction orders need not be equal.
+            if self.content.bones.contains_key(cursor) {
+                if evaluate_driven || self.reparent_drivers(cursor)?.is_empty() {
+                    let w = crate::evaluation::bones::bone_world_at(
+                        self,
+                        cursor,
+                        &context.parameter_values,
+                    )?
+                    .ok_or_else(|| Status::error("MISSING_BONE", cursor))?;
+                    let axis = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
+                    map.basis = [axis(w.x_axis), axis(w.y_axis)];
+                    map.scale = w.uniform_scale();
+                    map.origin = PsmVec2::new(w.origin[0] as f32, w.origin[1] as f32);
+                    map.inverse(Vec2::default())?;
+                }
+                break;
+            }
+            let t = self
+                .get_transform(cursor)
+                .ok_or_else(|| Status::error("MISSING_TRANSFORM", cursor))?;
             if t.warp_skinning.is_some()
-                || self.binding_for_scene(id).is_some()
-                || !self.blend_bindings_for_target(id).is_empty()
+                || self.warp_binding(cursor).is_some()
+                || !self.blend_bindings_for_target(cursor).is_empty()
             {
-                return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
+                return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", cursor));
             }
-            let parent = self.reparent_parent_map(t.parent(), context, domain, evaluate_driven)?;
-            return ParentMap::warp(warp, parent).map_err(|status| {
-                if status.code == "NONLINEAR_WARP_PRESERVATION_UNPROVEN" {
-                    Status::error("NONLINEAR_PARENT_UNPROVEN", id)
+            chain.push(t);
+            cursor = t.parent();
+            if chain.len() > self.transform_order().len() {
+                return Err(Status::error("RELATION_CYCLE", id));
+            }
+        }
+        for t in chain.into_iter().rev() {
+            map = ParentMap::warp(&t.warp, map).map_err(|e| {
+                if e.code == "NONLINEAR_WARP_PRESERVATION_UNPROVEN" {
+                    Status::error("NONLINEAR_PARENT_UNPROVEN", &t.id)
                 } else {
-                    status
+                    e
                 }
-            });
+            })?;
         }
-        let r = t.rotation().unwrap();
-        // Hover only checks structure/dependencies. Sampling a driven 16-axis
-        // parent belongs to the heavy conversion plan, never capability lookup.
-        let pose = if !evaluate_driven && !self.reparent_drivers(id)?.is_empty() {
-            crate::RotationPose::default()
-        } else {
-            crate::evaluation::authoring_rotation_pose(self, id, &context.parameter_values)
-        };
-        let mut result = ParentMap {
-            base: r.base_angle,
-            angle: pose.angle,
-            scale: pose.scale,
-            origin: PsmVec2::new(pose.origin.x as f32, pose.origin.y as f32),
-            rx: pose.reflect_x,
-            ry: pose.reflect_y,
-            warp_basis: None,
-            residual: ParentResidual::default(),
-        };
-        if !t.parent().is_empty() {
-            let parent = self.reparent_parent_map(t.parent(), context, domain, evaluate_driven)?;
-            result.angle += parent.direction();
-            let origin = parent.point(Vec2::new(result.origin.x, result.origin.y));
-            result.origin = PsmVec2::new(origin.x, origin.y);
-            result.scale *= parent.scale;
-            if !parent.residual.is_zero() {
-                // A rounded Warp can alter inherited direction. Without a
-                // derivative proof, cover every possible Rotation direction.
-                result.residual = ParentResidual::rotation(
-                    parent.residual.bound(residual::Bounds::point(Vec2::new(
-                        pose.origin.x as f32,
-                        pose.origin.y as f32,
-                    ))),
-                    if parent.residual.direction_unproven {
-                        2. * f64::from(result.scale).abs()
-                    } else {
-                        0.
-                    },
-                );
-            }
-        }
-        // Zero scale is a legal native pose, but cannot provide a reversible
-        // change of coordinate systems for a preservation strategy.
-        if !result.scale.is_finite() || result.scale == 0.0 {
-            return Err(Status::error("SINGULAR_PARENT", id));
-        }
-        crate::geometry::validate_positions(&[
-            result.point(Vec2::new(0.0, 0.0)),
-            result.point(Vec2::new(1.0, 0.0)),
-            result.point(Vec2::new(0.0, 1.0)),
-        ])
-        .into_result()?;
-        Ok(result)
+        Ok(map)
     }
     /// Cheap structural/driver preflight: no geometry, Cartesian forms, candidate
     /// document, or runtime frame is constructed. A successful preservation query
@@ -418,7 +357,7 @@ impl Model<'_> {
         }
         if !edit.parent_id.is_empty()
             && self.get_transform(&edit.parent_id).is_none()
-            && self.bone_part(&edit.parent_id).is_none()
+            && !self.content.bones.contains_key(&edit.parent_id)
         {
             return Err(Status::error("MISSING_TRANSFORM", &edit.parent_id));
         }
@@ -431,19 +370,14 @@ impl Model<'_> {
         }
         for id in &edit.sources {
             control.checkpoint()?;
-            if self.get_mesh(id).is_none() && self.get_transform(id).is_none() {
+            if self.scene_deformer_parent(id).is_none() {
                 return Err(Status::error("INVALID_REPARENT_SOURCE", id));
             }
             if check_locks {
                 self.authoring_unlocked(id)?;
             }
         }
-        let parent_of = |id: &str| {
-            self.get_mesh(id)
-                .map(|m| m.parent())
-                .or_else(|| self.get_transform(id).map(Transform::parent))
-                .unwrap_or("")
-        };
+        let parent_of = |id: &str| self.scene_deformer_parent(id).unwrap_or("");
         let contained = |id: &str| {
             let mut parent = parent_of(id);
             while !parent.is_empty() {
@@ -461,6 +395,7 @@ impl Model<'_> {
             .deformation
             .iter()
             .chain(self.transform_order())
+            .chain(self.spatial_bone_ids())
             .chain(self.mesh_order())
             .filter(|id| {
                 selected.contains(*id) && !contained(id) && seen_sources.insert((*id).clone())
@@ -478,7 +413,12 @@ impl Model<'_> {
         }
         // Lock validation covers all descendants and their owned bindings,
         // including those omitted from the normalized multi-selection.
-        for id in self.transform_order().iter().chain(self.mesh_order()) {
+        for id in self
+            .transform_order()
+            .iter()
+            .chain(self.spatial_bone_ids())
+            .chain(self.mesh_order())
+        {
             control.checkpoint()?;
             let mut parent = id.as_str();
             let mut affected = false;
@@ -491,7 +431,7 @@ impl Model<'_> {
                 if let Some(b) = self.binding_for_mesh(id) {
                     self.authoring_unlocked(&b.id)?;
                 }
-                if let Some(b) = self.binding_for_scene(id) {
+                for b in self.bindings_for_scene(id) {
                     self.authoring_unlocked(&b.id)?;
                 }
                 for b in self.blend_bindings_for_target(id) {
@@ -516,7 +456,7 @@ impl Model<'_> {
                 .is_some_and(|mesh| mesh.skinning.is_some())
             {
                 if self.get_mesh(id).unwrap().parent_id.is_some()
-                    || self.get_transform(&edit.parent_id).is_none()
+                    || edit.parent_id.is_empty()
                     || edit.strategy == ReparentStrategy::KeepLocalData
                 {
                     return Err(Status::error("SKINNING_REQUIRES_REFERENCE", id));
@@ -551,14 +491,34 @@ impl Model<'_> {
                 }
             }
         }
-        if self.bone_part(&edit.parent_id).is_some() {
-            for id in &changing {
-                if let Some(transform) = self.get_transform(id) {
-                    if transform.warp().is_none() {
-                        return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", id));
-                    }
-                    self.validate_bone_owner(&edit.parent_id, Some(transform.part()), id)
-                        .into_result()?;
+        // A moved ancestor can invalidate references outside the selected subtree.
+        if let Some(rig) = self.content.rig.filter(|_| !changing.is_empty()) {
+            let dest = self.resolve_space_parent(&edit.parent_id);
+            let edge = |id: &str| {
+                if changing.iter().any(|s| s == id) {
+                    dest.as_ref().map(Into::into)
+                } else {
+                    self.get_transform(id)
+                        .and_then(|t| t.parent_id.as_ref())
+                        .or_else(|| self.content.bones.get(id)?.bone.parent_id.as_ref())
+                        .map(Into::into)
+                }
+            };
+            let graph = zipzi_eval::GeometryOrder::prepare(
+                rig.bones.iter().map(|b| (b.id.as_str(), edge(&b.id))),
+                self.transform_order()
+                    .iter()
+                    .map(|id| (id.as_str(), edge(id))),
+            )?;
+            graph.validate_rig(rig)?;
+            for id in self.transform_order() {
+                if let Some(s) = &self.get_transform(id).unwrap().warp_skinning {
+                    graph.validate_skinning(id, &s.binding)?;
+                }
+            }
+            for id in self.mesh_order() {
+                if let Some(s) = &self.get_mesh(id).unwrap().skinning {
+                    graph.validate_skinning(id, s)?;
                 }
             }
         }
@@ -581,7 +541,7 @@ impl Model<'_> {
             }
             let destination =
                 self.destination_map(&edit.parent_id, context, domain, false, &changing)?;
-            if self.bone_part(&edit.parent_id).is_some() {
+            if self.content.bones.contains_key(&edit.parent_id) {
                 destination.inverse(Vec2::default())?;
             }
         }
@@ -621,30 +581,29 @@ impl Model<'_> {
     ) -> Result<ReparentChanges, Status> {
         let (sources, changing, context) = self.prepare_reparent(&edit, control, check_locks)?;
         let hierarchy = self.reparent_placement(&sources, &edit)?;
-        // A moved Warp can also compensate the first Rotation on each branch.
-        // Budget all descendant Rotation channels before doing that conversion.
+        // Compensate the first bone below a moved Warp on each branch.
         let mut written = changing.clone();
-        for id in self.transform_order() {
-            if edit.strategy == ReparentStrategy::KeepLocalData
-                || self.get_transform(id).unwrap().rotation().is_none()
-                || written.contains(id)
-            {
-                continue;
-            }
-            let mut parent = self.get_transform(id).unwrap().parent();
-            while !parent.is_empty() {
-                if changing.iter().any(|root| {
-                    root == parent && self.get_transform(root).is_some_and(|t| t.warp().is_some())
-                }) {
-                    written.push(id.clone());
-                    break;
+        if edit.strategy != ReparentStrategy::KeepLocalData {
+            for id in self.spatial_bone_ids() {
+                if changing.contains(id) {
+                    continue;
                 }
-                parent = self.get_transform(parent).map_or("", Transform::parent);
+                let mut parent = self.scene_deformer_parent(id).unwrap();
+                while let Some(t) = self.get_transform(parent) {
+                    if changing.iter().any(|root| root == parent) {
+                        written.push(id.clone());
+                        break;
+                    }
+                    parent = t.parent();
+                }
             }
         }
         let point_count = written.iter().try_fold(0usize, |count, id| {
             let Some(m) = self.get_mesh(id) else {
-                let forms = self.binding_for_scene(id).map_or(0, |b| b.track.len());
+                let forms = self
+                    .bindings_for_scene(id)
+                    .map(|b| b.track.len())
+                    .sum::<usize>();
                 let forms = self
                     .blend_bindings_for_target(id)
                     .iter()
@@ -652,7 +611,8 @@ impl Model<'_> {
                         n.checked_add(b.keyforms.len())
                             .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", id))
                     })?;
-                let points = self.get_transform(id).unwrap().warp().map_or(8, |w| {
+                let points = self.get_transform(id).map_or(8, |t| {
+                    let w = &t.warp;
                     w.points.len() + w.bezier.as_ref().map_or(0, |b| b.nodes.len() * 5)
                 });
                 return (forms + 1)
@@ -699,11 +659,7 @@ impl Model<'_> {
                     .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", id))?;
             }
             for id in self.transform_order() {
-                let points = self
-                    .get_transform(id)
-                    .unwrap()
-                    .warp()
-                    .map_or(3, |w| w.points.len());
+                let points = self.get_transform(id).unwrap().warp.points.len();
                 payload = points
                     .checked_mul(8 * std::mem::size_of::<Vec2>())
                     .and_then(|n| payload.checked_add(n))
@@ -735,7 +691,12 @@ impl Model<'_> {
                 .iter()
                 .map(|id| {
                     self.binding_for_mesh(id).map_or_else(
-                        || self.binding_for_scene(id).map_or(1, |b| b.track.len()),
+                        || {
+                            self.bindings_for_scene(id)
+                                .map(|b| b.track.len())
+                                .max()
+                                .unwrap_or(1)
+                        },
                         |b| b.columns.len(),
                     )
                 })
@@ -755,8 +716,8 @@ impl Model<'_> {
                 let mut parent = parent;
                 while !parent.is_empty() && visited.insert(parent) {
                     control.checkpoint()?;
-                    if let Some(b) = self
-                        .binding_for_scene(parent)
+                    for b in self
+                        .bindings_for_scene(parent)
                         .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                     {
                         combinations = combinations.max(b.track.len());
@@ -769,7 +730,7 @@ impl Model<'_> {
                             .and_then(|n| payload.checked_add(n))
                             .ok_or_else(|| Status::error("AUTHORING_CAPACITY_OVERFLOW", parent))?;
                     }
-                    parent = self.get_transform(parent).map_or("", Transform::parent);
+                    parent = self.scene_deformer_parent(parent).unwrap_or("");
                 }
             }
         }
@@ -780,7 +741,12 @@ impl Model<'_> {
         }
         // A transform move changes the coordinate context of its entire subtree,
         // including bindings that KeepLocalData leaves byte-for-byte intact.
-        for id in self.transform_order().iter().chain(self.mesh_order()) {
+        for id in self
+            .transform_order()
+            .iter()
+            .chain(self.spatial_bone_ids())
+            .chain(self.mesh_order())
+        {
             control.checkpoint()?;
             let mut parent = id.as_str();
             let mut in_subtree = false;
@@ -789,18 +755,14 @@ impl Model<'_> {
                     in_subtree = true;
                     break;
                 }
-                parent = self
-                    .get_mesh(parent)
-                    .map(|m| m.parent())
-                    .or_else(|| self.get_transform(parent).map(Transform::parent))
-                    .unwrap_or("");
+                parent = self.scene_deformer_parent(parent).unwrap_or("");
             }
             if in_subtree {
                 affected.push(id.clone());
                 if let Some(b) = self.binding_for_mesh(id) {
                     affected.push(b.id.clone());
                 }
-                if let Some(b) = self.binding_for_scene(id) {
+                for b in self.bindings_for_scene(id) {
                     affected.push(b.id.clone());
                 }
                 affected.extend(
@@ -828,6 +790,7 @@ impl Model<'_> {
         let mut meshes = Vec::new();
         let mut bindings = Vec::new();
         let mut transforms = Vec::new();
+        let mut bones = Vec::new();
         let mut scene_bindings = Vec::new();
         let mut blend_bindings = Vec::new();
         let mut baked_sources = Vec::new();
@@ -962,6 +925,35 @@ impl Model<'_> {
                 mesh.parent_id = self.resolve_space_parent(&edit.parent_id);
                 self.validate_mesh_properties(&mesh).into_result()?;
                 meshes.push(mesh);
+            } else if let Some(record) = self.content.bones.get(id) {
+                if let Some(new) = new_map {
+                    let ctx = context.as_ref().unwrap();
+                    let old = match self.reparent_parent_map(
+                        record.bone.parent(),
+                        ctx,
+                        edit.strategy == ReparentStrategy::PreserveParameterDomain,
+                        true,
+                    ) {
+                        Ok(map) => map,
+                        Err(status) if self.can_bake_reparent_source(&edit, id, &status) => {
+                            baked_sources.push(id.clone());
+                            self.bake_bone_source(id, ctx)?
+                        }
+                        Err(status) => return Err(status),
+                    };
+                    let converted =
+                        self.convert_bone_parent(id, &edit.parent_id, old, new, control)?;
+                    magnitude = magnitude.max(converted.magnitude);
+                    measured_error = measured_error.max(converted.error);
+                    max_axes = max_axes.max(converted.axes);
+                    bones.push(converted.bone);
+                    scene_bindings.extend(converted.bindings);
+                    blend_bindings.extend(converted.blends);
+                } else {
+                    let mut bone = record.bone.clone();
+                    bone.parent_id = self.resolve_space_parent(&edit.parent_id);
+                    bones.push(bone);
+                }
             } else {
                 if let Some(new_map) = new_map {
                     let old_map = match self.reparent_parent_map(
@@ -982,6 +974,7 @@ impl Model<'_> {
                             magnitude = magnitude.max(baked.magnitude);
                             measured_error = measured_error.max(baked.error);
                             transforms.extend(baked.transforms);
+                            bones.extend(baked.bones);
                             scene_bindings.extend(baked.bindings);
                             blend_bindings.extend(baked.blends);
                             baked_sources.push(id.clone());
@@ -989,7 +982,7 @@ impl Model<'_> {
                         }
                         Err(status) => return Err(status),
                     };
-                    if self.get_transform(id).unwrap().warp().is_some() {
+                    {
                         let converted = self.convert_warp_parent(
                             id,
                             &edit.parent_id,
@@ -1001,21 +994,8 @@ impl Model<'_> {
                         measured_error = measured_error.max(converted.error);
                         max_axes = max_axes.max(converted.axes);
                         transforms.extend(converted.transforms);
+                        bones.extend(converted.bones);
                         scene_bindings.extend(converted.bindings);
-                        blend_bindings.extend(converted.blends);
-                    } else {
-                        let converted = self.convert_rotation_parent(
-                            id,
-                            &edit.parent_id,
-                            old_map,
-                            new_map,
-                            control,
-                        )?;
-                        magnitude = magnitude.max(converted.magnitude);
-                        measured_error = measured_error.max(converted.error);
-                        max_axes = max_axes.max(converted.axes);
-                        transforms.push(converted.transform);
-                        scene_bindings.extend(converted.binding);
                         blend_bindings.extend(converted.blends);
                     }
                     continue;
@@ -1061,6 +1041,9 @@ impl Model<'_> {
         for m in &meshes {
             after.scene_base(&m.id, m.parent());
         }
+        for b in &bones {
+            after.scene_base(&b.id, b.parent());
+        }
         for t in &transforms {
             after.scene_base(&t.id, t.parent());
         }
@@ -1079,7 +1062,7 @@ impl Model<'_> {
             position_scope: if !baked_sources.is_empty() {
                 "Baked subtree geometry at captured native parameter values only; other poses are not preserved"
             } else if new_map.is_some() {
-                "Affine Mesh, Warp and Rotation channel conversion; explicit native edit snapshot/domain"
+                "Affine Mesh, Warp and Bone channel conversion; explicit native edit snapshot/domain"
             } else {
                 "Local data only"
             }
@@ -1103,6 +1086,7 @@ impl Model<'_> {
                 meshes,
                 bindings,
                 transforms,
+                bones,
                 scene_bindings,
                 blends: blend_bindings,
                 ..Default::default()

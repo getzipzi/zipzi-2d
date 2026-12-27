@@ -20,15 +20,12 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
 #[gpui_kit::test]
-fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &mut TestAppContext) {
+fn signed_bone_scale_input_and_canvas_drag_share_the_existing_preview(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{DeformerHandle, EditorCommand, ObjectKind, PropertyValue};
-
-    let (mut document, assets) =
-        super::document_fixture::sample_document_with_scene_objects().unwrap();
-    let object = super::document_fixture::object(ObjectKind::Deformer, 501);
+    use zipzi_editor_core::{EditorCommand, PropertyValue};
+    let (mut document, assets, object) = super::properties::bone_document();
     document.navigate(object.clone()).unwrap();
     let h = setup_with_document(cx, document, assets);
     let scale = |view: &crate::EditorView| {
@@ -37,17 +34,19 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
             .unwrap()
             .view()
             .model()
-            .transform(&object.id)
+            .bone(&object.id)
             .unwrap()
-            .rotation()
-            .unwrap()
-            .pose
-            .scale
+            .setup
+            .scale_x
     };
-    super::properties::fill(&h, "property-input-scale", "-125", cx);
+    super::scene_creation_commands::expand_bone_section(&h, "skeletal.bone_transform", cx);
+    super::properties::fill(&h, "property-input-scale_x", "-1.25", cx);
     h.in_window(cx, |window, cx| {
         use gpui_kit::component::WindowExt as _;
-        assert_eq!(window.focused_input(cx).unwrap().value(cx).as_ref(), "-125");
+        assert_eq!(
+            window.focused_input(cx).unwrap().value(cx).as_ref(),
+            "-1.25"
+        );
         window.press("enter", cx);
     });
     cx.run_until_parked();
@@ -57,7 +56,7 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let doc = view.editor.document().unwrap();
             assert_eq!(
-                doc.property_values(&object).unwrap()[&schema::deformer::SCALE.key],
+                doc.property_values(&object).unwrap()[&schema::bone::SCALE_X.key],
                 PropertyValue::Float(-1.25)
             );
             assert_eq!(doc.history_lengths(), (1, 0));
@@ -101,23 +100,17 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
     super::canvas::common::present_canvas(&h, cx);
     for cancel in [true, false] {
         let (center, tip, span) = h.in_window(cx, |window, cx| {
-            let canvas = &h.view.read(cx).modeling_frame().unwrap().canvas;
-            let control = canvas
-                .geometry
-                .controls
-                .iter()
-                .find(|c| c.object == object)
-                .unwrap();
-            let gizmo = canvas
-                .geometry
-                .deformer_gizmo(control, canvas.transform)
-                .unwrap();
-            let (handle, tip) = gizmo.handles[0];
-            assert_eq!(handle, DeformerHandle::RotationScale);
-            let span = (tip.x - gizmo.center.x).hypot(tip.y - gizmo.center.y);
+            let overlay = h.editor(cx).overlay();
+            let (a, b) = overlay.bone_scale_edges.unwrap()[0];
+            let tip = zipzi_editor_core::ViewportPoint {
+                x: (a.x + b.x) * 0.5,
+                y: (a.y + b.y) * 0.5,
+            };
+            let root = overlay.bones.iter().find(|b| b.selected).unwrap().origin;
+            let span = (tip.x - root.x).hypot(tip.y - root.y) - 48.;
             let bounds = window.find("canvas-body").bounds();
             let origin = bounds.origin;
-            let center = origin + point(px(gizmo.center.x), px(gizmo.center.y));
+            let center = origin + point(px(root.x - 48.), px(root.y));
             let tip = origin + point(px(tip.x), px(tip.y));
             assert!(bounds.contains(&tip), "{tip:?} outside {bounds:?}");
             press(window, tip, cx);
@@ -125,7 +118,14 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
             assert!(h.editor(cx).viewport_interaction_binding().is_some());
             (center, tip, span)
         });
+        // The first move opens the draft. Measure updates after its
+        // initial frame, and check the release and cancellation separately.
+        h.in_window(cx, |window, cx| {
+            slide(window, center + (tip - center) * 1.1, false, cx)
+        });
+        assert!(present(cx));
         cx.run_until_parked();
+        assert!((h.view.read_with(cx, |view, _| scale(view)) + 1.375).abs() < 0.00001);
         let notifications = Rc::new(Cell::new(0));
         let observed = notifications.clone();
         let owner =
@@ -147,7 +147,7 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
             h.view.read_with(cx, |view, _| {
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();
-                let expected = -1.25 * ratio.max(0.0001);
+                let expected = -1.25 * ratio;
                 let candidate = scale(view);
                 assert!(
                     (candidate - expected).abs() < 0.00001,
@@ -160,25 +160,16 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
                     .geometry
                     .source
                     .viewport_frame
-                    .deformers
+                    .bones
                     .iter()
                     .find(|deformer| deformer.id == object.id)
                     .unwrap();
-                let [x, _] = pose.rotation_basis.unwrap();
-                assert_eq!(x.x, candidate);
-                let control = canvas
-                    .geometry
-                    .controls
-                    .iter()
-                    .find(|c| c.object == object)
-                    .unwrap();
-                let gizmo = canvas
-                    .geometry
-                    .deformer_gizmo(control, canvas.transform)
-                    .unwrap();
-                let tip = gizmo.handles[0].1;
-                let length = (tip.x - gizmo.center.x).hypot(tip.y - gizmo.center.y);
-                assert!((length - span * (candidate / -1.25)).abs() < 0.001);
+                assert_eq!(pose.x_axis[0] as f32, candidate);
+                let overlay = view.editor.overlay();
+                let (a, b) = overlay.bone_scale_edges.unwrap()[0];
+                let root = overlay.bones.iter().find(|b| b.selected).unwrap().origin;
+                let length = ((a.x + b.x) * 0.5 - root.x).hypot((a.y + b.y) * 0.5 - root.y) - 48.;
+                assert!((length - span * (candidate / -1.25).abs()).abs() < 0.001);
             });
             assert_eq!(work["core.evaluate"].calls, 1, "{work:?}");
             assert!(!work.contains_key("editor.object_index_build"), "{work:?}");
@@ -201,8 +192,8 @@ fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &m
             assert!(!doc.has_pending_edit());
             assert_eq!(doc.history_lengths(), (if cancel { 1 } else { 2 }, 0));
             assert!((scale(view) - if cancel { -1.25 } else { -2.5 }).abs() < 0.00001);
-            let input = panel.read(cx).field_input(schema::deformer::SCALE.key);
-            let shown = input.read(cx).value().parse::<f32>().unwrap() / 100.;
+            let input = panel.read(cx).field_input(schema::bone::SCALE_X.key);
+            let shown = input.read(cx).value().parse::<f32>().unwrap();
             assert!((shown - scale(view)).abs() < 0.00001);
             if !cancel {
                 view.editor.execute(EditorCommand::Undo).unwrap();

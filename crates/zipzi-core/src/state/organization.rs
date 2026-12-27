@@ -90,28 +90,6 @@ impl DocumentBuilder {
             removed.extend(bindings);
             self.clear_owned_editor_objects(&removed);
         }
-        if !removed.is_empty() || !delta.rotation_bone_copies.is_empty() {
-            let mut editor = self.editor_state().clone();
-            for id in &removed {
-                editor.rotation_bone_lengths.remove(id);
-                editor.rotation_bone_reference_scales.remove(id);
-                editor.rotation_bone_angle_offsets.remove(id);
-            }
-            for (source, target) in &delta.rotation_bone_copies {
-                for values in [
-                    &mut editor.rotation_bone_lengths,
-                    &mut editor.rotation_bone_reference_scales,
-                    &mut editor.rotation_bone_angle_offsets,
-                ] {
-                    if let Some(value) = values.get(source).copied() {
-                        values.insert(target.clone(), value);
-                    }
-                }
-            }
-            if &editor != self.editor_state() {
-                self.set_editor_state(editor)?;
-            }
-        }
         if scene_count != 0 {
             let ids = &removed[..scene_count];
             // Parameters additionally own an index by runtime ID.
@@ -129,6 +107,12 @@ impl DocumentBuilder {
             remove!(parts, Part);
             remove!(meshes, Mesh);
             remove!(transforms, Transform);
+            let bones: Vec<_> = ids
+                .iter()
+                .filter(|id| self.bone(id).is_some())
+                .cloned()
+                .collect();
+            self.remove_bone_records(&bones);
             remove!(offscreens, Offscreen);
             remove!(bindings, Binding);
             remove!(scene_bindings, SceneBinding);
@@ -145,6 +129,16 @@ impl DocumentBuilder {
         self.put_parts(delta.parts)?;
         self.put_meshes(delta.meshes)?;
         self.put_transforms(delta.transforms)?;
+        for record in delta.created_bones {
+            self.check_new_id(&record.bone.id)?;
+            if record.bone.original_shape.is_none() {
+                self.scene_initializations.insert(record.bone.id.clone());
+            }
+            self.put_bone_record(record);
+        }
+        for bone in delta.bones {
+            self.update_spatial_bone(bone)?;
+        }
         self.put_offscreens(delta.offscreens)?;
         self.put_bindings(delta.bindings)?;
         self.put_scene_bindings(delta.scene_bindings)?;
@@ -157,6 +151,10 @@ impl DocumentBuilder {
                 mesh.part_id = parent;
             } else if let Some(transform) = self.transforms_mut(&id) {
                 transform.part_id = (!parent.is_empty()).then(|| parent.into());
+            } else if let Some(record) = self.content.bones.get(&id) {
+                let mut record = record.clone();
+                record.part_id = (!parent.is_empty()).then(|| parent.into());
+                self.put_bone_record(record);
             } else if let Some(offscreen) = self.offscreens_mut(&id) {
                 offscreen.part_id = parent;
             }
@@ -165,7 +163,6 @@ impl DocumentBuilder {
             self.set_display_info(v)?;
         }
         if let Some(mut v) = delta.hierarchy {
-            self.reconcile_scene_sibling_order(&mut v);
             // Scene deltas only author scene ranks. Record removals may also have cleared skeletal rows.
             v.skeleton.clone_from(&self.hierarchy_order().skeleton);
             self.set_hierarchy_order(v)?;

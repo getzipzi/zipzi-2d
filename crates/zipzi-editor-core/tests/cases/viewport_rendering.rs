@@ -943,7 +943,7 @@ fn local_char000202_picks_parent_arm_icon_above_child_joint() -> anyhow::Result<
         .iter()
         .find(|b| b.name == "arm_r_1_idle2")
         .unwrap();
-    assert_eq!(child.parent_id.as_ref(), Some(&parent.id));
+    assert_eq!(child.parent_bone(), Some(parent.id.as_str()));
     assert_eq!(rig.bone_display[&parent.id].icon, "circle");
     let parent = ObjectRef::new(ObjectKind::Bone, &parent.id);
     let child = ObjectRef::new(ObjectKind::Bone, &child.id);

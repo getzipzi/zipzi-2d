@@ -30,7 +30,7 @@ pub enum DeformerOriginalSource {
     zipzi_api_derive::BinaryWire,
 )]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-/// Independent canvas-space Warp or Rotation original shape.
+/// Independent canvas-space Warp or Bone original shape.
 pub enum DeformerOriginalShape {
     /// Store a baked Warp lattice and controller in canvas space.
     Warp {
@@ -39,10 +39,10 @@ pub enum DeformerOriginalShape {
         /// False when a nonlinear captured parent cannot preserve a cubic controller as cubics.
         controller_canvas_exact: bool,
     },
-    /// Store a Rotation pose in canvas space.
-    Rotation {
+    /// Store a bone pose in canvas space.
+    Bone {
         /// Canvas origin, absolute direction (including reference angle), inherited scale and reflections.
-        pose: RotationPose,
+        pose: crate::skeleton::BoneLocal,
     },
 }
 

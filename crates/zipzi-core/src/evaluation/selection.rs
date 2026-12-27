@@ -236,8 +236,8 @@ mod selection_tests {
     where
         F: FnMut(usize) -> &'a [Vec2],
     {
-        if !parent.is_empty() && doc.get_transform(parent).is_none() {
-            return Err(Status::error("MISSING_TRANSFORM", parent));
+        if !parent.is_empty() && doc.rig().and_then(|r| r.bone(parent)).is_none() {
+            return Err(Status::error("MISSING_BONE", parent));
         }
         let size = s.indices.first().map(|&i| get(i).len()).unwrap_or(0);
         if size > (i32::MAX as usize) / 2 {
@@ -289,11 +289,14 @@ mod selection_tests {
             .unwrap()
             .builder();
             assert!(doc
-                .create_transform(crate::Transform {
-                    id: id(2),
-                    runtime_id: id(2),
-                    ..Default::default()
-                })
+                .create_bone(
+                    None,
+                    crate::skeleton::Bone {
+                        id: id(2),
+                        runtime_id: id(2),
+                        ..Default::default()
+                    }
+                )
                 .is_ok());
             for parent in [String::new(), id(2)] {
                 for weights in [

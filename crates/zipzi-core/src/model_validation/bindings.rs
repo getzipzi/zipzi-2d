@@ -7,12 +7,8 @@ pub(crate) fn validate_mesh_positions(id: &str, vertices: usize, positions: &[Ve
     validate_positions(positions)
 }
 
-pub(crate) fn validate_warp_keyform_payload(
-    id: &str,
-    target: &Transform,
-    form: &crate::WarpKeyform,
-) -> Status {
-    if form.positions.len() != target.warp().unwrap().points.len() {
+pub(crate) fn validate_warp_shape(id: &str, target: &Transform, form: &crate::WarpShape) -> Status {
+    if form.positions.len() != target.warp.points.len() {
         return Status::error("INVALID_LENGTH", id);
     }
     if let Some(controller) = &form.bezier {
@@ -28,10 +24,10 @@ pub(crate) fn validate_warp_keyform_payload(
             );
         }
     }
-    validate_warp_row(id, form)
+    validate_warp_row(form)
 }
 
-pub(crate) fn validate_warp_row(id: &str, form: &crate::WarpKeyform) -> Status {
+pub(crate) fn validate_warp_row(form: &crate::WarpShape) -> Status {
     if let Some(controller) = &form.bezier {
         let status = controller.validate();
         if !status.is_ok() {
@@ -42,15 +38,7 @@ pub(crate) fn validate_warp_row(id: &str, form: &crate::WarpKeyform) -> Status {
     if !status.is_ok() {
         return status;
     }
-    validate_appearance(&form.appearance, id)
-}
-
-pub(crate) fn validate_rotation_keyform_payload(id: &str, form: &crate::RotationKeyform) -> Status {
-    let status = pose_valid(&form.rotation, id);
-    if !status.is_ok() {
-        return status;
-    }
-    validate_appearance(&form.appearance, id)
+    Status::ok()
 }
 
 #[cfg(test)]
@@ -248,19 +236,38 @@ impl Model<'_> {
         if t.is_none() && p.is_none() && !is_bone {
             return Status::error("MISSING_OBJECT", b.target_id());
         }
-        if let Some(old) = self.binding_for_scene(b.target_id()) {
-            if old.id != b.id {
-                return Status::error("BINDING_CONFLICT", b.target_id());
+        for old in self
+            .bindings_for_scene(b.target_id())
+            .filter(|old| old.id != b.id)
+        {
+            let conflict = match (&b.track, &old.track) {
+                (SceneTrack::Properties(a), SceneTrack::Properties(b)) => {
+                    (a.domain && b.domain) || a.ports.keys().any(|k| b.ports.contains_key(k))
+                }
+                _ => true,
+            };
+            if conflict {
+                return Status::error(
+                    "BINDING_CONFLICT",
+                    format!("{}: {} and {}", b.target_id(), b.id, old.id),
+                );
             }
         }
         let target_matches = match &b.track {
-            SceneTrack::Warp { .. } => t.is_some_and(|t| t.kind() == TransformKind::Warp),
-            SceneTrack::Rotation { .. } => t.is_some_and(|t| t.kind() == TransformKind::Rotation),
             SceneTrack::Part { .. } => p.is_some(),
-            SceneTrack::Bone { .. } => is_bone,
+            SceneTrack::Properties(samples) => match &samples.target {
+                SpaceParentId::Bone(_) => is_bone,
+                SpaceParentId::Warp(_) => t.is_some(),
+            },
         };
         if !target_matches {
             return Status::error("INVALID_BINDING_TARGET", &b.id);
+        }
+        if let SceneTrack::Properties(samples) = &b.track {
+            let size = t.map(|t| (t.warp.rows, t.warp.columns));
+            if let Err(e) = crate::function::validate_shape_samples(&b.id, samples, size) {
+                return e;
+            }
         }
         if b.axes.iter().all(|a| a.parameter_id.is_empty()) {
             return if b.track.is_empty() {
@@ -299,39 +306,48 @@ impl Model<'_> {
                 }
             }
         }
-        if total != b.track.len() {
+        if let SceneTrack::Properties(samples) = &b.track {
+            use crate::function::{validate_table, GridAxis, SampleTable, Sampling};
+            let table = SampleTable {
+                axes: b
+                    .axes
+                    .iter()
+                    .map(|a| GridAxis {
+                        id: a.id.clone(),
+                        samples: a.samples.clone(),
+                        unassigned: a.parameter_id.is_empty(),
+                    })
+                    .collect::<Vec<_>>()
+                    .into(),
+                outputs: samples.outputs.clone(),
+                sampling: Sampling::Ordinary,
+            };
+            if samples.outputs.values().any(|c| c.cells() != total) {
+                return Status::error("INCOMPLETE_KEYFORMS", &b.id);
+            }
+            if let Err(e) = validate_table(&b.id, &table) {
+                return e;
+            }
+            if let Some(rows) = samples.lattices() {
+                for row in rows {
+                    let status = validate_warp_shape(&b.id, t.unwrap(), row);
+                    if !status.is_ok() {
+                        return status;
+                    }
+                }
+            }
+            return Status::ok();
+        }
+        let SceneTrack::Part { keyforms, .. } = &b.track else {
+            unreachable!()
+        };
+        if total != keyforms.len() {
             return Status::error("INCOMPLETE_KEYFORMS", &b.id);
         }
-        match &b.track {
-            crate::SceneTrack::Warp { keyforms, .. } => {
-                let target = t.unwrap();
-                for f in keyforms {
-                    let status = validate_warp_keyform_payload(&b.id, target, f);
-                    if !status.is_ok() {
-                        return status;
-                    }
-                }
-            }
-            crate::SceneTrack::Rotation { keyforms, .. } => {
-                for f in keyforms {
-                    let status = validate_rotation_keyform_payload(&b.id, f);
-                    if !status.is_ok() {
-                        return status;
-                    }
-                }
-            }
-            crate::SceneTrack::Part { keyforms, .. } => {
-                for f in keyforms {
-                    let status = validate_draw_order(f.draw_order, &b.id);
-                    if !status.is_ok() {
-                        return status;
-                    }
-                }
-            }
-            SceneTrack::Bone { keyforms, .. } => {
-                if keyforms.iter().any(|form| !form.local.is_finite()) {
-                    return Status::error("INVALID_BONE_KEYFORM", &b.id);
-                }
+        for f in keyforms {
+            let s = validate_draw_order(f.draw_order, &b.id);
+            if !s.is_ok() {
+                return s;
             }
         }
         let layout = crate::function::GridLayout::new(&b.axes);
@@ -348,24 +364,13 @@ impl Model<'_> {
             ordered[index] = source_slot;
             Ok(())
         };
-        let status = match &mut b.track {
-            SceneTrack::Warp { keyforms, .. } => keyforms
-                .iter_mut()
-                .enumerate()
-                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
-            SceneTrack::Rotation { keyforms, .. } => keyforms
-                .iter_mut()
-                .enumerate()
-                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
-            SceneTrack::Part { keyforms, .. } => keyforms
-                .iter_mut()
-                .enumerate()
-                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
-            SceneTrack::Bone { keyforms, .. } => keyforms
-                .iter_mut()
-                .enumerate()
-                .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples)),
-        };
+        let status = b
+            .track
+            .part_keyforms_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+            .try_for_each(|(i, f)| normalize(i, &mut f.keys, &mut f.samples));
         if let Err(s) = status {
             return s;
         }
@@ -389,7 +394,9 @@ impl Model<'_> {
                 }
             }
         }
-        b.track.reorder(&ordered);
+        let forms = b.track.part_keyforms_mut().unwrap();
+        let mut old: Vec<_> = forms.drain(..).map(Some).collect();
+        forms.extend(ordered.into_iter().map(|i| old[i].take().unwrap()));
         Status::ok()
     }
 }

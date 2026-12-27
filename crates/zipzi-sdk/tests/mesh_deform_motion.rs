@@ -6,7 +6,7 @@ use zipzi_core::document::{
 use zipzi_core::state::RecordDomain;
 use zipzi_core::{
     BindingAxis, BindingAxisEditing, DrawableFrame, FrameEvaluator, MeshBinding, Parameter,
-    RotationPose, RotationTransform, Transform, TransformData, Vec2,
+    Transform, Vec2,
 };
 use zipzi_sdk::{
     AuthoringSession, Commands, MotionCurveEdit, MotionKeyRef, ProjectIo, ResourceStore, Status,
@@ -64,16 +64,19 @@ fn chain_transfer(cross_part: bool) {
         }
         for (bone, parent, x) in [(id(5), None, 0.), (id(6), Some(id(5)), 0.5)] {
             c.create_bone(
-                id(if cross_part && parent.is_some() {
-                    42
-                } else {
-                    2
-                })
-                .into(),
+                Some(
+                    id(if cross_part && parent.is_some() {
+                        42
+                    } else {
+                        2
+                    })
+                    .into(),
+                ),
                 Bone {
                     id: bone,
                     name: "Chain".into(),
-                    parent_id: parent,
+                    parent_id: (Option::<String>::from(parent))
+                        .map(zipzi_core::SpaceParentId::Bone),
                     length: 0.5,
                     surface_anchor: None,
                     motion_space: None,
@@ -202,7 +205,7 @@ fn chain_transfer(cross_part: bool) {
         let doc = session.snapshot().document();
         let remote = doc.mesh(&id(40)).unwrap();
         assert_eq!(remote.part_id, id(41));
-        assert_eq!(doc.bone_record(&id(6)).unwrap().part_id.as_str(), id(42));
+        assert_eq!(doc.bone_record(&id(6)).unwrap().part(), id(42));
         assert_eq!(
             bone_weight(&remote.skinning.as_ref().unwrap().vertices[0], &id(6)),
             1.
@@ -230,7 +233,7 @@ fn transfer_weights_uses_parameter_defaults_for_both_meshes() {
     }
     edit(&mut session, |c| {
         c.create_bone(
-            id(2).into(),
+            Some(id(2).into()),
             Bone {
                 id: id(5),
                 name: "Root".into(),
@@ -338,7 +341,7 @@ fn slot_mapping_can_enable_a_hidden_mesh() {
     edit(&mut session, |c| {
         c.replace_mesh(hidden)?;
         c.create_bone(
-            id(2).into(),
+            Some(id(2).into()),
             Bone {
                 id: id(5),
                 name: "Root".into(),
@@ -376,7 +379,7 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
     let snapshot = session.snapshot();
     let mut b = snapshot.document().builder();
     b.create_bone(
-        id(2).into(),
+        Some(id(2).into()),
         Bone {
             id: id(5),
             name: "Bind".into(),
@@ -895,21 +898,20 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
     mesh.vertex_ids.rotate_left(1);
     mesh.base_positions.rotate_left(1);
     mesh.uvs.rotate_left(1);
-    mesh.parent_id = zipzi_core::SpaceParentId::transform(id(30));
+    mesh.parent_id = zipzi_core::SpaceParentId::warp(id(30));
     edit(&mut session, |commands| {
+        let mut warp = zipzi_core::WarpTransform::default();
+        for p in &mut warp.points {
+            p.x *= 2.;
+            p.y *= 2.;
+        }
         crate::support::insert_transform(
             commands,
             Transform {
                 id: id(30),
                 name: "Parent".into(),
                 part_id: Some(id(2).into()),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose {
-                        scale: 2.,
-                        ..Default::default()
-                    },
-                }),
+                warp,
                 ..Default::default()
             },
         )?;
@@ -946,7 +948,7 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
     let last_bone = id(33);
     edit(&mut session, |commands| {
         commands.create_bone(
-            id(2).into(),
+            Some(id(2).into()),
             zipzi_core::skeleton::Bone {
                 id: last_bone.clone(),
                 name: "Independent root".into(),
@@ -1118,11 +1120,11 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     edit(&mut session, |commands| {
         for n in [5, 6] {
             commands.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(n),
                     name: format!("Bone {n}"),
-                    parent_id: (n != 5).then(|| id(5)),
+                    parent_id: ((n != 5).then(|| id(5))).map(zipzi_core::SpaceParentId::Bone),
                     length: 1.,
                     surface_anchor: None,
                     motion_space: None,
@@ -2189,13 +2191,13 @@ fn warp_motion_samples_local_offsets_and_preserves_layout_and_controller() {
                 runtime_id: "warp".into(),
                 name: "Warp".into(),
                 part_id: Some(id(2).into()),
-                data: TransformData::Warp(zipzi_core::WarpTransform {
+                warp: zipzi_core::WarpTransform {
                     rows: 2,
                     columns: 2,
                     quad: false,
                     points: points.clone(),
                     bezier: Some(controller.clone()),
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -2282,8 +2284,8 @@ mod post_skin {
     use zipzi_contract::kernel_commands::MeshBindTarget;
     use zipzi_core::{
         skeleton::{Bone, BoneLocal},
-        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, SpaceParentId,
-        Transform, TransformData, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SpaceParentId, Transform,
+        WarpTransform,
     };
 
     #[test]
@@ -2296,7 +2298,7 @@ mod post_skin {
             Vec2::new(0.75, 0.25),
             Vec2::new(0.5, 0.5),
         ];
-        mesh.parent_id = SpaceParentId::transform(id(20));
+        mesh.parent_id = SpaceParentId::warp(id(20));
         let lattice = |t: f32| {
             (0..=2)
                 .flat_map(move |y| {
@@ -2312,11 +2314,12 @@ mod post_skin {
         s.edit("set up", |c| {
             for (bone, parent, x, y) in [(5, None, 12.5, 22.5), (6, Some(id(5)), 2.5, 0.)] {
                 c.create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: id(bone),
                         name: "segment".into(),
-                        parent_id: parent,
+                        parent_id: (Option::<String>::from(parent))
+                            .map(zipzi_core::SpaceParentId::Bone),
                         length: 2.5,
                         surface_anchor: None,
                         motion_space: None,
@@ -2342,13 +2345,13 @@ mod post_skin {
                     id: id(20),
                     name: "Head".into(),
                     part_id: Some(id(2).into()),
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 2,
                         columns: 2,
                         quad: true,
                         points: lattice(0.),
                         bezier: None,
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
@@ -2356,16 +2359,20 @@ mod post_skin {
             c.create_scene_binding(SceneBinding {
                 id: id(21),
                 axes: vec![BindingAxis::new(id(7), vec![0., 1.])],
-                track: SceneTrack::Warp {
-                    target_id: id(20).into(),
-                    keyforms: [0., 1.]
-                        .map(|t| WarpKeyform {
-                            keys: vec![t],
-                            positions: lattice(t),
-                            ..Default::default()
-                        })
-                        .into(),
-                },
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    id(20),
+                    2,
+                    2,
+                    [0., 1.].map(|t| {
+                        (
+                            zipzi_core::WarpShape {
+                                positions: lattice(t),
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+                )),
             })
         })
         .unwrap();
@@ -2493,13 +2500,13 @@ fn skinned_warp_nested_pose_update_resize_and_detach() {
     use zipzi_contract::kernel_commands::MeshBindingEdit;
     use zipzi_core::{
         skeleton::{Bone, BoneLocal},
-        SceneBinding, SceneTrack, SpaceParentId, WarpKeyform, WarpTransform,
+        SceneBinding, SpaceParentId, WarpTransform,
     };
     let mut s = session();
     image(&mut s, &ResourceStore::default(), [255; 4]);
     let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
     mesh.base_positions = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0.5, 0.5)];
-    mesh.parent_id = SpaceParentId::transform(id(21));
+    mesh.parent_id = SpaceParentId::warp(id(21));
     let grid = |size: f32| {
         (0..=2)
             .flat_map(move |r| {
@@ -2510,12 +2517,12 @@ fn skinned_warp_nested_pose_update_resize_and_detach() {
     edit(&mut s, |c| {
         for n in [5, 6] {
             c.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(n),
                     name: format!("Bone {n}"),
                     length: 10.,
-                    parent_id: (n == 6).then(|| id(5)),
+                    parent_id: ((n == 6).then(|| id(5))).map(zipzi_core::SpaceParentId::Bone),
                     surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
@@ -2532,17 +2539,17 @@ fn skinned_warp_nested_pose_update_resize_and_detach() {
                     name: format!("Warp {n}"),
                     part_id: Some(id(2).into()),
                     parent_id: if n == 21 {
-                        SpaceParentId::transform(id(20))
+                        SpaceParentId::warp(id(20))
                     } else {
                         None
                     },
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 2,
                         columns: 2,
                         quad: true,
                         points: grid(if n == 20 { 100. } else { 1. }),
                         bezier: None,
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
@@ -2557,20 +2564,22 @@ fn skinned_warp_nested_pose_update_resize_and_detach() {
         c.create_scene_binding(SceneBinding {
             id: id(22),
             axes: vec![BindingAxis::new(id(7), vec![0., 1.])],
-            track: SceneTrack::Warp {
-                target_id: id(21).into(),
-                keyforms: [0., 1.]
-                    .map(|k| {
-                        let mut positions = grid(1.);
-                        positions[4].y += k * 0.125;
-                        WarpKeyform {
-                            keys: vec![k],
-                            positions,
-                            ..Default::default()
-                        }
-                    })
-                    .into(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(21),
+                2,
+                2,
+                [0., 1.].map(|k| {
+                    let mut positions = grid(1.);
+                    positions[4].y += k * 0.125;
+                    (
+                        zipzi_core::WarpShape {
+                            positions: positions,
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })?;
         c.edit_warp_binding(
             &id(21),
@@ -2712,18 +2721,17 @@ mod skinned_warp {
     use zipzi_core::BindingAxisEditing;
     use zipzi_core::{
         skeleton::{Bone, BoneLocal},
-        BindingAxis, BoneKeyform, Parameter, SceneBinding, SceneTrack, SpaceParentId, Transform,
-        TransformData, WarpTransform,
+        BindingAxis, Parameter, SceneBinding, SceneTrack, SpaceParentId, Transform, WarpTransform,
     };
     fn make() -> AuthoringSession {
         let mut s = session();
         image(&mut s, &ResourceStore::default(), [255; 4]);
         let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
-        mesh.parent_id = SpaceParentId::transform(id(21));
+        mesh.parent_id = SpaceParentId::warp(id(21));
         s.edit("setup", |c| {
             for n in [5, 6] {
                 c.create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: id(n),
                         name: format!("B {n}"),
@@ -2743,7 +2751,7 @@ mod skinned_warp {
                     id: id(21),
                     name: "Grid".into(),
                     part_id: Some(id(2).into()),
-                    data: TransformData::Warp(WarpTransform {
+                    warp: WarpTransform {
                         rows: 1,
                         columns: 1,
                         quad: true,
@@ -2754,7 +2762,7 @@ mod skinned_warp {
                             Vec2::new(0., 100.),
                             Vec2::new(100., 100.),
                         ],
-                    }),
+                    },
                     ..Default::default()
                 },
             )?;
@@ -2766,25 +2774,19 @@ mod skinned_warp {
                 ..Default::default()
             })?;
             let axis = BindingAxis::new(id(7), vec![0., 1.]);
-            let keyforms = [0., 10.]
-                .into_iter()
-                .zip(&axis.samples)
-                .map(|(x, sample)| BoneKeyform {
-                    local: BoneLocal {
-                        x,
-                        ..Default::default()
-                    },
-                    samples: vec![sample.id.clone()],
-                    ..Default::default()
-                })
-                .collect();
+            let poses = [0., 10.].map(|x| BoneLocal {
+                x,
+                ..Default::default()
+            });
             c.create_scene_binding(SceneBinding {
                 id: id(8),
                 axes: vec![axis],
-                track: SceneTrack::Bone {
-                    target_id: id(5),
-                    keyforms,
-                },
+                track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                    id(5),
+                    true,
+                    &[zipzi_core::skeleton::BoneChannel::X],
+                    &poses,
+                )),
             })?;
             c.edit_warp_binding(
                 &id(21),
@@ -2896,7 +2898,7 @@ mod skinned_warp {
             let keys: Vec<_> = (100..100 + n).map(id).collect();
             for key in &keys {
                 c.create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: key.clone(),
                         name: key.clone(),

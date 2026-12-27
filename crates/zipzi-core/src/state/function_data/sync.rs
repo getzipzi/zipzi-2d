@@ -5,8 +5,8 @@ use super::*;
 fn check_group_writes(
     program: &FunctionProgram,
     readers: &OutputReaders<'_>,
-    old: &MeshFunction,
-    new: &MeshFunction,
+    old: &PropertyFunction,
+    new: &PropertyFunction,
 ) -> Result<(), Status> {
     let id = &old.call.function_id;
     let layout = old.definition.axes != new.definition.axes;
@@ -67,7 +67,7 @@ impl DocumentState {
         &self,
         base: &DocumentState,
         writes: &WriteSet,
-        admitted: &HashMap<String, Arc<MeshFunction>>,
+        admitted: &HashMap<String, Arc<PropertyFunction>>,
     ) -> Result<(), Status> {
         let Some(program) = self.function_program() else {
             return Ok(());

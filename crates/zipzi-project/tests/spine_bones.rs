@@ -33,13 +33,7 @@ fn failed_import_and_native_save_preserve_existing_content() {
         "RIG_ALREADY_EXISTS"
     );
     let doc = edit.freeze().unwrap().state;
-    assert_eq!(
-        doc.bone_record(&doc.bone_order()[0])
-            .unwrap()
-            .part_id
-            .as_str(),
-        PART
-    );
+    assert_eq!(doc.bone_record(&doc.bone_order()[0]).unwrap().part(), PART);
     assert_eq!(doc.rig().unwrap().bones[0].length, -122.18);
 
     let dir = tempfile::tempdir().unwrap();

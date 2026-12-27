@@ -142,10 +142,10 @@ fn rig_fixture() -> AuthoringSession {
             })?;
             for i in 0..256 {
                 c.create_bone(
-                    id(4).into(),
+                    Some(id(4).into()),
                     Bone {
                         id: id(10 + i),
-                        parent_id: (i > 0).then(|| id(10)),
+                        parent_id: ((i > 0).then(|| id(10))).map(zipzi_core::SpaceParentId::Bone),
                         name: format!("joint{i}"),
                         length: 1.,
                         surface_anchor: None,

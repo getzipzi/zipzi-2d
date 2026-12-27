@@ -45,7 +45,7 @@ def links(files):
 def index():
     guide = (PLANS / "warp-skinning-examples.md").read_text()
     titles = dict(re.findall(r"^### (\w\d) (.+)$", guide, re.M))
-    titles.update(A1="Warp 表面锚定", A2="Rotation 表面锚定")
+    titles.update(A1="Warp 表面锚定", A2="Bone 表面锚定")
     page = PAGE + "".join(f'<a href="#{k}">{v[0]}</a>' for k, v in GROUPS.items()) + "</nav>"
     for folder, (group, cases) in GROUPS.items():
         page += f'<h2 id="{folder}">{group}　<a href="{folder}/overview.mp4">完整标注版 ↗</a></h2><main>'

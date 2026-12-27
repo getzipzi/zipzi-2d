@@ -29,18 +29,18 @@ Import from `zipzi.values.blend_shapes` or `zipzi.values`; both expose the same 
 - [zipzi.values.BlendTableOperationSetParameter](values-blend_shapes.md#zipzi-values-blendtableoperationsetparameter)
 - [zipzi.values.BlendTableOperationRemapParameter](values-blend_shapes.md#zipzi-values-blendtableoperationremapparameter)
 - [zipzi.values.ConstraintSample](values-blend_shapes.md#zipzi-values-constraintsample)
+- [zipzi.values.DeltaBoneKeyform](values-blend_shapes.md#zipzi-values-deltabonekeyform)
 - [zipzi.values.DeltaGlueKeyform](values-blend_shapes.md#zipzi-values-deltagluekeyform)
 - [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms)
 - [zipzi.values.DeltaKeyformsMesh](values-blend_shapes.md#zipzi-values-deltakeyformsmesh)
 - [zipzi.values.DeltaKeyformsWarp](values-blend_shapes.md#zipzi-values-deltakeyformswarp)
-- [zipzi.values.DeltaKeyformsRotation](values-blend_shapes.md#zipzi-values-deltakeyformsrotation)
+- [zipzi.values.DeltaKeyformsBone](values-blend_shapes.md#zipzi-values-deltakeyformsbone)
 - [zipzi.values.DeltaKeyformsPart](values-blend_shapes.md#zipzi-values-deltakeyformspart)
 - [zipzi.values.DeltaKeyformsGlue](values-blend_shapes.md#zipzi-values-deltakeyformsglue)
 - [zipzi.values.DeltaKeyformsOffscreen](values-blend_shapes.md#zipzi-values-deltakeyformsoffscreen)
 - [zipzi.values.DeltaMeshKeyform](values-blend_shapes.md#zipzi-values-deltameshkeyform)
 - [zipzi.values.DeltaOffscreenKeyform](values-blend_shapes.md#zipzi-values-deltaoffscreenkeyform)
 - [zipzi.values.DeltaPartKeyform](values-blend_shapes.md#zipzi-values-deltapartkeyform)
-- [zipzi.values.DeltaRotationKeyform](values-blend_shapes.md#zipzi-values-deltarotationkeyform)
 - [zipzi.values.DeltaWarpKeyform](values-blend_shapes.md#zipzi-values-deltawarpkeyform)
 
 <a id="zipzi-values-blendauthoringedit"></a>
@@ -263,7 +263,7 @@ Selects the target domain and corresponding delta-keyform payload of a BlendShap
 | --- | --- | --- |
 | `MESH` | `'mesh'` | Target a mesh. |
 | `WARP` | `'warp'` | Target a warp transform. |
-| `ROTATION` | `'rotation'` | Target a rotation transform. |
+| `BONE` | `'bone'` | Target a bone. |
 | `PART` | `'part'` | Target a Part. |
 | `GLUE` | `'glue'` | Target a Glue connection. |
 | `OFFSCREEN` | `'offscreen'` | Target an Offscreen group. |
@@ -395,6 +395,28 @@ One stable parameter sample and weight in a BlendShape constraint.
 | `value` | `float` | Required | Finite parameter coordinate for this constraint sample. |
 | `weight` | `float` | Required | Dimensionless BlendShape constraint weight at this parameter sample. |
 
+<a id="zipzi-values-deltabonekeyform"></a>
+
+## zipzi.values.DeltaBoneKeyform
+
+```python
+class DeltaBoneKeyform(Value)
+```
+
+Bone-transform and appearance deltas at one BlendShape sample.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `sample_id` | `str` | `""` | Stable sample ID in the referenced BlendShape key table, not a numeric parameter value. |
+| `origin` | `common.Vec2 \| None` | `null` (`None`) | Translation delta of the bone pivot in parent coordinates. None supplies no delta<br>for this channel. |
+| `angle` | `float \| None` | `null` (`None`) | Additive rotation-angle delta in degrees. None supplies no delta for this channel. |
+| `scale` | `float \| None` | `null` (`None`) | Additive scale delta; zero is neutral. None supplies no delta for this channel. |
+| `opacity` | `float \| None` | `null` (`None`) | Additive opacity delta; zero is neutral. None supplies no delta for this channel. |
+| `multiply` | `tuple[float, ...] \| None` | `null` (`None`) | Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this<br>channel. |
+| `screen` | `tuple[float, ...] \| None` | `null` (`None`) | Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this<br>channel. |
+
+Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
 <a id="zipzi-values-deltagluekeyform"></a>
 
 ## zipzi.values.DeltaGlueKeyform
@@ -420,7 +442,7 @@ class DeltaKeyforms(Value)
 
 Typed BlendShape sample payload; choose the variant matching the binding target domain.
 
-Variants: [DeltaKeyformsMesh](values-blend_shapes.md#zipzi-values-deltakeyformsmesh), [DeltaKeyformsWarp](values-blend_shapes.md#zipzi-values-deltakeyformswarp), [DeltaKeyformsRotation](values-blend_shapes.md#zipzi-values-deltakeyformsrotation), [DeltaKeyformsPart](values-blend_shapes.md#zipzi-values-deltakeyformspart), [DeltaKeyformsGlue](values-blend_shapes.md#zipzi-values-deltakeyformsglue), [DeltaKeyformsOffscreen](values-blend_shapes.md#zipzi-values-deltakeyformsoffscreen)
+Variants: [DeltaKeyformsMesh](values-blend_shapes.md#zipzi-values-deltakeyformsmesh), [DeltaKeyformsWarp](values-blend_shapes.md#zipzi-values-deltakeyformswarp), [DeltaKeyformsBone](values-blend_shapes.md#zipzi-values-deltakeyformsbone), [DeltaKeyformsPart](values-blend_shapes.md#zipzi-values-deltakeyformspart), [DeltaKeyformsGlue](values-blend_shapes.md#zipzi-values-deltakeyformsglue), [DeltaKeyformsOffscreen](values-blend_shapes.md#zipzi-values-deltakeyformsoffscreen)
 
 <a id="zipzi-values-deltakeyformsmesh"></a>
 
@@ -454,21 +476,21 @@ Select warp lattice displacement samples.
 
 Related: [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms), [zipzi.values.DeltaWarpKeyform](values-blend_shapes.md#zipzi-values-deltawarpkeyform)
 
-<a id="zipzi-values-deltakeyformsrotation"></a>
+<a id="zipzi-values-deltakeyformsbone"></a>
 
-## zipzi.values.DeltaKeyformsRotation
+## zipzi.values.DeltaKeyformsBone
 
 ```python
-class DeltaKeyformsRotation(DeltaKeyforms)
+class DeltaKeyformsBone(DeltaKeyforms)
 ```
 
-Select rotation-transform delta samples.
+Select bone pose and appearance deltas.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `tuple[DeltaRotationKeyform, ...]` | Required | Rotation and appearance delta keyforms, each keyed by stable sample_id. |
+| `value` | `tuple[DeltaBoneKeyform, ...]` | Required | Bone and appearance delta keyforms, each keyed by stable sample_id. |
 
-Related: [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms), [zipzi.values.DeltaRotationKeyform](values-blend_shapes.md#zipzi-values-deltarotationkeyform)
+Related: [zipzi.values.DeltaBoneKeyform](values-blend_shapes.md#zipzi-values-deltabonekeyform), [zipzi.values.DeltaKeyforms](values-blend_shapes.md#zipzi-values-deltakeyforms)
 
 <a id="zipzi-values-deltakeyformspart"></a>
 
@@ -570,28 +592,6 @@ Part drawing-order delta at one BlendShape sample.
 | --- | --- | --- | --- |
 | `sample_id` | `str` | `""` | Stable sample ID in the referenced BlendShape key table, not a numeric parameter value. |
 | `draw_order` | `float` | Required | Additive drawing-order delta; zero is neutral. |
-
-<a id="zipzi-values-deltarotationkeyform"></a>
-
-## zipzi.values.DeltaRotationKeyform
-
-```python
-class DeltaRotationKeyform(Value)
-```
-
-Rotation-transform and appearance deltas at one BlendShape sample.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `sample_id` | `str` | `""` | Stable sample ID in the referenced BlendShape key table, not a numeric parameter value. |
-| `origin` | `common.Vec2 \| None` | `null` (`None`) | Translation delta of the rotation origin in parent coordinates. None supplies no delta<br>for this channel. |
-| `angle` | `float \| None` | `null` (`None`) | Additive rotation-angle delta in degrees. None supplies no delta for this channel. |
-| `scale` | `float \| None` | `null` (`None`) | Additive scale delta; zero is neutral. None supplies no delta for this channel. |
-| `opacity` | `float \| None` | `null` (`None`) | Additive opacity delta; zero is neutral. None supplies no delta for this channel. |
-| `multiply` | `tuple[float, ...] \| None` | `null` (`None`) | Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this<br>channel. |
-| `screen` | `tuple[float, ...] \| None` | `null` (`None`) | Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this<br>channel. |
-
-Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 
 <a id="zipzi-values-deltawarpkeyform"></a>
 

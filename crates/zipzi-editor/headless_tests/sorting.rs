@@ -97,7 +97,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
             for control in [
                 format!("{prefix}-vis-{mesh}"),
                 format!("{prefix}-lock-{mesh}"),
-                format!("tree-expand-RotationDeformer:{deformer}"),
+                format!("tree-expand-WarpDeformer:{deformer}"),
             ] {
                 let from = window
                     .within(format!("{prefix}-tree-panel"))
@@ -850,8 +850,8 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
         let model = v.editor.document().unwrap().skeletal_document();
         assert!(model.bone(&b.id).is_none());
         assert_eq!(
-            model.bone(&tip.id).unwrap().parent_id.as_ref(),
-            Some(&root.id)
+            model.bone(&tip.id).unwrap().parent_bone(),
+            Some(root.id.as_str())
         );
         assert!(model.bone(&copied).is_some());
     });

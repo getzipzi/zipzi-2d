@@ -66,7 +66,7 @@ fn native_save_deduplicates_resources_and_preserves_source_snapshot() {
 }
 
 #[test]
-fn published_format_preserves_cpp_transform_tags_and_omits_legacy_fields() {
+fn current_format_separates_warps_from_bones_and_omits_legacy_fields() {
     let mut doc = fixture_doc();
     doc = prepare(&doc, |builder| {
         builder.create_transform(Transform {
@@ -74,7 +74,7 @@ fn published_format_preserves_cpp_transform_tags_and_omits_legacy_fields() {
             runtime_id: "Warp".into(),
             name: "Warp".into(),
             part_id: zipzi_core::PartId::optional(sid(1)),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 bezier: None,
                 rows: 1,
                 columns: 1,
@@ -85,65 +85,27 @@ fn published_format_preserves_cpp_transform_tags_and_omits_legacy_fields() {
                     Vec2::new(0.0, 1.0),
                     Vec2::new(1.0, 1.0),
                 ],
-            }),
+            },
             ..Default::default()
         })
     });
     let text = fixture_bytes(&doc);
     let wire: serde_json::Value = project_json(&text);
     let tags = wire["document"]["scene"]["transforms"].as_array().unwrap();
-    assert_eq!(
-        tags.iter().find(|t| t["id"] == sid(2)).unwrap()["data"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .next()
-            .unwrap(),
-        "Rotation"
-    );
-    assert_eq!(
-        tags.iter().find(|t| t["id"] == sid(3)).unwrap()["data"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .next()
-            .unwrap(),
-        "Warp"
-    );
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0]["id"], sid(3));
+    assert_eq!(tags[0]["warp"]["rows"], 1);
+    assert!(tags[0].get("data").is_none());
+    let bones = wire["document"]["scene"]["skeletal"]["bones"]
+        .as_array()
+        .unwrap();
+    assert_eq!(bones.len(), 1);
+    assert_eq!(bones[0]["bone"]["id"], sid(2));
     let decoded = load_native(&text).unwrap();
-    for t in wire["document"]["scene"]["transforms"].as_array().unwrap() {
-        let expected = if t["data"].get("Warp").is_some() {
-            TransformKind::Warp
-        } else {
-            TransformKind::Rotation
-        };
-        assert_eq!(
-            decoded.transform(t["id"].as_str().unwrap()).unwrap().kind(),
-            expected
-        );
-    }
+    assert_eq!(decoded.bone(&sid(2)), doc.bone(&sid(2)));
+    assert_eq!(decoded.transform(&sid(3)), doc.transform(&sid(3)));
     let encoded = fixture_bytes(&doc);
-    let output: serde_json::Value = project_json(&encoded);
-    let tags = |value: &serde_json::Value| {
-        value["document"]["scene"]["transforms"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| {
-                (
-                    t["id"].clone(),
-                    t["data"]
-                        .as_object()
-                        .unwrap()
-                        .keys()
-                        .next()
-                        .unwrap()
-                        .clone(),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(tags(&wire), tags(&output));
+    let output = project_json(&encoded);
     for key in ["deformers", "deformation_links", "organization_links"] {
         assert!(output["document"].get(key).is_none());
     }
@@ -158,34 +120,57 @@ fn bound_transform_type_and_grid_changes_fail_freeze_without_mutating_source() {
     let mut doc = fixture_doc();
     scene_binding(&mut doc);
     let before = doc.content_id();
-    let mut transform = doc.transform(&sid(2)).unwrap().clone();
-    transform.data = TransformData::Warp(WarpTransform {
-        rows: 1,
-        columns: 1,
-        quad: true,
-        points: vec![
-            Vec2::new(0., 0.),
-            Vec2::new(1., 0.),
-            Vec2::new(0., 1.),
-            Vec2::new(1., 1.),
-        ],
-        bezier: None,
-    });
+    let mut transform = Transform {
+        id: sid(3),
+        runtime_id: "Warp".into(),
+        warp: WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: true,
+            points: vec![
+                Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(0., 1.),
+                Vec2::new(1., 1.),
+            ],
+            bezier: None,
+        },
+        ..Default::default()
+    };
+    let mut wrong = doc.scene_binding(&sid(99)).unwrap().clone();
+    wrong.track.properties_mut().unwrap().target = SpaceParentId::Warp(sid(2));
     let mut b = doc.builder();
-    b.replace_transform(transform.clone()).unwrap();
-    assert!(b.freeze().is_err());
+    assert!(b
+        .replace_scene_binding(wrong)
+        .and_then(|_| b.freeze().map(|_| ()))
+        .is_err());
     assert_eq!(doc.content_id(), before);
     assert!(evaluate_frame(&doc, &HashMap::new(), &mut DrawableFrame::default()).is_ok());
     doc = prepare(&doc, |b| {
-        b.remove_scene_binding(&sid(99))?;
-        b.replace_transform(transform.clone())
+        b.create_transform(transform.clone())?;
+        b.create_scene_binding(SceneBinding {
+            id: sid(100),
+            axes: vec![BindingAxis::new(id(6), vec![-1., 1.])],
+            track: SceneTrack::Properties(ShapeSamples::warp(
+                sid(3),
+                1,
+                1,
+                (0..2).map(|_| {
+                    (
+                        WarpShape {
+                            positions: transform.warp.points.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
+        })
     });
-    scene_binding(&mut doc);
     let before = doc.content_id();
-    transform.warp_mut().unwrap().rows = 2;
+    transform.warp.rows = 2;
     transform
-        .warp_mut()
-        .unwrap()
+        .warp
         .points
         .extend([Vec2::new(0., 2.), Vec2::new(1., 2.)]);
     let mut b = doc.builder();

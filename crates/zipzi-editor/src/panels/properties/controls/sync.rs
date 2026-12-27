@@ -100,6 +100,11 @@ impl PropertiesPanel {
             .then(|| doc.properties_revision()),
             animation_pose: state.editor.timeline_edit().map(|edit| edit.identity),
         });
+        // Hidden number controls retain their text even when their row is
+        // outside the viewport. Synchronize them on canvas updates and
+        // again when a gesture ends (including cancellation).
+        let pose_changed = snapshot.as_ref().and_then(|s| s.modeling_pose)
+            != self.snapshot.as_ref().and_then(|s| s.modeling_pose);
         if snapshot == self.snapshot {
             if let Some(form) = state.authoring.property_forms.entries.get(&target) {
                 if form != &self.form {
@@ -188,7 +193,9 @@ impl PropertiesPanel {
         } else {
             self.form = PropertyForm::default();
         }
-        if reused_controls {
+        if reused_controls
+            || (pose_changed && target.object.kind == zipzi_editor_core::ObjectKind::Bone)
+        {
             // A new revision has a fresh form. Reset even unsubmitted widget
             // text, so queued events cannot carry an old draft into that form.
             self.sync_control_values(window, cx);
@@ -225,10 +232,7 @@ impl PropertiesPanel {
             return false;
         }
         let details_unaffected = canvas
-            || matches!(
-                target.scope,
-                zipzi_editor_core::PropertyScope::BoneKeyform { .. }
-            )
+            || matches!(target.scope, zipzi_editor_core::PropertyScope::Shape { .. })
             || self.collapsed.contains("$details");
         if !details_unaffected {
             return false;

@@ -374,7 +374,10 @@ impl TimelineBonePreview {
             && !model.has_character_bone_calls()
             && !model.scene_binding_order().iter().any(|id| {
                 let binding = model.scene_binding(id).expect("ordered scene binding");
-                matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
+                binding
+                    .track
+                    .properties()
+                    .is_some_and(|s| s.target.bone_id().is_some())
                     && !binding.track.is_empty()
             })
         {

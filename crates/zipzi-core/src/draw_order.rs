@@ -190,7 +190,7 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
                 }
             } else {
                 add(doc.get_part(id).unwrap().draw_order);
-                if let Some(crate::SceneSamples::Part(forms)) = doc.scene_samples(id) {
+                if let Some(crate::SceneSamples::Part(forms)) = doc.part_samples(id) {
                     for form in forms {
                         add(form.draw_order);
                     }

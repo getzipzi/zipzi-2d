@@ -220,16 +220,19 @@ mod tests {
         .unwrap()
         .builder();
         assert!(doc
-            .create_transform(zipzi_core::Transform {
-                id: "00000000-0000-4000-8000-000000000002".into(),
-                runtime_id: "Rotation".into(),
-                ..Default::default()
-            })
+            .create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: "00000000-0000-4000-8000-000000000002".into(),
+                    runtime_id: "Joint".into(),
+                    ..Default::default()
+                }
+            )
             .is_ok());
         let doc = doc.freeze().unwrap().state;
         let mut scene = empty_scene();
         assert!(zipzi_core::evaluate_frame(&doc, &Default::default(), &mut scene.frame).is_ok());
-        assert_eq!(scene.frame.deformers.len(), 1);
+        assert_eq!(scene.frame.bones.len(), 1);
         let digest = scene_hash(&scene).unwrap();
         let restored: SceneContent =
             serde_json::from_str(&serde_json::to_string(&scene).unwrap()).unwrap();
@@ -259,22 +262,24 @@ mod tests {
                 .collect(),
         });
         for track in [
-            SceneTrack::Warp {
-                target_id: "warp".into(),
-                keyforms: vec![WarpKeyform {
-                    keys: vec![1.],
-                    samples: samples.clone(),
-                    ..Default::default()
-                }],
-            },
-            SceneTrack::Rotation {
-                target_id: "rotation".into(),
-                keyforms: vec![RotationKeyform {
-                    keys: vec![1.],
-                    samples: samples.clone(),
-                    ..Default::default()
-                }],
-            },
+            SceneTrack::Properties(ShapeSamples::warp(
+                "warp".into(),
+                1,
+                1,
+                (0..2).map(|_| {
+                    (
+                        WarpShape {
+                            positions: vec![Vec2::default(); 4],
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
+            SceneTrack::Properties(ShapeSamples::uniform_bone(
+                "bone".into(),
+                &[Default::default(); 2],
+            )),
             SceneTrack::Part {
                 target_id: "part".into(),
                 keyforms: vec![PartKeyform {

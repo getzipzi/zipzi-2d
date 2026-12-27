@@ -80,7 +80,7 @@ fn independent_creation_anchors_publish_one_history_and_survive_save_and_undo() 
     let mut s = session();
     let p = part(&mut s);
     let q = part(&mut s);
-    let parent = create(&mut s, New::Rotation { origin: None }, Some(&p), None);
+    let parent = create(&mut s, New::Bone { origin: None }, Some(&p), None);
     let a = create(
         &mut s,
         New::Mesh {
@@ -155,13 +155,13 @@ fn independent_creation_anchors_publish_one_history_and_survive_save_and_undo() 
 #[test]
 fn every_deformable_default_supports_typed_root_placement_via_direct_edits() {
     let mut s = session();
-    let anchor = create(&mut s, New::Rotation { origin: None }, None, None);
+    let anchor = create(&mut s, New::Bone { origin: None }, None, None);
     for object in [
         New::Mesh {
             texture: Default::default(),
         },
         New::Warp { bounds: None },
-        New::Rotation { origin: None },
+        New::Bone { origin: None },
     ] {
         let new = id();
         s.edit("Create before", |e| {
@@ -182,10 +182,10 @@ fn every_deformable_default_supports_typed_root_placement_via_direct_edits() {
 fn wrong_collection_missing_and_self_anchors_reject_without_consuming_redo() {
     let mut s = session();
     let p = part(&mut s);
-    let owned = create(&mut s, New::Rotation { origin: None }, Some(&p), None);
-    let parent = create(&mut s, New::Rotation { origin: None }, None, None);
-    let child = create(&mut s, New::Rotation { origin: None }, None, Some(&parent));
-    create(&mut s, New::Rotation { origin: None }, None, None);
+    let owned = create(&mut s, New::Bone { origin: None }, Some(&p), None);
+    let parent = create(&mut s, New::Bone { origin: None }, None, None);
+    let child = create(&mut s, New::Bone { origin: None }, None, Some(&parent));
+    create(&mut s, New::Bone { origin: None }, None, None);
     s.undo(s.version()).unwrap();
     let history = s.history_state();
     let version = s.version();
@@ -195,7 +195,7 @@ fn wrong_collection_missing_and_self_anchors_reject_without_consuming_redo() {
             candidate_commands.edit_scene(
                 intent(
                     &new,
-                    New::Rotation { origin: None },
+                    New::Bone { origin: None },
                     None,
                     None,
                     None,
@@ -207,14 +207,14 @@ fn wrong_collection_missing_and_self_anchors_reject_without_consuming_redo() {
         })
         .unwrap_err();
         assert_eq!(error.code.as_str(), "INVALID_DEFORMATION_PLACEMENT");
-        assert!(s.snapshot().document().transform(&new).is_none());
+        assert!(s.snapshot().document().bone(&new).is_none());
     }
     let new = id();
     assert!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands.edit_scene(
             intent(
                 &new,
-                New::Rotation { origin: None },
+                New::Bone { origin: None },
                 None,
                 None,
                 None,
@@ -229,7 +229,7 @@ fn wrong_collection_missing_and_self_anchors_reject_without_consuming_redo() {
         crate::support::prepared(&s, |candidate_commands| candidate_commands.edit_scene(
             intent(
                 &id(),
-                New::Rotation { origin: None },
+                New::Bone { origin: None },
                 None,
                 None,
                 Some(&owned),
@@ -249,7 +249,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
     let mut s = session();
     let p = part(&mut s);
     let q = part(&mut s);
-    let parent = create(&mut s, New::Rotation { origin: None }, Some(&p), None);
+    let parent = create(&mut s, New::Bone { origin: None }, Some(&p), None);
     for lock in [&q, &parent] {
         let mut state = s.snapshot().document().editor_state().clone();
         state.objects.insert(
@@ -265,7 +265,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
             candidate_commands.edit_scene(
                 intent(
                     &id(),
-                    New::Rotation { origin: None },
+                    New::Bone { origin: None },
                     Some(&q),
                     Some(&parent),
                     None,
@@ -288,7 +288,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
             e.edit_scene(
                 intent(
                     &new,
-                    New::Rotation { origin: None },
+                    New::Bone { origin: None },
                     Some(&q),
                     Some(&parent),
                     None,
@@ -300,7 +300,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
             e.edit_scene(
                 intent(
                     &id(),
-                    New::Rotation { origin: None },
+                    New::Bone { origin: None },
                     Some(&q),
                     Some(&parent),
                     None,
@@ -311,7 +311,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
             )
         })
         .is_err());
-    assert!(s.snapshot().document().transform(&new).is_none());
+    assert!(s.snapshot().document().bone(&new).is_none());
     assert_eq!(s.history_state(), history);
     assert_eq!(s.version(), version);
 }
@@ -320,7 +320,7 @@ fn both_destination_locks_reject_creation_and_invalid_second_edit_rolls_back() {
 fn offscreen_and_glue_cannot_acquire_a_deformation_position() {
     let mut s = session();
     let p = part(&mut s);
-    let anchor = create(&mut s, New::Rotation { origin: None }, None, None);
+    let anchor = create(&mut s, New::Bone { origin: None }, None, None);
     for object in [
         New::Offscreen,
         New::Glue {
@@ -346,9 +346,9 @@ fn offscreen_and_glue_cannot_acquire_a_deformation_position() {
 #[test]
 fn serialized_placement_and_stale_plan_preserve_native_version_guards() {
     let mut s = session();
-    let anchor = create(&mut s, New::Rotation { origin: None }, None, None);
+    let anchor = create(&mut s, New::Bone { origin: None }, None, None);
     let new = id();
-    let json = serde_json::json!({"operation":"create", "id":new, "name":"JSON", "object":{"kind":"rotation"}, "deformation_before":anchor});
+    let json = serde_json::json!({"operation":"create", "id":new, "name":"JSON", "object":{"kind":"bone"}, "deformation_before":anchor});
     let plan = crate::support::prepared(&s, |candidate_commands| {
         candidate_commands.edit_scene(
             serde_json::from_value(json).unwrap(),
@@ -357,10 +357,10 @@ fn serialized_placement_and_stale_plan_preserve_native_version_guards() {
         )
     })
     .unwrap();
-    create(&mut s, New::Rotation { origin: None }, None, None);
+    create(&mut s, New::Bone { origin: None }, None, None);
     s.undo(s.version()).unwrap();
     let history = s.history_state();
     assert!(s.publish(plan.1).is_err());
-    assert!(s.snapshot().document().transform(&new).is_none());
+    assert!(s.snapshot().document().bone(&new).is_none());
     assert_eq!(s.history_state(), history);
 }

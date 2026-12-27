@@ -12,11 +12,6 @@
 pub enum GeometrySpace {
     /// Root model coordinate space.
     Model,
-    /// Local space of the specified Rotation transform.
-    RotationLocal(
-        /// Stable rotation-transform ID defining the local position space.
-        String,
-    ),
     /// Parameter/lattice space of the specified Warp transform.
     WarpParameter(
         /// Stable warp-transform ID defining the parameter/lattice position space.

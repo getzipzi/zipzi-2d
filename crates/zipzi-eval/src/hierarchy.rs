@@ -26,7 +26,40 @@ pub struct GeometryOrder {
     early: Vec<usize>,
     early_index: Vec<Option<usize>>,
 }
+impl<'a> From<&'a zipzi_contract::model::SpaceParentId> for GeometryNode<&'a str> {
+    fn from(value: &'a zipzi_contract::model::SpaceParentId) -> Self {
+        use zipzi_contract::model::SpaceParentId;
+        match value {
+            SpaceParentId::Bone(id) => Bone(id),
+            SpaceParentId::Warp(id) => Warp(id),
+        }
+    }
+}
 impl GeometryOrder {
+    pub fn from_model<'a>(
+        bones: impl ExactSizeIterator<Item = &'a zipzi_contract::skeleton::Bone>,
+        warps: impl ExactSizeIterator<Item = &'a zipzi_contract::model::Transform>,
+    ) -> Result<Self, Status> {
+        Self::prepare(
+            bones.map(|b| (b.id.as_str(), b.parent_id.as_ref().map(Into::into))),
+            warps.map(|w| (w.id.as_str(), w.parent_id.as_ref().map(Into::into))),
+        )
+    }
+    /// A prepared solver can be shared after a value edit, but not after a
+    /// Warp is reordered, inserted, removed or moved under another parent.
+    pub fn matches_warps(&self, warps: &[zipzi_contract::model::Transform]) -> bool {
+        warps.len() == self.warps.len()
+            && warps.iter().enumerate().all(|(i, w)| {
+                self.warps.get(&w.id) == Some(&i)
+                    && match &w.parent_id {
+                        None => self.parent(Warp(i)).is_none(),
+                        Some(p) => self
+                            .resolve(&w.id, p.into())
+                            .is_ok_and(|j| self.parent(Warp(i)) == Some(j)),
+                    }
+            })
+    }
+
     pub fn prepare<'a>(
         bones: impl ExactSizeIterator<Item = (&'a str, Option<GeometryNode<&'a str>>)>,
         warps: impl ExactSizeIterator<Item = (&'a str, Option<GeometryNode<&'a str>>)>,

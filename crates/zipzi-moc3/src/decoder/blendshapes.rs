@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use zipzi_core::types::{
     BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable, BlendShapeTargetKind,
-    DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform, DeltaPartKeyform,
-    DeltaRotationKeyform, DeltaWarpKeyform, Status,
+    DeltaBoneKeyform, DeltaGlueKeyform, DeltaKeyforms, DeltaMeshKeyform, DeltaOffscreenKeyform,
+    DeltaPartKeyform, DeltaWarpKeyform, Status,
 };
 
 use crate::schema::section;
@@ -202,7 +202,7 @@ impl<'a> Moc3DecoderContext<'a> {
                     self.bytes,
                     offsets[section::BS_ROTATION_SRC_BS_BINDING_LEN] as usize + i * 4,
                 )? as usize;
-                register_group(&target_id, BlendShapeTargetKind::Rotation, b_off, b_len)?;
+                register_group(&target_id, BlendShapeTargetKind::Bone, b_off, b_len)?;
             }
 
             for i in 0..counts.bs_parts as usize {
@@ -331,7 +331,7 @@ impl<'a> Moc3DecoderContext<'a> {
             let keyform_count = match target_kind {
                 BlendShapeTargetKind::Part => counts.part_keyforms,
                 BlendShapeTargetKind::Warp => counts.warp_keyforms,
-                BlendShapeTargetKind::Rotation => counts.rotation_keyforms,
+                BlendShapeTargetKind::Bone => counts.rotation_keyforms,
                 BlendShapeTargetKind::Mesh => counts.art_mesh_keyforms,
                 BlendShapeTargetKind::Glue => counts.glue_keyforms,
                 BlendShapeTargetKind::Offscreen => counts.offscreen_keyforms,
@@ -377,10 +377,8 @@ impl<'a> Moc3DecoderContext<'a> {
                 }
                 BlendShapeTargetKind::Warp => {
                     let warp = self.doc.transform(&target_id).unwrap();
-                    let pt_count = ((warp.warp().unwrap().rows + 1)
-                        * (warp.warp().unwrap().columns + 1))
-                        as usize;
-                    let parent = warp.parent();
+                    let pt_count = ((warp.warp.rows + 1) * (warp.warp.columns + 1)) as usize;
+                    let parent = warp.parent_id.as_ref();
                     let mut forms = Vec::with_capacity(key_bs_len);
                     for k in 0..key_bs_len {
                         let ki = key_bs_off + k;
@@ -403,7 +401,7 @@ impl<'a> Moc3DecoderContext<'a> {
                                 offsets[section::KEY_POS_SRC_XY] as usize
                                     + (pos_off + p * 2 + 1) * 4,
                             )?;
-                            points.push(self.import_delta(parent, rx, ry));
+                            points.push(self.import_point(parent, rx, ry));
                         }
                         let (mul, scr) = self.get_bs_colors(
                             section::WARP_KEY_SRC_KEY_MUL_COLOR_OFF,
@@ -420,9 +418,12 @@ impl<'a> Moc3DecoderContext<'a> {
                     }
                     DeltaKeyforms::Warp(forms)
                 }
-                BlendShapeTargetKind::Rotation => {
-                    let rot = self.doc.transform(&target_id).unwrap();
-                    let parent = rot.parent();
+                BlendShapeTargetKind::Bone => {
+                    let bone = self
+                        .doc
+                        .bone(&target_id)
+                        .ok_or_else(|| Status::error("MISSING_BONE", &target_id))?;
+                    let parent = bone.parent_id.as_ref();
                     let mut forms = Vec::with_capacity(key_bs_len);
                     for k in 0..key_bs_len {
                         let ki = key_bs_off + k;
@@ -446,28 +447,28 @@ impl<'a> Moc3DecoderContext<'a> {
                             self.bytes,
                             offsets[section::ROTATION_KEY_SRC_SCALE] as usize + ki * 4,
                         )?;
-                        let origin = self.import_delta(parent, ox, oy);
+                        let origin = self.import_point(parent, ox, oy);
                         let (mul, scr) = self.get_bs_colors(
                             section::ROTATION_KEY_SRC_KEY_MUL_COLOR_OFF,
                             section::ROTATION_KEY_SRC_KEY_SCR_COLOR_OFF,
                             ki,
                         )?;
-                        forms.push(DeltaRotationKeyform {
+                        forms.push(DeltaBoneKeyform {
                             sample_id: Default::default(),
                             origin: Some(origin),
                             angle: Some(self.import_angle(ang)),
-                            scale: Some(sc * rot.rotation_scale_unit()),
+                            scale: Some(sc * bone.scale_unit),
                             opacity: Some(op),
                             multiply: mul,
                             screen: scr,
                         });
                     }
-                    DeltaKeyforms::Rotation(forms)
+                    DeltaKeyforms::Bone(forms)
                 }
                 BlendShapeTargetKind::Mesh => {
                     let mesh = self.doc.mesh(&target_id).unwrap();
                     let vc = mesh.vertex_ids.len();
-                    let parent = mesh.parent();
+                    let parent = mesh.parent_id.as_ref();
                     let mut forms = Vec::with_capacity(key_bs_len);
                     for k in 0..key_bs_len {
                         let ki = key_bs_off + k;
@@ -494,7 +495,7 @@ impl<'a> Moc3DecoderContext<'a> {
                                 offsets[section::KEY_POS_SRC_XY] as usize
                                     + (pos_off + v * 2 + 1) * 4,
                             )?;
-                            positions.push(self.import_delta(parent, rx, ry));
+                            positions.push(self.import_point(parent, rx, ry));
                         }
                         let (mul, scr) = self.get_bs_colors(
                             section::ART_MESH_KEY_SRC_KEY_MUL_COLOR_OFF,

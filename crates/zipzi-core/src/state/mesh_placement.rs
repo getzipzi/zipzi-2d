@@ -97,11 +97,9 @@ impl DocumentState {
             }
         }
         .ok_or_else(|| Status::error("MISSING_BONE", &under.id))?;
-        self.content
-            .model()
-            .authoring_unlocked(bone.part_id.as_str())?;
+        self.content.model().authoring_unlocked(bone.part())?;
         self.content.model().authoring_unlocked(&bone.bone.id)?;
-        Ok((bone.part_id.as_str(), Some(&bone.bone.id)))
+        Ok((bone.part(), Some(&bone.bone.id)))
     }
 
     /// Missing returned IDs mean that the same edit must create a Skin or placeholder.

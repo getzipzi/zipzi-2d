@@ -65,7 +65,7 @@ pub(super) fn evaluate(
                 .map(|p| p.id.clone());
 
             let selection = match doc
-                .scene_samples(part_id)
+                .part_samples(part_id)
                 .filter(|_| state.exclusions.includes_shape(part_id))
             {
                 Some(crate::SceneSamples::Part(forms)) => Some((

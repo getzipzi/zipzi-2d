@@ -364,7 +364,7 @@ fn weight_triangles(
     let triangles;
     let faces = if let Some(mesh) = frame.geometry.mesh(id) {
         mesh.triangles.as_ref()
-    } else if let Some(warp) = model.transform(id).and_then(|t| t.warp()) {
+    } else if let Some(warp) = model.transform(id).map(|t| &t.warp) {
         triangles = warp.lattice_triangles();
         &triangles[..]
     } else {
@@ -429,7 +429,6 @@ fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
             .is_some_and(|mesh| !mesh.vertex_ids.is_empty())
             || model.transform(&object.id).is_some_and(|t| {
                 t.part_id.is_some()
-                    && t.warp().is_some()
                     && !matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
             }))
 }
@@ -575,7 +574,7 @@ impl crate::Editor {
     pub fn weight_grid(&self) -> Option<(u32, u32, Vec<String>)> {
         let target = selected_mesh(self.workspace_selection())?;
         let doc = self.document()?.skeletal_document();
-        let grid = doc.transform(&target.id)?.warp()?;
+        let grid = &doc.transform(&target.id)?.warp;
         let meshes = doc
             .mesh_order()
             .iter()

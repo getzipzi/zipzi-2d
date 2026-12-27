@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Arc;
-use zipzi_editor_core::{OverlayGlue, OverlayGluePoint, OverlayRotationBone};
+use zipzi_editor_core::{OverlayGlue, OverlayGluePoint};
 fn p(x: f32, y: f32) -> ViewportPoint {
     ViewportPoint { x, y }
 }
@@ -202,10 +202,19 @@ fn ordering_keeps_bones_below_controls_and_feedback_above_controls() {
     let snapshot = OverlaySnapshot {
         geometry: zipzi_editor_core::OverlayGeometry {
             lines: vec![(p(0., 20.), p(100., 20.))],
-            rotation_bones: vec![OverlayRotationBone {
+            bones: vec![OverlayBone {
                 display_color: None,
-                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
-                scale: 1.,
+                origin: p(10., 20.),
+                tip: p(90., 20.),
+                icon: String::new(),
+                icon_angle: 0.,
+                icon_size: 1.,
+                scale_y: 1.,
+                icon_order: 0,
+                constrained: false,
+                zoom: 1.,
+                foreground: false,
+                color: None,
                 selected: true,
                 hovered: false,
             }],
@@ -226,19 +235,17 @@ fn ordering_keeps_bones_below_controls_and_feedback_above_controls() {
     let list =
         CanvasDrawList::new(&snapshot, [100.; 2], palette, CanvasOptions::default()).unwrap();
     let kinds: Vec<_> = list.primitives.iter().map(|p| p.kind()).collect();
-    let marker = kinds
+    let marker = list
+        .primitives
         .iter()
-        .position(|k| *k == PrimitiveKind::Marker)
+        .position(|v| v.kind() == PrimitiveKind::Marker && v.border == palette.deformer)
         .unwrap();
-    assert!(
-        kinds[1..marker]
-            .iter()
-            .all(|k| *k == PrimitiveKind::Triangle)
-    );
+    assert!(kinds[..marker].contains(&PrimitiveKind::BoneShaft));
     assert_eq!(list.primitives[marker].border, palette.deformer);
-    assert_eq!(
-        list.primitives[marker + 1].color,
-        alpha(palette.selection_region, 0.12)
+    assert!(
+        list.primitives[marker + 1..]
+            .iter()
+            .any(|v| v.color == alpha(palette.selection_region, 0.12))
     );
 }
 #[test]

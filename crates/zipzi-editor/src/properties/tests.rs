@@ -46,18 +46,9 @@ fn definitions_cover_domain_fields_once_without_submission_overrides() {
                     assert_eq!(definition.field(key).unwrap().reset_color, Some(color));
                 }
             }
-            // Concrete Deformer forms are selected by InspectorTarget; the
-            // kind-only fallback uses Warp fields. Interpolation is internal;
-            // concrete Rotation fields are selected by InspectorTarget.
             if kind == Deformer {
-                expected.retain(|key| {
-                    !schema::deformer::FIELDS.iter().any(|s| {
-                        s.key == *key
-                            && (s.path.starts_with("rotation.")
-                                || s == &schema::deformer::QUAD
-                                || s == &schema::deformer::KIND)
-                    })
-                });
+                // Warp interpolation is internal.
+                assert!(expected.remove(&schema::deformer::QUAD.key));
             }
             assert_eq!(fields, expected);
         }

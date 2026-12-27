@@ -327,7 +327,8 @@ fn interval_sampling_cost() {
             .value += 0.1;
         let mut rows = Vec::new();
         for round in 0..8 {
-            let binding = PreparedSkeleton::new(&rig, std::iter::empty()).unwrap();
+            let binding =
+                PreparedSkeleton::new(&rig, std::iter::empty(), std::iter::empty()).unwrap();
             let compile = |input| ScalarPlan::for_clip(Some(&binding), "bench", input).unwrap();
             let start = Instant::now();
             let original = compile(&source);

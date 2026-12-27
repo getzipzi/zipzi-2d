@@ -18,7 +18,7 @@ impl Model<'_> {
             E::WarpAuthoring { transform_id, .. } => transform_id,
             E::WarpShape { transform_id, .. } => transform_id,
             E::WarpKeepChildren { transform_id, .. } => transform_id,
-            E::RotationKeepChildren { transform_id, .. } => transform_id,
+            E::BoneKeepChildren { bone_id, .. } => bone_id,
             E::ResizeWarp { transform_id, .. } => transform_id,
             E::InsertGluePair { glue_id, .. } => glue_id,
             E::PatchGluePair { glue_id, .. } => glue_id,
@@ -36,7 +36,7 @@ impl Model<'_> {
         let mut ids = HashSet::from([owner.clone()]);
         if matches!(
             edit,
-            E::WarpKeepChildren { .. } | E::RotationKeepChildren { .. }
+            E::WarpKeepChildren { .. } | E::BoneKeepChildren { .. }
         ) {
             loop {
                 let before = ids.len();
@@ -62,16 +62,14 @@ impl Model<'_> {
         }
         if matches!(
             edit,
-            E::WarpKeepChildren { .. }
-                | E::RotationKeepChildren { .. }
-                | E::DeformerOriginal { .. }
+            E::WarpKeepChildren { .. } | E::BoneKeepChildren { .. } | E::DeformerOriginal { .. }
         ) {
             // These operations actually evaluate a complete frame for their geometry proof.
             bytes = self.content.meshes.values().fold(bytes, |n, m| {
                 n.saturating_add(m.vertex_ids.len().saturating_mul(64))
             });
             bytes = self.content.transforms.values().fold(bytes, |n, t| {
-                n.saturating_add(t.warp().map_or(64, |w| w.points.len().saturating_mul(64)))
+                n.saturating_add(t.warp.points.len().saturating_mul(64))
             });
         }
         bytes

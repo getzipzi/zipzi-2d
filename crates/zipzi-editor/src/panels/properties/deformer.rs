@@ -7,7 +7,6 @@ impl PropertiesPanel {
     /// Append type-specific tools after the shared scene-object form.
     pub(super) fn deformer_rows(&self, doc: &zipzi_editor_core::Document) -> Vec<Row> {
         let target = self.target.as_ref().unwrap();
-        let warp = self.form.fields.contains_key(&fields::COLUMNS.key);
         if properties::deformer::requires_single_selection(doc, &target.object) {
             return vec![Row::Detail(properties::DetailRow::Hint(
                 t!("properties.deformer_single_selection").into(),
@@ -35,26 +34,18 @@ impl PropertiesPanel {
                 rows.extend(contents);
             }
         };
-        if warp {
-            group(
-                "deformer-warp",
-                "properties.deformer_warp",
-                vec![Row::WarpGrid, Row::WarpBezierGrid],
-            );
-            let mut bezier = section_fields(Some("properties.deformer_warp_authoring"));
-            bezier.push(Row::WarpShapeActions);
-            group(
-                "deformer-bezier",
-                "properties.deformer_warp_authoring",
-                bezier,
-            );
-        } else {
-            group(
-                "deformer-rotation",
-                "properties.deformer_rotation",
-                section_fields(Some("properties.deformer_rotation")),
-            );
-        }
+        group(
+            "deformer-warp",
+            "properties.deformer_warp",
+            vec![Row::WarpGrid, Row::WarpBezierGrid],
+        );
+        let mut bezier = section_fields(Some("properties.deformer_warp_authoring"));
+        bezier.push(Row::WarpShapeActions);
+        group(
+            "deformer-bezier",
+            "properties.deformer_warp_authoring",
+            bezier,
+        );
         group(
             "deformer-original",
             "properties.deformer_original",

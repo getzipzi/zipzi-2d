@@ -387,7 +387,8 @@ impl crate::Editor {
         }
         if let Some(kind) = id.scene_creation_type() {
             doc.validate_scene_object_creation_in(
-                id.scene_creation_projection().unwrap(),
+                id.scene_creation_projection_for(&doc.context().selections)
+                    .unwrap(),
                 kind,
                 &doc.context().selections,
             )?;

@@ -89,6 +89,8 @@ pub(super) struct EvaluationLayout {
     pub(super) selections: Vec<Vec<SelectionAxis>>,
     pub(super) mesh_selections: Vec<Option<usize>>,
     pub(super) scene_selections: HashMap<String, usize>,
+    pub(super) graph: Arc<zipzi_eval::GeometryOrder>,
+    pub(super) shape_selections: HashMap<String, Vec<(String, usize)>>,
     pub(super) bone_slots: Arc<HashMap<String, usize>>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
@@ -98,6 +100,25 @@ pub(super) struct EvaluationLayout {
     pub(super) glue_vertices: Vec<Vec<Option<GlueVertexSlots>>>,
 }
 impl EvaluationLayout {
+    pub(super) fn shape_tables<'a>(
+        &'a self,
+        doc: &'a impl EvaluationModel,
+        target: &str,
+        selections: &'a [super::selection::Selection],
+    ) -> impl Iterator<
+        Item = (
+            zipzi_eval::shape::ShapeColumns<'a>,
+            &'a super::selection::Selection,
+        ),
+    > + 'a {
+        self.shape_selections
+            .get(target)
+            .into_iter()
+            .flatten()
+            .filter_map(move |(id, slot)| {
+                Some((doc.scene_samples(id)?.columns()?, &selections[*slot]))
+            })
+    }
     pub(super) fn deltas<'a>(
         &'a self,
         doc: &'a impl EvaluationModel,
@@ -172,7 +193,7 @@ impl PreparedEvaluation {
                 indices: indices.into(),
             });
         }
-        let transforms = doc.sorted_transforms();
+        let transforms = doc.transform_order().to_vec();
         let parts = doc.sorted_parts();
         let part_slots: HashMap<_, _> = parts
             .iter()
@@ -200,10 +221,17 @@ impl PreparedEvaluation {
             .as_ref()
             .map(|r| r.bone_tree().indices().clone())
             .unwrap_or_default();
+        let graph = match &rig {
+            Some(r) => r.bone_tree().shared_geometry(),
+            None => Arc::new(zipzi_eval::GeometryOrder::from_model(
+                std::iter::empty(),
+                transforms.iter().map(|id| doc.get_transform(id).unwrap()),
+            )?),
+        };
         let parents = |part: &str, parent: Option<&crate::SpaceParentId>| {
             let space = match parent {
                 None => SpaceParent::Model,
-                Some(crate::SpaceParentId::Transform(id)) => SpaceParent::Transform(
+                Some(crate::SpaceParentId::Warp(id)) => SpaceParent::Transform(
                     *transform_slots
                         .get(id)
                         .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?,
@@ -334,16 +362,20 @@ impl PreparedEvaluation {
             .collect();
         let mut scene_selections = HashMap::new();
         let mut bone_selections = Vec::new();
+        let mut shape_selections = HashMap::<String, Vec<(String, usize)>>::new();
         for id in doc.scene_binding_order() {
             let layout = doc.scene_layout(id).unwrap();
             if let Some(slot) = intern(layout.axes) {
-                scene_selections.insert(layout.target.to_owned(), slot);
-                if layout.bone {
-                    bone_selections.push((
-                        bone_slots[layout.target],
-                        layout.target.to_owned(),
-                        slot,
-                    ));
+                if layout.bone || transform_slots.contains_key(layout.target) {
+                    shape_selections
+                        .entry(layout.target.to_owned())
+                        .or_default()
+                        .push((id.clone(), slot));
+                    if layout.bone {
+                        bone_selections.push((bone_slots[layout.target], id.clone(), slot));
+                    }
+                } else {
+                    scene_selections.insert(layout.target.to_owned(), slot);
                 }
             }
         }
@@ -443,6 +475,8 @@ impl PreparedEvaluation {
             selections,
             mesh_selections,
             scene_selections,
+            shape_selections,
+            graph,
             bone_slots,
             bone_selections,
             blend_selections,

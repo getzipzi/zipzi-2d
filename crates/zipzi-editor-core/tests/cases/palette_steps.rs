@@ -165,7 +165,7 @@ fn deformation_siblings_step_without_changing_parents_and_mixed_parents_are_reje
 -> anyhow::Result<()> {
     let mut d = Document::new_blank()?;
     let a = create(&mut d, T::Warp, &[])?;
-    let b = create(&mut d, T::Rotation, &[])?;
+    let b = create(&mut d, T::Bone, &[])?;
     let m = create(&mut d, T::Mesh, &[])?;
     let n = create(&mut d, T::Mesh, &[])?;
     step(&mut d, V::Deformation, &[b.clone(), n.clone()], false)?;
@@ -184,7 +184,7 @@ fn deformation_siblings_step_without_changing_parents_and_mixed_parents_are_reje
     let plan = d.plan_scene_authoring(zipzi_sdk::SceneEdit::Create {
         id: child.clone(),
         name: "Child".into(),
-        object: zipzi_sdk::SceneCreate::Rotation { origin: None },
+        object: zipzi_sdk::SceneCreate::Bone { origin: None },
         part_id: None,
         parent_id: Some(a.id.clone()),
         before: None,
@@ -193,11 +193,7 @@ fn deformation_siblings_step_without_changing_parents_and_mixed_parents_are_reje
     d.execute_scene_authoring(&plan)?;
     let history = d.history_lengths();
     let error = d
-        .plan_palette_steps(
-            V::Deformation,
-            &[a, ObjectRef::new(K::Deformer, child)],
-            false,
-        )
+        .plan_palette_steps(V::Deformation, &[a, ObjectRef::new(K::Bone, child)], false)
         .unwrap_err();
     assert_eq!(
         error
@@ -306,8 +302,8 @@ fn cross_part_bone_parent_is_independent_of_organization() -> anyhow::Result<()>
     let check = |doc: &Document| {
         let model = doc.skeletal_document();
         let record = model.bone_record(&strand.id).unwrap();
-        assert_eq!(record.bone.parent_id.as_ref(), Some(&master.id));
-        assert_eq!(record.part_id.as_str(), hair.id);
+        assert_eq!(record.bone.parent_bone(), Some(master.id.as_str()));
+        assert_eq!(record.part(), hair.id);
         assert!(!offers(doc, &master, &strand));
     };
     check(&doc);
@@ -415,9 +411,8 @@ fn bone_tree_edges_reorder_actual_siblings_and_inside_changes_parent() -> anyhow
         doc.skeletal_document()
             .bone(&last.id)
             .unwrap()
-            .parent_id
-            .as_ref(),
-        Some(&root.id)
+            .parent_bone(),
+        Some(root.id.as_str())
     );
     assert_eq!(
         children(&doc),
@@ -433,18 +428,14 @@ fn bone_tree_edges_reorder_actual_siblings_and_inside_changes_parent() -> anyhow
     doc.execute_palette_move(&plan)?;
     let model = doc.skeletal_document();
     for bone in [&root, first, last] {
-        assert_eq!(
-            model.bone_record(&bone.id).unwrap().part_id.as_str(),
-            other_part.id
-        );
+        assert_eq!(model.bone_record(&bone.id).unwrap().part(), other_part.id);
     }
     doc.undo()?;
     assert_eq!(
         doc.skeletal_document()
             .bone_record(&root.id)
             .unwrap()
-            .part_id
-            .as_str(),
+            .part(),
         part.id
     );
     Ok(())

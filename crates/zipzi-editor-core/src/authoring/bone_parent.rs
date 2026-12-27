@@ -25,28 +25,21 @@ impl Document {
             .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let mut destinations = self.palette_move_destinations(PaletteProjection::Deformation)?;
         let states = self.object_state_index();
-        let mut subtree = HashSet::from([bone.id.as_str()]);
+        let mut subtree = HashSet::from([bone.id.clone()]);
         destinations.retain(|destination| {
             destination.object.as_ref().is_none_or(|object| {
-                if object.kind != ObjectKind::Bone {
+                if !matches!(object.kind, ObjectKind::Bone | ObjectKind::Deformer) {
                     return false;
                 }
-                let Some(candidate) = model.bone_record(&object.id) else {
-                    return false;
-                };
-                // Destinations are in preorder, so a parent is visited before its children.
-                if candidate
-                    .bone
-                    .parent_id
-                    .as_deref()
+                // Destinations follow the mixed parent order.
+                if model
+                    .scene_deformer_parent(&object.id)
                     .is_some_and(|id| subtree.contains(id))
                 {
-                    subtree.insert(&candidate.bone.id);
+                    subtree.insert(object.id.clone());
                     return false;
                 }
-                object != bone
-                    && (record.bone.parent_id.as_ref() == Some(&object.id)
-                        || !states.is_locked(object))
+                object != bone && (record.bone.parent() == object.id || !states.is_locked(object))
             })
         });
         Ok(destinations)
@@ -60,18 +53,17 @@ impl Document {
         self.ensure_authoring_idle()?;
         ensure!(
             bone.kind == ObjectKind::Bone
-                && parent.as_ref().is_none_or(|o| o.kind == ObjectKind::Bone),
-            "Choose a bone or the model root"
+                && parent
+                    .as_ref()
+                    .is_none_or(|o| matches!(o.kind, ObjectKind::Bone | ObjectKind::Deformer)),
+            "Choose a bone, Warp or the model root"
         );
         let model = self.model();
         let record = model
             .bone(&bone.id)
             .ok_or_else(|| anyhow!("Bone no longer exists"))?;
         let index = self.object_index();
-        let prior = record
-            .parent_id
-            .as_ref()
-            .map(|id| ObjectRef::new(ObjectKind::Bone, id));
+        let prior = record.parent_id.as_ref().map(ObjectRef::from_parent);
         let mut affected: Vec<ObjectRef> =
             zipzi_sdk::dependencies::bone_reparent_dependencies(&model, &bone.id)?
                 .affected
@@ -87,7 +79,7 @@ impl Document {
             affected,
         };
         let id = impact.bone.id.clone();
-        let parent = impact.parent.as_ref().map(|o| o.id.clone());
+        let parent = impact.parent.as_ref().map(ObjectRef::space_parent);
         Ok(EditPreview::prepare(
             &self.session,
             "Change bone parent",

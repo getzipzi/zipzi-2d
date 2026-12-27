@@ -159,7 +159,7 @@ impl Bindings<'_> {
                     .transforms
                     .iter()
                     .find(|t| t.id == *deformer)
-                    .and_then(|t| t.warp())
+                    .map(|t| &t.warp)
                     .ok_or_else(|| invalid(deformer))?;
                 validate_warp(deformer, warp, keys)?;
                 Ok(Bound::Warp)

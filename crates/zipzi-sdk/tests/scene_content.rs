@@ -157,8 +157,7 @@ fn unchanged_synthetic_bezier_control_does_not_materialize_controller() {
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .bezier
         .is_none());
     let plan = prepare_content(&s, &address, V::Point(Vec2::new(2., 3.))).unwrap();
@@ -169,8 +168,7 @@ fn unchanged_synthetic_bezier_control_does_not_materialize_controller() {
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .bezier
         .is_some());
 }
@@ -455,13 +453,13 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
             edit,
             Transform {
                 id: id(2),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 2,
                     columns: 2,
                     quad: false,
                     points: points.clone(),
                     bezier: Some(controller.clone()),
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -473,13 +471,7 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
         update_points(edit, &id(2), detail.clone())
     })
     .unwrap();
-    let warp = s
-        .snapshot()
-        .document()
-        .transform(&id(2))
-        .unwrap()
-        .warp()
-        .unwrap();
+    let warp = &s.snapshot().document().transform(&id(2)).unwrap().warp;
     assert_eq!(warp.bezier.as_ref(), Some(&controller));
     assert_eq!(warp.points, detail);
     let mut changed = controller.clone();
@@ -498,8 +490,7 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points,
         expected
     );
@@ -509,8 +500,7 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points,
         detail
     );
@@ -519,8 +509,7 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .bezier
             .as_ref(),
         Some(&controller)
@@ -531,8 +520,7 @@ fn warp_point_edits_preserve_controller_and_later_bezier_delta_keeps_the_residua
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .bezier
             .as_ref(),
         Some(&changed)
@@ -551,13 +539,13 @@ fn warp_authoring_density_refits_all_stored_controllers_and_roundtrips_without_c
             edit,
             Transform {
                 id: id(2),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 4,
                     columns: 4,
                     quad: false,
                     points: points.clone(),
                     bezier: Some(controller.clone()),
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -571,22 +559,27 @@ fn warp_authoring_density_refits_all_stored_controllers_and_roundtrips_without_c
         edit.create_scene_binding(SceneBinding {
             id: id(4),
             axes: vec![BindingAxis::new(id(3), vec![0., 1.])],
-            track: SceneTrack::Warp {
-                target_id: id(2).into(),
-                keyforms: vec![
-                    WarpKeyform {
-                        keys: vec![0.],
-                        positions: points.clone(),
-                        ..Default::default()
-                    },
-                    WarpKeyform {
-                        keys: vec![1.],
-                        positions: points.clone(),
-                        bezier: Some(controller.clone()),
-                        ..Default::default()
-                    },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(2),
+                4,
+                4,
+                [
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    ),
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points.clone(),
+                            bezier: Some(controller.clone()),
+                        },
+                        Default::default(),
+                    ),
                 ],
-            },
+            )),
         })
     })
     .unwrap();
@@ -613,21 +606,21 @@ fn warp_authoring_density_refits_all_stored_controllers_and_roundtrips_without_c
         },
     );
     let changed = s.snapshot().document().transform(&id(2)).cloned().unwrap();
-    assert_eq!(changed.warp().unwrap().points, points);
+    assert_eq!(changed.warp.points, points);
     assert_eq!(changed.warp_authoring.as_ref(), Some(&settings));
-    assert_eq!(
-        changed.warp().unwrap().bezier.as_ref().unwrap().nodes.len(),
-        12
-    );
+    assert_eq!(changed.warp.bezier.as_ref().unwrap().nodes.len(), 12);
     let changed_binding = s
         .snapshot()
         .document()
         .scene_binding(&id(4))
         .cloned()
         .unwrap();
-    let SceneTrack::Warp { keyforms, .. } = &changed_binding.track else {
-        unreachable!()
-    };
+    let keyforms = changed_binding
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap();
     assert!(keyforms[0].bezier.is_none());
     assert_eq!(keyforms[1].bezier.as_ref().unwrap().nodes.len(), 12);
     for form in keyforms {
@@ -811,13 +804,13 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
             edit,
             Transform {
                 id: id(2),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 4,
                     columns: 4,
                     quad: false,
                     points: points.clone(),
                     bezier: Some(controller),
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -836,8 +829,8 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
         },
     );
     let reset = s.snapshot().document().transform(&id(2)).cloned().unwrap();
-    assert_eq!(reset.warp().unwrap().points, detail);
-    let before = reset.warp().unwrap().bezier.as_ref().unwrap();
+    assert_eq!(reset.warp.points, detail);
+    let before = reset.warp.bezier.as_ref().unwrap();
     let address = read_content(
         &s,
         &id(2),
@@ -855,11 +848,8 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
     let plan = prepare_content(&s, &address, V::Point(point)).unwrap();
     s.publish(plan.1).unwrap();
     let edited = s.snapshot().document().transform(&id(2)).cloned().unwrap();
-    let next = edited.warp().unwrap().bezier.as_ref().unwrap();
-    assert_eq!(
-        edited.warp().unwrap().points,
-        next.apply_delta(before, 4, 4, &detail)
-    );
+    let next = edited.warp.bezier.as_ref().unwrap();
+    assert_eq!(edited.warp.points, next.apply_delta(before, 4, 4, &detail));
     run(
         &mut s,
         E::WarpShape {
@@ -874,8 +864,7 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
             .transform(&id(2))
             .cloned()
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points,
         next.lattice(4, 4)
     );
@@ -900,10 +889,9 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
             .transform(&id(2))
             .cloned()
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points,
-        edited.warp().unwrap().points
+        edited.warp.points
     );
     let address = read_content(
         &s,
@@ -926,15 +914,14 @@ fn warp_reset_reform_and_auto_reform_have_distinct_geometry_effects() {
             .transform(&id(2))
             .cloned()
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points,
-        edited.warp().unwrap().points
+        edited.warp.points
     );
     let plan = prepare_content(&s, &address, V::Point(Vec2::new(point.x, point.y + 0.2))).unwrap();
     s.publish(plan.1).unwrap();
     let automatic = s.snapshot().document().transform(&id(2)).cloned().unwrap();
-    let warp = automatic.warp().unwrap();
+    let warp = &automatic.warp;
     assert_eq!(warp.points, warp.bezier.as_ref().unwrap().lattice(4, 4));
     assert_eq!((warp.rows, warp.columns), (4, 4));
 }
@@ -954,13 +941,13 @@ fn unchanged_warp_points_preserve_bezier_controller_and_redo() {
             e,
             Transform {
                 id: id(2),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: false,
                     points: points.clone(),
                     bezier: Some(controller.clone()),
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -981,8 +968,7 @@ fn unchanged_warp_points_preserve_bezier_controller_and_redo() {
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .bezier
             .as_ref(),
         Some(&controller)
@@ -1470,7 +1456,6 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
         crate::support::insert_transform(
             e,
             Transform {
-                rotation_scale_unit: None,
                 warp_skinning: None,
                 warp_authoring: None,
                 original_shape: None,
@@ -1481,7 +1466,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
                 parent_id: None,
                 appearance: Default::default(),
                 enabled: true,
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -1492,7 +1477,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
                         Vec2::new(0., 10.),
                         Vec2::new(10., 10.),
                     ],
-                }),
+                },
             },
         )
     })
@@ -1514,8 +1499,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .bezier
         .is_some());
     let a = read_content(
@@ -1533,8 +1517,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .bezier
         .clone();
     let point_plan = prepare_content(&s, &a, V::Point(Vec2::new(12., 12.))).unwrap();
@@ -1544,8 +1527,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .bezier,
         controller
     );
@@ -1569,8 +1551,7 @@ fn warp_control_resize_updates_grid_shapes_and_expires_old_controls() {
             .document()
             .transform(&id(2))
             .unwrap()
-            .warp()
-            .unwrap()
+            .warp
             .points
             .len(),
         12
@@ -1674,8 +1655,7 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
         .document()
         .transform(&id(9))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .points
         .clone();
     s.edit("Shapes", |e| {
@@ -1686,24 +1666,30 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
         e.create_scene_binding(SceneBinding {
             id: id(4),
             axes: vec![BindingAxis::new(id(3), vec![-1., 1.])],
-            track: SceneTrack::Warp {
-                target_id: id(9).into(),
-                keyforms: vec![
-                    WarpKeyform {
-                        keys: vec![-1.],
-                        positions: points.clone(),
-                        ..Default::default()
-                    },
-                    WarpKeyform {
-                        keys: vec![1.],
-                        positions: points
-                            .iter()
-                            .map(|p| Vec2::new(p.x + 4., p.y + 3.))
-                            .collect(),
-                        ..Default::default()
-                    },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(9),
+                5,
+                5,
+                [
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points.clone(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    ),
+                    (
+                        zipzi_core::WarpShape {
+                            positions: points
+                                .iter()
+                                .map(|p| Vec2::new(p.x + 4., p.y + 3.))
+                                .collect(),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    ),
                 ],
-            },
+            )),
         })?;
         e.create_parameter(Parameter {
             id: id(5),
@@ -1854,14 +1840,22 @@ fn ordinary_and_blend_shapes_follow_topology_without_recreating_shared_tables() 
             quad: false,
         },
     );
-    let SceneTrack::Warp { keyforms, .. } =
-        &s.snapshot().document().scene_binding(&id(4)).unwrap().track
-    else {
-        unreachable!()
-    };
+    let keyforms = s
+        .snapshot()
+        .document()
+        .scene_binding(&id(4))
+        .unwrap()
+        .track
+        .properties()
+        .unwrap()
+        .lattices()
+        .unwrap();
     assert_eq!(keyforms[1].positions.len(), 12);
     assert_eq!(keyforms[1].positions[11], Vec2::new(14., 13.));
-    let samples = keyforms[1].samples.clone();
+    let samples =
+        function::GridLayout::new(&s.snapshot().document().scene_binding(&id(4)).unwrap().axes)
+            .sample_ids(1)
+            .unwrap();
     let DeltaKeyforms::Warp(forms) = &s
         .snapshot()
         .document()
@@ -1988,8 +1982,7 @@ fn bezier_controller_topology_can_change_without_resetting_the_runtime_lattice()
         .document()
         .transform(&id(2))
         .unwrap()
-        .warp()
-        .unwrap()
+        .warp
         .points
         .clone();
     let address = read_content(
@@ -2024,13 +2017,7 @@ fn bezier_controller_topology_can_change_without_resetting_the_runtime_lattice()
             controller: Some(controller),
         },
     );
-    let w = s
-        .snapshot()
-        .document()
-        .transform(&id(2))
-        .unwrap()
-        .warp()
-        .unwrap();
+    let w = &s.snapshot().document().transform(&id(2)).unwrap().warp;
     assert_eq!(w.bezier.as_ref().unwrap().rows, 2);
     assert_eq!(w.points, old);
     let value = read_content(
@@ -2054,7 +2041,7 @@ fn update_points(
     points: Vec<Vec2>,
 ) -> Result<(), zipzi_sdk::Status> {
     let state = c.read_document()?;
-    let warp = state.transform(id).unwrap().warp().unwrap();
+    let warp = &state.transform(id).unwrap().warp;
     let columns = warp.columns as usize + 1;
     let updates = points
         .into_iter()

@@ -33,7 +33,7 @@ impl Model<'_> {
             T::WarpPoint { row, column, shape } => {
                 let w = self
                     .get_transform(owner)
-                    .and_then(|t| t.warp())
+                    .map(|t| &t.warp)
                     .ok_or_else(|| Status::error("NOT_WARP", owner))?;
                 if *row > w.rows || *column > w.columns {
                     return Err(Status::error("INVALID_WARP_POINT", owner));
@@ -79,7 +79,7 @@ impl Model<'_> {
                     .ok_or_else(|| Status::error("MISSING_OFFSCREEN", owner))?;
                 let i = self.part_keyform_slot(&os.part_id, slot)?;
                 let bound = self
-                    .binding_for_scene(&os.part_id)
+                    .part_binding(&os.part_id)
                     .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
                     .map(|b| b.track.len());
                 V::Mapping(
@@ -226,7 +226,7 @@ impl Model<'_> {
         match target {
             ShapeTarget::Base => self
                 .get_transform(owner)
-                .and_then(|t| t.warp())
+                .map(|t| &t.warp)
                 .map(|w| (w.points.as_slice(), w.bezier.as_ref())),
             ShapeTarget::Ordinary {
                 binding_id,
@@ -235,14 +235,11 @@ impl Model<'_> {
                 .get_scene_binding(binding_id)
                 .filter(|b| b.target_id() == owner)
                 .and_then(|b| {
-                    if let crate::SceneTrack::Warp { keyforms, .. } = &b.track {
-                        crate::function::GridLayout::new(&b.axes)
-                            .sample_slot(samples, keyforms)
-                            .and_then(|slot| keyforms.get(slot))
-                            .map(|f| (f.positions.as_slice(), f.bezier.as_ref()))
-                    } else {
-                        None
-                    }
+                    let shapes = b.track.properties()?.lattices()?;
+                    crate::function::GridLayout::new(&b.axes)
+                        .column_slot(samples)
+                        .and_then(|slot| shapes.get(slot))
+                        .map(|f| (f.positions.as_slice(), f.bezier.as_ref()))
                 }),
             ShapeTarget::Blend {
                 binding_id,
@@ -269,7 +266,7 @@ impl Model<'_> {
         }
         let w = self
             .get_transform(owner)
-            .and_then(|t| t.warp())
+            .map(|t| &t.warp)
             .ok_or_else(|| Status::error("NOT_WARP", owner))?;
         let (points, controller) = self.warp_content_shape(owner, target)?;
         Ok(controller.cloned().unwrap_or_else(|| {

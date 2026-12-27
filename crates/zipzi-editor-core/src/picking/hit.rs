@@ -386,41 +386,6 @@ impl CanvasScene {
                 continue;
             }
             let selected = components && selection.contains(&c.object);
-            if c.kind == ControlKind::Rotation {
-                if let Some(gizmo) = self.deformer_gizmo(c, t) {
-                    if selected {
-                        if let Some(p) = self.control_points(c, t).first() {
-                            add!(
-                                0,
-                                HitTarget::Component(ComponentRef {
-                                    object: c.object.clone(),
-                                    id: 0,
-                                }),
-                                distance2(point, *p),
-                            );
-                        }
-                        for (handle, p) in &gizmo.handles {
-                            add!(
-                                0,
-                                HitTarget::DeformerHandle(c.object.clone(), *handle),
-                                distance2(point, *p),
-                            );
-                        }
-                    }
-                    if gizmo.bone_hit(point) {
-                        add!(
-                            2,
-                            if selected {
-                                HitTarget::RotationHandle(c.object.clone())
-                            } else {
-                                HitTarget::Object(c.object.clone())
-                            },
-                            0.,
-                        );
-                    }
-                }
-                continue;
-            }
             let adjusting = warp_selection.is_some_and(|s| s.adjusting.contains(&c.object));
             // The idle Warp outline selects its object; transform-frame edges do not move it.
             if c.kind == ControlKind::Glue || display == ControlDisplayMode::Detail {
@@ -616,20 +581,6 @@ impl CanvasScene {
                 self.bone_hits(point, t, locks, selection, visibility)
                     .map(|(bone, _, _, _)| bone.object.clone()),
             );
-        }
-        // Include every overlapping bone, even with no drawable beneath it.
-        if tool != ToolId::Hand {
-            for control in &self.controls {
-                if control.kind == ControlKind::Rotation
-                    && !locks.is_locked(&control.object)
-                    && self.control_visible(control, selection, tool, visibility)
-                    && self
-                        .deformer_gizmo(control, t)
-                        .is_some_and(|g| g.bone_hit(point))
-                {
-                    objects.push(control.object.clone());
-                }
-            }
         }
         objects.extend(self.warp_outline_hits(point, t, selection, tool, visibility, locks));
         for &id in mesh_hits.iter() {

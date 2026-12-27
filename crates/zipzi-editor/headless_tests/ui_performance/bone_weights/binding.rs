@@ -11,7 +11,7 @@ fn unbound_mesh(cx: &mut TestAppContext) -> (Harness, String, String) {
     let bone = uuid::Uuid::new_v4().to_string();
     document_fixture::publish_fixture(&mut session, "New bone", |c| {
         c.create_bone(
-            mesh.part_id.clone().into(),
+            Some(mesh.part_id.clone().into()),
             Bone {
                 id: bone.clone(),
                 name: "Test".into(),

@@ -7,8 +7,8 @@ pub enum BlendShapeTargetKind {
     Mesh,
     /// Target a warp transform.
     Warp,
-    /// Target a rotation transform.
-    Rotation,
+    /// Target a bone.
+    Bone,
     /// Target a Part.
     Part,
     /// Target a Glue connection.
@@ -135,12 +135,12 @@ pub struct DeltaWarpKeyform {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-/// Rotation-transform and appearance deltas at one BlendShape sample.
-pub struct DeltaRotationKeyform {
+/// Bone-transform and appearance deltas at one BlendShape sample.
+pub struct DeltaBoneKeyform {
     #[serde(default)]
     /// Stable sample ID in the referenced BlendShape key table, not a numeric parameter value.
     pub sample_id: String,
-    /// Translation delta of the rotation origin in parent coordinates. None supplies no delta
+    /// Translation delta of the bone pivot in parent coordinates. None supplies no delta
     /// for this channel.
     pub origin: Option<Vec2>,
     /// Additive rotation-angle delta in degrees. None supplies no delta for this channel.
@@ -239,10 +239,10 @@ pub enum DeltaKeyforms {
         /// channels describe deltas from the base shape.
         Vec<DeltaWarpKeyform>,
     ),
-    /// Select rotation-transform delta samples.
-    Rotation(
-        /// Rotation and appearance delta keyforms, each keyed by stable sample_id.
-        Vec<DeltaRotationKeyform>,
+    /// Select bone pose and appearance deltas.
+    Bone(
+        /// Bone and appearance delta keyforms, each keyed by stable sample_id.
+        Vec<DeltaBoneKeyform>,
     ),
     /// Select Part drawing-order delta samples.
     Part(
@@ -267,7 +267,7 @@ impl DeltaKeyforms {
         match self {
             DeltaKeyforms::Mesh(v) => v.len(),
             DeltaKeyforms::Warp(v) => v.len(),
-            DeltaKeyforms::Rotation(v) => v.len(),
+            DeltaKeyforms::Bone(v) => v.len(),
             DeltaKeyforms::Part(v) => v.len(),
             DeltaKeyforms::Glue(v) => v.len(),
             DeltaKeyforms::Offscreen(v) => v.len(),

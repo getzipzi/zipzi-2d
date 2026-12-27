@@ -101,7 +101,7 @@ fn part_offscreen_toggle_preserves_part_and_roundtrips_history_and_project() -> 
 fn part_offscreen_stored_form_edits_preserve_aliases_and_neutral_sentinels() -> Result<()> {
     let (mut doc, part, parameter) = fixture(true)?;
     doc.set_object_property(&part, fields::OFFSCREEN.path, json!(true))?;
-    let binding = doc.model().binding_for_scene(&part.id).unwrap().clone();
+    let binding = doc.model().part_binding(&part.id).unwrap().clone();
     let mut os = doc.model().offscreen_for_part(&part.id).unwrap().clone();
     os.keyforms = vec![zipzi_core::OffscreenKeyform {
         opacity: 0.8,
@@ -121,7 +121,7 @@ fn part_offscreen_stored_form_edits_preserve_aliases_and_neutral_sentinels() -> 
     assert_eq!(edited.keyforms[0], os.keyforms[0]);
     assert_eq!(edited.part_keyform_indices, vec![1, 0]);
     assert_eq!(edited.keyforms[1].opacity, 0.25);
-    assert_eq!(doc.model().binding_for_scene(&part.id), Some(&binding));
+    assert_eq!(doc.model().part_binding(&part.id), Some(&binding));
     doc.set_preview_parameter(&parameter, 1.)?;
     assert_eq!(
         doc.property_values(&part)?[&fields::OPACITY.key],
@@ -304,7 +304,7 @@ fn part_offscreen_deletion_cleans_owned_blends_but_retains_shared_animation_and_
     }
     let offscreen = doc.model().offscreen_for_part(&part.id).unwrap().clone();
     let other_offscreen = doc.model().offscreen_for_part(&other.id).unwrap().clone();
-    let ordinary_binding = doc.model().binding_for_scene(&part.id).unwrap().clone();
+    let ordinary_binding = doc.model().part_binding(&part.id).unwrap().clone();
     let blend_parameter = uuid::Uuid::new_v4().to_string();
     let table = uuid::Uuid::new_v4().to_string();
     let constraint = uuid::Uuid::new_v4().to_string();
@@ -398,7 +398,7 @@ fn part_offscreen_deletion_cleans_owned_blends_but_retains_shared_animation_and_
     assert!(!model.editor_state().objects.contains_key(&own_blend));
     assert!(model.parameter(&ordinary_parameter).is_some());
     assert!(model.parameter(&blend_parameter).is_some());
-    assert_eq!(model.binding_for_scene(&part.id), Some(&ordinary_binding));
+    assert_eq!(model.part_binding(&part.id), Some(&ordinary_binding));
     assert_eq!(model.offscreen(&other_offscreen.id), Some(&other_offscreen));
     assert_eq!(model.blend_binding(&other_blend), Some(&retained));
     assert_eq!(model.blend_key_table(&table), Some(&table_before));
@@ -425,7 +425,7 @@ fn part_offscreen_part_deletion_reports_hidden_components_and_restores_them_on_u
     let (mut doc, part, _) = fixture(true)?;
     doc.set_object_property(&part, fields::OFFSCREEN.path, json!(true))?;
     let offscreen = doc.model().offscreen_for_part(&part.id).unwrap().clone();
-    let binding = doc.model().binding_for_scene(&part.id).unwrap().clone();
+    let binding = doc.model().part_binding(&part.id).unwrap().clone();
     let plan =
         doc.plan_tree_deletion(PaletteProjection::Organization, std::slice::from_ref(&part))?;
     assert!(plan.removed_ids().contains(&offscreen.id));
@@ -472,7 +472,7 @@ fn part_offscreen_enabled_recovers_native_visibility_without_replacing_appearanc
         doc.set_object_property(&part, fields::NAME.path, json!("Renamed"))?;
         assert!(doc.model().part(&part.id).unwrap().enabled);
         assert_eq!(doc.model().offscreen_for_part(&part.id), Some(&original));
-        let binding = doc.model().binding_for_scene(&part.id).cloned();
+        let binding = doc.model().part_binding(&part.id).cloned();
         let history = doc.history_lengths();
         doc.set_object_property(&part, fields::ENABLED.path, json!(true))?;
         let mut visible = original.clone();
@@ -480,7 +480,7 @@ fn part_offscreen_enabled_recovers_native_visibility_without_replacing_appearanc
         assert_eq!(doc.model().offscreen_for_part(&part.id), Some(&visible));
         assert_eq!(doc.snapshot()?.viewport_frame.offscreens[0].opacity, 0.4);
         assert!(doc.snapshot()?.viewport_frame.offscreens[0].enabled);
-        assert_eq!(doc.model().binding_for_scene(&part.id), binding.as_ref());
+        assert_eq!(doc.model().part_binding(&part.id), binding.as_ref());
         assert_eq!(doc.history_lengths().0, history.0 + 1);
         doc.undo()?;
         assert_eq!(doc.model().offscreen_for_part(&part.id), Some(&original));

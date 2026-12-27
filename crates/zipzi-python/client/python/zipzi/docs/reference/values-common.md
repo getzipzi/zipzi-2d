@@ -118,8 +118,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
 - [zipzi.values.PropertyKeyPartOrder](values-common.md#zipzi-values-propertykeypartorder)
 - [zipzi.values.PropertyKeyGlueIntensity](values-common.md#zipzi-values-propertykeyglueintensity)
-- [zipzi.values.PropertyKeyDeformerAppearance](values-common.md#zipzi-values-propertykeydeformerappearance)
-- [zipzi.values.PropertyKeyRotation](values-common.md#zipzi-values-propertykeyrotation)
+- [zipzi.values.PropertyKeyWarpAppearance](values-common.md#zipzi-values-propertykeywarpappearance)
 - [zipzi.values.PropertyKeyWarpPoints](values-common.md#zipzi-values-propertykeywarppoints)
 - [zipzi.values.PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter)
 - [zipzi.values.PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance)
@@ -2074,7 +2073,7 @@ class PropertyKey(Value)
 
 PropertyKey variants; inspect subclasses for constructors.
 
-Variants: [PropertyKeyPartOrder](values-common.md#zipzi-values-propertykeypartorder), [PropertyKeyGlueIntensity](values-common.md#zipzi-values-propertykeyglueintensity), [PropertyKeyDeformerAppearance](values-common.md#zipzi-values-propertykeydeformerappearance), [PropertyKeyRotation](values-common.md#zipzi-values-propertykeyrotation), [PropertyKeyWarpPoints](values-common.md#zipzi-values-propertykeywarppoints), [PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter), [PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance), [PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder), [PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry), [PropertyKeyBone](values-common.md#zipzi-values-propertykeybone), [PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor), [PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint), [PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity), [PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity), [PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
+Variants: [PropertyKeyPartOrder](values-common.md#zipzi-values-propertykeypartorder), [PropertyKeyGlueIntensity](values-common.md#zipzi-values-propertykeyglueintensity), [PropertyKeyWarpAppearance](values-common.md#zipzi-values-propertykeywarpappearance), [PropertyKeyWarpPoints](values-common.md#zipzi-values-propertykeywarppoints), [PropertyKeyParameter](values-common.md#zipzi-values-propertykeyparameter), [PropertyKeyMeshAppearance](values-common.md#zipzi-values-propertykeymeshappearance), [PropertyKeyMeshOrder](values-common.md#zipzi-values-propertykeymeshorder), [PropertyKeyMeshGeometry](values-common.md#zipzi-values-propertykeymeshgeometry), [PropertyKeyBone](values-common.md#zipzi-values-propertykeybone), [PropertyKeySlotColor](values-common.md#zipzi-values-propertykeyslotcolor), [PropertyKeyConstraint](values-common.md#zipzi-values-propertykeyconstraint), [PropertyKeyPartOpacity](values-common.md#zipzi-values-propertykeypartopacity), [PropertyKeyModelOpacity](values-common.md#zipzi-values-propertykeymodelopacity), [PropertyKeySelection](values-common.md#zipzi-values-propertykeyselection)
 
 <a id="zipzi-values-propertykeypartorder"></a>
 
@@ -2108,15 +2107,15 @@ GlueIntensity variant of PropertyKey.
 
 Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
 
-<a id="zipzi-values-propertykeydeformerappearance"></a>
+<a id="zipzi-values-propertykeywarpappearance"></a>
 
-## zipzi.values.PropertyKeyDeformerAppearance
+## zipzi.values.PropertyKeyWarpAppearance
 
 ```python
-class PropertyKeyDeformerAppearance(PropertyKey)
+class PropertyKeyWarpAppearance(PropertyKey)
 ```
 
-DeformerAppearance variant of PropertyKey.
+WarpAppearance variant of PropertyKey.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -2124,23 +2123,6 @@ DeformerAppearance variant of PropertyKey.
 | `channel` | `meshes.MeshAppearanceChannel` | Required |  |
 
 Related: [zipzi.values.MeshAppearanceChannel](values-meshes.md#zipzi-values-meshappearancechannel), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
-
-<a id="zipzi-values-propertykeyrotation"></a>
-
-## zipzi.values.PropertyKeyRotation
-
-```python
-class PropertyKeyRotation(PropertyKey)
-```
-
-Rotation variant of PropertyKey.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `deformer` | `str` | Required |  |
-| `channel` | `scene.RotationChannel` | Required |  |
-
-Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.RotationChannel](values-scene.md#zipzi-values-rotationchannel)
 
 <a id="zipzi-values-propertykeywarppoints"></a>
 
@@ -2653,9 +2635,11 @@ Sample the displacement of a point from the source's unanimated setup.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `transform_id` | `str` | Required | Independent Warp or Rotation. All ancestors must also be independent of bones. |
-| `point` | `tuple[float, ...]` | Required | Warp UV or Rotation-local XY. |
+| `source` | `scene.SpaceParentId` | Required | Read the setup and ordinary parameter chain of an independent source. |
+| `point` | `tuple[float, ...]` | Required | Warp parameters or bone-local XY. |
 | `orient` | `bool` | Required | Follow the change in direction of the surface's positive horizontal tangent. |
+
+Related: [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-values-unit"></a>
 

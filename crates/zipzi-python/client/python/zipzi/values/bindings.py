@@ -2,13 +2,14 @@
 
 """Generated bindings values; available through zipzi.values too."""
 from __future__ import annotations
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
 from . import meshes as meshes
+from . import motion as motion
 from . import parameters as parameters
-from . import rig as rig
 from . import scene as scene
 
 class AxisReduction(Value):
@@ -138,17 +139,88 @@ class BindingSample(Value):
     id: str
     value: float
 
+class Column(Value):
+    """One typed output of a sampled table. The first active axis varies fastest.
+    """
+    _type = 'Column'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
-class BoneKeyform(Value):
-    """Bone-local pose at one combination of ordinary parameter samples.
+class ColumnCoordinate(Column):
+    """Bone-local X or Y. A native round trip must not narrow a translated pivot.
 
     Fields:
-    samples: Stable sample IDs in active binding-axis order.
-    local: Absolute local pose evaluated before motion contributions and constraints.
+    values: Full-precision local pivot values in table order.
     """
-    _type = 'BoneKeyform'
-    samples: tuple[str, ...]
-    local: rig.BoneLocal
+    _variant = 'coordinate'
+    values: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnReflection(Column):
+    """Ordered selection, never a threshold applied to a continuous curve.
+
+    Fields:
+    values: One reflection switch per cell.
+    """
+    _variant = 'reflection'
+    values: tuple[bool, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnWarpPoints(Column):
+    """Absolute lattice and optional controller per cell.
+
+    Fields:
+    rows: Vertical cell count shared by all samples.
+    columns: Horizontal cell count shared by all samples.
+    values: Absolute lattice and optional controller per cell.
+    """
+    _variant = 'warp_points'
+    rows: int
+    columns: int
+    values: tuple[scene.WarpShape, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnScalar(Column):
+    """Scalar samples with a common unit.
+
+    Fields:
+    unit: Unit shared by all values of the output port.
+    values: Scalar samples with a common unit.
+    """
+    _variant = 'scalar'
+    unit: common.Unit
+    values: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnPositions(Column):
+    """Mesh positions in stable vertex order.
+
+    Fields:
+    vertex_ids: Stable mesh vertex identifiers in the order stored by each cell.
+    values: Mesh positions in stable vertex order.
+    """
+    _variant = 'positions'
+    vertex_ids: tuple[int, ...]
+    values: tuple[tuple[common.Vec2, ...], ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnVertexOffsets(Column):
+    """Sparse vertex displacement samples.
+
+    Fields:
+    values: Sparse vertex displacement samples.
+    """
+    _variant = 'vertex_offsets'
+    values: tuple[tuple[motion.MeshVertexOffset, ...], ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ColumnOptionalOrder(Column):
+    """Optional drawing priority per sample.
+
+    Fields:
+    values: Optional drawing priority per sample.
+    """
+    _variant = 'optional_order'
+    values: tuple[float | None, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ConversionDomain(Value):
@@ -525,22 +597,8 @@ class PartKeyformSlotSamples(PartKeyformSlot):
     samples: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class RotationKeyform(Value):
-    """Ordinary rotation pose at a binding sample combination.
-
-    Fields:
-    samples: Stable sample IDs in active binding-axis order; not numeric coordinates.
-    rotation: Rotation pose containing origin, angle in degrees, scale and axis reflections.
-    appearance: Opacity and multiply/screen color factors for this object or shape.
-    """
-    _type = 'RotationKeyform'
-    samples: tuple[str, ...] = field(default_factory=lambda: _default(RotationKeyform, 'samples'))
-    rotation: scene.RotationPose
-    appearance: common.Appearance
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class SceneBinding(Value):
-    """Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
+    """Ordinary parameter grid driving a Warp, Part or Bone track.
 
     Fields:
     id: Stable document object ID used by references; it is distinct from the exported runtime_id.
@@ -560,25 +618,18 @@ class SceneKeyform(Value):
     _type = 'SceneKeyform'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SceneKeyformWarp(SceneKeyform):
-    """Replace a Warp track sample.
+class SceneKeyformProperty(SceneKeyform):
+    """Write one property at a combination of axis sample IDs.
 
     Fields:
-    value: Complete Warp ordinary-binding keyform; samples identify the active axis combination.
+    key: Exact Bone or Warp property linked to this table.
+    samples: Stable sample IDs in active axis order.
+    value: Absolute value compatible with the property's column type.
     """
-    _variant = 'Warp'
-    value: WarpKeyform
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SceneKeyformRotation(SceneKeyform):
-    """Replace a Rotation track sample.
-
-    Fields:
-    value: Complete Rotation ordinary-binding keyform; samples identify the active axis
-    combination.
-    """
-    _variant = 'Rotation'
-    value: RotationKeyform
+    _variant = 'Property'
+    key: common.PropertyKey
+    samples: tuple[str, ...]
+    value: ShapeValue
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneKeyformPart(SceneKeyform):
@@ -590,41 +641,20 @@ class SceneKeyformPart(SceneKeyform):
     _variant = 'Part'
     value: PartKeyform
 
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SceneKeyformBone(SceneKeyform):
-    """Replace a Bone track sample.
-    """
-    _variant = 'Bone'
-    value: BoneKeyform
-
 class SceneTrack(Value):
     """Target and ordinary keyforms driven by a scene binding.
     """
     _type = 'SceneTrack'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SceneTrackWarp(SceneTrack):
-    """Drive a warp transform with ordinary lattice shapes.
+class SceneTrackProperties(SceneTrack):
+    """One ordinary table call. Sample identity belongs to the axes.
 
     Fields:
-    target_id: Stable warp transform ID driven by this ordinary binding.
-    keyforms: Ordered Warp shape records whose samples refer to this binding's active axes.
+    value: Linked properties, output columns and visibility policy for this call.
     """
-    _variant = 'Warp'
-    target_id: scene.TransformId
-    keyforms: tuple[WarpKeyform, ...]
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class SceneTrackRotation(SceneTrack):
-    """Drive a rotation transform with ordinary poses.
-
-    Fields:
-    target_id: Stable rotation transform ID driven by this ordinary binding.
-    keyforms: Ordered Rotation shape records whose samples refer to this binding's active axes.
-    """
-    _variant = 'Rotation'
-    target_id: scene.TransformId
-    keyforms: tuple[RotationKeyform, ...]
+    _variant = 'Properties'
+    value: ShapeSamples
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneTrackPart(SceneTrack):
@@ -639,16 +669,20 @@ class SceneTrackPart(SceneTrack):
     keyforms: tuple[PartKeyform, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SceneTrackBone(SceneTrack):
-    """Drive a bone's local pose before animation and constraints.
+class ShapeSamples(Value):
+    """Property wiring and outputs for one ordinary Bone or Warp table call.
 
     Fields:
-    target_id: Stable ID of the bone driven by this ordinary binding.
-    keyforms: Ordered local poses whose samples refer to this binding's active axes.
+    target: Bone or Warp whose local properties read these ports.
+    domain: Only the original range application may disable this branch.
+    ports: Canonical property name -> local output port of the table call.
+    outputs: Table columns by output port. A port may feed several properties.
     """
-    _variant = 'Bone'
-    target_id: str
-    keyforms: tuple[BoneKeyform, ...]
+    _type = 'ShapeSamples'
+    target: scene.SpaceParentId
+    domain: bool
+    ports: Mapping[str, str]
+    outputs: Mapping[str, Column]
 
 class ShapeTarget(Value):
     """Select the base, an ordinary binding sample or a BlendShape sample for a content edit.
@@ -686,38 +720,70 @@ class ShapeTargetBlend(ShapeTarget):
     binding_id: str
     sample_id: str
 
+class ShapeValue(Value):
+    """A cell edit always names just one column. Coordinates and reflection
+    switches keep their own representations up to the evaluation boundary.
+    """
+    _type = 'ShapeValue'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
-class WarpKeyform(Value):
-    """Ordinary absolute warp lattice shape at a binding sample combination.
+class ShapeValueCoordinate(ShapeValue):
+    """Set a local pivot coordinate.
 
     Fields:
-    bezier: Optional Bezier controller for this warp shape; None means this shape has no controller.
-    samples: Stable sample IDs in active binding-axis order.
-    positions: Absolute warp lattice positions in row-major point order; not displacement vectors.
-    appearance: Opacity and multiply/screen color factors for this object or shape.
+    value: Local X or Y, or U or V when the immediate parent is a Warp.
     """
-    _type = 'WarpKeyform'
-    bezier: scene.WarpBezier | None = None
-    samples: tuple[str, ...] = field(default_factory=lambda: _default(WarpKeyform, 'samples'))
-    positions: tuple[common.Vec2, ...]
-    appearance: common.Appearance
+    _variant = 'coordinate'
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ShapeValueScalar(ShapeValue):
+    """Set a continuous property.
+
+    Fields:
+    value: Absolute sample in the property’s unit.
+    """
+    _variant = 'scalar'
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ShapeValueReflection(ShapeValue):
+    """Set a discrete axis reflection.
+
+    Fields:
+    value: True mirrors the corresponding local axis.
+    """
+    _variant = 'reflection'
+    value: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ShapeValueLattice(ShapeValue):
+    """Replace one sampled lattice.
+
+    Fields:
+    shape: Local positions and optional Bezier control points for this sample.
+    """
+    _variant = 'lattice'
+    shape: scene.WarpShape
 
 __all__ = [
     'AxisReduction', 'AxisReductionSlice', 'AxisReductionResample', 'BindingAxis',
     'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
     'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
-    'BindingSample', 'BoneKeyform', 'ConversionDomain', 'GridAxis',
-    'GridInsertion', 'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter',
-    'GridOperationSetParameter', 'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples',
-    'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec',
-    'MeshBindingCreateSpec', 'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain',
-    'MeshBindingEditTransferWeights', 'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune',
-    'MeshBindingEditUpdate', 'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions',
-    'MeshCellValueScalar', 'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind',
-    'MeshSamples', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
-    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding',
-    'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart',
-    'SceneKeyformBone', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
-    'SceneTrackPart', 'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase',
-    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'WarpKeyform',
+    'BindingSample', 'Column', 'ColumnCoordinate', 'ColumnReflection',
+    'ColumnWarpPoints', 'ColumnScalar', 'ColumnPositions', 'ColumnVertexOffsets',
+    'ColumnOptionalOrder', 'ConversionDomain', 'GridAxis', 'GridInsertion',
+    'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter',
+    'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples', 'GridOperationMoveSample',
+    'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec',
+    'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights',
+    'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate',
+    'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions', 'MeshCellValueScalar',
+    'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind', 'MeshSamples',
+    'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic',
+    'PartKeyformSlotSamples', 'SceneBinding', 'SceneKeyform', 'SceneKeyformProperty',
+    'SceneKeyformPart', 'SceneTrack', 'SceneTrackProperties', 'SceneTrackPart',
+    'ShapeSamples', 'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary',
+    'ShapeTargetBlend', 'ShapeValue', 'ShapeValueCoordinate', 'ShapeValueScalar',
+    'ShapeValueReflection', 'ShapeValueLattice',
 ]

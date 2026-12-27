@@ -138,6 +138,7 @@ impl Commands<'_> {
             let parent = spec
                 .parent
                 .as_ref()
+                .and_then(zipzi_core::SpaceParentId::bone_id)
                 .map(|id| {
                     zipzi_core::evaluation::bone_world_at(&doc, id, &spec.context.parameter_values)?
                         .ok_or_else(|| Status::error("MISSING_BONE", id))
@@ -161,7 +162,7 @@ impl Commands<'_> {
         };
         self.run(|this| {
             control.check()?;
-            if spec.parent.is_some() != parent.is_some() {
+            if matches!(spec.parent, Some(zipzi_core::SpaceParentId::Bone(_))) != parent.is_some() {
                 return Err(Status::error(
                     "MISSING_PARENT_POSE",
                     "Supply the basis of the selected parent",
@@ -191,7 +192,7 @@ impl Commands<'_> {
             let [x, y] = local(spec.endpoints[0])?;
             let [tx, ty] = local(spec.endpoints[1])?;
             let length = (tx - x).hypot(ty - y) as f32;
-            let setup = BoneLocal {
+            let mut setup = BoneLocal {
                 x,
                 y,
                 rotation: (ty - y).atan2(tx - x).to_degrees() as f32,
@@ -203,8 +204,31 @@ impl Commands<'_> {
                     "Bone endpoints must define a finite segment",
                 ));
             }
+            let mut inherit = zipzi_core::skeleton::Inherit::Normal;
+            if let Some(zipzi_core::SpaceParentId::Warp(w)) = &spec.parent {
+                inherit = zipzi_core::skeleton::Inherit::Direction;
+                let space = zipzi_core::evaluation::MeshParentSpace::new(
+                    &doc,
+                    w,
+                    &spec.context.parameter_values,
+                )?;
+                let prototype = Bone {
+                    id: spec.id.clone(),
+                    inherit,
+                    ..Default::default()
+                };
+                setup = space.bone_from_canvas(
+                    &prototype,
+                    setup,
+                    BoneLocal {
+                        x: 0.5,
+                        y: 0.5,
+                        ..Default::default()
+                    },
+                )?;
+            }
             this.create_bone(
-                part,
+                Some(part),
                 Bone {
                     id: spec.id.clone(),
                     name: spec.name,
@@ -213,7 +237,7 @@ impl Commands<'_> {
                     setup,
                     surface_anchor: None,
                     motion_space: None,
-                    inherit: Default::default(),
+                    inherit,
                     ..Default::default()
                 },
             )?;
@@ -233,7 +257,7 @@ impl Commands<'_> {
     }
     pub fn create_bone(
         &mut self,
-        part: zipzi_core::PartId,
+        part: Option<zipzi_core::PartId>,
         bone: zipzi_core::skeleton::Bone,
     ) -> Result<(), Status> {
         self.run(|this| this.builder.create_bone(part, bone))
@@ -261,7 +285,7 @@ impl Commands<'_> {
         &mut self,
         id: &str,
         part: zipzi_core::PartId,
-        parent: Option<String>,
+        parent: Option<zipzi_core::SpaceParentId>,
     ) -> Result<(), Status> {
         self.run(|this| this.builder.move_bone_subtree(id, part, parent))
     }
@@ -275,7 +299,11 @@ impl Commands<'_> {
         self.run(|this| this.builder.dissolve_bone(id, limits, control))
     }
 
-    pub fn reparent_bone(&mut self, id: &str, parent: Option<String>) -> Result<(), Status> {
+    pub fn reparent_bone(
+        &mut self,
+        id: &str,
+        parent: Option<zipzi_core::SpaceParentId>,
+    ) -> Result<(), Status> {
         self.run(|this| this.builder.reparent_bone(id, parent))
     }
 

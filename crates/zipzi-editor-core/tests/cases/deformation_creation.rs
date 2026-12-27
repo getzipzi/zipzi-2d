@@ -59,12 +59,7 @@ fn deformer_creation_wraps_selection_and_keeps_organization_independent() {
     let mut d = Document::new_blank().unwrap();
     let p = create(&mut d, P::Organization, T::Part, &[]);
     let q = create(&mut d, P::Organization, T::Part, &[]);
-    let parent = create(
-        &mut d,
-        P::Organization,
-        T::Rotation,
-        std::slice::from_ref(&p),
-    );
+    let parent = create(&mut d, P::Organization, T::Bone, std::slice::from_ref(&p));
     let a = mesh(&mut d, &q, &parent);
     let b = mesh(&mut d, &q, &parent);
     let history = d.history_lengths();
@@ -100,16 +95,11 @@ fn deformer_creation_wraps_selection_and_keeps_organization_independent() {
 fn multi_selection_wraps_full_siblings_and_mesh_creation_uses_original_placement_policy() {
     let mut d = Document::new_blank().unwrap();
     let p = create(&mut d, P::Organization, T::Part, &[]);
-    let parent = create(
-        &mut d,
-        P::Organization,
-        T::Rotation,
-        std::slice::from_ref(&p),
-    );
+    let parent = create(&mut d, P::Organization, T::Bone, std::slice::from_ref(&p));
     let a = mesh(&mut d, &p, &parent);
     let b = mesh(&mut d, &p, &parent);
     let c = mesh(&mut d, &p, &parent);
-    let inserted = create(&mut d, P::Deformation, T::Rotation, &[b.clone(), a.clone()]);
+    let inserted = create(&mut d, P::Deformation, T::Bone, &[b.clone(), a.clone()]);
     assert_eq!(children(&d, true, &parent.id), [inserted.id.clone(), c.id]);
     assert_eq!(children(&d, true, &inserted.id), [a.id.clone(), b.id]);
     let root = create(&mut d, P::Deformation, T::Mesh, &[parent, a]);
@@ -150,11 +140,11 @@ fn mixed_organization_owners_do_not_change_the_shared_deformation_parent() {
 #[test]
 fn root_deformers_and_meshes_use_their_own_complete_display_buckets() {
     let mut d = Document::new_blank().unwrap();
-    let a = create(&mut d, P::Organization, T::Rotation, &[]);
+    let a = create(&mut d, P::Organization, T::Bone, &[]);
     let b = create(&mut d, P::Organization, T::Warp, &[]);
     let mesh = create(&mut d, P::Organization, T::Mesh, &[]);
     let next = create(&mut d, P::Deformation, T::Mesh, &[a.clone(), b.clone()]);
-    let deform = create(&mut d, P::Deformation, T::Rotation, &[a.clone(), b.clone()]);
+    let deform = create(&mut d, P::Deformation, T::Bone, &[a.clone(), b.clone()]);
     let roots = d.deformer_tree();
     let ids: Vec<_> = roots
         .iter()
@@ -176,7 +166,7 @@ fn root_deformers_and_meshes_use_their_own_complete_display_buckets() {
 
 #[test]
 fn selected_part_groups_its_members_without_changing_ownership_and_roundtrips() {
-    for kind in [T::Warp, T::Rotation] {
+    for kind in [T::Warp, T::Bone] {
         let mut d = Document::new_blank().unwrap();
         let part = create(&mut d, P::Organization, T::Part, &[]);
         let nested = create(

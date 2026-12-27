@@ -3,9 +3,7 @@ use std::collections::BTreeMap;
 use zipzi_contract::document::ExpressionAsset;
 use zipzi_core::document::{MotionGroup, PackageAttachment, PhysicsAsset, PoseAsset};
 use zipzi_core::draw_order::DrawOrderGroup;
-use zipzi_core::types::{
-    Appearance, BindingAxis, ImageAsset, OffscreenKeyform, Part, RotationPose,
-};
+use zipzi_core::types::{Appearance, BindingAxis, ImageAsset, OffscreenKeyform, Part};
 use zipzi_core::{SpaceParentId, Status};
 
 #[derive(Debug, Default)]
@@ -52,7 +50,7 @@ impl Present<GeometryParentWire> {
     #[cfg(test)]
     pub(super) fn from_parent(parent: Option<&SpaceParentId>) -> Self {
         let (kind, id) = match parent {
-            Some(SpaceParentId::Transform(id)) => ("transform", id),
+            Some(SpaceParentId::Warp(id)) => ("transform", id),
             Some(SpaceParentId::Bone(id)) => ("bone", id),
             None => return Self::Absent,
         };
@@ -72,7 +70,7 @@ impl Present<GeometryParentWire> {
             (47.., Absent, Absent) => Ok(None),
             (47.., Present(GeometryParentWire::Reference { kind, id }), Absent) => {
                 match kind.as_str() {
-                    "transform" => Ok(Some(SpaceParentId::Transform(id))),
+                    "transform" => Ok(Some(SpaceParentId::Warp(id))),
                     "bone" => Ok(Some(SpaceParentId::Bone(id))),
                     _ => Err(Status::error(
                         "INVALID_PROJECT",
@@ -81,7 +79,7 @@ impl Present<GeometryParentWire> {
                 }
             }
             (22..=24, Absent, Present(GeometryParentWire::LegacyTransform(id))) => {
-                Ok(SpaceParentId::transform(id))
+                Ok(SpaceParentId::warp(id))
             }
             _ => Err(Status::error(
                 "INVALID_PROJECT",
@@ -162,37 +160,12 @@ pub(super) struct RotationPoseWire {
     pub(super) reflect_y: bool,
 }
 
-#[cfg(test)]
-impl From<&RotationPose> for RotationPoseWire {
-    fn from(r: &RotationPose) -> Self {
-        Self {
-            origin: [r.origin.x, r.origin.y],
-            angle: r.angle,
-            scale: r.scale,
-            reflect_x: r.reflect_x,
-            reflect_y: r.reflect_y,
-        }
-    }
-}
-
-impl From<RotationPoseWire> for RotationPose {
-    fn from(r: RotationPoseWire) -> Self {
-        Self {
-            origin: zipzi_core::types::PreciseVec2::new(r.origin[0], r.origin[1]),
-            angle: r.angle,
-            scale: r.scale,
-            reflect_x: r.reflect_x,
-            reflect_y: r.reflect_y,
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize)]
 pub(super) struct TransformWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) rotation_scale_unit: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) original_shape: Option<zipzi_core::DeformerOriginal>,
+    pub(super) original_shape: Option<super::legacy_geometry::Original>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) warp_authoring: Option<zipzi_core::WarpAuthoringSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,7 +202,7 @@ pub(super) struct MeshKeyformWire {
 #[derive(Serialize, Deserialize)]
 pub(super) struct SceneKeyformWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) bone_local: Option<zipzi_core::skeleton::BoneLocal>,
+    pub(super) bone_local: Option<super::legacy_geometry::Local>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) bezier: Option<zipzi_core::WarpBezier>,
     pub(super) samples: Vec<String>,
@@ -324,7 +297,7 @@ pub(super) struct DeltaWarpKeyformWire {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct DeltaRotationKeyformWire {
+pub(super) struct DeltaBoneKeyformWire {
     pub(super) sample_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) origin: Option<[f32; 2]>,
@@ -367,7 +340,7 @@ pub(super) struct DeltaOffscreenKeyformWire {
 pub(super) enum DeltaKeyformsWire {
     Mesh(Vec<DeltaMeshKeyformWire>),
     Warp(Vec<DeltaWarpKeyformWire>),
-    Rotation(Vec<DeltaRotationKeyformWire>),
+    Rotation(Vec<DeltaBoneKeyformWire>),
     Part(Vec<DeltaPartKeyformWire>),
     Glue(Vec<DeltaGlueKeyformWire>),
     Offscreen(Vec<DeltaOffscreenKeyformWire>),
@@ -505,7 +478,7 @@ pub(super) struct DocumentWire<
     )]
     pub(super) hierarchy_order: zipzi_core::document::HierarchyOrder,
     #[serde(default, skip_serializing_if = "Present::is_absent")]
-    pub(super) editor_state: Present<zipzi_core::document::EditorState>,
+    pub(super) editor_state: Present<super::legacy_geometry::Preferences>,
     #[serde(default)]
     pub(super) expressions: Vec<ExpressionAsset>,
     #[serde(default)]

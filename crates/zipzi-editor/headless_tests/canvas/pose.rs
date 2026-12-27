@@ -20,9 +20,7 @@ fn modeling_bone_keyform_moves_refresh_properties(cx: &mut TestAppContext) {
 
 fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     use std::{cell::Cell, rc::Rc};
-    use zipzi_editor_core::{
-        EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction, property::bone,
-    };
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, SamplingAction, property::bone};
 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
@@ -128,23 +126,20 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
     let scope = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().property_scope(&object)
     });
-    assert_eq!(
-        matches!(scope, PropertyScope::BoneKeyform { .. }),
-        bind_parameter
-    );
+    assert_eq!(scope.group("x").is_some(), bind_parameter);
     let candidate_x = |document: &zipzi_editor_core::Document| {
         let model = document.skeletal_document();
-        if let PropertyScope::BoneKeyform { binding, samples } = &scope {
-            let zipzi_core::SceneTrack::Bone { keyforms, .. } =
-                &model.scene_binding(binding).unwrap().track
-            else {
-                panic!("expected bone keyforms");
-            };
-            keyforms
-                .iter()
-                .find(|form| &form.samples == samples)
+        if let Some(group) = scope.group("x") {
+            let binding = model.scene_binding(&group.binding).unwrap();
+            let index = zipzi_core::function::GridLayout::new(&binding.axes)
+                .column_slot(group.samples.as_ref().unwrap())
+                .unwrap();
+            binding
+                .track
+                .properties()
                 .unwrap()
-                .local
+                .bone_local(index, Default::default())
+                .unwrap()
                 .x
         } else {
             model.bone(&bone_id).unwrap().setup.x
@@ -380,7 +375,7 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         let bone = &model.bone_order()[0];
         assert_eq!(model.scene_deformer_parent(&mesh), Some(bone.as_str()));
         assert_eq!(model.mesh(&mesh).unwrap().part_id, mesh_part);
-        assert_ne!(model.bone_record(bone).unwrap().part_id.as_str(), mesh_part);
+        assert_ne!(model.bone_record(bone).unwrap().part(), mesh_part);
         let canvas = window.find("canvas-body").bounds().origin;
         let project = |p: gpui_kit::Point<gpui_kit::Pixels>| ViewportPoint {
             x: (p.x - canvas.x).as_f32(),
@@ -403,7 +398,12 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
         let doc = view.editor.document().unwrap();
         let model = doc.skeletal_document();
         let forearm = model.bone_order()[1].clone();
-        let parent = model.bone(&forearm).unwrap().parent_id.clone().unwrap();
+        let parent = model
+            .bone(&forearm)
+            .unwrap()
+            .parent_bone()
+            .unwrap()
+            .to_owned();
         let rig = model.prepared_rig().unwrap().unwrap();
         (forearm, parent, rig.setup_worlds()[1])
     });
@@ -457,9 +457,8 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
             doc.skeletal_document()
                 .bone(&forearm)
                 .unwrap()
-                .parent_id
-                .as_ref(),
-            Some(&parent)
+                .parent_bone(),
+            Some(parent.as_str())
         );
         assert_eq!(doc.history_lengths().0, history + 4);
     });

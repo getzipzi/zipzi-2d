@@ -133,7 +133,7 @@ impl Model<'_> {
             .ok_or_else(|| Status::error("MISSING_OFFSCREEN", &id))?
             .clone();
         let bound = self
-            .binding_for_scene(&os.part_id)
+            .part_binding(&os.part_id)
             .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
         let count = bound.map(|b| b.track.len());
         if let Some(binding) = bound {
@@ -297,7 +297,7 @@ impl Model<'_> {
             return Err(Status::error("MISSING_PART", part_id));
         }
         let bound = self
-            .binding_for_scene(part_id)
+            .part_binding(part_id)
             .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
         match (bound, slot) {
             (None, PartKeyformSlot::Static) => Ok(0),

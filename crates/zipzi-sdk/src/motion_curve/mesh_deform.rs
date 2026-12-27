@@ -20,7 +20,7 @@ impl CurveWorkspace {
         document.authoring_unlocked(&deformer)?;
         let w = document
             .transform(&deformer)
-            .and_then(|t| t.warp())
+            .map(|t| &t.warp)
             .ok_or_else(|| error("INVALID_WARP_TARGET", &deformer))?;
         self.apply(document, |clip| {
             time_in_clip(clip, time)?;

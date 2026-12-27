@@ -77,7 +77,7 @@ fn combine<T: Clone>(direct: &mut Vec<T>, extra: &BTreeMap<usize, T>) {
 impl FunctionWiring {
     pub(super) fn split(
         data: &mut FunctionData,
-    ) -> Result<(Self, BTreeMap<String, MeshPorts>), Status> {
+    ) -> Result<(Self, BTreeMap<String, PropertyPorts>), Status> {
         let mut result = Self {
             catalog: std::mem::take(&mut data.catalog),
             ..Default::default()
@@ -121,7 +121,7 @@ impl FunctionWiring {
             let mut projected = BTreeMap::new();
             let mut direct_members = HashSet::new();
             if id == &data.character_instance {
-                let mut groups = mesh_groups(graph, instance)?;
+                let mut groups = property_groups(graph, instance)?;
                 let positions: std::collections::HashMap<_, _> = c
                     .outputs
                     .iter()
@@ -130,7 +130,10 @@ impl FunctionWiring {
                     .collect();
                 let mut index = 0;
                 for (ai, app) in instance.applications.iter().enumerate() {
-                    let Target::MeshDomain { mesh_id } = &app.target else {
+                    if !matches!(
+                        app.target,
+                        Target::MeshDomain { .. } | Target::ShapeDomain { .. }
+                    ) {
                         continue;
                     };
                     let route = groups
@@ -138,20 +141,19 @@ impl FunctionWiring {
                         .ok_or_else(|| Status::error("MISSING_APPLICATION", &app.id))?;
                     let oi = positions[app.output_id.as_str()];
                     let mut grid = route.path.last().unwrap().to_owned().clone();
-                    let canonical =
-                        route.path.len() == 1
-                            && grid.id == app.id
-                            && app.output_id == app.id
-                            && route.ports.edges(&app.id, mesh_id).enumerate().all(
-                                |(i, (e, a))| {
-                                    c.outputs.get(oi + 1 + i) == Some(&e)
-                                        && instance.applications.get(ai + 1 + i) == Some(&a)
-                                },
-                            );
+                    let canonical = route.path.len() == 1
+                        && grid.id == app.id
+                        && app.output_id == app.id
+                        && route.ports.group_edges(app).into_iter().enumerate().all(
+                            |(i, (e, a))| {
+                                c.outputs.get(oi + 1 + i) == Some(&e)
+                                    && instance.applications.get(ai + 1 + i) == Some(&a)
+                            },
+                        );
                     if canonical {
                         ids.remove(&grid.id);
                         direct_members
-                            .extend(route.ports.edges(&app.id, mesh_id).map(|(e, _)| e.id));
+                            .extend(route.ports.group_edges(app).into_iter().map(|(e, _)| e.id));
                     } else {
                         // The original edges remain at their positions in the wiring.
                         // A private authoring projection only carries resolved input IDs.
@@ -643,7 +645,7 @@ impl DocumentState {
             }
             if !matches!(
                 &app.target,
-                Target::MeshDomain { .. } | Target::Property { .. }
+                Target::MeshDomain { .. } | Target::ShapeDomain { .. } | Target::Property { .. }
             ) {
                 return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
             }
@@ -1050,8 +1052,7 @@ fn target_id(target: &Target) -> Option<&str> {
         Target::MeshDomain { mesh_id } => mesh_id,
         Target::Part { part_id } => part_id,
         Target::Glue { glue_id } => glue_id,
-        Target::Bone { bone_id } => bone_id,
-        Target::Warp { transform_id } | Target::Rotation { transform_id } => transform_id,
+        Target::ShapeDomain { target, .. } => target.as_str(),
         Target::Offscreen { offscreen_id, .. } => offscreen_id,
         Target::Delta { target_id, .. } => target_id,
         _ => return None,

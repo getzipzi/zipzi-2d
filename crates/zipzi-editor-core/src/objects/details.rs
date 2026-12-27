@@ -26,9 +26,9 @@ impl ObjectIndex {
             K::Deformer => {
                 let x = model.transform(id)?;
                 json!({
-                    "name": x.name, "runtime_id": x.runtime_id, "kind": x.kind(),
+                    "name": x.name, "runtime_id": x.runtime_id, "kind":"warp",
                     "part_id": x.part(), "parent_id": x.parent(), "appearance": x.appearance,
-                    "enabled": x.enabled, "warp": x.warp(), "rotation": x.rotation(),
+                    "enabled": x.enabled, "warp": x.warp,
                     "warp_authoring": x.warp_authoring,
                 })
             }
@@ -130,7 +130,7 @@ impl ObjectIndex {
                     let ordinal = slot.checked_sub(self.structure.bone_slots.start)?;
                     rig.setup_worlds().get(ordinal)
                 });
-                super::skeleton::bone_properties(&record.bone, record.part_id.as_str(), world)
+                super::skeleton::bone_properties(&record.bone, record.part(), world)
             }
             K::Slot => {
                 let slot = model.slot(id)?;

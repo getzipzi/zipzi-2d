@@ -36,11 +36,10 @@ the actual brush radius and selection/geometry previews independently.
 | `rotate` | Short curved double arrow: rotate in either direction | Open hand |
 
 Names in this table have the `.svg` extension. Bone length arrows are centered
-at (7, 7); their ruler stays upright as the arrow direction changes. Rotation's
+at (7, 7). Their ruler stays upright as the arrow direction changes. The rotate cursor's
 hotspot is (12, 12), exactly on the midpoint of its arc. Its outward normal is
 −Y. The bone rotation cursor follows the pointer around the pivot in 11.25° steps. Frame
-rotation uses the displayed frame angle; Rotation deformers add a clockwise
-quarter turn to their bone-axis angle. Non-finite angles use the default.
+rotation uses the displayed frame angle. Non-finite angles use the default.
 
 ## System cursors and actual routes
 

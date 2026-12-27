@@ -443,7 +443,7 @@ fn ambiguous_warp_direction_is_rejected_without_changing_the_frame_or_history() 
             edit,
             zipzi_core::Transform {
                 id: object.id.clone(),
-                data: zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
+                warp: zipzi_core::WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: false,
@@ -454,7 +454,7 @@ fn ambiguous_warp_direction_is_rejected_without_changing_the_frame_or_history() 
                         zipzi_core::Vec2::new(224., 224.),
                         zipzi_core::Vec2::new(32., 224.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )
@@ -484,7 +484,7 @@ fn selected_points_across_warps_share_frame_state_and_numeric_pivot() -> anyhow:
     let mut copy = sdk.snapshot().document().transform(&warp).unwrap().clone();
     copy.id = uuid::Uuid::new_v4().to_string();
     copy.runtime_id = "SecondWarp".into();
-    for point in &mut copy.warp_mut().unwrap().points {
+    for point in &mut copy.warp.points {
         point.x += 300.;
     }
     let second = ObjectRef::new(ObjectKind::Deformer, &copy.id);

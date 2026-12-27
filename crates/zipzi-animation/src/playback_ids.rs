@@ -144,9 +144,13 @@ pub fn identify_spine(
     let map = |id: &mut String| *id = ids[id].clone();
     for b in &mut rig.bones {
         map(&mut b.id);
-        if let Some(id) = &mut b.parent_id {
-            map(id)
+        if let Some(parent) = &mut b.parent_id {
+            let SpaceParentId::Bone(id) = parent else {
+                return Err(super::unsupported(&b.name));
+            };
+            map(id);
         }
+        b.original_shape = None;
     }
     for c in &mut rig.constraints {
         map(&mut c.id);
@@ -229,7 +233,10 @@ pub fn identify_spine(
             map(id);
         }
     }
-    rig.bone_parts.clear();
+    remap(&mut rig.bone_parts, &ids);
+    for part in rig.bone_parts.values_mut() {
+        *part = ids[part.as_str()].clone().into();
+    }
     rig.bone_display.clear();
     for item in &mut input.meshes {
         let m = &mut item.mesh;

@@ -159,7 +159,7 @@ impl CanvasBone {
         skeleton: &CanvasSkeleton,
         record: &Bone,
     ) -> Option<BoneRotationBasis> {
-        let parent = match &record.parent_id {
+        let parent = match record.parent_bone() {
             Some(id) => Some(*skeleton.worlds.get(id)?),
             None => None,
         };
@@ -222,11 +222,9 @@ impl CanvasBone {
                     record.name
                 ),
                 BoneHandle::Joint => ensure!(
-                    record.parent_id.as_ref().is_none_or(|id| skeleton
-                        .worlds
-                        .get(id)
-                        .and_then(|parent| parent.authoring_point(world.origin))
-                        .is_some()),
+                    JointParent::new(record, skeleton)
+                        .and_then(|p| p.translate([self.local.x, self.local.y], [0.; 2]))
+                        .is_ok(),
                     "{}: cannot translate in the displayed parent space",
                     record.name
                 ),
@@ -414,21 +412,60 @@ impl BoneHandle {
         }
     }
 
-    pub(super) fn baseline(self, bone: &CanvasBone) -> [f32; 2] {
-        match self {
-            Self::Rotation => [bone.local.rotation, 0.],
-            Self::Joint => [bone.local.x as f32, bone.local.y as f32],
-            Self::Length => [bone.length, 0.],
-            Self::ScaleX => [bone.local.scale_x, 0.],
-            Self::ScaleY(_) => [bone.local.scale_y, 0.],
-            Self::ShearX => [bone.local.shear_x, 0.],
-            Self::ShearY => [bone.local.shear_y, 0.],
-        }
+    pub(super) fn baseline(self, bone: &CanvasBone) -> [f64; 2] {
+        let value = match self {
+            Self::Joint => return [bone.local.x, bone.local.y],
+            Self::Rotation => bone.local.rotation,
+            Self::Length => bone.length,
+            Self::ScaleX => bone.local.scale_x,
+            Self::ScaleY(_) => bone.local.scale_y,
+            Self::ShearX => bone.local.shear_x,
+            Self::ShearY => bone.local.shear_y,
+        };
+        [f64::from(value), 0.]
     }
 }
 
+pub(super) enum JointParent {
+    Model,
+    Bone(BoneWorld),
+    Warp(std::sync::Arc<zipzi_core::evaluation::MeshParentSpace>),
+}
+impl JointParent {
+    pub(super) fn new(record: &Bone, skeleton: &CanvasSkeleton) -> Result<Self> {
+        use zipzi_core::SpaceParentId;
+        match &record.parent_id {
+            None => Ok(Self::Model),
+            Some(SpaceParentId::Bone(id)) => skeleton
+                .worlds
+                .get(id)
+                .copied()
+                .map(Self::Bone)
+                .ok_or_else(|| anyhow!("Missing parent bone {id}")),
+            Some(SpaceParentId::Warp(id)) => skeleton
+                .warp_parents
+                .get(id)
+                .cloned()
+                .map(Self::Warp)
+                .ok_or_else(|| anyhow!("Missing parent Warp {id}")),
+        }
+    }
+    pub(super) fn translate(&self, local: [f64; 2], delta: [f64; 2]) -> Result<[f64; 2]> {
+        let d = match self {
+            Self::Model => delta,
+            Self::Bone(world) => BoneWorld {
+                origin: [0.; 2],
+                ..*world
+            }
+            .authoring_point(delta)
+            .ok_or_else(|| anyhow!("Cannot translate in the displayed parent space"))?,
+            Self::Warp(space) => return Ok(space.displaced_pivot(local, delta)?),
+        };
+        Ok([local[0] + d[0], local[1] + d[1]])
+    }
+}
 pub(super) struct BoneDrag {
-    baseline: [f32; 2],
+    baseline: [f64; 2],
     press: ViewportPoint,
     moved: bool,
     motion: BonePointerMotion,
@@ -438,7 +475,7 @@ enum BonePointerMotion {
     Rotate(RotationDrag),
     Translate {
         transform: ViewportTransform,
-        parent: Option<BoneWorld>,
+        parent: JointParent,
         local_press: [f64; 2],
         horizontal: Option<bool>,
     },
@@ -454,18 +491,6 @@ enum BonePointerMotion {
 fn model_point(transform: ViewportTransform, point: ViewportPoint) -> [f64; 2] {
     let p = transform.to_model(point);
     [f64::from(p.x), f64::from(p.y)]
-}
-
-fn joint_point(
-    transform: ViewportTransform,
-    parent: Option<BoneWorld>,
-    point: ViewportPoint,
-) -> Option<[f64; 2]> {
-    let point = model_point(transform, point);
-    match parent {
-        None => Some(point),
-        Some(parent) => parent.authoring_point(point),
-    }
 }
 
 impl BoneDrag {
@@ -492,10 +517,9 @@ impl BoneDrag {
                 point, transform, bone, skeleton, record,
             )?),
             BoneHandle::Joint => {
-                let parent = record.parent_id.as_ref().map(|id| skeleton.worlds[id]);
-                let local_press = joint_point(transform, parent, point).ok_or_else(|| {
-                    anyhow!("{name}: cannot translate in the displayed parent space")
-                })?;
+                let parent = JointParent::new(record, skeleton)?;
+                parent.translate([bone.local.x, bone.local.y], [0.; 2])?;
+                let local_press = model_point(transform, point);
                 BonePointerMotion::Translate {
                     transform,
                     parent,
@@ -548,7 +572,7 @@ impl BoneDrag {
         &mut self,
         mut point: ViewportPoint,
         snap: Option<f64>,
-    ) -> Result<[Option<f32>; 2]> {
+    ) -> Result<[Option<f64>; 2]> {
         ensure!(
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
@@ -558,7 +582,7 @@ impl BoneDrag {
             return Ok([None, None]);
         }
         let values = match &mut self.motion {
-            BonePointerMotion::Rotate(rotation) => [rotation.value(point, snap)?, 0.],
+            BonePointerMotion::Rotate(rotation) => [f64::from(rotation.value(point, snap)?), 0.],
             BonePointerMotion::Translate {
                 transform,
                 parent,
@@ -576,16 +600,17 @@ impl BoneDrag {
                 } else {
                     *horizontal = None;
                 }
-                let local = joint_point(*transform, *parent, point)
-                    .ok_or_else(|| anyhow!("Cannot translate in the displayed parent space"))?;
-                std::array::from_fn(|axis| {
-                    (f64::from(self.baseline[axis]) + local[axis] - local_press[axis]) as f32
-                })
+                let current = model_point(*transform, point);
+                parent.translate(
+                    self.baseline,
+                    std::array::from_fn(|i| current[i] - local_press[i]),
+                )?
             }
             BonePointerMotion::Scale {
                 delta_per_pixel: [x, y],
             } => [
-                self.baseline[0] + (point.x - self.press.x) * *x + (point.y - self.press.y) * *y,
+                self.baseline[0]
+                    + f64::from((point.x - self.press.x) * *x + (point.y - self.press.y) * *y),
                 0.,
             ],
             BonePointerMotion::Resize {
@@ -595,13 +620,13 @@ impl BoneDrag {
                 let [dx, dy] = RotationDrag::direction(self.press, point);
                 let delta = (dx * axis[0] + dy * axis[1])
                     / (*projection_scale * (axis[0] * axis[0] + axis[1] * axis[1]));
-                let length = f64::from(self.baseline[0]) + delta;
+                let length = self.baseline[0] + delta;
                 [
                     if self.baseline[0] < 0. {
                         length.min(0.)
                     } else {
                         length.max(0.)
-                    } as f32,
+                    },
                     0.,
                 ]
             }

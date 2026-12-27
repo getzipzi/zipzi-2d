@@ -245,7 +245,7 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                         (20., K::Mesh),
                         (40., K::Mesh),
                         (60., K::Warp),
-                        (100., K::RotationCenter),
+                        (100., K::WarpGrid),
                         (20., K::Mesh),
                         (40., K::Warp),
                     ]
@@ -263,7 +263,7 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                     deformers: vec![OverlayDeformer {
                         display_color: None,
                         outline_only: false,
-                        kind: zipzi_editor_core::ControlKind::Rotation,
+                        kind: zipzi_editor_core::ControlKind::Warp,
                         lines: vec![(pt(8., 50.), pt(210., 50.))],
                         selected: true,
                         hovered: false,
@@ -296,7 +296,6 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                     handles: std::iter::once(zipzi_editor_core::OverlayHandle {
                         movement: false,
                         tangent: true,
-                        rotation: false,
                         editable: true,
                         position: pt(80., 50.),
                         round: true,
@@ -306,7 +305,6 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                     .chain(std::iter::once(zipzi_editor_core::OverlayHandle {
                         movement: false,
                         tangent: false,
-                        rotation: false,
                         editable: false,
                         position: pt(70., 20.),
                         round: true,
@@ -319,7 +317,6 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                                 zipzi_editor_core::OverlayHandle {
                                     movement: false,
                                     tangent: false,
-                                    rotation: false,
                                     editable: true,
                                     position: pt(
                                         20. + 30.
@@ -519,8 +516,8 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
 fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi()
 -> anyhow::Result<()> {
     use zipzi_editor_core::{
-        ControlKind, GluePointState, OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayHandle,
-        OverlayRotationBone,
+        ControlKind, GluePointState, OverlayBone, OverlayDeformer, OverlayGlue, OverlayGluePoint,
+        OverlayHandle,
     };
     use zipzi_editor_render::canvas_overlay::*;
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
@@ -532,8 +529,6 @@ fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi(
             [
                 zipzi_editor_core::OverlayVertexKind::WarpGrid,
                 zipzi_editor_core::OverlayVertexKind::Warp,
-                zipzi_editor_core::OverlayVertexKind::RotationCenter,
-                zipzi_editor_core::OverlayVertexKind::RotationTip,
             ]
             .into_iter()
             .enumerate()
@@ -565,10 +560,19 @@ fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi(
         ];
         overlay.bezier_tangents = vec![(pt(100., 52.), pt(140., 20.))];
         overlay.warp_frame_lines = vec![(pt(6., 6.), pt(225., 6.)), (pt(6., 6.), pt(6., 145.))];
-        overlay.rotation_bones = vec![OverlayRotationBone {
+        overlay.bones = vec![OverlayBone {
             display_color: None,
-            points: [pt(20., 45.), pt(45., 38.), pt(180., 45.), pt(45., 52.)],
-            scale: 1.,
+            origin: pt(20., 45.),
+            tip: pt(180., 45.),
+            icon: String::new(),
+            icon_angle: 0.,
+            icon_size: 1.,
+            scale_y: 1.,
+            icon_order: 0,
+            constrained: false,
+            zoom: 1.,
+            foreground: false,
+            color: Some(0x90909039),
             selected: false,
             hovered: false,
         }];
@@ -576,7 +580,6 @@ fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi(
             movement: false,
             position: pt(140., 20.),
             tangent: true,
-            rotation: false,
             round: true,
             selected: true,
             hovered: false,
@@ -684,7 +687,8 @@ fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi(
                 for (path, image) in [("fallback", &fallback), ("Metal", &native)] {
                     for (sample, x, y, expected) in [
                         ("lasso", 200., 116., lasso),
-                        ("rotation bone", 100., 45., [48, 55, 64, 255]),
+                        // Solid shoulder, away from the center opening and outline.
+                        ("bone shaft", 52., 42., [48, 55, 64, 255]),
                         ("control edge", 17. + 1. / scale, 88., control),
                     ] {
                         let x = ((x + origin.x.as_f32()) * scale) as u32;

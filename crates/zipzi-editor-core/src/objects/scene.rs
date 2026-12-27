@@ -53,7 +53,6 @@ impl ObjectIndex {
     ) -> bool {
         old.part_id == new.part_id
             && old.parent_id == new.parent_id
-            && old.kind() == new.kind()
             && same_skinning_bones(
                 old.warp_skinning.as_ref().map(|s| &s.binding),
                 new.warp_skinning.as_ref().map(|s| &s.binding),

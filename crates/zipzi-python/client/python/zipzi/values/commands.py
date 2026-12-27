@@ -71,11 +71,11 @@ class CommandCreateBone(Command):
     """Add a bone to the model skeleton.
 
     Fields:
-    part_id: Part that owns the new bone. Its parent may belong to another Part.
+    part_id: Optional Part owner, independent of the geometry parent.
     bone: New bone ID, hierarchy and setup pose.
     """
     _variant = 'create_bone'
-    part_id: scene.PartId
+    part_id: scene.PartId | None = None
     bone: rig.Bone
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -634,11 +634,11 @@ class CommandReparentBone(Command):
 
     Fields:
     id: Bone whose parent changes.
-    parent: New parent bone ID in any Part. Omit to make the bone a root.
+    parent: New Bone or Warp parent in any Part. Omit to make the bone a root.
     """
     _variant = 'reparent_bone'
     id: str
-    parent: str | None = None
+    parent: scene.SpaceParentId | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDuplicateBoneSubtree(Command):
@@ -657,12 +657,12 @@ class CommandMoveBoneSubtree(Command):
     Fields:
     id: Root of the chain to move.
     part_id: Destination Part.
-    parent: New parent in any Part. Omit to make the chain a root.
+    parent: New Bone or Warp parent in any Part. Omit to make the chain a root.
     """
     _variant = 'move_bone_subtree'
     id: str
     part_id: scene.PartId
-    parent: str | None = None
+    parent: scene.SpaceParentId | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDissolveBone(Command):

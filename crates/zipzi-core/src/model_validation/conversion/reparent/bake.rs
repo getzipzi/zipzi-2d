@@ -18,8 +18,63 @@ impl Model<'_> {
         status: &Status,
     ) -> bool {
         edit.strategy == ReparentStrategy::PreserveEditState
-            && (self.get_mesh(id).is_some() || self.get_transform(id).is_some())
+            && (self.get_mesh(id).is_some()
+                || self.get_transform(id).is_some()
+                || self.content.bones.contains_key(id))
             && status.code == "NONLINEAR_PARENT_UNPROVEN"
+    }
+
+    /// At the captured pivot, linearize the source lattice using exactly
+    /// the signed vertical probe used by direction inheritance. This keeps
+    /// the setup, property samples and additive translations editable.
+    /// The final candidate is checked by replaying the entire moved subtree.
+    pub(super) fn bake_bone_source(
+        &self,
+        id: &str,
+        context: &ReparentContext,
+    ) -> Result<ParentMap, Status> {
+        let values = &context.parameter_values;
+        let mut pose = crate::evaluation::EvaluatedRigPose::default();
+        crate::FrameEvaluator::default()
+            .evaluate_rig_with_pose(
+                self,
+                values,
+                Default::default(),
+                &mut Default::default(),
+                &mut pose,
+            )
+            .into_result()?;
+        let index = self
+            .content
+            .rig
+            .and_then(|r| r.bones.iter().position(|b| b.id == id))
+            .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+        let local = pose.locals[index];
+        let space = OriginalParentSpace::new(
+            self,
+            self.content.bones.get(id).unwrap().bone.parent(),
+            values,
+        )?;
+        let uv = Vec2::new(local.x as f32, local.y as f32);
+        let pivot = space.point(uv);
+        let axis = |p| {
+            let q = space.point(p);
+            Vec2::new(10. * (pivot.x - q.x), 10. * (pivot.y - q.y))
+        };
+        let x = axis(Vec2::new(uv.x - 0.1, uv.y));
+        let y = axis(Vec2::new(uv.x, uv.y - 0.1));
+        let map = ParentMap {
+            origin: PsmVec2::new(
+                pivot.x - x.x * uv.x - y.x * uv.y,
+                pivot.y - x.y * uv.x - y.y * uv.y,
+            ),
+            basis: [x, y],
+            scale: space.inherited_scale(),
+            warp: true,
+            residual: Default::default(),
+        };
+        map.inverse(pivot)?;
+        Ok(map)
     }
 
     pub(super) fn bake_transform_parent(
@@ -32,36 +87,6 @@ impl Model<'_> {
     ) -> Result<warp::WarpChange, Status> {
         let transform = self.get_transform(id).unwrap();
         let old = OriginalParentSpace::new(self, transform.parent(), &context.parameter_values)?;
-        if transform.rotation().is_some() {
-            // Freeze the inherited frame at this Rotation's captured origin.
-            // Its native subtree depends only on world origin, direction and
-            // scalar scale, so it can retain all of its own editable channels.
-            let pose =
-                crate::evaluation::authoring_rotation_pose(self, id, &context.parameter_values);
-            let local = Vec2::new(pose.origin.x as f32, pose.origin.y as f32);
-            let world = old.point(local);
-            let mut frame = ParentMap {
-                base: 0.,
-                angle: old.direction(local),
-                scale: old.inherited_scale(),
-                origin: PsmVec2::default(),
-                rx: false,
-                ry: false,
-                warp_basis: None,
-                residual: ParentResidual::default(),
-            };
-            let offset = frame.point(local);
-            frame.origin = PsmVec2::new(world.x - offset.x, world.y - offset.y);
-            let converted = self.convert_rotation_parent(id, parent, frame, new, control)?;
-            return Ok(warp::WarpChange {
-                transforms: vec![converted.transform],
-                bindings: converted.binding.into_iter().collect(),
-                blends: converted.blends,
-                magnitude: converted.magnitude,
-                error: converted.error,
-                axes: converted.axes,
-            });
-        }
         let reference =
             crate::evaluation::authoring_warp_positions(self, id, &context.parameter_values)?;
         let point = |p| new.inverse(old.point(p));
@@ -123,16 +148,20 @@ impl Model<'_> {
             }
             crate::geometry::validate_positions(points).into_result()
         };
-        shift(&mut change.transforms[0].warp_mut().unwrap().points)?;
+        shift(&mut change.transforms[0].warp.points)?;
         for binding in &mut change.bindings {
-            if let crate::SceneTrack::Warp { keyforms, .. } = &mut binding.track {
-                for form in keyforms {
-                    shift(&mut form.positions)?;
+            if let Some(rows) = binding
+                .track
+                .properties_mut()
+                .and_then(|s| s.lattices_mut())
+            {
+                for row in rows {
+                    shift(&mut Arc::make_mut(row).positions)?;
                 }
             }
             self.canonicalize_scene_binding(binding).into_result()?;
         }
-        self.compensate_warp_rotation_scale(
+        self.compensate_warp_bone_scale(
             id,
             old.inherited_scale(),
             new.scale,

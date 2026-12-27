@@ -119,7 +119,10 @@ impl Model<'_> {
             SceneContentEdit::WarpKeepChildren { transform_id, warp } => {
                 let (delta, affected, error, samples) = self.deformer_keep_children_delta(
                     transform_id,
-                    &crate::TransformData::Warp(warp.clone()),
+                    &crate::DeformerOriginalShape::Warp {
+                        warp: warp.clone(),
+                        controller_canvas_exact: true,
+                    },
                     control,
                 )?;
                 plan.domain.delta = delta;
@@ -127,13 +130,10 @@ impl Model<'_> {
                 plan.report.preservation_error = Some(error);
                 plan.report.preservation_samples = samples;
             }
-            SceneContentEdit::RotationKeepChildren {
-                transform_id,
-                rotation,
-            } => {
+            SceneContentEdit::BoneKeepChildren { bone_id, setup } => {
                 let (delta, affected, error, samples) = self.deformer_keep_children_delta(
-                    transform_id,
-                    &crate::TransformData::Rotation(rotation.clone()),
+                    bone_id,
+                    &crate::DeformerOriginalShape::Bone { pose: *setup },
                     control,
                 )?;
                 plan.domain.delta = delta;
@@ -229,7 +229,7 @@ impl Model<'_> {
         use SceneContentEdit as E;
         let shapes = |id: &str| {
             1 + self.binding_for_mesh(id).map_or(0, |b| b.columns.len())
-                + self.binding_for_scene(id).map_or(0, |b| b.track.len())
+                + self.warp_binding(id).map_or(0, |b| b.track.len())
                 + self
                     .iter_blend_bindings_for_target(id)
                     .map(|b| b.keyforms.len())
@@ -237,7 +237,7 @@ impl Model<'_> {
         };
         let (work, items, bytes) = match edit {
             E::DeformerOriginal { .. } => return Ok((1, 0)),
-            E::WarpKeepChildren { .. } | E::RotationKeepChildren { .. } => {
+            E::WarpKeepChildren { .. } | E::BoneKeepChildren { .. } => {
                 // Conversion fragments and native verification are bounded by the
                 // retained document; reject capacity before cloning any candidate.
                 return Ok((self.mesh_order().len() + self.transform_order().len(), 0));
@@ -265,7 +265,7 @@ impl Model<'_> {
             E::WarpShape { transform_id, .. } | E::WarpBezierControls { transform_id, .. } => {
                 let warp = self
                     .get_transform(transform_id)
-                    .and_then(|t| t.warp())
+                    .map(|t| &t.warp)
                     .ok_or_else(|| Status::error("NOT_WARP", transform_id))?;
                 (
                     1,

@@ -229,19 +229,7 @@ pub(super) fn scene_type_name(document: &Document, object: &ObjectRef) -> Shared
     match object.kind {
         ObjectKind::Mesh => "ArtMesh".into(),
         ObjectKind::Bone => t!("skeletal.bone").into(),
-        ObjectKind::Deformer => {
-            let rotation = document
-                .view()
-                .model()
-                .transform(&object.id)
-                .is_some_and(|transform| transform.rotation().is_some());
-            t!(if rotation {
-                "editor.tree_type_rotation"
-            } else {
-                "editor.tree_type_warp"
-            })
-            .into()
-        }
+        ObjectKind::Deformer => t!("editor.tree_type_warp").into(),
         _ => super::type_name(document, object),
     }
 }

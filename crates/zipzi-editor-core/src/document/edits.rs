@@ -36,67 +36,6 @@ impl Document {
         })
     }
 
-    pub(crate) fn begin_rotation_length_edit(&mut self, object: &crate::ObjectRef) -> Result<()> {
-        self.ensure_editable(std::slice::from_ref(object))?;
-        ensure!(
-            self.model()
-                .transform(&object.id)
-                .is_some_and(|t| t.rotation().is_some()),
-            "Select a Rotation"
-        );
-        self.finish_edit()?;
-        let original = self
-            .model()
-            .editor_state()
-            .rotation_bone_lengths
-            .get(&object.id)
-            .copied();
-        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
-            kind: Gesture::Controls,
-            original: PendingOriginal::RotationLength(object.id.clone(), original),
-            edit: self
-                .session
-                .begin_draft("Adjust rotation bone length", None)?
-                .interactive()?,
-            preview: PreviewState::with_rig_pose(),
-            changed: OnceLock::new(),
-            topology_changed: false,
-            draw_groups_changed: false,
-            property_write: None,
-        }));
-        Ok(())
-    }
-
-    pub(crate) fn preview_rotation_length(
-        &mut self,
-        object: &crate::ObjectRef,
-        length: f32,
-    ) -> Result<()> {
-        ensure!(length.is_finite() && length > 0., "Invalid bone length");
-        let pending = self
-            .active_candidate
-            .as_mut()
-            .and_then(ActiveCandidate::gesture_mut)
-            .ok_or_else(|| anyhow!("No bone length edit"))?;
-        let PendingOriginal::RotationLength(id, original) = &pending.original else {
-            return Err(anyhow!("Another edit is active"));
-        };
-        ensure!(*id == object.id, "Bone length target changed");
-        let mut state = pending.edit.candidate_document().editor_state().clone();
-        // Returning to the original length must also preserve absence of an override.
-        if original.is_none() && (length - crate::deformer::ROTATION_BONE_LENGTH).abs() < 0.0001 {
-            state.rotation_bone_lengths.remove(id);
-        } else {
-            state.rotation_bone_lengths.insert(id.clone(), length);
-        }
-        pending.changed.take();
-        pending
-            .edit
-            .apply(|edit| Ok(edit.replace_editor_state(state)?))?;
-        self.invalidate_projection(false);
-        Ok(())
-    }
-
     fn begin_gesture(&mut self, kind: Gesture) -> Result<()> {
         self.ensure_editable(&self.context.selections)?;
         let mesh = self
@@ -180,7 +119,7 @@ impl Document {
             .snapshot
             .document()
             .transform(mesh)
-            .and_then(|t| t.warp())
+            .map(|t| &t.warp)
             .map(|w| [w.rows, w.columns]);
         let same_relations = before
             .snapshot
@@ -300,7 +239,7 @@ impl Document {
                 .map(|target| {
                     document
                         .transform(&target.object.id)
-                        .and_then(|t| t.warp())
+                        .map(|t| &t.warp)
                         .map(|w| (w.rows, w.columns))
                 })
                 .collect::<Vec<_>>()

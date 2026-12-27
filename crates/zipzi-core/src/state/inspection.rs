@@ -145,11 +145,13 @@ impl DocumentState {
         self.mesh(id)
             .map(|mesh| mesh.parent())
             .or_else(|| self.transform(id).map(Transform::parent))
+            .or_else(|| self.bone(id).map(|b| b.parent()))
     }
     fn scene_space_parent(&self, id: &str) -> Result<Option<&crate::SpaceParentId>, Status> {
         self.mesh(id)
             .map(|m| m.parent_id.as_ref())
             .or_else(|| self.transform(id).map(|t| t.parent_id.as_ref()))
+            .or_else(|| self.bone(id).map(|b| b.parent_id.as_ref()))
             .ok_or_else(|| Status::error("MISSING_SCENE_OBJECT", id))
     }
 
@@ -197,7 +199,6 @@ impl DocumentState {
         Ok(match space {
             crate::CoordinateSpace::Model => GeometrySpace::Model,
             crate::CoordinateSpace::WarpParameter => GeometrySpace::WarpParameter(id.to_owned()),
-            crate::CoordinateSpace::RotationLocal => GeometrySpace::RotationLocal(id.to_owned()),
             crate::CoordinateSpace::BoneLocal => GeometrySpace::BoneLocal(id.to_owned()),
         })
     }

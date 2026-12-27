@@ -5,6 +5,7 @@ pub const CURRENT_DOCUMENT_VERSION: u64 = 53;
 mod decode;
 mod functions;
 pub(crate) use functions::encode as encode_functions;
+mod legacy_geometry;
 mod legacy_layout;
 pub(crate) mod legacy_motion;
 mod motion_tracks;

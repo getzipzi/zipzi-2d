@@ -138,7 +138,7 @@ impl Model<'_> {
                 |id| self.get_parameter(id).is_some(),
                 |id| self.get_part(id).is_some(),
                 |id| self.get_mesh(id).is_some(),
-                |id| self.get_transform(id).map(|t| t.kind()),
+                |id| self.get_transform(id).is_some(),
                 |id| self.get_glue(id).is_some(),
             ) {
                 return Status::error(code, format!("{}.tracks[{index}]", clip.id));
@@ -397,7 +397,7 @@ pub(crate) fn channel_error(
     parameter_exists: impl Fn(&str) -> bool,
     part_exists: impl Fn(&str) -> bool,
     mesh_exists: impl Fn(&str) -> bool,
-    transform_kind: impl Fn(&str) -> Option<crate::TransformKind>,
+    warp_exists: impl Fn(&str) -> bool,
     glue_exists: impl Fn(&str) -> bool,
 ) -> Option<&'static str> {
     use crate::function::PropertyKey as P;
@@ -422,13 +422,8 @@ pub(crate) fn channel_error(
             key: P::PartOrder { part },
         } if !part_exists(part) => Some("MISSING_PART"),
         MotionTrackTarget::Property {
-            key: P::Rotation { deformer, .. },
-        } if transform_kind(deformer) != Some(crate::TransformKind::Rotation) => {
-            Some("INVALID_ROTATION_TARGET")
-        }
-        MotionTrackTarget::Property {
-            key: P::DeformerAppearance { deformer, .. },
-        } if transform_kind(deformer).is_none() => Some("MISSING_TRANSFORM"),
+            key: P::WarpAppearance { deformer, .. },
+        } if !warp_exists(deformer) => Some("MISSING_TRANSFORM"),
         MotionTrackTarget::Property { key } if key.motion_contribution().is_none() => {
             Some("INVALID_MOTION_TARGET")
         }

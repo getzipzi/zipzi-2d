@@ -7,6 +7,34 @@ mod deformer_original;
 mod part_offscreen;
 mod warp_authoring;
 
+pub(super) fn bone_document() -> (
+    zipzi_editor_core::Document,
+    tempfile::TempDir,
+    zipzi_editor_core::ObjectRef,
+) {
+    let (mut d, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let plan = d
+        .plan_scene_object_creation(
+            zipzi_editor_core::SceneObjectType::Bone,
+            "Segment".into(),
+            &[],
+        )
+        .unwrap();
+    let bone = d
+        .execute_scene_object_creation(&plan)
+        .unwrap()
+        .suggested_selection[0]
+        .clone();
+    d.set_object_property(&bone, schema::bone::LENGTH.path, serde_json::json!(32.))
+        .unwrap();
+    let path = d.save(&assets.path().join("bone-scale")).unwrap().path;
+    (
+        zipzi_editor_core::Document::open(&path).unwrap(),
+        assets,
+        bone,
+    )
+}
+
 #[gpui_kit::test]
 fn releasing_an_idle_properties_panel_unregisters_its_timeline(cx: &mut TestAppContext) {
     let h = setup(cx);
@@ -131,22 +159,20 @@ fn part_properties_document() -> (zipzi_editor_core::Document, tempfile::TempDir
 }
 
 #[gpui_kit::test]
-fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
-    cx: &mut TestAppContext,
-) {
+fn bone_properties_inputs_keep_precision_and_switch_concrete_forms(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditorCommand, ObjectKind, PropertyValue};
-    let (mut document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
-    let rotation = document_fixture::object(ObjectKind::Deformer, 501);
+    let (mut document, assets, bone) = bone_document();
     let warp = document_fixture::object(ObjectKind::Deformer, 502);
-    document.navigate(rotation.clone()).unwrap();
+    document.navigate(bone.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
+    super::scene_creation_commands::expand_bone_section(&harness, "skeletal.bone_transform", cx);
     for (field, value) in [
-        ("origin_x", "10000000.12345679"),
-        ("origin_y", "-23.987654321"),
-        ("angle", "1080"),
-        ("scale", "25"),
+        ("x", "10000000.12345679"),
+        ("y", "-23.987654321"),
+        ("rotation", "1080"),
+        ("scale_x", "0.25"),
         ("base_angle", "-30"),
-        ("opacity", "125.005"),
+        ("model_opacity", "125.005"),
     ] {
         fill(&harness, &format!("property-input-{field}"), value, cx);
         harness.in_window(cx, |window, cx| {
@@ -160,26 +186,29 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
         window.render_frame(cx);
     });
     harness.view.read_with(cx, |view, _| {
-        use schema::deformer as fields;
+        use schema::bone as fields;
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         let doc = view.editor.document().unwrap();
-        let values = doc.property_values(&rotation).unwrap();
+        let values = doc.property_values(&bone).unwrap();
         assert_eq!(
-            values[&fields::ORIGIN_X.key],
+            values[&fields::X.key],
             PropertyValue::Double(10_000_000.123_456_79)
         );
         assert_eq!(
-            values[&fields::ORIGIN_Y.key],
+            values[&fields::Y.key],
             PropertyValue::Double(-23.987_654_321)
         );
-        assert_eq!(values[&fields::ANGLE.key], PropertyValue::Float(1080.));
-        assert_eq!(values[&fields::SCALE.key], PropertyValue::Float(0.25));
+        assert_eq!(values[&fields::ROTATION.key], PropertyValue::Float(1080.));
+        assert_eq!(values[&fields::SCALE_X.key], PropertyValue::Float(0.25));
         assert_eq!(values[&fields::BASE_ANGLE.key], PropertyValue::Float(-30.));
-        assert_eq!(values[&fields::OPACITY.key], PropertyValue::Float(1.25005));
+        assert_eq!(
+            values[&fields::MODEL_OPACITY.key],
+            PropertyValue::Float(1.25005)
+        );
         assert_eq!(values[&fields::REFLECT_X.key], PropertyValue::Bool(true));
         assert_eq!(doc.history_lengths(), (7, 0));
     });
-    for object in [&warp, &rotation] {
+    for object in [&warp, &bone] {
         harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.editor
@@ -194,27 +223,35 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
             assert_eq!(&target.object, object);
             let definition = target.definition(&view.editor);
             assert_eq!(
-                definition.field(schema::deformer::ORIGIN_X.key).is_some(),
-                object == &rotation
+                definition.field(schema::bone::X.key).is_some(),
+                object == &bone
             );
-            assert!(definition.field(schema::deformer::MULTIPLY.key).is_some());
+            assert!(
+                definition
+                    .field(if object == &bone {
+                        schema::bone::MULTIPLY.key
+                    } else {
+                        schema::deformer::MULTIPLY.key
+                    })
+                    .is_some()
+            );
         });
     }
 }
 
 #[gpui_kit::test]
-fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut TestAppContext) {
+fn bone_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
-    use zipzi_editor_core::{ObjectKind, PropertyValue};
-    let (mut document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
-    let object = document_fixture::object(ObjectKind::Deformer, 501);
+    use zipzi_editor_core::PropertyValue;
+    let (mut document, assets, object) = bone_document();
     document.navigate(object.clone()).unwrap();
     let harness = setup_with_document(cx, document, assets);
-    show(&harness, "property-input-angle", cx);
+    super::scene_creation_commands::expand_bone_section(&harness, "skeletal.bone_transform", cx);
+    show(&harness, "property-input-rotation", cx);
     let origin = harness.in_window(cx, |window, cx| {
         let origin = window
-            .within("property-input-angle")
+            .within("property-input-rotation")
             .find("slide-number-input")
             .bounds()
             .center();
@@ -227,11 +264,11 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
-            doc.property_values(&object).unwrap()[&schema::deformer::ANGLE.key],
+            doc.property_values(&object).unwrap()[&schema::bone::ROTATION.key],
             PropertyValue::Float(0.)
         );
         assert_eq!(doc.history_lengths(), (0, 0));
-        let candidate = doc.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
+        let candidate = doc.object_details_json(&object).unwrap()["setup"]["rotation"]
             .as_f64()
             .unwrap();
         assert!(candidate > 0.);
@@ -244,7 +281,7 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
     let committed = harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
-        doc.property_values(&object).unwrap()[&schema::deformer::ANGLE.key].clone()
+        doc.property_values(&object).unwrap()[&schema::bone::ROTATION.key].clone()
     });
     harness.in_window(cx, |window, cx| {
         slide(window, origin + point(px(80.), px(0.)), false, cx);
@@ -254,7 +291,7 @@ fn deformer_properties_rotation_scrub_commits_once_and_escape_restores(cx: &mut 
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(
-            doc.property_values(&object).unwrap()[&schema::deformer::ANGLE.key],
+            doc.property_values(&object).unwrap()[&schema::bone::ROTATION.key],
             committed
         );
         assert_eq!(doc.history_lengths(), (1, 0));

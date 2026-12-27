@@ -96,7 +96,7 @@ impl Document {
             ObjectKind::Mesh => {
                 if !model
                     .mesh(&source.id)
-                    .is_some_and(|mesh| mesh.skinning.is_none() && !mesh.has_frame_positions())
+                    .is_some_and(|mesh| !mesh.has_frame_positions())
                 {
                     return false;
                 }
@@ -107,14 +107,10 @@ impl Document {
                         )
                 })
             }
-            ObjectKind::Deformer => model.transform(&source.id).is_some_and(|t| {
-                t.warp().is_some()
-                    && t.warp_skinning.is_none()
-                    && rig
-                        .bone_parts
-                        .values()
-                        .any(|part| part.as_str() == t.part())
-            }),
+            ObjectKind::Deformer => model
+                .transform(&source.id)
+                .is_some_and(|t| t.warp_skinning.is_none()),
+            ObjectKind::Bone => model.bone(&source.id).is_some(),
             _ => false,
         }
     }
@@ -154,24 +150,19 @@ impl Document {
             self.organization_authoring_capabilities(source)?;
         }
         if let Some(target) = &request.target {
-            if request.projection == PaletteProjection::Deformation
-                && target.kind == ObjectKind::Bone
-            {
-                ensure!(self.model().bone(&target.id).is_some(), "Missing bone");
-                ensure!(!self.object_state(target).locked(), "Target bone is locked");
-            } else {
-                self.organization_authoring_capabilities(target)?;
-            }
+            self.organization_authoring_capabilities(target)?;
         }
         Ok(())
     }
     fn palette_deformation_reparent(&self, request: &PaletteMove) -> Result<Option<ReparentEdit>> {
         if request.projection != PaletteProjection::Deformation
             || request.sources.is_empty()
-            || !request
-                .sources
-                .iter()
-                .all(|o| matches!(o.kind, ObjectKind::Mesh | ObjectKind::Deformer))
+            || !request.sources.iter().all(|o| {
+                matches!(
+                    o.kind,
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+                )
+            })
         {
             return Ok(None);
         }
@@ -270,17 +261,19 @@ impl Document {
             .deformation
             .iter()
             .chain(model.transform_order())
+            .chain(model.bone_order())
         {
-            if let Some(transform) = model.transform(id).filter(|_| seen.insert(id.as_str())) {
-                children.entry(transform.parent()).or_default().push(id);
+            if !seen.insert(id.as_str()) {
+                continue;
             }
-        }
-        for id in model.bone_order() {
-            let bone = model.bone(id).expect("ordered bone");
-            children
-                .entry(bone.parent_id.as_deref().unwrap_or(""))
-                .or_default()
-                .push(id);
+            let parent = if let Some(w) = model.transform(id) {
+                w.parent()
+            } else if let Some(b) = model.bone(id) {
+                b.parent()
+            } else {
+                continue;
+            };
+            children.entry(parent).or_default().push(id);
         }
         let reference = |id: &str| {
             ObjectRef::new(
@@ -292,7 +285,7 @@ impl Document {
                 id,
             )
         };
-        let mut result = Vec::with_capacity(seen.len() + model.bone_order().len() + 1);
+        let mut result = Vec::with_capacity(seen.len() + 1);
         let mut pending = vec![("", String::new())];
         seen.clear();
         while let Some((id, path)) = pending.pop() {
@@ -346,7 +339,10 @@ impl Document {
             return Ok(PaletteMovePlan(MovePlan::PaletteEdit(preview)));
         }
         if request.position == PalettePosition::Inside
-            && request.projection.hierarchy().is_some()
+            && matches!(
+                request.projection,
+                PaletteProjection::Organization | PaletteProjection::Skeleton
+            )
             && matches!(request.sources.as_slice(), [bone] if bone.kind == ObjectKind::Bone)
         {
             let model = self.model();
@@ -355,28 +351,24 @@ impl Document {
                 .ok_or_else(|| anyhow!("Missing bone"))?;
             let (part, target) = match (&request.target, request.projection) {
                 (Some(part), PaletteProjection::Organization) if part.kind == ObjectKind::Part => {
-                    let parent = current
-                        .bone
-                        .parent_id
-                        .as_ref()
-                        .map(|id| ObjectRef::new(ObjectKind::Bone, id));
+                    let parent = current.bone.parent_id.as_ref().map(ObjectRef::from_parent);
                     (part.id.as_str(), parent)
                 }
-                (Some(bone), _) if bone.kind == ObjectKind::Bone => {
-                    (current.part_id.as_str(), Some(bone.clone()))
+                (Some(bone), _) if matches!(bone.kind, ObjectKind::Bone | ObjectKind::Deformer) => {
+                    (current.part(), Some(bone.clone()))
                 }
                 (None, PaletteProjection::Skeleton | PaletteProjection::Deformation) => {
-                    (current.part_id.as_str(), None)
+                    (current.part(), None)
                 }
                 _ => anyhow::bail!("Choose a Part, bone or the model root"),
             };
-            if current.part_id.as_str() != part {
+            if current.part() != part {
                 let preview =
                     EditPreview::prepare(&self.session, "Move bone subtree", None, |commands| {
                         commands.move_bone_subtree(
                             &first.id,
                             part.to_owned().into(),
-                            target.map(|o| o.id),
+                            target.as_ref().map(ObjectRef::space_parent),
                         )
                     })?;
                 return Ok(PaletteMovePlan(MovePlan::PaletteEdit(preview)));
@@ -393,10 +385,10 @@ impl Document {
             .collect();
         if request.projection == PaletteProjection::Deformation {
             ensure!(
-                request
-                    .sources
-                    .iter()
-                    .all(|object| matches!(object.kind, ObjectKind::Mesh | ObjectKind::Deformer)),
+                request.sources.iter().all(|object| matches!(
+                    object.kind,
+                    ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+                )),
                 "Select meshes or deformers"
             );
             let (collection, before) =
@@ -479,6 +471,7 @@ impl Document {
                             | ObjectKind::Mesh
                             | ObjectKind::Deformer
                             | ObjectKind::Offscreen
+                            | ObjectKind::Bone
                     )),
                     "Expected organization members"
                 );

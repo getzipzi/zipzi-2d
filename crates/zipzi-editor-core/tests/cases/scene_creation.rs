@@ -11,7 +11,7 @@ fn create(d: &mut Document, kind: T, selection: &[ObjectRef]) -> anyhow::Result<
 }
 
 #[test]
-fn empty_rotation_uses_the_current_viewport_center_and_one_history_step() -> anyhow::Result<()> {
+fn empty_bone_uses_the_current_viewport_center_and_one_history_step() -> anyhow::Result<()> {
     use zipzi_editor_core::{PaletteProjection, ViewportMetrics, ViewportPoint};
     let mut editor = support::editor_from_document(Document::new_blank()?);
     editor.set_canvas_metrics(ViewportMetrics {
@@ -24,19 +24,16 @@ fn empty_rotation_uses_the_current_viewport_center_and_one_history_step() -> any
     editor.pan_viewport(binding, ViewportPoint { x: 90., y: -60. })?;
     let plan = editor.plan_scene_object_creation_in(
         PaletteProjection::Organization,
-        T::Rotation,
-        "Rotation".into(),
+        T::Bone,
+        "Joint".into(),
         &[],
     )?;
     let result = editor.execute_scene_object_creation(binding.document, &plan)?;
     let object = &result.suggested_selection[0];
     let origin = |editor: &zipzi_editor_core::Editor| {
-        editor
-            .document()
-            .unwrap()
-            .object_details_json(object)
-            .unwrap()["rotation"]["pose"]["origin"]
-            .clone()
+        let doc = editor.document().unwrap().skeletal_document();
+        let l = doc.bone(&object.id).unwrap().setup;
+        serde_json::json!({"x":l.x,"y":l.y})
     };
     let expected = serde_json::json!({"x": -45., "y": -30.});
     assert_eq!(origin(&editor), expected);
@@ -56,7 +53,7 @@ fn empty_rotation_uses_the_current_viewport_center_and_one_history_step() -> any
 }
 
 #[test]
-fn empty_rotation_retains_the_last_modeling_viewport_after_leave_and_selection_changes()
+fn empty_bone_retains_the_last_modeling_viewport_after_leave_and_selection_changes()
 -> anyhow::Result<()> {
     use zipzi_editor_core::*;
     let mut editor = support::editor_from_document(Document::new_blank()?);
@@ -84,18 +81,20 @@ fn empty_rotation_retains_the_last_modeling_viewport_after_leave_and_selection_c
         }
         let plan = editor.plan_scene_object_creation_in(
             PaletteProjection::Organization,
-            T::Rotation,
-            "Rotation".into(),
+            T::Bone,
+            "Joint".into(),
             &[],
         )?;
         let result = editor.execute_scene_object_creation(primary.document, &plan)?;
         let object = &result.suggested_selection[0];
-        let index_view = editor.document().unwrap().view();
-        assert_eq!(
-            index_view.object_details_json(object).unwrap()["rotation"]["pose"]["origin"],
-            serde_json::json!({"x": expected[0], "y": expected[1]})
-        );
-        editor.execute(EditorCommand::Undo)?;
+        let l = editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&object.id)
+            .unwrap()
+            .setup;
+        assert_eq!([l.x, l.y], expected);
     }
     Ok(())
 }
@@ -373,7 +372,7 @@ fn all_scene_defaults_roundtrip_with_one_creation_history_entry_each() -> anyhow
     let mut d = Document::new_blank()?;
     let part = create(&mut d, T::Part, &[])?;
     let mut created = vec![part.clone()];
-    for kind in [T::Mesh, T::Warp, T::Rotation, T::Offscreen] {
+    for kind in [T::Mesh, T::Warp, T::Bone, T::Offscreen] {
         created.push(create(&mut d, kind, std::slice::from_ref(&part))?);
     }
     assert_eq!(d.history_lengths(), (5, 0));
@@ -453,7 +452,7 @@ fn ordinary_and_same_owner_selection_insert_after_last_in_full_order() -> anyhow
     let part = create(&mut d, T::Part, &[])?;
     let a = create(&mut d, T::Mesh, std::slice::from_ref(&part))?;
     let b = create(&mut d, T::Warp, std::slice::from_ref(&part))?;
-    let c = create(&mut d, T::Rotation, std::slice::from_ref(&part))?;
+    let c = create(&mut d, T::Bone, std::slice::from_ref(&part))?;
     let inserted = create(&mut d, T::Mesh, std::slice::from_ref(&a))?;
     assert_eq!(
         children(&d, &part.id),
@@ -534,7 +533,7 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
     let snapshot = doc.skeletal_document();
     let rig = snapshot.rig().unwrap();
     assert_eq!(rig.bones.len(), 2);
-    assert_eq!(rig.bones[1].parent_id.as_deref(), Some(root.id.as_str()));
+    assert_eq!(rig.bones[1].parent_bone(), Some(root.id.as_str()));
     let length = rig.bones[0].length;
     assert_eq!(rig.bones[1].setup.x, f64::from(length));
     assert_eq!(doc.history_lengths(), (2, 0));
@@ -931,8 +930,7 @@ fn bone_parent_canvas_drag_inverts_the_displayed_mirrored_bone_space() -> anyhow
         .skeletal_document()
         .bone_record(&bone.id)
         .unwrap()
-        .part_id
-        .as_str()
+        .part()
         .to_owned();
     doc.set_object_property(&mesh, "part_id", serde_json::json!(part))?;
     doc.set_object_property(&mesh, "deformer_id", serde_json::json!(bone.id))?;
@@ -1048,8 +1046,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
         .skeletal_document()
         .bone_record(&root.id)
         .unwrap()
-        .part_id
-        .as_str()
+        .part()
         .to_string();
     let slot = create(&mut doc, T::Slot, std::slice::from_ref(&head))?;
     let second_slot = create(&mut doc, T::Slot, std::slice::from_ref(&root))?;
@@ -1359,7 +1356,7 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
             },
         )?;
         edit.create_bone(
-            part_id.clone(),
+            Some(part_id.clone()),
             Bone {
                 id: a.id.clone(),
                 name: "First root".into(),
@@ -1421,11 +1418,8 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
         (&b_child, Some(&b)),
     ] {
         let record = original.bone_record(&bone.id).unwrap();
-        assert_eq!(record.part_id, part_id);
-        assert_eq!(
-            record.bone.parent_id.as_ref(),
-            parent.map(|parent| &parent.id)
-        );
+        assert_eq!(record.part_id.as_ref(), Some(&part_id));
+        assert_eq!(record.bone.parent_bone(), parent.map(|b| b.id.as_str()));
     }
     let sample_worlds = |document: &zipzi_core::state::DocumentState| -> anyhow::Result<_> {
         let clip = SkeletalClip::bind_motion(document, &motion_id)?;
@@ -1575,7 +1569,12 @@ fn cubism_import_can_author_native_bones_slots_skins_and_motion() -> anyhow::Res
         mesh.id
     );
     let clip = SkeletalClip::bind_motion(&authored, &motion)?;
-    assert_eq!(clip.sample(0.5)?.locals[0].rotation, 45.);
+    let bone_slot = authored
+        .bone_order()
+        .iter()
+        .position(|id| id == &bone.id)
+        .unwrap();
+    assert_eq!(clip.sample(0.5)?.locals[bone_slot].rotation, 45.);
     Ok(())
 }
 
@@ -1652,7 +1651,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     let model = editor.document().unwrap().skeletal_document();
     assert_eq!(model.bone(&forearm.id).unwrap().setup.x, 20.);
     assert_eq!(
-        model.bone(&forearm.id).unwrap().parent_id.as_deref(),
+        model.bone(&forearm.id).unwrap().parent_bone(),
         Some(arm.id.as_str())
     );
     assert!((model.bone(&wrist.id).unwrap().setup.x - 20.).abs() < 1e-5);
@@ -1750,7 +1749,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
             .bone(&forearm.id)
             .unwrap()
             .parent_id,
-        Some(arm.id)
+        zipzi_core::SpaceParentId::bone(arm.id)
     );
     assert!(
         editor
@@ -1764,7 +1763,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
     let after_model = editor.document().unwrap().skeletal_document();
     assert_eq!(
         after_model.bone(&forearm.id).unwrap().parent_id,
-        Some(alternative.id)
+        zipzi_core::SpaceParentId::bone(alternative.id)
     );
     for (a, b) in before_model
         .prepared_rig()
@@ -1809,9 +1808,7 @@ fn canvas_chain_lengths_and_parent_preview_keep_the_sleeve_in_setup() -> anyhow:
 fn canvas_chain_continues_at_the_displayed_tip_of_a_parameter_driven_parent() -> anyhow::Result<()>
 {
     use zipzi_core::skeleton::BoneLocal;
-    use zipzi_core::{
-        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-    };
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack};
     use zipzi_editor_core::*;
     let mut doc = Document::new_blank()?;
     let root = create(&mut doc, T::Bone, &[])?;
@@ -1840,21 +1837,15 @@ fn canvas_chain_continues_at_the_displayed_tip_of_a_parameter_driven_parent() ->
         let axis = BindingAxis::new(&parameter, vec![0., 1.]);
         commands.create_scene_binding(SceneBinding {
             id: uuid::Uuid::new_v4().to_string(),
-            track: SceneTrack::Bone {
-                target_id: root.id.clone(),
-                keyforms: axis
-                    .samples
-                    .iter()
-                    .map(|sample| BoneKeyform {
-                        samples: vec![sample.id.clone()],
-                        local: BoneLocal {
-                            rotation: 90. * sample.value,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                root.id.clone(),
+                false,
+                &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                &[0., 90.].map(|rotation| BoneLocal {
+                    rotation,
+                    ..Default::default()
+                }),
+            )),
             axes: vec![axis],
         })
     })?;
@@ -2008,8 +1999,8 @@ fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_un
     let model = editor.document().unwrap().skeletal_document();
     let bones = &model.rig().unwrap().bones;
     assert_eq!(bones.len(), 3);
-    assert_eq!(bones[1].parent_id.as_ref(), Some(&root.id));
-    assert_eq!(bones[2].parent_id.as_ref(), Some(&root.id));
+    assert_eq!(bones[1].parent_bone(), Some(root.id.as_str()));
+    assert_eq!(bones[2].parent_bone(), Some(root.id.as_str()));
     assert_eq!(bones[2].length, 0.);
     let worlds = model.prepared_rig().unwrap().unwrap().setup_worlds();
     assert!((worlds[1].origin[0] - 50.).abs() < 1e-4 && (worlds[1].origin[1] - 60.).abs() < 1e-4);
@@ -2033,8 +2024,7 @@ fn create_bones_picks_meshes_draws_offset_siblings_and_restores_attachment_on_un
             .skeletal_document()
             .bone(&replacement.id)
             .unwrap()
-            .parent_id
-            .as_deref(),
+            .parent_bone(),
         Some(root.id.as_str())
     );
     stroke(&mut editor, [30., 45.], [30., 45.], false, false)?;
@@ -2057,7 +2047,7 @@ fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -
 {
     use zipzi_core::{
         document::MeshAppearanceChannel,
-        function::{PropertyKey as P, RotationChannel, StepTarget},
+        function::{PropertyKey as P, StepTarget},
         skeleton::SlotColorChannel,
     };
     use zipzi_editor_core::{EditorCommand, ParameterDraft, TimelineChannelId};
@@ -2066,7 +2056,7 @@ fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -
     let bone = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
     let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone))?;
     let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&slot))?;
-    let rotation = create(&mut doc, T::Rotation, &[])?;
+    let rotation = create(&mut doc, T::Bone, &[])?;
     let warp = create(&mut doc, T::Warp, &[])?;
     let p = doc.create_parameter(ParameterDraft {
         runtime_id: "Driver".into(),
@@ -2107,23 +2097,23 @@ fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -
         ),
         (
             &warp,
-            P::DeformerAppearance {
+            P::WarpAppearance {
                 deformer: warp.id.clone(),
                 channel: MeshAppearanceChannel::Opacity,
             },
         ),
         (
             &rotation,
-            P::Rotation {
-                deformer: rotation.id.clone(),
-                channel: RotationChannel::ReflectX,
+            P::Bone {
+                bone: rotation.id.clone(),
+                channel: zipzi_core::skeleton::BoneChannel::ReflectX,
             },
         ),
         (
             &rotation,
-            P::Rotation {
-                deformer: rotation.id.clone(),
-                channel: RotationChannel::Angle,
+            P::Bone {
+                bone: rotation.id.clone(),
+                channel: zipzi_core::skeleton::BoneChannel::Rotation,
             },
         ),
     ] {
@@ -2184,7 +2174,7 @@ fn surface_and_motion_space_properties_round_trip_and_undo() -> anyhow::Result<(
         .surface_anchor
         .as_ref()
         .unwrap();
-    assert_eq!(anchor.transform_id, warp.id);
+    assert_eq!(anchor.source.as_str(), warp.id);
     assert_eq!(anchor.point, [0.25, 0.5]);
     assert!(anchor.orient);
     assert!(reopened.bone(&child.id).unwrap().motion_space.is_some());

@@ -143,8 +143,6 @@ fn fit_command_before_preview_and_after_manual_navigation_uses_content() -> anyh
 
 #[test]
 fn fit_uses_only_visible_mesh_artwork_and_can_reach_one_percent() -> anyhow::Result<()> {
-    use zipzi_core::{PreciseVec2, RotationPose, RotationTransform, Transform, TransformData};
-
     let id = |n| uuid::Uuid::from_u128(n).to_string();
     let [min, max] = [Vec2::new(10000., -12000.), Vec2::new(82000., 8000.)];
     let (mut editor, _dir) = fixture_with_artwork(None, [min, max], |edit| {
@@ -162,18 +160,18 @@ fn fit_uses_only_visible_mesh_artwork_and_can_reach_one_percent() -> anyhow::Res
                 Vec2::new(100., 401000.),
             )?,
         )?;
-        support::insert_transform(
-            edit,
-            Transform {
+        edit.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: id(6),
-                name: "Distant rotation".into(),
-                data: TransformData::Rotation(RotationTransform {
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(0., 500000.),
-                        ..Default::default()
-                    },
+                name: "Distant bone".into(),
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 0.,
+                    y: 500000.,
                     ..Default::default()
-                }),
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )
@@ -188,9 +186,11 @@ fn fit_uses_only_visible_mesh_artwork_and_can_reach_one_percent() -> anyhow::Res
         assert!(
             frame
                 .geometry
-                .controls
+                .source
+                .viewport_frame
+                .bones
                 .iter()
-                .any(|c| c.points[0].y == 500000.)
+                .any(|b| b.id == id(6) && b.origin[1] == 500000.)
         );
         assert_eq!(
             frame.geometry.content_bounds(),

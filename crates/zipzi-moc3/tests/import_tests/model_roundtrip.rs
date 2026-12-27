@@ -4,7 +4,7 @@ use zipzi_core::state::*;
 
 use super::helpers::*;
 use zipzi_core::evaluation::{evaluate_frame, DrawableFrame};
-use zipzi_core::types::{Appearance, BlendMode, Mesh, Parameter, TransformKind, Vec2};
+use zipzi_core::types::{Appearance, BlendMode, Mesh, Parameter, Vec2};
 use zipzi_moc3::{encode_moc3, import_from_bare_moc3, inspect_moc3, Moc3Version};
 
 #[test]
@@ -119,7 +119,7 @@ fn test_post_import_editing() {
 
     let warp_id = doc.sorted_transforms()[0].clone();
     let mut warp = doc.transform(&warp_id).unwrap().clone();
-    warp.warp_mut().unwrap().points[0].x += 30.0;
+    warp.warp.points[0].x += 30.0;
     doc = prepare(&doc, |builder| builder.replace_transform(warp));
     let warp_edited = exported_drawable(&doc);
     assert_ne!(
@@ -253,15 +253,11 @@ fn rotation_edit_rebinding_and_deletion_change_export() {
     let mut doc = import_from_bare_moc3(&bytes, &fixture_textures())
         .unwrap()
         .document;
-    let rot_id = doc
-        .sorted_transforms()
-        .into_iter()
-        .find(|id| doc.transform(id).unwrap().kind() == TransformKind::Rotation)
-        .unwrap();
-    let mut rot = doc.transform(&rot_id).unwrap().clone();
-    rot.rotation_mut().unwrap().pose.angle = 23.0;
-    rot.rotation_mut().unwrap().pose.scale = 0.7;
-    doc = prepare(&doc, |builder| builder.replace_transform(rot));
+    let mut rot = doc.bone(&doc.bone_order()[0]).unwrap().clone();
+    rot.setup.rotation = 23.;
+    rot.setup.scale_x = 0.7;
+    rot.setup.scale_y = 0.7;
+    doc = prepare(&doc, |builder| builder.replace_bone(rot, None));
     let changed = encode_moc3(&capture_images(&doc).0).unwrap();
     let mut before = PurismModelInstance::new(&bytes);
     let mut after = PurismModelInstance::new(&changed.bytes);
@@ -355,16 +351,8 @@ fn test_import_mao_full() {
 
     // Verify element counts
     assert_eq!(doc.part_order().len(), 31, "Parts count");
-    let warps_count = doc
-        .transform_order()
-        .iter()
-        .filter(|t| doc.transform(t).unwrap().kind() == zipzi_core::types::TransformKind::Warp)
-        .count();
-    let rotations_count = doc
-        .transform_order()
-        .iter()
-        .filter(|t| doc.transform(t).unwrap().kind() == zipzi_core::types::TransformKind::Rotation)
-        .count();
+    let warps_count = doc.transform_order().len();
+    let rotations_count = doc.bone_order().len();
     assert_eq!(warps_count, 116, "Warps count");
     assert_eq!(rotations_count, 59, "Rotations count");
     assert_eq!(doc.mesh_order().len(), 260, "ArtMeshes count");
@@ -403,7 +391,7 @@ fn test_import_mao_full() {
         match b.keyforms {
             zipzi_core::types::DeltaKeyforms::Part(_) => part_bb += 1,
             zipzi_core::types::DeltaKeyforms::Warp(_) => warp_bb += 1,
-            zipzi_core::types::DeltaKeyforms::Rotation(_) => rot_bb += 1,
+            zipzi_core::types::DeltaKeyforms::Bone(_) => rot_bb += 1,
             zipzi_core::types::DeltaKeyforms::Mesh(_) => mesh_bb += 1,
             zipzi_core::types::DeltaKeyforms::Glue(_) => glue_bb += 1,
             zipzi_core::types::DeltaKeyforms::Offscreen(_) => {}
@@ -791,7 +779,7 @@ fn test_zero_triangle_mesh_editing_and_lifecycle() {
         runtime_id: "ZeroTriMesh".into(),
         name: "ZeroTriMesh".into(),
         part_id: String::new(),
-        parent_id: zipzi_core::SpaceParentId::transform(id(4)),
+        parent_id: zipzi_core::SpaceParentId::warp(id(4)),
         texture_asset_id: doc
             .mesh(&doc.mesh_order()[0])
             .unwrap()
@@ -878,8 +866,8 @@ fn test_zero_triangle_mesh_editing_and_lifecycle() {
 #[test]
 fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
     use zipzi_core::{
-        Canvas, PreciseVec2, RotationPose, RotationTransform, Transform, TransformData,
-        WarpTransform,
+        skeleton::{Bone, BoneLocal, Inherit},
+        Canvas, SpaceParentId, Transform, WarpTransform,
     };
     for root_warp in [false, true] {
         let mut doc = DocumentState::new(
@@ -898,49 +886,65 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                 },
             })
         });
-        let mut parent = String::new();
+        let mut parent = None;
         for depth in 0..4 {
             let transform_id = id(810 + depth);
             let warp = (depth % 2 == 0) == root_warp;
-            let data = if warp {
-                TransformData::Warp(WarpTransform {
-                    rows: 1,
-                    columns: 1,
-                    quad: true,
-                    bezier: None,
-                    points: vec![
-                        Vec2::new(-30., -20.),
-                        Vec2::new(80., -10.),
-                        Vec2::new(-15., 90.),
-                        Vec2::new(100., 110.),
-                    ],
-                })
-            } else {
-                let in_warp = doc.transform(&parent).is_some_and(|t| t.warp().is_some());
-                TransformData::Rotation(RotationTransform {
-                    base_angle: 17.,
-                    pose: RotationPose {
-                        origin: if in_warp {
-                            PreciseVec2::new(0.4, 0.55)
-                        } else {
-                            PreciseVec2::new(11., 23.)
-                        },
-                        angle: -29.,
-                        scale: 0.8,
-                        reflect_x: depth == 0,
-                        ..Default::default()
-                    },
-                })
-            };
+            let runtime_id = format!("Transform{depth}");
             doc = prepare(&doc, |builder| {
-                builder.create_transform(Transform {
-                    id: transform_id.clone(),
-                    runtime_id: format!("Transform{depth}"),
-                    parent_id: zipzi_core::SpaceParentId::transform(parent),
-                    data,
-                    ..Default::default()
-                })
+                if warp {
+                    builder.create_transform(Transform {
+                        id: transform_id.clone(),
+                        runtime_id,
+                        parent_id: parent.clone(),
+                        warp: WarpTransform {
+                            rows: 1,
+                            columns: 1,
+                            quad: true,
+                            bezier: None,
+                            points: vec![
+                                Vec2::new(-30., -20.),
+                                Vec2::new(80., -10.),
+                                Vec2::new(-15., 90.),
+                                Vec2::new(100., 110.),
+                            ],
+                        },
+                        ..Default::default()
+                    })
+                } else {
+                    let (x, y) = if matches!(parent, Some(SpaceParentId::Warp(_))) {
+                        (0.4, 0.55)
+                    } else {
+                        (11., 23.)
+                    };
+                    builder.create_bone(
+                        None,
+                        Bone {
+                            id: transform_id.clone(),
+                            runtime_id,
+                            parent_id: parent.clone(),
+                            inherit: Inherit::Direction,
+                            part_visibility: true,
+                            base_angle: 17.,
+                            setup: BoneLocal {
+                                x,
+                                y,
+                                rotation: -29.,
+                                scale_x: 0.8,
+                                scale_y: 0.8,
+                                reflect_x: depth == 0,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        },
+                    )
+                }
             });
+            parent = if warp {
+                SpaceParentId::warp(transform_id)
+            } else {
+                SpaceParentId::bone(transform_id)
+            };
             let positions = if warp {
                 vec![
                     Vec2::new(0.2, 0.3),
@@ -955,7 +959,7 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                     id: id(820 + depth),
                     runtime_id: format!("Mesh{depth}"),
                     texture_asset_id: (id(801)).into(),
-                    parent_id: zipzi_core::SpaceParentId::transform(transform_id.clone()),
+                    parent_id: parent.clone(),
                     vertex_ids: vec![1, 2, 3],
                     base_positions: positions,
                     uvs: vec![
@@ -967,7 +971,6 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                     ..Default::default()
                 })
             });
-            parent = transform_id;
         }
         let bytes = encode_moc3(&capture_images(&doc).0).unwrap().bytes;
         for bytes in [bytes.clone(), import_cases::variant(&bytes, "canvas_y")] {

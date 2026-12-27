@@ -67,7 +67,7 @@ fn strand(index: u32, rot: bool) -> Mesh {
         name: ["Indigo", "Copper"][index as usize].into(),
         runtime_id: format!("Lock{index}"),
         part_id: id(2),
-        parent_id: SpaceParentId::transform(id(if rot { 4 } else { 3 })),
+        parent_id: SpaceParentId::warp(id(if rot { 4 } else { 3 })),
         texture_asset_id: SceneReference::Resolved {
             object_id: id(20 + index),
         },
@@ -101,31 +101,29 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
         name: "Head Warp".into(),
         runtime_id: "Head".into(),
         part_id: Some(id(2).into()),
-        data: TransformData::Warp(WarpTransform {
+        warp: WarpTransform {
             rows: 4,
             columns: 4,
             quad: true,
             points: lattice(0., mode),
             bezier: None,
-        }),
+        },
         ..Default::default()
     }];
-    if rot {
-        transforms.push(Transform {
-            id: id(4),
-            name: "Clip".into(),
-            runtime_id: "Clip".into(),
-            part_id: Some(id(2).into()),
-            data: TransformData::Rotation(RotationTransform {
-                base_angle: 0.,
-                pose: RotationPose {
-                    origin: PreciseVec2::new(0., 175.),
-                    ..Default::default()
-                },
-            }),
+    let clip = rot.then(|| zipzi_core::skeleton::Bone {
+        id: id(4),
+        name: "Clip".into(),
+        runtime_id: "Clip".into(),
+        base_angle: 0.,
+        setup: zipzi_core::skeleton::BoneLocal {
+            x: 0.,
+            y: 175.,
             ..Default::default()
-        });
-    }
+        },
+        inherit: zipzi_core::skeleton::Inherit::Direction,
+        part_visibility: true,
+        ..Default::default()
+    });
     let rest: Vec<_> = (0..=dim)
         .flat_map(|r| {
             (0..=dim).map(move |c| Vec2::new(c as f32 / dim as f32, r as f32 / dim as f32))
@@ -137,15 +135,15 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 id: id(40 + i),
                 name: format!("Hair Warp {i}"),
                 runtime_id: format!("HairGrid{i}"),
-                parent_id: SpaceParentId::transform(id(3)),
+                parent_id: SpaceParentId::warp(id(3)),
                 part_id: Some(id(2).into()),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: dim,
                     columns: dim,
                     quad: true,
                     points: rest.clone(),
                     bezier: (case == "W4").then(|| WarpBezier::from_lattice(dim, dim, true, &rest)),
-                }),
+                },
                 ..Default::default()
             });
         }
@@ -174,42 +172,45 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
         ..Default::default()
     };
     s.edit("Layered locks", |c| {
+        if let Some(bone) = clip {
+            c.create_bone(Some(id(2).into()), bone)?;
+        }
         c.create_parameter(parameter)?;
         let axis = BindingAxis::new(id(5), vec![-30., 0., 30.]);
         c.create_scene_binding(SceneBinding {
             id: id(6),
             axes: vec![axis],
-            track: SceneTrack::Warp {
-                target_id: id(3).into(),
-                keyforms: [-30., 0., 30.]
-                    .map(|v| WarpKeyform {
-                        keys: vec![v],
-                        positions: lattice(v / 30., mode),
-                        ..Default::default()
-                    })
-                    .into(),
-            },
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(3),
+                4,
+                4,
+                [-30., 0., 30.].map(|v| {
+                    (
+                        zipzi_core::WarpShape {
+                            positions: lattice(v / 30., mode),
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )),
         })?;
         if rot {
             c.create_scene_binding(SceneBinding {
                 id: id(7),
                 axes: vec![BindingAxis::new(id(5), vec![-30., 0., 30.])],
-                track: SceneTrack::Rotation {
-                    target_id: id(4).into(),
-                    keyforms: [-30., 0., 30.]
-                        .map(|v| RotationKeyform {
-                            keys: vec![v],
-                            rotation: RotationPose {
-                                origin: PreciseVec2::new(0., 175.),
-                                angle: v,
-                                scale: 1. + v.abs() / 120.,
-                                reflect_x: case == "M4" && v < 0.,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        })
-                        .into(),
-                },
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                    id(4),
+                    &[-30., 0., 30.].map(|v| zipzi_core::skeleton::BoneLocal {
+                        reflect_x: case == "M4" && v < 0.,
+                        x: f64::from((PreciseVec2::new(0., 175.)).x),
+                        y: f64::from((PreciseVec2::new(0., 175.)).y),
+                        rotation: v,
+                        scale_x: 1. + v.abs() / 120.,
+                        scale_y: 1. + v.abs() / 120.,
+                        ..Default::default()
+                    }),
+                )),
             })?;
         }
         for i in 0..2 {
@@ -236,7 +237,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             c.replace_image(&id(20 + i), store.prepare_rgba(32, 128, Arc::from(pixels))?)?;
             let mut lock = strand(i, rot);
             if grid {
-                lock.parent_id = SpaceParentId::transform(id(if shared { 40 } else { 40 + i }));
+                lock.parent_id = SpaceParentId::warp(id(if shared { 40 } else { 40 + i }));
             }
             if case == "W2" && i == 0 {
                 for p in &mut lock.base_positions {
@@ -287,7 +288,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             let x: f32 = if i == 0 { -28.7 } else { 28.7 };
             if anchored {
                 c.create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: id(85 + i),
                         name: format!("Surface driver {i}"),
@@ -302,7 +303,11 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         motion_space: None,
                         surface_anchor: (mode != "Static").then_some(
                             zipzi_core::skeleton::SurfaceAnchor {
-                                transform_id: id(if rot { 4 } else { 3 }),
+                                source: if rot {
+                                    SpaceParentId::Bone(id(4))
+                                } else {
+                                    SpaceParentId::Warp(id(3))
+                                },
                                 point: if rot { [x, 25.] } else { [0.5 + x / 100., 1.] },
                                 orient: mode == "Tangent",
                             },
@@ -313,15 +318,16 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             }
             for j in 0..3 {
                 c.create_bone(
-                    id(2).into(),
+                    Some(id(2).into()),
                     Bone {
                         id: id(n + j),
                         name: format!("Lock {i} / {j}"),
-                        parent_id: if j == 0 && anchored {
+                        parent_id: (if j == 0 && anchored {
                             Some(id(85 + i))
                         } else {
                             (j > 0).then(|| id(n + j - 1))
-                        },
+                        })
+                        .map(zipzi_core::SpaceParentId::Bone),
                         length: if j == 0 { 60. } else { 70. },
                         surface_anchor: None,
                         motion_space: (j == 0 && anchored).then_some(
@@ -369,7 +375,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             if i == 0 && (case == "X1" || case == "X2" && mode != "Once") {
                 for j in 0..2 {
                     c.create_bone(
-                        id(2).into(),
+                        Some(id(2).into()),
                         Bone {
                             id: id(80 + j),
                             name: ["Fixed", "Tip"][j as usize].into(),
@@ -488,21 +494,22 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             c.create_scene_binding(SceneBinding {
                 id: id(52),
                 axes: vec![BindingAxis::new(id(50), vec![0., 1.])],
-                track: SceneTrack::Warp {
-                    target_id: id(40).into(),
-                    keyforms: [0., 1.]
-                        .map(|k| {
-                            let mut positions = rest.clone();
-                            positions[12].x += 0.12 * k;
-                            WarpKeyform {
-                                keys: vec![k],
-                                bezier: Some(WarpBezier::from_lattice(4, 4, true, &positions)),
+                track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    id(40),
+                    dim,
+                    dim,
+                    [0., 1.].map(|k| {
+                        let mut positions = rest.clone();
+                        positions[12].x += 0.12 * k;
+                        (
+                            zipzi_core::WarpShape {
+                                bezier: Some(WarpBezier::from_lattice(dim, dim, true, &positions)),
                                 positions,
-                                ..Default::default()
-                            }
-                        })
-                        .into(),
-                },
+                            },
+                            Default::default(),
+                        )
+                    }),
+                )),
             })?;
             use zipzi_sdk::BlendAuthoringEdit as B;
             c.edit_blend_shape(

@@ -2,8 +2,8 @@
 //! Register artwork once per application; viewport requests only copy a style ID.
 use gpui_kit::{App, CursorStyle, CustomCursor, Global, Modifiers, point, size};
 use zipzi_editor_core::{
-    CanvasGestureKind, CanvasSelectionOperation, ControlKind, DeformerHandle, ManualMeshFeedback,
-    ManualTool, OverlaySnapshot, ToolId,
+    CanvasGestureKind, CanvasSelectionOperation, DeformerHandle, ManualMeshFeedback, ManualTool,
+    OverlaySnapshot, ToolId,
 };
 
 #[cfg(test)]
@@ -197,12 +197,7 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     if let Some(handle) = overlay.feedback.active_handle {
         return match handle {
             DeformerHandle::Rotate => Some(T::Rotate(rotation_direction(overlay))),
-            DeformerHandle::RotationScale if input.modifiers.alt => Some(T::BoneLength(
-                axis_direction(overlay.feedback.active_handle_radians),
-            )),
-            DeformerHandle::RotationScale | DeformerHandle::Scale(_) => {
-                standard(resize_style(handle_direction(overlay)))
-            }
+            DeformerHandle::Scale(_) => standard(resize_style(handle_direction(overlay))),
             DeformerHandle::Move => Some(T::Move),
         };
     }
@@ -271,18 +266,11 @@ fn handle_direction(overlay: &OverlaySnapshot) -> u8 {
 }
 
 fn rotation_direction(overlay: &OverlaySnapshot) -> u8 {
-    let mut radians = if overlay.feedback.active_handle_radians.is_finite() {
+    let radians = if overlay.feedback.active_handle_radians.is_finite() {
         overlay.feedback.active_handle_radians
     } else {
         0.
     };
-    // The artwork's outward normal is -Y, matching a frame's top rotation handle.
-    // A Rotation gizmo reports its +X bone axis, so align the normal clockwise.
-    if overlay.feedback.bone_handle_hint.is_none()
-        && overlay.feedback.active_control_kind == Some(ControlKind::Rotation)
-    {
-        radians += std::f32::consts::FRAC_PI_2;
-    }
     quantize(radians, ROTATION_DIRECTIONS)
 }
 

@@ -187,7 +187,7 @@ impl FieldTarget {
             let mut ancestor = model.bone(&c.target);
             while let Some(bone) = ancestor {
                 target_ancestors.insert(bone.id.as_str());
-                ancestor = bone.parent_id.as_deref().and_then(|id| model.bone(id));
+                ancestor = bone.parent_bone().and_then(|id| model.bone(id));
             }
         }
         ids.iter()
@@ -208,7 +208,7 @@ impl FieldTarget {
                             if c.bones.iter().any(|b| b == at) {
                                 return None;
                             }
-                            ancestor = model.bone(at)?.parent_id.as_deref();
+                            ancestor = model.bone(at)?.parent_bone();
                         }
                     } else if let Reference::Bone(i) = field
                         && let Some(other) = c
@@ -217,8 +217,8 @@ impl FieldTarget {
                             .enumerate()
                             .find(|(n, _)| *n != i)
                             .map(|(_, b)| b)
-                        && model.bone(id)?.parent_id.as_ref() != Some(other)
-                        && model.bone(other)?.parent_id.as_ref() != Some(id)
+                        && model.bone(id)?.parent_bone() != Some(other.as_str())
+                        && model.bone(other)?.parent_bone() != Some(id.as_str())
                     {
                         return None;
                     }

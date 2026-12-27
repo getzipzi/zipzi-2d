@@ -2,7 +2,7 @@ use super::*;
 use zipzi_editor_core::{EditorCommand, ObjectKind, PropertyValue};
 
 #[gpui_kit::test]
-fn warp_and_rotation_basic_fields_use_the_flat_scene_object_layout(cx: &mut TestAppContext) {
+fn nested_warps_use_the_flat_scene_object_layout(cx: &mut TestAppContext) {
     for number in [502, 501] {
         let (mut document, assets) =
             document_fixture::sample_document_with_scene_objects().unwrap();

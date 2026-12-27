@@ -24,7 +24,6 @@ fn track_icons_match_the_hierarchy_for_scene_objects() {
     check(&doc, &doc.part_tree(), &mut seen);
     check(&doc, &doc.deformer_tree(), &mut seen);
     for kind in [
-        TreeNodeKind::RotationDeformer,
         TreeNodeKind::WarpDeformer,
         TreeNodeKind::Mesh,
         TreeNodeKind::Part,
@@ -99,10 +98,10 @@ fn tree_guides_use_parent_and_child_display_colors(cx: &mut TestAppContext) {
 
     let (mut doc, assets) = super::document_fixture::sample_document_with_scene_objects().unwrap();
     let part = super::document_fixture::object(ObjectKind::Part, 101);
-    let rotation = super::document_fixture::object(ObjectKind::Deformer, 501);
+    let parent_warp = super::document_fixture::object(ObjectKind::Deformer, 501);
     let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let part_color = [241, 139, 24];
-    let rotation_color = [104, 111, 245];
+    let parent_warp_color = [104, 111, 245];
     let mesh_color = [28, 193, 127];
     for (object, color) in [(&part, part_color), (&mesh, mesh_color)] {
         doc.set_object_property(object, display_color::PATH, serde_json::json!(color))
@@ -112,10 +111,7 @@ fn tree_guides_use_parent_and_child_display_colors(cx: &mut TestAppContext) {
     let h = super::setup_with_document(cx, doc, assets);
     cx.update(|cx| {
         cx.global_mut::<crate::settings::Settings>()
-            .set_object_color(
-                crate::theme::ObjectColorKind::Rotation,
-                Some(rotation_color),
-            )
+            .set_object_color(crate::theme::ObjectColorKind::Warp, Some(parent_warp_color))
             .unwrap();
     });
     let assert_lines = |window: &mut Window, mesh_color| {
@@ -127,8 +123,8 @@ fn tree_guides_use_parent_and_child_display_colors(cx: &mut TestAppContext) {
             ("parts", format!("Part:{}", part.id), part_color),
             (
                 "deformer",
-                format!("RotationDeformer:{}", rotation.id),
-                rotation_color,
+                format!("WarpDeformer:{}", parent_warp.id),
+                parent_warp_color,
             ),
         ] {
             let tree = window.within(format!("{prefix}-tree-panel"));
@@ -238,7 +234,7 @@ fn titlebar_fold_and_unfold_all_preserve_document_and_independent_tree_states(
             let (kind, id) = if prefix == "parts" {
                 ("Part", 101)
             } else {
-                ("RotationDeformer", 501)
+                ("WarpDeformer", 501)
             };
             window.within(format!("{prefix}-tree-panel")).click(
                 format!("tree-expand-{kind}:{}", uuid::Uuid::from_u128(id)),
@@ -566,7 +562,7 @@ fn deformer_tree_controls_inherit_to_descendants_and_sync_with_part_tree(cx: &mu
                 .update(cx, |area, cx| area.select_panel(panel, window, cx));
         });
         window.render_frame(cx);
-        window.hover(format!("deformer-item-RotationDeformer:{}", parent.id), cx);
+        window.hover(format!("deformer-item-WarpDeformer:{}", parent.id), cx);
         window.click(format!("deformer-lock-{}", parent.id), cx);
         window.click(format!("deformer-vis-{}", parent.id), cx);
         harness.view.read_with(cx, |view, _| {

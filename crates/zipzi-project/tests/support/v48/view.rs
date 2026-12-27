@@ -9,6 +9,7 @@ pub(super) trait EncodeModel {
     fn get_part(&self, id: &str) -> Option<&Part>;
     fn part_order(&self) -> &[String];
     fn get_transform(&self, id: &str) -> Option<&Transform>;
+    fn spatial_order(&self) -> Result<Vec<String>, Status>;
     fn transform_order(&self) -> &[String];
     fn parameter_for_v48(&self, id: &str) -> Result<Parameter, Status>;
     fn parameter_order(&self) -> &[String];
@@ -73,6 +74,9 @@ impl EncodeModel for StateProjection<'_> {
     }
     fn get_transform(&self, id: &str) -> Option<&Transform> {
         self.state.transform(id)
+    }
+    fn spatial_order(&self) -> Result<Vec<String>, Status> {
+        self.state.spatial_order()
     }
     fn transform_order(&self) -> &[String] {
         self.state.transform_order()

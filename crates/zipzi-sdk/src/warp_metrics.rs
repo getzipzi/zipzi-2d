@@ -1,8 +1,8 @@
 //! Measured displacements in the Warp's parent space at a fixed set of probes.
 use std::collections::BTreeMap;
 use zipzi_core::{
-    state::DocumentState, DeltaKeyforms, SceneTrack, Status, Transform, Vec2, WarpBezier,
-    WarpBezierEvaluation, WarpTransform,
+    state::DocumentState, DeltaKeyforms, Status, Transform, Vec2, WarpBezier, WarpBezierEvaluation,
+    WarpTransform,
 };
 
 pub use zipzi_contract::authoring::reports::WarpGridPreviewMetrics;
@@ -18,13 +18,19 @@ fn shapes<'a>(
         (String::new(), vec![]),
         (warp.points.as_slice(), warp.bezier.as_ref(), true),
     );
-    if let Some(binding) = doc.binding_for_scene(id) {
-        let SceneTrack::Warp { keyforms, .. } = &binding.track else {
-            return Err(Status::error("INVALID_TRACK", id));
-        };
-        for k in keyforms {
+    if let Some(binding) = doc.warp_binding(id) {
+        let lattice = binding
+            .track
+            .properties()
+            .and_then(|p| p.lattices())
+            .ok_or_else(|| Status::error("INVALID_TRACK", id))?;
+        let layout = zipzi_core::function::GridLayout::new(&binding.axes);
+        for (index, k) in lattice.iter().enumerate() {
+            let samples = layout
+                .sample_ids(index)
+                .ok_or_else(|| Status::error("INVALID_TRACK", id))?;
             shapes.insert(
-                (binding.id.clone(), k.samples.clone()),
+                (binding.id.clone(), samples),
                 (&k.positions, k.bezier.as_ref(), true),
             );
         }
@@ -78,14 +84,14 @@ pub fn warp_grid_metrics(
     id: &str,
     bezier: bool,
 ) -> Result<WarpGridPreviewMetrics, Status> {
-    let warp = |doc: &DocumentState| doc.transform(id).is_some_and(|t| t.warp().is_some());
+    let warp = |doc: &DocumentState| doc.transform(id).is_some();
     if !warp(before) || !warp(after) {
         return Err(Status::error("MISSING_WARP", id));
     }
     let a = before.transform(id).unwrap();
     let b = after.transform(id).unwrap();
-    let wa = a.warp().unwrap();
-    let wb = b.warp().unwrap();
+    let wa = &a.warp;
+    let wb = &b.warp;
     let old = shapes(before, id, wa)?;
     let new = shapes(after, id, wb)?;
     if old.keys().ne(new.keys()) {

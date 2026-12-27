@@ -302,7 +302,7 @@ class ObservationCases:
                         part_id=v.PartId(value=part),
                         bone=v.Bone(
                             id=fore,
-                            parent_id=upper,
+                            parent_id=v.SpaceParentIdBone(value=upper),
                             name="Forearm",
                             length=1,
                             inherit=v.Inherit.NORMAL,
@@ -321,7 +321,7 @@ class ObservationCases:
             arm, wrist = frame["bones"]
             self.assertEqual(
                 [arm["bone_id"], wrist["bone_id"], wrist["parent_id"]],
-                [upper, fore, upper],
+                [upper, fore, {"kind": "bone", "value": upper}],
             )
             self.assertEqual(wrist["world"]["origin"], [2, 0])
             self.assertAlmostEqual(wrist["tip"][0], 2)
@@ -360,7 +360,7 @@ class ObservationCases:
                 # The child's pivot sits exactly on the parent's tip in this view.
                 hits = pick_bones(packet, 48, 32)
                 self.assertEqual([h.bone_id for h in hits], [fore, upper])
-                self.assertEqual((hits[0].parent_id, hits[0].part, hits[0].distance_px), (upper, "handle", 0))
+                self.assertEqual((hits[0].parent_id, hits[0].part, hits[0].distance_px), (v.SpaceParentIdBone(value=upper), "handle", 0))
                 self.assertEqual(pick_bones(packet, 32, 32, radius_px=0)[0].part, "shaft")
                 sub_header, sub_png = preview_bone_chain(session, packet, fore)
                 self.assertEqual(sub_header["bones"]["options"]["selection"]["ids"], [fore])
@@ -372,7 +372,7 @@ class ObservationCases:
                 # A fork terminates a chain, even when its child lies off screen.
                 with session.draft("Branch for picking") as fork:
                     fork.apply(v.CommandCreateBone(
-                        part_id=v.PartId(value=part), bone=v.Bone(id=str(uuid4()), parent_id=upper,
+                        part_id=v.PartId(value=part), bone=v.Bone(id=str(uuid4()), parent_id=v.SpaceParentIdBone(value=upper),
                         name="Branch", length=1, inherit=v.Inherit.NORMAL, setup=replace(setup, x=32)),
                     ))
                     source = v.QuerySourceDraft(value=fork.source)
@@ -442,7 +442,7 @@ class ObservationCases:
                     v.CommandPutBone(
                         bone=v.Bone(
                             id=fore,
-                            parent_id=upper,
+                            parent_id=v.SpaceParentIdBone(value=upper),
                             name="Forearm",
                             length=0,
                             inherit=v.Inherit.NORMAL,
@@ -466,7 +466,7 @@ class ObservationCases:
                         v.CommandPutBone(
                             bone=v.Bone(
                                 id=fore,
-                                parent_id=upper,
+                                parent_id=v.SpaceParentIdBone(value=upper),
                                 name="Forearm",
                                 length=4,
                                 inherit=v.Inherit.NORMAL,
@@ -497,7 +497,7 @@ class ObservationCases:
                     v.CommandPutBone(
                         bone=v.Bone(
                             id=fore,
-                            parent_id=upper,
+                            parent_id=v.SpaceParentIdBone(value=upper),
                             name="Forearm",
                             length=1,
                             inherit=v.Inherit.NORMAL,
@@ -537,7 +537,7 @@ class ObservationCases:
                 def controller(display):
                     with session.draft("Style wrist controller") as draft:
                         draft.apply(v.CommandPutBone(
-                            bone=v.Bone(id=fore, parent_id=upper, name="Wrist", length=0,
+                            bone=v.Bone(id=fore, parent_id=v.SpaceParentIdBone(value=upper), name="Wrist", length=0,
                                         inherit=v.Inherit.NORMAL, setup=replace(setup, x=2)),
                             display=display,
                         ))
@@ -890,15 +890,11 @@ class ObservationCases:
                                     ),
                                 ),
                             ),
-                            track=v.SceneTrackBone(
-                                target_id=bone,
-                                keyforms=(
-                                    v.BoneKeyform(samples=(first,), local=local),
-                                    v.BoneKeyform(
-                                        samples=(last,), local=replace(local, x=2)
-                                    ),
-                                ),
-                            ),
+                            track=v.SceneTrackProperties(value=v.ShapeSamples(
+                                target=v.SpaceParentIdBone(value=bone), domain=False,
+                                ports={"x": "x"},
+                                outputs={"x": v.ColumnCoordinate(values=(local.x, 2.0))},
+                            )),
                         )
                     )
                 )
@@ -1415,7 +1411,7 @@ class ObservationCases:
             session = runtime.sessions.create()
             parameter, mesh, _ = create_scene(session)
             _, peer, _ = create_scene(session)
-            root, child, outer, inner, warp, rotation, glue, pair = (
+            root, child, outer, inner, warp, bone, glue, pair = (
                 str(uuid4()) for _ in range(8)
             )
             (authored,) = session.query(
@@ -1471,9 +1467,9 @@ class ObservationCases:
                     ),
                     v.CommandScene(
                         edit=v.SceneEditCreate(
-                            id=rotation,
+                            id=bone,
                             name="Axes",
-                            object=v.SceneCreateRotation(),
+                            object=v.SceneCreateBone(),
                             part_id=child,
                         )
                     ),
@@ -1481,7 +1477,7 @@ class ObservationCases:
                         value=replace(
                             authored,
                             part_id=child,
-                            parent_id=v.SpaceParentIdTransform(value=warp),
+                            parent_id=v.SpaceParentIdWarp(value=warp),
                         )
                     ),
                     v.CommandScene(
@@ -1512,7 +1508,7 @@ class ObservationCases:
                     addresses=(v.ObjectAddress(kind=v.ObjectKind.TRANSFORM, id=warp),)
                 )
             ).records(v.Transform)
-            lattice = transform.data.value
+            lattice = transform.warp
             stride = lattice.columns + 1
             binding = str(uuid4())
             with session.draft("Shape and translate the cage") as draft:
@@ -1606,7 +1602,9 @@ class ObservationCases:
             )
             controls = {d["id"]: d for d in frame["geometry"]["deformers"]}
             self.assertTrue(controls[warp]["points"])
-            self.assertIsNotNone(controls[rotation]["rotation_basis"])
+            pivot, = [b for b in frame["geometry"]["bones"] if b["id"] == bone]
+            self.assertTrue(pivot["enabled"])
+            self.assertEqual(pivot["x_axis"], [1, 0])
 
             (peer_record,) = session.query(
                 v.QueryObjects(

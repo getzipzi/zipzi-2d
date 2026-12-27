@@ -17,6 +17,8 @@ Import from `zipzi.values.deletion` or `zipzi.values`; both expose the same clas
 - [zipzi.values.DeletionTargetGlue](values-deletion.md#zipzi-values-deletiontargetglue)
 - [zipzi.values.DeletionTargetOffscreen](values-deletion.md#zipzi-values-deletiontargetoffscreen)
 - [zipzi.values.DeletionTargetPart](values-deletion.md#zipzi-values-deletiontargetpart)
+- [zipzi.values.DeletionTargetBoneSubtree](values-deletion.md#zipzi-values-deletiontargetbonesubtree)
+- [zipzi.values.DeletionTargetRemoveBone](values-deletion.md#zipzi-values-deletiontargetremovebone)
 - [zipzi.values.DeletionTargetDeformer](values-deletion.md#zipzi-values-deletiontargetdeformer)
 - [zipzi.values.DeletionTargetDissolvePart](values-deletion.md#zipzi-values-deletiontargetdissolvepart)
 - [zipzi.values.DeletionTargetRemoveDeformer](values-deletion.md#zipzi-values-deletiontargetremovedeformer)
@@ -163,7 +165,7 @@ class DeletionTarget(Value)
 
 Typed deletion scopes and native business identities.
 
-Variants: [DeletionTargetMesh](values-deletion.md#zipzi-values-deletiontargetmesh), [DeletionTargetGlue](values-deletion.md#zipzi-values-deletiontargetglue), [DeletionTargetOffscreen](values-deletion.md#zipzi-values-deletiontargetoffscreen), [DeletionTargetPart](values-deletion.md#zipzi-values-deletiontargetpart), [DeletionTargetDeformer](values-deletion.md#zipzi-values-deletiontargetdeformer), [DeletionTargetDissolvePart](values-deletion.md#zipzi-values-deletiontargetdissolvepart), [DeletionTargetRemoveDeformer](values-deletion.md#zipzi-values-deletiontargetremovedeformer), [DeletionTargetParameter](values-deletion.md#zipzi-values-deletiontargetparameter), [DeletionTargetParameterFolder](values-deletion.md#zipzi-values-deletiontargetparameterfolder), [DeletionTargetParameterFolderContents](values-deletion.md#zipzi-values-deletiontargetparameterfoldercontents), [DeletionTargetTexture](values-deletion.md#zipzi-values-deletiontargettexture), [DeletionTargetAttachment](values-deletion.md#zipzi-values-deletiontargetattachment), [DeletionTargetRecord](values-deletion.md#zipzi-values-deletiontargetrecord)
+Variants: [DeletionTargetMesh](values-deletion.md#zipzi-values-deletiontargetmesh), [DeletionTargetGlue](values-deletion.md#zipzi-values-deletiontargetglue), [DeletionTargetOffscreen](values-deletion.md#zipzi-values-deletiontargetoffscreen), [DeletionTargetPart](values-deletion.md#zipzi-values-deletiontargetpart), [DeletionTargetBoneSubtree](values-deletion.md#zipzi-values-deletiontargetbonesubtree), [DeletionTargetRemoveBone](values-deletion.md#zipzi-values-deletiontargetremovebone), [DeletionTargetDeformer](values-deletion.md#zipzi-values-deletiontargetdeformer), [DeletionTargetDissolvePart](values-deletion.md#zipzi-values-deletiontargetdissolvepart), [DeletionTargetRemoveDeformer](values-deletion.md#zipzi-values-deletiontargetremovedeformer), [DeletionTargetParameter](values-deletion.md#zipzi-values-deletiontargetparameter), [DeletionTargetParameterFolder](values-deletion.md#zipzi-values-deletiontargetparameterfolder), [DeletionTargetParameterFolderContents](values-deletion.md#zipzi-values-deletiontargetparameterfoldercontents), [DeletionTargetTexture](values-deletion.md#zipzi-values-deletiontargettexture), [DeletionTargetAttachment](values-deletion.md#zipzi-values-deletiontargetattachment), [DeletionTargetRecord](values-deletion.md#zipzi-values-deletiontargetrecord)
 
 <a id="zipzi-values-deletiontargetmesh"></a>
 
@@ -229,6 +231,38 @@ Delete a Part organization subtree; migrate external deformation members.
 
 Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiontarget)
 
+<a id="zipzi-values-deletiontargetbonesubtree"></a>
+
+## zipzi.values.DeletionTargetBoneSubtree
+
+```python
+class DeletionTargetBoneSubtree(DeletionTarget)
+```
+
+Delete this bone and its entire geometry subtree across Parts.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `str` | Required | Root bone ID. The scope includes Warp descendants and their children. |
+
+Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiontarget)
+
+<a id="zipzi-values-deletiontargetremovebone"></a>
+
+## zipzi.values.DeletionTargetRemoveBone
+
+```python
+class DeletionTargetRemoveBone(DeletionTarget)
+```
+
+Remove the bone and migrate retained geometry children.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `str` | Required | Bone ID. Existing solver and skinning dependencies block removal. |
+
+Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiontarget)
+
 <a id="zipzi-values-deletiontargetdeformer"></a>
 
 ## zipzi.values.DeletionTargetDeformer
@@ -237,7 +271,7 @@ Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiont
 class DeletionTargetDeformer(DeletionTarget)
 ```
 
-Delete a deformation subtree, including meshes across Parts.
+Delete a Warp subtree, including meshes and bones across Parts.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

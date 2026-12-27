@@ -20,10 +20,11 @@ impl ObjectIndex {
     pub(super) fn add_skeleton(&mut self, rig: &Skeleton) {
         let first = self.objects.len();
         for b in &rig.bones {
-            let part = rig.bone_part(&b.id).expect("bone owner");
             let bone = ObjectRef::new(K::Bone, &b.id);
             self.add(bone.clone(), &b.name, None);
-            self.ref_edge(&bone, R::PartOwner, K::Part, part);
+            if let Some(part) = rig.bone_part(&b.id) {
+                self.ref_edge(&bone, R::PartOwner, K::Part, part);
+            }
         }
         std::sync::Arc::make_mut(&mut self.structure).bone_slots = first..self.objects.len();
         for slot in &rig.slots {
@@ -60,7 +61,7 @@ mod tests {
         let bone = |n, parent, x| Bone {
             id: id(n),
             name: format!("bone{n}"),
-            parent_id: parent,
+            parent_id: (Option::<String>::from(parent)).map(zipzi_core::SpaceParentId::Bone),
             length: 5.,
             surface_anchor: None,
             motion_space: None,

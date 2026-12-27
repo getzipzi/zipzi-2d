@@ -32,7 +32,7 @@ pub struct ImportIdMapping {
     pub meshes: HashMap<String, String>, // runtime_id -> internal_id
     pub parameters: HashMap<String, String>, // runtime_id -> internal_id
     pub part_by_index: Vec<String>,     // index -> internal_id
-    pub deformer_by_index: Vec<String>, // index -> internal_id
+    pub deformer_by_index: Vec<zipzi_core::SpaceParentId>, // index -> internal_id
     pub mesh_by_index: Vec<String>,     // index -> internal_id
     pub parameter_by_index: Vec<String>, // index -> internal_id
     pub blend_key_table_by_index: Vec<String>, // index -> internal_id
@@ -99,7 +99,6 @@ pub fn decode_moc3(
     ctx.decode_offscreens()?;
     ctx.decode_blend_bindings(&warp_by_local_idx, &rotation_by_local_idx)?;
     ctx.decode_drawing_groups()?;
-    check_status!(ctx.doc.initialize_rotation_bone_reference_scales());
 
     let ver = ctx.inspection.version_number;
     let counts = ctx.inspection.counts.clone();

@@ -250,7 +250,7 @@ pub fn turn(c: &mut Commands) -> Result<(), Status> {
         ..Default::default()
     })?;
     c.create_bone(
-        part.into(),
+        Some(part.into()),
         Bone {
             id: HEAD.into(),
             name: "Head".into(),

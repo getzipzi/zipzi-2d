@@ -330,7 +330,7 @@ fn bone_copy_does_not_expand_chain_and_slot_restores_skin_links_on_redo() -> any
     let model = e.document().unwrap().skeletal_document();
     assert_eq!(model.bone_order().len(), 5);
     assert_eq!(
-        model.bone(&copies[1].id).unwrap().parent_id.as_deref(),
+        model.bone(&copies[1].id).unwrap().parent_bone(),
         Some(elbow.id.as_str())
     );
     assert_eq!(model.slot_order().len(), 1);
@@ -350,8 +350,8 @@ fn bone_copy_does_not_expand_chain_and_slot_restores_skin_links_on_redo() -> any
     let check = |e: &Editor| {
         let next = e.document().unwrap().skeletal_document();
         assert_eq!(
-            next.bone(&copies[0].id).unwrap().parent_id.as_ref(),
-            Some(&copies[1].id)
+            next.bone(&copies[0].id).unwrap().parent_bone(),
+            Some(copies[1].id.as_str())
         );
         let new_slot = next.slot(&copies[2].id).unwrap();
         assert_eq!(new_slot.bone_id, copies[0].id);
@@ -620,8 +620,8 @@ fn overlapping_chains_duplicate_once_without_slots_or_implicit_selection() -> an
     assert_eq!(state.bone_order().len(), 8);
     assert_eq!(state.slot_order().len(), 1);
     assert_eq!(
-        state.bone(&map[&c.id]).unwrap().parent_id.as_ref(),
-        Some(&map[&b.id])
+        state.bone(&map[&c.id]).unwrap().parent_bone(),
+        Some(map[&b.id].as_str())
     );
     editor.execute(C::Undo)?;
     assert_eq!(
@@ -877,27 +877,27 @@ fn paste_bones_as_children_preserves_frozen_worlds_and_attaches_only_roots() -> 
     let across = paste(&mut editor, Target::Bone(foreign.id.clone()))?;
     let state = editor.document().unwrap().skeletal_document();
     let copied_root = state.bone_record(&across[1].id).unwrap();
-    assert_eq!(copied_root.part_id.as_str(), part.id);
-    assert_eq!(copied_root.bone.parent_id.as_ref(), Some(&foreign.id));
+    assert_eq!(copied_root.part(), part.id);
+    assert_eq!(copied_root.bone.parent_bone(), Some(foreign.id.as_str()));
     assert_eq!(
-        state.bone(&across[0].id).unwrap().parent_id.as_ref(),
-        Some(&across[1].id)
+        state.bone(&across[0].id).unwrap().parent_bone(),
+        Some(across[1].id.as_str())
     );
     editor.execute(C::Undo)?;
     assert_eq!(editor.document().unwrap().history_lengths().0, history.0);
     let copied = paste(&mut editor, Target::Bone(target.id.clone()))?;
     let state = editor.document().unwrap().skeletal_document();
     assert_eq!(
-        state.bone(&copied[1].id).unwrap().parent_id.as_ref(),
-        Some(&target.id)
+        state.bone(&copied[1].id).unwrap().parent_bone(),
+        Some(target.id.as_str())
     );
     assert_eq!(
-        state.bone(&copied[0].id).unwrap().parent_id.as_ref(),
-        Some(&copied[1].id)
+        state.bone(&copied[0].id).unwrap().parent_bone(),
+        Some(copied[1].id.as_str())
     );
     assert_eq!(
-        state.bone(&root.id).unwrap().parent_id.as_ref(),
-        Some(&old.id)
+        state.bone(&root.id).unwrap().parent_bone(),
+        Some(old.id.as_str())
     );
     let world = |s: &zipzi_core::state::DocumentState, o: &O| {
         let index = s.bone_order().iter().position(|id| *id == o.id).unwrap();

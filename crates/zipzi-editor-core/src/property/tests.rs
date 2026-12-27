@@ -2,15 +2,12 @@ use super::*;
 
 #[test]
 fn precise_numbers_roundtrip_without_f32_conversion_and_reject_nonfinite_input() -> Result<()> {
-    let spec = deformer::ORIGIN_X;
+    let spec = bone::X;
     let x = 10_000_000.123_456_79;
     let value = PropertyValue::Double(x);
     assert_eq!(spec.parse(&value.text())?, value);
     assert_eq!(spec.decode(&value.json())?, value);
-    assert_eq!(
-        spec.read(&serde_json::json!({"rotation":{"pose":{"origin":{"x":x}}}}))?,
-        value
-    );
+    assert_eq!(spec.read(&serde_json::json!({"setup":{"x":x}}))?, value);
     for invalid in ["NaN", "inf", "-inf"] {
         assert!(spec.parse(invalid).is_err());
     }
@@ -180,9 +177,12 @@ fn only_pose_fields_written_to_a_bone_keyform_use_the_keyform_preview() {
         changes: [(bone::X.key, PropertyValue::Double(2.))].into(),
     };
     assert_eq!(patch.preview_write(), Some(PropertyWrite::FromBaseline));
-    patch.scope = PropertyScope::BoneKeyform {
-        binding: "binding".into(),
-        samples: vec!["sample".into()],
+    patch.scope = PropertyScope::Shape {
+        groups: vec![ShapeGroup {
+            binding: "binding".into(),
+            samples: Some(vec!["sample".into()]),
+            fields: vec!["x".into()],
+        }],
     };
     assert_eq!(patch.preview_write(), Some(PropertyWrite::BoneKeyformPose));
     patch.changes = [(bone::LENGTH.key, PropertyValue::Float(2.))].into();

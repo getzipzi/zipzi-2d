@@ -86,7 +86,7 @@ impl DocumentBuilder {
             let mut motions = Vec::new();
             if let Some((transform_id, rows, columns)) = &resize {
                 let model = this.content.model();
-                if let Some(old) = model.get_transform(transform_id).and_then(|t| t.warp()) {
+                if let Some(old) = model.get_transform(transform_id).map(|t| &t.warp) {
                     if (*rows, *columns) != (old.rows, old.columns)
                         && (1..=64).contains(rows)
                         && (1..=64).contains(columns)
@@ -255,7 +255,7 @@ impl DocumentBuilder {
                                 .saturating_add(per_bone)
                                 .saturating_add(bone.id.len())
                                 .saturating_add(bone.name.len())
-                                .saturating_add(bone.parent_id.as_ref().map_or(0, String::len))
+                                .saturating_add(bone.parent().len())
                         });
                 work = limits.check_conversion(0, payload)?;
             }

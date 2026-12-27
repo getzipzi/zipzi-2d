@@ -111,11 +111,29 @@ impl Model<'_> {
     pub fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
         self.content.bindings.values().find(|v| v.mesh_id == id)
     }
-    pub fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
+    pub fn bindings_for_scene<'s>(
+        &'s self,
+        id: &'s str,
+    ) -> impl Iterator<Item = &'s SceneBinding> + 's {
+        self.content
+            .scene_binding_order
+            .iter()
+            .filter_map(|key| self.get_scene_binding(key))
+            .filter(move |v| v.target_id() == id)
+    }
+    pub fn part_binding(&self, id: &str) -> Option<&SceneBinding> {
         self.content
             .scene_bindings
             .values()
-            .find(|v| v.target_id() == id)
+            .find(|v| v.target_id() == id && matches!(v.track, SceneTrack::Part { .. }))
+    }
+    pub fn warp_binding(&self, id: &str) -> Option<&SceneBinding> {
+        self.content.scene_bindings.values().find(|v| {
+            v.target_id() == id
+                && v.track
+                    .properties()
+                    .is_some_and(|s| s.ports.contains_key(crate::function::WARP_POINTS))
+        })
     }
     pub fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         self.content.offscreens.values().find(|v| v.part_id == id)

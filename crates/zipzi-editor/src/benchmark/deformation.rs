@@ -184,12 +184,26 @@ pub(super) fn prepare(
             .filter(|m| scene.mesh_visible(&m.id))
             .map(|m| (ObjectRef::new(ObjectKind::Mesh, &m.id), m.vertices.len()))
             .collect()
+    } else if mode == 8 {
+        scene
+            .source
+            .viewport_frame
+            .bones
+            .iter()
+            .filter(|b| b.enabled)
+            .map(|b| {
+                let object = ObjectRef::new(ObjectKind::Bone, &b.id);
+                let count = scene
+                    .member_meshes(&object)
+                    .iter()
+                    .filter(|m| scene.mesh_visible(&m.id))
+                    .map(|m| m.vertices.len())
+                    .sum();
+                (object, count)
+            })
+            .collect()
     } else {
-        let kind = if mode == 7 {
-            ControlKind::Warp
-        } else {
-            ControlKind::Rotation
-        };
+        let kind = ControlKind::Warp;
         scene
             .controls
             .iter()
@@ -213,7 +227,7 @@ pub(super) fn prepare(
     let requested = match mode {
         5 | 6 | MESH_SCALE | MESH_ROTATE | MESH_MOVE => config.mesh.as_deref(),
         7 => config.warp.as_deref(),
-        _ => config.rotation.as_deref(),
+        _ => config.bone.as_deref(),
     };
     for (object, affected_vertices) in candidates {
         if fixed_mesh.is_some_and(|fixed| fixed != &object)
@@ -261,26 +275,7 @@ pub(super) fn prepare(
         } else {
             None
         };
-        let manual_vertices: Vec<_> = if mode == 8 {
-            scene
-                .controls
-                .iter()
-                .find(|control| control.object == object)
-                .and_then(|control| scene.deformer_gizmo(control, frame.transform))
-                .map(|gizmo| zipzi_editor_core::OverlayVertex {
-                    id: 0,
-                    position: zipzi_editor_core::ViewportPoint {
-                        x: (gizmo.center.x + gizmo.handles[0].1.x) * 0.5,
-                        y: (gizmo.center.y + gizmo.handles[0].1.y) * 0.5,
-                    },
-                    kind: OverlayVertexKind::RotationTip,
-                    selected: false,
-                    hovered: false,
-                    editable: true,
-                })
-                .into_iter()
-                .collect()
-        } else if config.manual_mesh {
+        let manual_vertices: Vec<_> = if config.manual_mesh {
             let document = view.editor.document().unwrap();
             let host = document.runtime_host();
             let runtime = host.read();
@@ -313,11 +308,25 @@ pub(super) fn prepare(
             vec![]
         };
         let mut selected = Vec::new();
-        let mut rotation_center = None;
+        let rotation_center = if mode == 8 {
+            let Some(bone) = overlay.bones.iter().find(|b| b.selected) else {
+                continue;
+            };
+            if overlay.bone_ring.is_none()
+                || overlay.feedback.bone_handle_restrictions.rotate.is_some()
+            {
+                continue;
+            }
+            let center = bounds.origin + point(px(bone.origin.x), px(bone.origin.y));
+            selected.push((0, center + point(px(0.), px(-23.))));
+            Some(center)
+        } else {
+            None
+        };
         let mut manual_destination = None;
-        for vertex in if mesh_frame {
+        for vertex in if mesh_frame || mode == 8 {
             &[]
-        } else if config.manual_mesh || mode == 8 {
+        } else if config.manual_mesh {
             &manual_vertices[..]
         } else {
             &overlay.vertices
@@ -341,27 +350,11 @@ pub(super) fn prepare(
             );
             let valid = if config.manual_mesh {
                 true
-            } else if mode == 8 {
-                vertex.kind == OverlayVertexKind::RotationTip
-                    && hit == Some(HitTarget::RotationHandle(object.clone()))
             } else {
                 matches!(hit, Some(HitTarget::Component(ref c)) if c.object == object && c.id == vertex.id)
             };
             if !valid {
                 continue;
-            }
-            if mode == 8 {
-                let origin = overlay
-                    .vertices
-                    .iter()
-                    .find(|v| v.kind == OverlayVertexKind::RotationCenter)
-                    .context("rotation has no origin")?
-                    .position;
-                rotation_center = Some(bounds.origin + point(px(origin.x), px(origin.y)));
-                let radius = (p.x - origin.x).hypot(p.y - origin.y);
-                if radius < 40. {
-                    continue;
-                }
             }
             if config.manual_mesh {
                 let mesh = scene.mesh(&object.id).unwrap();
@@ -437,7 +430,7 @@ pub(super) fn prepare(
         return Ok(drag);
     }
     anyhow::bail!(
-        "mode {mode}: no editable, visible target with {required} reachable controls (requested: {requested:?}); use a model with mesh, Warp and Rotation controls at editable keyforms"
+        "mode {mode}: no editable, visible target with {required} reachable controls (requested: {requested:?}); use a model with mesh, Warp and Bone controls at editable keyforms"
     )
 }
 

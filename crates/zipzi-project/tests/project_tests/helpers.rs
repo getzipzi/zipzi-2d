@@ -1,13 +1,11 @@
 use std::fs;
 use std::path::Path;
-use zipzi_core::{RotationKeyform, SceneTrack, WarpKeyform};
-use zipzi_core::{RotationTransform, TransformData};
+use zipzi_core::{SceneTrack, ShapeSamples};
 
 pub use crate::support::{load_native, prepare, project_json, replace_project_json};
 use zipzi_core::state::*;
 use zipzi_core::types::{
-    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Part, RotationPose, Transform,
-    Vec2,
+    Appearance, BindingAxis, Canvas, Mesh, MeshBinding, Parameter, Part, Vec2,
 };
 use zipzi_project::{content_sha256, ProjectIo, ResourceStore, ResourceView};
 
@@ -99,24 +97,28 @@ pub(crate) fn fixture_doc() -> DocumentState {
         })
     });
 
-    let rot = Transform {
+    let rot = zipzi_core::skeleton::Bone {
         id: sid(2),
         runtime_id: "RootRotation".to_string(),
         name: "Root Rotation".to_string(),
-        part_id: zipzi_core::PartId::optional(sid(1)),
-        data: TransformData::Rotation(RotationTransform {
-            base_angle: 0.0,
-            pose: RotationPose {
-                origin: Vec2::new(320.0, 240.0).into(),
-                angle: 0.0,
-                scale: 1.0,
-                reflect_x: false,
-                reflect_y: false,
-            },
-        }),
+        base_angle: 0.0,
+        setup: zipzi_core::skeleton::BoneLocal {
+            x: f64::from(320.0f32),
+            y: f64::from(240.0f32),
+            rotation: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            reflect_x: false,
+            reflect_y: false,
+            ..Default::default()
+        },
+        inherit: zipzi_core::skeleton::Inherit::Direction,
+        part_visibility: true,
         ..Default::default()
     };
-    doc = prepare(&doc, |builder| builder.create_transform(rot));
+    doc = prepare(&doc, |builder| {
+        builder.create_bone(zipzi_core::PartId::optional(sid(1)), rot)
+    });
 
     let m1 = Mesh {
         id: id(4),
@@ -124,7 +126,7 @@ pub(crate) fn fixture_doc() -> DocumentState {
         runtime_id: "ArtMeshA".to_string(),
         texture_asset_id: (id(2)).into(),
         part_id: sid(1),
-        parent_id: zipzi_core::SpaceParentId::transform(sid(2)),
+        parent_id: zipzi_core::SpaceParentId::bone(sid(2)),
         vertex_ids: vec![1, 2, 3, 4],
         base_positions: vec![
             Vec2::new(10.0, 10.0),
@@ -171,34 +173,8 @@ pub(crate) fn fixture_doc() -> DocumentState {
 }
 
 pub(crate) fn scene_binding(doc: &mut DocumentState) {
-    let transform = doc.transform(&sid(2)).unwrap();
-    let track = match &transform.data {
-        TransformData::Warp(w) => SceneTrack::Warp {
-            target_id: sid(2).into(),
-            keyforms: [-1., 1.]
-                .into_iter()
-                .map(|key| WarpKeyform {
-                    samples: Default::default(),
-                    bezier: None,
-                    keys: vec![key],
-                    positions: w.points.clone(),
-                    appearance: transform.appearance,
-                })
-                .collect(),
-        },
-        TransformData::Rotation(r) => SceneTrack::Rotation {
-            target_id: sid(2).into(),
-            keyforms: [-1., 1.]
-                .into_iter()
-                .map(|key| RotationKeyform {
-                    samples: Default::default(),
-                    keys: vec![key],
-                    rotation: r.pose,
-                    appearance: transform.appearance,
-                })
-                .collect(),
-        },
-    };
+    let setup = doc.bone(&sid(2)).unwrap().setup;
+    let track = SceneTrack::Properties(ShapeSamples::uniform_bone(sid(2), &[setup; 2]));
     let binding = zipzi_core::SceneBinding {
         id: sid(99),
         axes: vec![BindingAxis {

@@ -125,7 +125,7 @@ def run(args, folder, scene, renderer):
               'summary': summary, 'fixtures': fixtures}
     if renderer in ('on', 'off'):
         audit = json.loads((folder/'deformer-audit.json').read_text())
-        outlines = audit['unselected_warp_outlines'] + audit['unselected_rotation_bones']
+        outlines = audit['unselected_warp_outlines'] + audit['unselected_bones']
         if audit['visible'] != (renderer == 'on') or ((outlines > 0) != (renderer == 'on')):
             raise ValueError('deformer display fixture did not match the requested visibility')
         result['deformer-audit'] = audit

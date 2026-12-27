@@ -1,6 +1,6 @@
 use super::*;
 use zipzi_contract::authoring::BindingAuthoringEdit as E;
-use zipzi_core::{RotationPose, RotationTransform, Transform, TransformData};
+use zipzi_core::Transform;
 
 use zipzi_sdk::{
     AxisReduction, ConversionLimits, ParameterRangeEdit, ParameterRangePolicy, ReparentEdit,
@@ -66,22 +66,24 @@ fn grid_roundtrip(s: &AuthoringSession) {
     );
 }
 
-fn rotation(s: &mut AuthoringSession, scale: f32) {
-    s.edit("rotation", |e| {
-        crate::support::insert_transform(
-            e,
-            Transform {
+fn direction_bone(s: &mut AuthoringSession, scale: f32) {
+    s.edit("Direction bone", |e| {
+        e.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: R.into(),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 12.0,
-                    pose: RotationPose {
-                        angle: 23.0,
-                        scale,
-                        origin: zipzi_core::PreciseVec2::new(5.0, -3.0),
-                        reflect_x: true,
-                        ..Default::default()
-                    },
-                }),
+                base_angle: 12.0,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 5.0,
+                    y: -3.0,
+                    rotation: 23.0,
+                    scale_x: scale,
+                    scale_y: scale,
+                    reflect_x: true,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )

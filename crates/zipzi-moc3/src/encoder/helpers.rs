@@ -102,16 +102,20 @@ pub(super) fn write_color_values(
 /// Invert the scale-channel normalization along the entire parent chain.
 /// Warps pass Rotation scale through, while their own input coordinates stay UVs.
 fn coordinate_unit(doc: &DocumentState, parent: &str) -> f64 {
-    if !parent.is_empty() && doc.transform(parent).is_some_and(|t| t.warp().is_some()) {
+    if doc.transform(parent).is_some() {
         return 1.;
     }
     let mut unit = 1. / f64::from(doc.setup().export.pixels_per_unit);
     let mut ancestor = parent;
-    while let Some(transform) = doc.transform(ancestor) {
-        if transform.rotation().is_some() {
-            unit *= f64::from(transform.rotation_scale_unit());
+    loop {
+        if let Some(b) = doc.bone(ancestor) {
+            unit *= f64::from(b.scale_unit);
+            ancestor = b.parent();
+        } else if let Some(w) = doc.transform(ancestor) {
+            ancestor = w.parent();
+        } else {
+            break;
         }
-        ancestor = transform.parent();
     }
     unit
 }

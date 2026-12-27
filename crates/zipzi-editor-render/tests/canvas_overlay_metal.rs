@@ -136,13 +136,7 @@ fn all_control_states_render_and_retained_surfaces_survive_updates() -> anyhow::
     let device = Device::system_default().expect("Metal GPU");
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
-    let kinds = [
-        K::Mesh,
-        K::WarpGrid,
-        K::Warp,
-        K::RotationCenter,
-        K::RotationTip,
-    ];
+    let kinds = [K::Mesh, K::WarpGrid, K::Warp];
     let mut overlay = OverlaySnapshot {
         geometry: zipzi_editor_core::OverlayGeometry {
             vertices: kinds
@@ -316,19 +310,28 @@ fn translucent_marker_border_composites_over_its_fill() -> anyhow::Result<()> {
 
 #[test]
 fn bone_alpha_marker_order_and_even_odd_lasso_are_visible() -> anyhow::Result<()> {
-    use zipzi_editor_core::OverlayRotationBone;
+    use zipzi_editor_core::OverlayBone;
     let device = Device::system_default().expect("Metal GPU");
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     let snapshot = OverlaySnapshot {
         geometry: zipzi_editor_core::OverlayGeometry {
             lines: vec![(p(10., 5.5), p(90., 5.5))],
-            rotation_bones: vec![OverlayRotationBone {
+            bones: vec![OverlayBone {
                 display_color: None,
-                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
+                origin: p(10., 20.),
+                tip: p(90., 20.),
+                icon: String::new(),
+                icon_angle: 0.,
+                icon_size: 1.,
+                icon_order: 0,
+                scale_y: 1.,
+                color: Some(0x90909039),
+                constrained: false,
+                foreground: false,
                 selected: false,
                 hovered: false,
-                scale: 1.,
+                zoom: 1.,
             }],
             vertices: vec![OverlayVertex {
                 id: 1,
@@ -378,7 +381,7 @@ fn bone_alpha_marker_order_and_even_odd_lasso_are_visible() -> anyhow::Result<()
     assert_eq!(
         pixel(&bytes, 200, 100, 40),
         [29, 29, 29, 51],
-        "unselected bone retains twenty percent alpha"
+        "unselected shaft uses its configured alpha times the shaft opacity"
     );
     assert!(
         pixel(&bytes, 200, 100, 110)[3] > 0,

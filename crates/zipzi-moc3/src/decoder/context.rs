@@ -1,4 +1,6 @@
+use super::helpers::checked_window;
 use std::collections::HashMap;
+use zipzi_core::SpaceParentId;
 
 use zipzi_core::state::{DocumentBuilder, DocumentState};
 use zipzi_core::types::{Appearance, BindingAxis, Canvas, Status, Vec2};
@@ -34,59 +36,44 @@ impl<'a> Moc3DecoderContext<'a> {
             angle
         }
     }
-    pub(super) fn import_base_angle(&self, parent: &str, angle: f32) -> f32 {
+    pub(super) fn import_base_angle(&self, parent: Option<&SpaceParentId>, angle: f32) -> f32 {
         self.import_angle(angle)
-            + if self.reflected()
-                && self
-                    .doc
-                    .transform(parent)
-                    .is_some_and(|t| t.warp().is_some())
-            {
+            + if self.reflected() && matches!(parent, Some(SpaceParentId::Warp(_))) {
                 180.
             } else {
                 0.
             }
     }
-    /// Runtime model coordinates use PPU; Rotation-local coordinates already
-    /// use their own pixel-sized frame. Warp-local UVs retain their orientation.
-    pub(super) fn import_origin(&self, parent: &str, x: f64, y: f64) -> zipzi_core::PreciseVec2 {
-        if parent.is_empty()
-            || self
-                .doc
-                .transform(parent)
-                .is_some_and(|t| t.rotation().is_some())
-        {
-            let unit = if parent.is_empty() {
-                f64::from(self.inspection.canvas.pixels_per_unit)
-            } else {
-                1.
-            };
-            zipzi_core::PreciseVec2::new(
-                x * unit,
-                y * unit * if self.reflected() { -1. } else { 1. },
-            )
+    /// Root coordinates use PPU. Bone-local XY already uses source units,
+    /// and a Warp's UV plane keeps its orientation on a reflected canvas.
+    pub(super) fn import_origin(
+        &self,
+        parent: Option<&SpaceParentId>,
+        x: f64,
+        y: f64,
+    ) -> zipzi_core::PreciseVec2 {
+        let unit = if parent.is_none() {
+            f64::from(self.inspection.canvas.pixels_per_unit)
         } else {
-            zipzi_core::PreciseVec2::new(x, y)
-        }
+            1.
+        };
+        let flip = self.reflected() && !matches!(parent, Some(SpaceParentId::Warp(_)));
+        zipzi_core::PreciseVec2::new(x * unit, y * unit * if flip { -1. } else { 1. })
     }
-    pub(super) fn import_point(&self, parent: &str, x: f32, y: f32) -> Vec2 {
-        let p = self.import_origin(parent, f64::from(x), f64::from(y));
+    pub(super) fn import_point(&self, parent: Option<&SpaceParentId>, x: f32, y: f32) -> Vec2 {
+        let p = self.import_origin(parent, x.into(), y.into());
         Vec2::new(p.x as f32, p.y as f32)
     }
-    pub(super) fn import_delta(&self, parent: &str, x: f32, y: f32) -> Vec2 {
-        self.import_point(parent, x, y)
-    }
-
-    /// Warp nodes pass inherited Rotation scale through unchanged. Apply PPU
-    /// once, to the first Rotation on each branch, including beneath Warps.
-    pub(super) fn import_scale_unit<'b>(&'b self, mut parent: &'b str) -> f32 {
-        while let Some(transform) = self.doc.transform(parent) {
-            if transform.rotation().is_some() {
-                return 1.;
-            }
-            parent = transform.parent();
+    pub(super) fn parent_space(&self, i: i32) -> Result<Option<SpaceParentId>, Status> {
+        if i == -1 {
+            return Ok(None);
         }
-        self.inspection.canvas.pixels_per_unit
+        self.mapping
+            .deformer_by_index
+            .get(i as usize)
+            .cloned()
+            .map(Some)
+            .ok_or_else(|| Status::error("INVALID_REFERENCE", format!("deformer parent {i}")))
     }
 
     pub(super) fn new(bytes: &'a [u8], textures: &'a [TextureSlotInfo]) -> Result<Self, Status> {
@@ -166,8 +153,21 @@ impl<'a> Moc3DecoderContext<'a> {
                 generated_ids.push(rid.clone());
             }
             let iid = stable_id(&doc_id, "deformer", i, &rid);
-            mapping.deformers.insert(rid, iid.clone());
-            mapping.deformer_by_index.push(iid);
+            if mapping.deformers.insert(rid.clone(), iid.clone()).is_some() {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", rid));
+            }
+            mapping.deformer_by_index.push(
+                match read_i32(bytes, offsets[section::DEFORMER_SRC_TYPE] as usize + i * 4)? {
+                    0 => SpaceParentId::Warp(iid),
+                    1 => SpaceParentId::Bone(iid),
+                    t => {
+                        return Err(Status::error(
+                            "INVALID_DEFORMER_TYPE",
+                            format!("deformer {i}: {t}"),
+                        ))
+                    }
+                },
+            );
         }
 
         for i in 0..counts.art_meshes as usize {
@@ -289,6 +289,15 @@ impl<'a> Moc3DecoderContext<'a> {
             self.bytes,
             offsets[section::BINDING_SRC_KEY_TABLE_IDX_LEN] as usize + b_idx as usize * 4,
         )? as usize;
+        checked_window(
+            kt_off,
+            kt_len,
+            counts.key_table_idx as usize,
+            "binding.axes",
+        )?;
+        if kt_len > 16 {
+            return Err(Status::error("INVALID_BINDING", "More than 16 axes"));
+        }
         let mut axes = Vec::with_capacity(kt_len);
 
         for a in 0..kt_len {
@@ -316,6 +325,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 self.bytes,
                 offsets[section::KEY_TABLE_SRC_KEYS_LEN] as usize + kt as usize * 4,
             )? as usize;
+            checked_window(keys_off, keys_len, counts.keys as usize, "axis.keys")?;
             let mut keys = Vec::with_capacity(keys_len);
             for k in 0..keys_len {
                 keys.push(read_f32(

@@ -174,7 +174,7 @@ pub struct OffscreenMappingPatch {
 pub enum SceneContentEdit {
     /// Capture, restore or configure the stored original deformer shape.
     DeformerOriginal {
-        /// Stable Warp or Rotation transform ID.
+        /// Stable Warp or Bone ID.
         transform_id: String,
         #[serde(default)]
         /// Current editable Base or stored Ordinary shape; BlendShape restore/update is unsupported.
@@ -320,13 +320,10 @@ pub enum SceneContentEdit {
         /// The shared plan compensates all child shape channels atomically.
         warp: crate::model::WarpTransform,
     },
-    /// Replace a static Rotation while compensating child shapes.
-    RotationKeepChildren {
-        /// Stable ID of a static Rotation. Driven maps and ancestors are unsupported.
-        transform_id: String,
-        /// Complete replacement rotation; the shared plan compensates every
-        /// stored child shape channel atomically while retaining the hierarchy.
-        rotation: crate::model::RotationTransform,
+    /// Edit a static bone while preserving its children's geometry.
+    BoneKeepChildren {
+        bone_id: String,
+        setup: crate::skeleton::BoneLocal,
     },
     /// Change the Warp lattice conversion density.
     ResizeWarp {

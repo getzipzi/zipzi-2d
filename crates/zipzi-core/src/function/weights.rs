@@ -167,17 +167,12 @@ pub(super) fn validate_target(
                 .transforms
                 .iter()
                 .find(|t| t.id == id)
-                .and_then(|t| t.warp())
+                .map(|t| &t.warp)
                 .ok_or_else(missing)?
                 .points
                 .len(),
         ),
-        (Kind::Rotation, DeltaKeyforms::Rotation(_))
-            if targets
-                .transforms
-                .iter()
-                .any(|t| t.id == id && t.rotation().is_some()) =>
-        {
+        (Kind::Bone, DeltaKeyforms::Bone(_)) if targets.rig.and_then(|r| r.bone(id)).is_some() => {
             None
         }
         (Kind::Part, DeltaKeyforms::Part(_)) if targets.parts.iter().any(|p| p.id == id) => None,

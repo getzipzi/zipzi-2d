@@ -9,6 +9,7 @@ from .._value_codec import Value, default as _default
 from . import common as common
 from . import meshes as meshes
 from . import pose as pose
+from . import rig as rig
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Canvas(Value):
@@ -99,7 +100,7 @@ class DeformerOriginalActionAutoUpdate(DeformerOriginalAction):
     enabled: bool
 
 class DeformerOriginalShape(Value):
-    """Independent canvas-space Warp or Rotation original shape.
+    """Independent canvas-space Warp or Bone original shape.
     """
     _type = 'DeformerOriginalShape'
 
@@ -116,14 +117,14 @@ class DeformerOriginalShapeWarp(DeformerOriginalShape):
     controller_canvas_exact: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class DeformerOriginalShapeRotation(DeformerOriginalShape):
-    """Store a Rotation pose in canvas space.
+class DeformerOriginalShapeBone(DeformerOriginalShape):
+    """Store a bone pose in canvas space.
 
     Fields:
     pose: Canvas origin, absolute direction (including reference angle), inherited scale and reflections.
     """
-    _variant = 'rotation'
-    pose: RotationPose
+    _variant = 'bone'
+    pose: rig.BoneLocal
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DeformerOriginalSnapshot(Value):
@@ -150,9 +151,6 @@ class EditorState(Value):
 
     Fields:
     objects: Explicit editor state keyed by globally unique object ID. Defaults are omitted.
-    rotation_bone_lengths: Rotation control lengths in model pixels at their display reference scale, keyed by transform ID.
-    rotation_bone_reference_scales: Evaluated Rotation scale at the display baseline, including inherited coordinate conversion.
-    rotation_bone_angle_offsets: Editor-only counterclockwise bone direction offsets in degrees; Cubism uses 90, native bones use 0.
     cursor_preview_bindings: Custom cursor mappings by parameter UUID. None uses standard parameter IDs.
     breath_preview_parameters: Interactive breath targets by parameter UUID. None uses ParamBreath if present.
     breath_preset: Optional interactive breath settings shared by all selected targets.
@@ -160,9 +158,6 @@ class EditorState(Value):
     """
     _type = 'EditorState'
     objects: Mapping[str, ObjectEditorState] = field(default_factory=lambda: _default(EditorState, 'objects'))
-    rotation_bone_lengths: Mapping[str, float] = field(default_factory=lambda: _default(EditorState, 'rotation_bone_lengths'))
-    rotation_bone_reference_scales: Mapping[str, float] = field(default_factory=lambda: _default(EditorState, 'rotation_bone_reference_scales'))
-    rotation_bone_angle_offsets: Mapping[str, float] = field(default_factory=lambda: _default(EditorState, 'rotation_bone_angle_offsets'))
     cursor_preview_bindings: Mapping[str, CursorPreviewBinding] | None = None
     breath_preview_parameters: tuple[str, ...] | None = None
     breath_preset: common.BreathDef | None = None
@@ -246,54 +241,6 @@ class PartId(Value):
     _type = 'PartId'
     value: str
 
-class RotationChannel(StrEnum):
-    """RotationChannel choices.
-    """
-    ORIGIN_X = 'origin_x'
-    ORIGIN_Y = 'origin_y'
-    ANGLE = 'angle'
-    SCALE = 'scale'
-    REFLECT_X = 'reflect_x'
-    REFLECT_Y = 'reflect_y'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RotationOutput(Value):
-    """A local rotation offset applied to the corresponding driven bone.
-    """
-    _type = 'RotationOutput'
-    port: str
-    weight: float
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RotationPose(Value):
-    """Rotation origin, angle, scale and reflections in its parent space.
-
-    Fields:
-    origin: Rotation origin in parent authoring coordinates, stored at f64 precision; default is (0, 0).
-    angle: Rotation angle in degrees; not radians.
-    scale: Dimensionless rotation-transform scale; 1 is identity.
-    reflect_x: Reflect the local X axis about the rotation origin when true.
-    reflect_y: Reflect the local Y axis about the rotation origin when true.
-    """
-    _type = 'RotationPose'
-    origin: common.PreciseVec2
-    angle: float
-    scale: float
-    reflect_x: bool
-    reflect_y: bool
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class RotationTransform(Value):
-    """Rotation reference angle and base pose.
-
-    Fields:
-    base_angle: Reference angle in degrees used to orient the rotation control.
-    pose: Base rotation pose; its origin is expressed in the parent authoring space.
-    """
-    _type = 'RotationTransform'
-    base_angle: float
-    pose: RotationPose
-
 class SceneReference(Value):
     """Scene target reference that preserves absent and unresolved imported targets explicitly.
     """
@@ -327,27 +274,33 @@ class SceneReferenceUnresolved(SceneReference):
     runtime_id: str
 
 class SpaceParentId(Value):
-    """The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+    """The object whose local space contains a Mesh, Warp or Bone. An absent parent uses model space.
     """
     _type = 'SpaceParentId'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class SpaceParentIdTransform(SpaceParentId):
-    """Transform variant of SpaceParentId.
+class SpaceParentIdWarp(SpaceParentId):
+    """Lattice coordinates of the parent Warp.
+
+    Fields:
+    value: Stable Warp object ID.
     """
-    _variant = 'transform'
+    _variant = 'warp'
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SpaceParentIdBone(SpaceParentId):
-    """Bone variant of SpaceParentId.
+    """Local XY coordinates of the parent Bone.
+
+    Fields:
+    value: Stable Bone object ID.
     """
     _variant = 'bone'
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Transform(Value):
-    """Document deformation transform with independent organization and deformation parents.
+    """Warp with independent organizational and geometric parents.
 
     Fields:
     id: Stable document object ID used by references; it is distinct from the exported runtime_id.
@@ -355,17 +308,13 @@ class Transform(Value):
     name: Human-readable display name; use the stable ID for identity because names can change.
     part_id: Organizational Part owner ID; independent of the deformation parent. None selects the
     root/unassigned container.
-    parent_id: Deformation parent ID. A Warp may reference a bone in its rig Part.
+    parent_id: Geometric parent, independent of Part ownership.
     None expresses positions in model space.
-    data: Typed Warp or Rotation deformation definition; its variant determines lattice versus
-    rotation-pose interpretation.
+    warp: Local lattice and optional controller.
     enabled: Whether this object participates in evaluation; editor hiding is a separate state.
     appearance: Opacity and multiply/screen color factors for this object or shape.
     warp_skinning: Weighted lattice points evaluated before the geometric parent. Warp only.
     warp_authoring: Persistent Warp editing policy; never used for runtime deformation evaluation.
-    rotation_scale_unit: Unit multiplier already applied to an imported Rotation's scale channel.
-    Retains its BlendShape clamp limits and export units without multiplying
-    the pose again. None uses native authoring units (1).
     original_shape: Independent original shape and its first-key update policy, retained only by native projects.
     """
     _type = 'Transform'
@@ -374,48 +323,12 @@ class Transform(Value):
     name: str
     part_id: PartId | None = None
     parent_id: SpaceParentId | None = None
-    data: TransformData
+    warp: WarpTransform
     enabled: bool
     appearance: common.Appearance
     warp_skinning: WarpSkinning | None = None
     warp_authoring: WarpAuthoringSettings | None = None
-    rotation_scale_unit: float | None = None
     original_shape: DeformerOriginal | None = None
-
-class TransformData(Value):
-    """Typed Warp or Rotation deformation definition.
-    """
-    _type = 'TransformData'
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class TransformDataWarp(TransformData):
-    """Use a Warp lattice definition.
-
-    Fields:
-    value: Warp deformation definition with its baked lattice and optional authoring controller.
-    """
-    _variant = 'Warp'
-    value: WarpTransform
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class TransformDataRotation(TransformData):
-    """Use a Rotation definition.
-
-    Fields:
-    value: Rotation deformation definition with its reference angle and base pose.
-    """
-    _variant = 'Rotation'
-    value: RotationTransform
-
-@dataclass(frozen=True, kw_only=True, repr=False)
-class TransformId(Value):
-    """Persistent scene object identifier.
-
-    Fields:
-    value: Persistent scene object identifier.
-    """
-    _type = 'TransformId'
-    value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class WarpAuthoringSettings(Value):
@@ -533,6 +446,19 @@ class WarpPointPatch(Value):
     column: int
     point: common.Vec2
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class WarpShape(Value):
+    """One absolute lattice. The optional authoring controller follows its
+    geometry row through table edits, but is never interpolated for playback.
+
+    Fields:
+    positions: Local lattice points, ordered by row and then column.
+    bezier: Optional control handles belonging to this lattice sample.
+    """
+    _type = 'WarpShape'
+    positions: tuple[common.Vec2, ...]
+    bezier: WarpBezier | None = None
+
 class WarpShapeAction(StrEnum):
     """Choose how to synchronize a stored Warp controller and baked shape.
     """
@@ -635,28 +561,26 @@ from .rig import (
 __all__ = [
     'Canvas', 'CursorPreviewAxis', 'CursorPreviewBinding', 'DeformerOriginal',
     'DeformerOriginalAction', 'DeformerOriginalActionUpdate', 'DeformerOriginalActionRestore', 'DeformerOriginalActionAutoUpdate',
-    'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeRotation', 'DeformerOriginalSnapshot',
+    'DeformerOriginalShape', 'DeformerOriginalShapeWarp', 'DeformerOriginalShapeBone', 'DeformerOriginalSnapshot',
     'DeformerOriginalSource', 'EditorState', 'ExportSettings', 'ModelSetup',
-    'ObjectEditorState', 'Part', 'PartId', 'RotationChannel',
-    'RotationOutput', 'RotationPose', 'RotationTransform', 'SceneReference',
+    'ObjectEditorState', 'Part', 'PartId', 'SceneReference',
     'SceneReferenceUnspecified', 'SceneReferenceResolved', 'SceneReferenceUnresolved', 'SpaceParentId',
-    'SpaceParentIdTransform', 'SpaceParentIdBone', 'Transform', 'TransformData',
-    'TransformDataWarp', 'TransformDataRotation', 'TransformId', 'WarpAuthoringSettings',
+    'SpaceParentIdWarp', 'SpaceParentIdBone', 'Transform', 'WarpAuthoringSettings',
     'WarpBezier', 'WarpBezierControlPatch', 'WarpBezierEditMode', 'WarpBezierGrid',
     'WarpBezierNode', 'WarpGridPreviewMetrics', 'WarpKey', 'WarpPointPatch',
-    'WarpShapeAction', 'WarpSkinning', 'WarpTransform', 'WeightedVertex',
-    'AttachmentSequence', 'Bone', 'BoneDisplay', 'BoneLocal',
-    'BoneRecord', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
-    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
-    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
-    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
-    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditMoveDrawing', 'RigEditSetSlotOrder',
-    'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin',
-    'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape',
-    'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot',
-    'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint',
-    'RigEditRemoveConstraint', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
-    'TransformProperty',
+    'WarpShape', 'WarpShapeAction', 'WarpSkinning', 'WarpTransform',
+    'WeightedVertex', 'AttachmentSequence', 'Bone', 'BoneDisplay',
+    'BoneLocal', 'BoneRecord', 'ControlKind', 'ControlKindPoint',
+    'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping', 'ControlShape',
+    'Inherit', 'Placeholder', 'RigConstraint', 'RigEdit',
+    'RigEditCreateSlot', 'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder',
+    'RigEditSetSlotColor', 'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditMoveDrawing',
+    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
+    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
+    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
+    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
+    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
+    'TransformMapping', 'TransformProperty',
 ]

@@ -83,9 +83,13 @@ pub(super) fn evaluate(
 
         d.visible = mesh.enabled
             && part_slot.is_none_or(|slot| state.enabled_parts[slot])
-            && parent
-                .transform()
-                .is_none_or(|slot| state.transforms[slot].enabled);
+            && match parent {
+                super::prepared::SpaceParent::Transform(slot) => {
+                    state.transforms[slot].branch.enabled
+                }
+                super::prepared::SpaceParent::Bone(slot) => state.branches[slot].enabled,
+                super::prepared::SpaceParent::Model => true,
+            };
 
         let b = doc
             .mesh_rows(id)
@@ -303,10 +307,11 @@ pub(super) fn evaluate(
             }
             if let super::prepared::SpaceParent::Bone(slot) = parent {
                 bone_worlds[slot].apply_points(&mut d.positions);
+                inherit_appearance(&mut appearance, &state.branches[slot].appearance);
             }
             if let Some(parent) = parent.transform() {
                 let parent = &state.transforms[parent];
-                inherit_appearance(&mut appearance, &parent.appearance);
+                inherit_appearance(&mut appearance, &parent.branch.appearance);
                 parent.apply(&mut d.positions);
             }
             if let Some(t) = trace {

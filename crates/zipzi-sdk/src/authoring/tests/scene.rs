@@ -5,12 +5,12 @@ fn edit(s: &mut AuthoringSession, run: impl FnOnce(&mut Commands<'_>) -> Result<
     d.batch(d.source(), run).unwrap();
     s.publish(d.prepare("scene").unwrap()).unwrap();
 }
-fn create_rotation(c: &mut Commands<'_>) -> Result<(), Status> {
+fn create_bone_parent(c: &mut Commands<'_>) -> Result<(), Status> {
     c.edit_scene(
         SceneEdit::Create {
             id: id(10),
             name: "parent".into(),
-            object: SceneCreate::Rotation {
+            object: SceneCreate::Bone {
                 origin: Some(PreciseVec2::new(10., 20.)),
             },
             part_id: Some(id(3)),
@@ -38,15 +38,14 @@ fn positions(s: &Snapshot) -> Vec<Vec2> {
 fn immutable_evaluation_reparent_and_original_display_survive_undo() {
     let mut s = AuthoringSession::new(snapshot());
     let before = positions(s.snapshot());
-    edit(&mut s, create_rotation);
-    let t = s.snapshot().document().transform(&id(10)).unwrap();
+    edit(&mut s, create_bone_parent);
+    let t = s.snapshot().document().bone(&id(10)).unwrap();
     assert!(t.original_shape.as_ref().unwrap().snapshot.is_some());
-    assert!(s
-        .snapshot()
-        .document()
-        .editor_state()
-        .rotation_bone_lengths
-        .contains_key(&id(10)));
+    assert_eq!(
+        t.length,
+        zipzi_core::skeleton::Bone::DEFAULT_CREATION_LENGTH
+    );
+    assert_eq!([t.setup.x, t.setup.y], [10., 20.]);
     let mut reparent = ReparentEdit::keep_local(vec![id(4)], id(10));
     reparent.strategy = ReparentStrategy::PreserveEditState;
     reparent.context = Some(Default::default());
@@ -297,7 +296,7 @@ fn scene_field_preconditions_and_inherited_locks_are_enforced() {
     );
 }
 #[test]
-fn grouping_preserves_animated_mesh_shapes_for_rotation_and_warp() {
+fn grouping_preserves_animated_mesh_shapes_for_bone_and_warp() {
     for warp in [false, true] {
         let mut s = AuthoringSession::new(snapshot());
         edit(&mut s, |c| {
@@ -334,7 +333,7 @@ fn grouping_preserves_animated_mesh_shapes_for_rotation_and_warp() {
                     object: if warp {
                         SceneCreate::Warp { bounds: None }
                     } else {
-                        SceneCreate::Rotation { origin: None }
+                        SceneCreate::Bone { origin: None }
                     },
                     part_id: Some(id(3)),
                     parent_id: None,
@@ -366,15 +365,12 @@ fn grouping_preserves_animated_mesh_shapes_for_rotation_and_warp() {
                 );
             }
         }
-        assert!(s
-            .snapshot()
-            .document()
-            .transform(&id(10))
-            .unwrap()
-            .original_shape
-            .as_ref()
-            .unwrap()
-            .snapshot
-            .is_some());
+        let doc = s.snapshot().document();
+        let original = if warp {
+            &doc.transform(&id(10)).unwrap().original_shape
+        } else {
+            &doc.bone(&id(10)).unwrap().original_shape
+        };
+        assert!(original.as_ref().unwrap().snapshot.is_some());
     }
 }

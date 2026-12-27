@@ -31,7 +31,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
         for n in 0..10 {
             let bone = id(10 + n);
             edit.create_bone(
-                id(903).into(),
+                Some(id(903).into()),
                 Bone {
                     id: bone.clone(),
                     name: if n == 9 {

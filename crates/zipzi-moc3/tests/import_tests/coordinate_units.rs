@@ -1,6 +1,9 @@
 use super::helpers::*;
 use zipzi_core::types::*;
-use zipzi_core::{RotationKeyform, RotationTransform, SceneTrack, TransformData};
+use zipzi_core::{
+    skeleton::{Bone, BoneLocal, Inherit},
+    SceneTrack, ShapeSamples, SpaceParentId,
+};
 use zipzi_moc3::{encode_moc3, import_from_bare_moc3, inspect_moc3};
 
 fn runtime_fixture() -> Vec<u8> {
@@ -20,13 +23,7 @@ fn runtime_fixture() -> Vec<u8> {
 fn signed_rotation_scale_survives_import_and_interpolation() {
     let imported = import_from_bare_moc3(&runtime_fixture(), &fixture_textures()).unwrap();
     let rotation_id = imported.report.id_mapping.deformers["RotChild"].clone();
-    let pose = imported
-        .document
-        .transform(&rotation_id)
-        .unwrap()
-        .rotation()
-        .unwrap()
-        .pose;
+    let pose = imported.document.bone(&rotation_id).unwrap().setup;
     let doc = prepare(&imported.document, |builder| {
         builder.create_scene_binding(SceneBinding {
             id: id(914),
@@ -35,28 +32,30 @@ fn signed_rotation_scale_survives_import_and_interpolation() {
                 keys: vec![-1., 1.],
                 ..Default::default()
             }],
-            track: SceneTrack::Rotation {
-                target_id: rotation_id.clone().into(),
-                keyforms: [-1., 1.]
-                    .into_iter()
-                    .map(|key| RotationKeyform {
-                        keys: vec![key],
-                        rotation: RotationPose { scale: key, ..pose },
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(ShapeSamples::uniform_bone(
+                rotation_id.clone(),
+                &[-1., 1.].map(|key| BoneLocal {
+                    scale_x: key,
+                    scale_y: key,
+                    ..pose
+                }),
+            )),
         })
     });
     let encoded = encode_moc3(&capture_images(&doc).0).unwrap();
     let imported = import_from_bare_moc3(&encoded.bytes, &fixture_textures()).unwrap();
     let rotation_id = &imported.report.id_mapping.deformers["RotChild"];
-    let binding = imported.document.binding_for_scene(rotation_id).unwrap();
-    let SceneTrack::Rotation { keyforms, .. } = &binding.track else {
-        panic!("expected a Rotation track");
-    };
-    near(keyforms[0].rotation.scale, -1., 1.);
-    near(keyforms[1].rotation.scale, 1., 1.);
+    let binding = imported
+        .document
+        .bindings_for_scene(rotation_id)
+        .next()
+        .unwrap();
+    let table = binding.track.properties().unwrap();
+    for (i, scale) in [-1., 1.].into_iter().enumerate() {
+        let value = table.bone_local(i, pose).unwrap();
+        near(value.scale_x, scale, 1.);
+        near(value.scale_y, scale, 1.);
+    }
     assert_runtime_matches(
         &imported.document,
         &encoded.bytes,
@@ -76,14 +75,14 @@ fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
     let imported = import_from_bare_moc3(&bytes, &fixture_textures()).unwrap();
     let doc = &imported.document;
     let rotation = doc
-        .transform(&imported.report.id_mapping.deformers["RotChild"])
+        .bone(&imported.report.id_mapping.deformers["RotChild"])
         .unwrap();
-    near(rotation.rotation().unwrap().pose.scale, 1., 1.);
-    assert_eq!(rotation.rotation_scale_unit, Some(5800.));
+    near(rotation.setup.scale_x, 1., 1.);
+    assert_eq!(rotation.scale_unit, 5800.);
     let warp = doc
         .transform(&imported.report.id_mapping.deformers["WarpRoot"])
         .unwrap();
-    assert_eq!(warp.warp().unwrap().points[0], Vec2::new(-5800., -5800.));
+    assert_eq!(warp.warp.points[0], Vec2::new(-5800., -5800.));
     let binding = doc.binding_for_mesh(&doc.mesh_order()[0]).unwrap();
     assert_eq!(
         binding.columns.positions(0).unwrap()[0],
@@ -102,9 +101,9 @@ fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
         let imported = import_from_bare_moc3(&encoded.bytes, &fixture_textures()).unwrap();
         let rotation = imported
             .document
-            .transform(&imported.report.id_mapping.deformers["RotChild"])
+            .bone(&imported.report.id_mapping.deformers["RotChild"])
             .unwrap();
-        near(rotation.rotation().unwrap().pose.scale, 1., 1.);
+        near(rotation.setup.scale_x, 1., 1.);
         assert_runtime_matches(&imported.document, &bytes, &[vec![0.37, -0.52]]);
         doc = imported.document;
     }
@@ -125,12 +124,7 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
     let imported = import_from_bare_moc3(&bytes, &fixture_textures()).unwrap();
     let rotation_id = imported.report.id_mapping.deformers["RotChild"].clone();
     let mut doc = imported.document;
-    let pose = doc
-        .transform(&rotation_id)
-        .unwrap()
-        .rotation()
-        .unwrap()
-        .pose;
+    let pose = doc.bone(&rotation_id).unwrap().setup;
     doc = prepare(&doc, |builder| {
         builder.create_scene_binding(SceneBinding {
             id: id(914),
@@ -139,44 +133,43 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
                 keys: vec![-1., 0., 1.],
                 ..Default::default()
             }],
-            track: SceneTrack::Rotation {
-                target_id: rotation_id.clone().into(),
-                keyforms: [-1., 0., 1.]
-                    .into_iter()
-                    .map(|key| RotationKeyform {
-                        keys: vec![key],
-                        rotation: RotationPose {
-                            origin: Vec2::new(key * 0.01, -key * 0.02).into(),
-                            angle: key * 23.,
-                            scale: 1. + key * 0.2,
-                            ..pose
-                        },
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+            track: SceneTrack::Properties(ShapeSamples::uniform_bone(
+                rotation_id.clone(),
+                &[-1.0f32, 0., 1.].map(|key| BoneLocal {
+                    x: (key * 0.01).into(),
+                    y: (-key * 0.02).into(),
+                    rotation: key * 23.,
+                    scale_x: 1. + key * 0.2,
+                    scale_y: 1. + key * 0.2,
+                    ..pose
+                }),
+            )),
         })
     });
     let child_id = id(910);
     doc = prepare(&doc, |builder| {
-        builder.create_transform(Transform {
-            id: child_id.clone(),
-            runtime_id: "NestedRotation".into(),
-            parent_id: Some(rotation_id.clone().into()),
-            data: TransformData::Rotation(RotationTransform {
-                pose: RotationPose {
-                    origin: Vec2::new(0.012, -0.007).into(),
-                    angle: 13.,
-                    scale: 0.8,
+        builder.create_bone(
+            None,
+            Bone {
+                id: child_id.clone(),
+                runtime_id: "NestedRotation".into(),
+                parent_id: SpaceParentId::bone(rotation_id.clone()),
+                part_visibility: true,
+                inherit: Inherit::Direction,
+                setup: BoneLocal {
+                    x: 0.012f32.into(),
+                    y: (-0.007f32).into(),
+                    rotation: 13.,
+                    scale_x: 0.8,
+                    scale_y: 0.8,
                     ..Default::default()
                 },
                 ..Default::default()
-            }),
-            ..Default::default()
-        })
+            },
+        )
     });
     let mut mesh = doc.mesh(&doc.mesh_order()[0]).unwrap().clone();
-    mesh.parent_id = zipzi_core::SpaceParentId::transform(child_id.clone());
+    mesh.parent_id = zipzi_core::SpaceParentId::bone(child_id.clone());
     // Keep even the upper-clamped pose within normal pixel magnitudes, so the
     // numerical tolerance measures conversion rather than large-coordinate ULPs.
     for point in &mut mesh.base_positions {
@@ -221,16 +214,16 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
             constraint_mix: Default::default(),
             id: id(913),
             target_id: rotation_id.clone(),
-            target_kind: BlendShapeTargetKind::Rotation,
+            target_kind: BlendShapeTargetKind::Bone,
             key_table_id: id(912),
             constraint_ids: vec![],
-            keyforms: DeltaKeyforms::Rotation(vec![
-                DeltaRotationKeyform {
+            keyforms: DeltaKeyforms::Bone(vec![
+                DeltaBoneKeyform {
                     scale: Some(-2.),
                     ..Default::default()
                 },
-                DeltaRotationKeyform::default(),
-                DeltaRotationKeyform {
+                DeltaBoneKeyform::default(),
+                DeltaBoneKeyform {
                     origin: Some(Vec2::new(0.02, -0.01)),
                     angle: Some(17.),
                     scale: Some(5800. * 101.),
@@ -243,26 +236,31 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
     let imported = import_from_bare_moc3(&exported.bytes, &fixture_textures()).unwrap();
     let root = imported
         .document
-        .transform(&imported.report.id_mapping.deformers["RotChild"])
+        .bone(&imported.report.id_mapping.deformers["RotChild"])
         .unwrap();
     let child = imported
         .document
-        .transform(&imported.report.id_mapping.deformers["NestedRotation"])
+        .bone(&imported.report.id_mapping.deformers["NestedRotation"])
         .unwrap();
-    near(root.rotation().unwrap().pose.scale, 0.8, 1.);
-    let SceneTrack::Rotation { keyforms, .. } =
-        &imported.document.binding_for_scene(&root.id).unwrap().track
-    else {
-        panic!("not Rotation")
-    };
-    for (form, expected) in keyforms.iter().zip([0.8, 1., 1.2]) {
-        near(form.rotation.scale, expected, 1.);
+    near(root.setup.scale_x, 0.8, 1.);
+    let table = imported
+        .document
+        .bindings_for_scene(&root.id)
+        .next()
+        .unwrap()
+        .track
+        .properties()
+        .unwrap();
+    for (i, expected) in [0.8, 1., 1.2].into_iter().enumerate() {
+        let p = table.bone_local(i, root.setup).unwrap();
+        near(p.scale_x, expected, 1.);
+        near(p.scale_y, expected, 1.);
     }
-    near(child.rotation().unwrap().pose.scale, 0.8, 1.);
-    assert_eq!(child.rotation_scale_unit, None);
+    near(child.setup.scale_x, 0.8, 1.);
+    assert_eq!(child.scale_unit, 1.);
     assert_eq!(
-        child.rotation().unwrap().pose.origin,
-        Vec2::new(0.012, -0.007).into()
+        [child.setup.x, child.setup.y],
+        [f64::from(0.012f32), f64::from(-0.007f32)]
     );
 
     let restored = native_roundtrip(&imported.document);
@@ -289,31 +287,28 @@ fn mao_normalization_preserves_parameter_animation_and_export() {
     let doc = &imported.document;
     for runtime_id in ["Rotation29", "Rotation65", "Rotation63", "Rotation60"] {
         let transform = doc
-            .transform(&imported.report.id_mapping.deformers[runtime_id])
+            .bone(&imported.report.id_mapping.deformers[runtime_id])
             .unwrap();
-        near(transform.rotation().unwrap().pose.scale, 1., 1.);
-        if let Some(binding) = doc.binding_for_scene(&transform.id) {
-            let SceneTrack::Rotation { keyforms, .. } = &binding.track else {
-                panic!("not Rotation")
-            };
-            for form in keyforms {
-                near(form.rotation.scale, 1., 1.);
+        near(transform.setup.scale_x, 1., 1.);
+        for binding in doc.bindings_for_scene(&transform.id) {
+            let table = binding.track.properties().unwrap();
+            for i in 0..table.len() {
+                let p = table.bone_local(i, transform.setup).unwrap();
+                near(p.scale_x, 1., 1.);
+                near(p.scale_y, 1., 1.);
             }
         }
     }
     let child = doc
-        .transform(&imported.report.id_mapping.deformers["Rotation36"])
+        .bone(&imported.report.id_mapping.deformers["Rotation36"])
         .unwrap();
-    assert!((child.rotation().unwrap().pose.origin.x + 734.21826).abs() < 0.001);
-    // Rotation70's first key is 10.281%, but its default pose (and Rotation60's)
-    // is 100%. Both bones must start with the same width at parameter defaults.
+    assert!((child.setup.x + 734.21826).abs() < 0.001);
+    // The setup scale may differ from the default pose. Neither determines bone length.
     for runtime_id in ["Rotation60", "Rotation70"] {
-        near(
-            doc.rotation_bone_reference_scale(&imported.report.id_mapping.deformers[runtime_id])
-                .unwrap(),
-            1.,
-            1.,
-        );
+        let b = doc
+            .bone(&imported.report.id_mapping.deformers[runtime_id])
+            .unwrap();
+        assert_eq!(b.length, 0.);
     }
     let defaults: Vec<_> = doc
         .parameter_order()

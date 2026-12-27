@@ -167,7 +167,7 @@ class BlendShapeTargetKind(StrEnum):
     """
     MESH = 'mesh'
     WARP = 'warp'
-    ROTATION = 'rotation'
+    BONE = 'bone'
     PART = 'part'
     GLUE = 'glue'
     OFFSCREEN = 'offscreen'
@@ -262,6 +262,31 @@ class ConstraintSample(Value):
     weight: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class DeltaBoneKeyform(Value):
+    """Bone-transform and appearance deltas at one BlendShape sample.
+
+    Fields:
+    sample_id: Stable sample ID in the referenced BlendShape key table, not a numeric parameter value.
+    origin: Translation delta of the bone pivot in parent coordinates. None supplies no delta
+    for this channel.
+    angle: Additive rotation-angle delta in degrees. None supplies no delta for this channel.
+    scale: Additive scale delta; zero is neutral. None supplies no delta for this channel.
+    opacity: Additive opacity delta; zero is neutral. None supplies no delta for this channel.
+    multiply: Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this
+    channel.
+    screen: Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this
+    channel.
+    """
+    _type = 'DeltaBoneKeyform'
+    sample_id: str = field(default_factory=lambda: _default(DeltaBoneKeyform, 'sample_id'))
+    origin: common.Vec2 | None = None
+    angle: float | None = None
+    scale: float | None = None
+    opacity: float | None = None
+    multiply: tuple[float, ...] | None = None
+    screen: tuple[float, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class DeltaGlueKeyform(Value):
     """Glue intensity delta at one BlendShape sample.
 
@@ -301,14 +326,14 @@ class DeltaKeyformsWarp(DeltaKeyforms):
     value: tuple[DeltaWarpKeyform, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class DeltaKeyformsRotation(DeltaKeyforms):
-    """Select rotation-transform delta samples.
+class DeltaKeyformsBone(DeltaKeyforms):
+    """Select bone pose and appearance deltas.
 
     Fields:
-    value: Rotation and appearance delta keyforms, each keyed by stable sample_id.
+    value: Bone and appearance delta keyforms, each keyed by stable sample_id.
     """
-    _variant = 'rotation'
-    value: tuple[DeltaRotationKeyform, ...]
+    _variant = 'bone'
+    value: tuple[DeltaBoneKeyform, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DeltaKeyformsPart(DeltaKeyforms):
@@ -394,31 +419,6 @@ class DeltaPartKeyform(Value):
     draw_order: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class DeltaRotationKeyform(Value):
-    """Rotation-transform and appearance deltas at one BlendShape sample.
-
-    Fields:
-    sample_id: Stable sample ID in the referenced BlendShape key table, not a numeric parameter value.
-    origin: Translation delta of the rotation origin in parent coordinates. None supplies no delta
-    for this channel.
-    angle: Additive rotation-angle delta in degrees. None supplies no delta for this channel.
-    scale: Additive scale delta; zero is neutral. None supplies no delta for this channel.
-    opacity: Additive opacity delta; zero is neutral. None supplies no delta for this channel.
-    multiply: Additive RGB multiply-color delta; (0, 0, 0) is neutral. None supplies no delta for this
-    channel.
-    screen: Additive RGB screen-color delta; (0, 0, 0) is neutral. None supplies no delta for this
-    channel.
-    """
-    _type = 'DeltaRotationKeyform'
-    sample_id: str = field(default_factory=lambda: _default(DeltaRotationKeyform, 'sample_id'))
-    origin: common.Vec2 | None = None
-    angle: float | None = None
-    scale: float | None = None
-    opacity: float | None = None
-    multiply: tuple[float, ...] | None = None
-    screen: tuple[float, ...] | None = None
-
-@dataclass(frozen=True, kw_only=True, repr=False)
 class DeltaWarpKeyform(Value):
     """Warp lattice displacements and optional appearance deltas at one BlendShape sample.
 
@@ -444,8 +444,8 @@ __all__ = [
     'BlendEditTarget', 'BlendShapeBinding', 'BlendShapeConstraint', 'BlendShapeKeyTable',
     'BlendShapeTargetKind', 'BlendTableOperation', 'BlendTableOperationInsert', 'BlendTableOperationMove',
     'BlendTableOperationDelete', 'BlendTableOperationSetBase', 'BlendTableOperationSetParameter', 'BlendTableOperationRemapParameter',
-    'ConstraintSample', 'DeltaGlueKeyform', 'DeltaKeyforms', 'DeltaKeyformsMesh',
-    'DeltaKeyformsWarp', 'DeltaKeyformsRotation', 'DeltaKeyformsPart', 'DeltaKeyformsGlue',
-    'DeltaKeyformsOffscreen', 'DeltaMeshKeyform', 'DeltaOffscreenKeyform', 'DeltaPartKeyform',
-    'DeltaRotationKeyform', 'DeltaWarpKeyform',
+    'ConstraintSample', 'DeltaBoneKeyform', 'DeltaGlueKeyform', 'DeltaKeyforms',
+    'DeltaKeyformsMesh', 'DeltaKeyformsWarp', 'DeltaKeyformsBone', 'DeltaKeyformsPart',
+    'DeltaKeyformsGlue', 'DeltaKeyformsOffscreen', 'DeltaMeshKeyform', 'DeltaOffscreenKeyform',
+    'DeltaPartKeyform', 'DeltaWarpKeyform',
 ]

@@ -1,10 +1,7 @@
 use super::support;
 use std::sync::Arc;
 use uuid::Uuid;
-use zipzi_core::{
-    BindingAxis, Canvas, Parameter, Part, PartKeyform, RotationTransform, SceneBinding, SceneTrack,
-    Transform, TransformData,
-};
+use zipzi_core::{BindingAxis, Canvas, Parameter, Part, PartKeyform, SceneBinding, SceneTrack};
 use zipzi_editor_core::{Document, EditorCommand, ObjectKind as K, ObjectRef, RelationKind as R};
 fn id() -> String {
     Uuid::new_v4().to_string()
@@ -157,13 +154,17 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
             id: p.clone(),
             ..Default::default()
         })?;
-        for (r, ancestor) in [(&parent, None), (&child, Some(parent.clone().into()))] {
-            crate::support::insert_transform(
-                edit,
-                Transform {
+        for (r, ancestor) in [
+            (&parent, None),
+            (&child, zipzi_core::SpaceParentId::bone(parent.clone())),
+        ] {
+            edit.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
                     id: r.clone(),
                     parent_id: ancestor,
-                    data: TransformData::Rotation(RotationTransform::default()),
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )?;
@@ -177,23 +178,19 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
                 parameter_id: p.clone(),
                 keys: vec![-1., 1.],
             }],
-            track: SceneTrack::Rotation {
-                target_id: parent.clone().into(),
-                keyforms: vec![
-                    zipzi_core::RotationKeyform {
-                        samples: Default::default(),
-                        keys: vec![-1.],
-                        rotation: Default::default(),
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                parent.clone(),
+                &[
+                    zipzi_core::skeleton::BoneLocal {
                         appearance: Default::default(),
+                        ..Default::default()
                     },
-                    zipzi_core::RotationKeyform {
-                        samples: Default::default(),
-                        keys: vec![1.],
-                        rotation: Default::default(),
+                    zipzi_core::skeleton::BoneLocal {
                         appearance: Default::default(),
+                        ..Default::default()
                     },
                 ],
-            },
+            )),
         })
     })?;
     crate::support::save_fixture(&mut sdk, &saved.path)?;
@@ -201,7 +198,7 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     let view = doc.view();
     let index = view.object_index();
     let summary = index.parameter(&p);
-    let deformer = index.get(&ObjectRef::new(K::Deformer, &parent)).unwrap();
+    let deformer = index.get(&ObjectRef::new(K::Bone, &parent)).unwrap();
     // Inspector fields retain the actual empty name, while row labels can fall back to IDs.
     assert_eq!(
         view.object_details_json(&deformer.reference).unwrap()["name"].as_str(),
@@ -211,7 +208,7 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     assert_eq!(summary.indirect_count(), 2);
     assert_eq!(
         index.binding(&summary.regular[0]).unwrap().target,
-        ObjectRef::new(K::Deformer, &parent)
+        ObjectRef::new(K::Bone, &parent)
     );
     let path = summary
         .indirect
@@ -223,8 +220,8 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
         vec![
             ObjectRef::new(K::Parameter, &p),
             ObjectRef::new(K::SceneBinding, &binding),
-            ObjectRef::new(K::Deformer, &parent),
-            ObjectRef::new(K::Deformer, &child),
+            ObjectRef::new(K::Bone, &parent),
+            ObjectRef::new(K::Bone, &child),
             ObjectRef::new(K::Mesh, &mesh)
         ]
     );
@@ -238,7 +235,7 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
             .iter()
             .any(|n| n.kind == zipzi_editor_core::TreeNodeKind::Group)
     );
-    doc.select_object(ObjectRef::new(K::Deformer, &parent))?;
+    doc.select_object(ObjectRef::new(K::Bone, &parent))?;
     doc.set_preview_parameter(&p, 0.)?;
     doc.edit_selected_parameter_keyforms(
         &p,
@@ -250,7 +247,7 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
         updated.parameter(&p).indirect.as_slice()
     ));
 
-    doc.select_object(ObjectRef::new(K::Deformer, &child))?;
+    doc.select_object(ObjectRef::new(K::Bone, &child))?;
     doc.edit_selected_parameter_keyforms(
         &p,
         zipzi_editor_core::ParameterKeyformAction::AddCurrent,

@@ -72,8 +72,6 @@ fn full_canvas_controls_share_metal_layout_and_keep_immutable_surfaces() -> Resu
                 OverlayVertexKind::Mesh,
                 OverlayVertexKind::WarpGrid,
                 OverlayVertexKind::Warp,
-                OverlayVertexKind::RotationCenter,
-                OverlayVertexKind::RotationTip,
             ]
             .into_iter()
             .enumerate()
@@ -194,7 +192,7 @@ fn full_canvas_controls_share_metal_layout_and_keep_immutable_surfaces() -> Resu
 
 #[test]
 fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> Result<()> {
-    use zipzi_editor_core::{OverlayBone, OverlayRotationBone};
+    use zipzi_editor_core::OverlayBone;
     use zipzi_editor_render::canvas_overlay::*;
     let device = device()?;
     let mut renderer = WindowsOverlayRenderer::new(device.clone())?;
@@ -203,29 +201,40 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
     let overlay = OverlaySnapshot {
         geometry: zipzi_editor_core::OverlayGeometry {
             lines: vec![(p(10., 5.5), p(90., 5.5))],
-            rotation_bones: vec![OverlayRotationBone {
-                display_color: None,
-                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
-                selected: false,
-                hovered: false,
-                scale: 1.,
-            }],
-            bones: vec![OverlayBone {
-                display_color: None,
-                origin: p(10., 39.5),
-                tip: p(90., 39.5),
-                icon_angle: 0.,
-                icon_size: 1.,
-                scale_y: 1.,
-                icon_order: 0,
-                constrained: false,
-                zoom: 1.,
-                foreground: false,
-                icon: String::new(),
-                color: Some(0xffdd42ff),
-                selected: false,
-                hovered: false,
-            }],
+            bones: vec![
+                OverlayBone {
+                    display_color: None,
+                    origin: p(10., 20.),
+                    tip: p(90., 20.),
+                    icon: String::new(),
+                    icon_angle: 0.,
+                    icon_size: 1.,
+                    scale_y: 1.,
+                    icon_order: 0,
+                    constrained: false,
+                    zoom: 1.,
+                    foreground: false,
+                    color: Some(0x90909039),
+                    selected: false,
+                    hovered: false,
+                },
+                OverlayBone {
+                    display_color: None,
+                    origin: p(10., 39.5),
+                    tip: p(90., 39.5),
+                    icon_angle: 0.,
+                    icon_size: 1.,
+                    scale_y: 1.,
+                    icon_order: 0,
+                    constrained: false,
+                    zoom: 1.,
+                    foreground: false,
+                    icon: String::new(),
+                    color: Some(0xffdd42ff),
+                    selected: false,
+                    hovered: false,
+                },
+            ],
             vertices: vec![OverlayVertex {
                 id: 1,
                 kind: OverlayVertexKind::Warp,

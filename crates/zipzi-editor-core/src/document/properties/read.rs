@@ -79,11 +79,12 @@ impl Document {
         id: &str,
         blend_id: &str,
     ) -> PropertyScope {
-        let binding = model
-            .binding_for_scene(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
+        let mut bindings = model
+            .bindings_for_scene(id)
+            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+            .peekable();
         let mut blends = model.blend_bindings_for_target(blend_id).peekable();
-        if binding.is_none() && blends.peek().is_none() {
+        if bindings.peek().is_none() && blends.peek().is_none() {
             return PropertyScope::Object;
         }
         let Ok(values) = self.property_parameter_values(model) else {
@@ -94,16 +95,32 @@ impl Document {
         {
             return PropertyScope::BlendShapeBaseRequired;
         }
-        let Some(binding) = binding else {
-            return PropertyScope::Object;
-        };
-        let slot = zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes);
-        slot.map_or(PropertyScope::Interpolated, |slot| {
-            PropertyScope::DeformerKeyform {
-                binding: binding.id.clone(),
-                samples: binding.track.sample_ids(slot).to_vec(),
+        let mut groups = Vec::new();
+        for binding in bindings {
+            let slot = zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes);
+            let samples = slot
+                .and_then(|i| zipzi_core::function::GridLayout::new(&binding.axes).sample_ids(i));
+            let Some(shape) = binding.track.properties() else {
+                return samples.map_or(PropertyScope::Interpolated, |samples| {
+                    PropertyScope::DeformerKeyform {
+                        binding: binding.id.clone(),
+                        samples,
+                    }
+                });
+            };
+            if !shape.ports.is_empty() {
+                groups.push(crate::property::ShapeGroup {
+                    binding: binding.id.clone(),
+                    samples,
+                    fields: shape.ports.keys().cloned().collect(),
+                });
             }
-        })
+        }
+        if groups.is_empty() {
+            PropertyScope::Object
+        } else {
+            PropertyScope::Shape { groups }
+        }
     }
 
     pub(crate) fn sampled_bone_values(
@@ -127,7 +144,7 @@ impl Document {
         let mut values = crate::property::bone::values(
             model,
             &object.id,
-            &PropertyScope::Interpolated,
+            &self.property_scope_in(model, object),
             Some(pose[index]),
         )?;
         Self::read_display_color(model, object, &mut values);
@@ -142,12 +159,25 @@ impl Document {
         let scope = self.property_scope_in(&model, object);
         if object.kind == ObjectKind::Bone
             && (scope == PropertyScope::Interpolated
+                || scope.groups().iter().any(|g| g.samples.is_none())
                 || (self.character_axis_active() && scope == PropertyScope::Object))
         {
             return self.sampled_bone_values(&model, object);
         }
         let mut values = PropertyAdapter::for_kind(object.kind).read(&model, object, &scope)?;
         Self::read_display_color(&model, object, &mut values);
+        if object.kind == ObjectKind::Deformer && scope.groups().iter().any(|g| g.samples.is_none())
+        {
+            use crate::property::{PropertyValue as V, deformer as d};
+            let a = zipzi_core::evaluation::authoring_warp_appearance(
+                &model,
+                &object.id,
+                &self.property_parameter_values(&model)?,
+            )?;
+            values.insert(d::OPACITY.key, V::Float(a.opacity));
+            values.insert(d::MULTIPLY.key, V::Color(a.multiply));
+            values.insert(d::SCREEN.key, V::Color(a.screen));
+        }
         if object.kind == ObjectKind::Glue
             && matches!(
                 scope,
@@ -274,12 +304,7 @@ impl PropertyAdapter {
                     scope => scope,
                 }
             }
-            PropertyDomain::Bone => match document.scene_property_scope(model, id, id) {
-                PropertyScope::DeformerKeyform { binding, samples } => {
-                    PropertyScope::BoneKeyform { binding, samples }
-                }
-                scope => scope,
-            },
+            PropertyDomain::Bone => document.scene_property_scope(model, id, id),
             PropertyDomain::Deformer => document.scene_property_scope(model, id, id),
             PropertyDomain::Mesh => document.mesh_property_scope(model, object),
             PropertyDomain::Constraint

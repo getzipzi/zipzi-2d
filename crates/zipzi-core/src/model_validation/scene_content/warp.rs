@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BlendShapeTargetKind, DeltaKeyforms, SceneTrack, WarpTransform};
+use crate::{BlendShapeTargetKind, DeltaKeyforms, WarpTransform};
 use zipzi_core::WarpBezierEvaluation;
 impl Model<'_> {
     pub(super) fn plan_warp_content(
@@ -31,20 +31,25 @@ impl Model<'_> {
                 .filter(|grid| Some(*grid) != settings.bezier_grid)
             {
                 grid.validate().into_result()?;
-                let warp = transform
-                    .warp_mut()
-                    .ok_or_else(|| Status::error("NOT_WARP", id))?;
+                let warp = &mut transform.warp;
                 if let Some(controller) = &mut warp.bezier {
                     *controller = controller.resized(grid);
                     plan.report.resampled_shapes += 1;
                 }
-                if let Some(binding) = self.binding_for_scene(id) {
+                if let Some(binding) = self.warp_binding(id) {
                     let mut changed = binding.clone();
-                    let SceneTrack::Warp { keyforms, .. } = &mut changed.track else {
-                        return Err(Status::error("WRONG_SHAPE_TARGET", id));
-                    };
-                    for form in keyforms {
+                    for row in changed
+                        .track
+                        .properties_mut()
+                        .unwrap()
+                        .lattices_mut()
+                        .unwrap()
+                    {
                         control.check()?;
+                        if row.bezier.is_none() {
+                            continue;
+                        }
+                        let form = Arc::make_mut(row);
                         if let Some(controller) = &mut form.bezier {
                             *controller = controller.resized(grid);
                             plan.report.resampled_shapes += 1;
@@ -57,9 +62,6 @@ impl Model<'_> {
                     }
                 }
             }
-            if transform.warp().is_none() {
-                return Err(Status::error("NOT_WARP", id));
-            }
             transform.warp_authoring =
                 (*next != crate::WarpAuthoringSettings::default()).then(|| next.clone());
             plan.domain.affected.push(id.clone());
@@ -68,9 +70,7 @@ impl Model<'_> {
         }
         if let E::ResizeWarp { rows, columns, .. } = &edit {
             if let Some(skin) = &transform.warp_skinning {
-                let w = transform
-                    .warp()
-                    .ok_or_else(|| Status::error("NOT_WARP", id))?;
+                let w = &transform.warp;
                 if (1..=64).contains(rows)
                     && (1..=64).contains(columns)
                     && (*rows, *columns) != (w.rows, w.columns)
@@ -80,9 +80,7 @@ impl Model<'_> {
                 }
             }
         }
-        let warp = transform
-            .warp_mut()
-            .ok_or_else(|| Status::error("NOT_WARP", id))?;
+        let warp = &mut transform.warp;
         plan.domain.affected.push(id.clone());
         match &edit {
             E::ResizeWarp {
@@ -103,13 +101,21 @@ impl Model<'_> {
                 warp.columns = *columns;
                 warp.quad = *quad;
                 plan.report.resampled_shapes += 1;
-                if let Some(b) = self.binding_for_scene(id) {
+                if let Some(b) = self.warp_binding(id) {
                     self.content_unlocked(&b.id)?;
                     let mut b = b.clone();
-                    let SceneTrack::Warp { keyforms, .. } = &mut b.track else {
+                    let table = b.track.properties_mut().unwrap();
+                    let Some(crate::function::Column::WarpPoints {
+                        rows: r,
+                        columns: c,
+                        values,
+                    }) = table.column_mut(crate::function::WARP_POINTS)
+                    else {
                         return Err(Status::error("WRONG_SHAPE_TARGET", id));
                     };
-                    for f in keyforms {
+                    (*r, *c) = (*rows, *columns);
+                    for f in Arc::make_mut(values) {
+                        let f = Arc::make_mut(f);
                         f.positions = resample(&f.positions, &old, *rows, *columns, control)?;
                         plan.report.resampled_shapes += 1;
                     }
@@ -154,12 +160,15 @@ impl Model<'_> {
                         .filter(|b| b.target_id() == id)
                         .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?
                         .clone();
-                    let SceneTrack::Warp { keyforms, .. } = &mut b.track else {
-                        return Err(Status::error("WRONG_SHAPE_TARGET", binding_id));
-                    };
+                    let shapes = b
+                        .track
+                        .properties_mut()
+                        .and_then(|s| s.lattices_mut())
+                        .ok_or_else(|| Status::error("WRONG_SHAPE_TARGET", binding_id))?;
                     let f = crate::function::GridLayout::new(&b.axes)
-                        .sample_slot(samples, keyforms)
-                        .and_then(|slot| keyforms.get_mut(slot))
+                        .column_slot(samples)
+                        .and_then(|slot| shapes.get_mut(slot))
+                        .map(Arc::make_mut)
                         .ok_or_else(|| Status::error("MISSING_KEYFORM", binding_id))?;
                     edit_shape(
                         &mut f.positions,

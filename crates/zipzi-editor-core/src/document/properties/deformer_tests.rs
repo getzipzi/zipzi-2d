@@ -1,28 +1,63 @@
 use super::*;
 use crate::PropertyValue;
-use crate::property::deformer as fields;
+use crate::property::{bone as b, deformer as fields};
+fn binding<'a>(
+    m: &'a zipzi_core::state::DocumentState,
+    o: &ObjectRef,
+) -> Option<&'a zipzi_core::SceneBinding> {
+    let ids = m.scene_binding_ids(&o.id);
+    assert!(ids.len() <= 1);
+    m.scene_binding(ids.first()?)
+}
+fn original(
+    doc: &Document,
+    o: &ObjectRef,
+) -> (Option<Transform>, Option<zipzi_core::skeleton::Bone>) {
+    (
+        doc.model().transform(&o.id).cloned(),
+        doc.model().bone(&o.id).cloned(),
+    )
+}
 use serde_json::json;
-use zipzi_core::{
-    BindingAxis, BindingAxisEditing, RotationPose, SceneTrack, Transform, TransformData,
-};
+use zipzi_core::{BindingAxis, BindingAxisEditing, Transform};
 
-fn fixture(rotation: bool, bound: bool) -> Result<(Document, ObjectRef, String)> {
+fn fixture(is_bone: bool, bound: bool) -> Result<(Document, ObjectRef, String)> {
     let mut doc = Document::new_blank()?;
-    let object = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::new_v4().to_string());
+    let object = ObjectRef::new(
+        if is_bone {
+            ObjectKind::Bone
+        } else {
+            ObjectKind::Deformer
+        },
+        uuid::Uuid::new_v4().to_string(),
+    );
     let parameter = uuid::Uuid::new_v4().to_string();
-    let pose = RotationPose {
-        origin: zipzi_core::PreciseVec2::new(10_000_000.123_456_79, -23.987_654_321),
-        angle: 720.,
+    let pose = zipzi_core::skeleton::BoneLocal {
+        x: 10_000_000.123_456_79,
+        y: -23.987_654_321,
+        rotation: 720.,
+        appearance: zipzi_core::Appearance {
+            opacity: 1.00005,
+            ..Default::default()
+        },
         ..Default::default()
     };
     doc.session.edit("Fixture", None, |edit| {
-        let data = if rotation {
-            TransformData::Rotation(zipzi_core::RotationTransform {
-                base_angle: 15.,
-                pose,
-            })
+        if is_bone {
+            edit.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: object.id.clone(),
+                    runtime_id: "Joint".into(),
+                    name: "Joint".into(),
+                    setup: pose,
+                    base_angle: 15.,
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    ..Default::default()
+                },
+            )?;
         } else {
-            TransformData::Warp(zipzi_core::WarpTransform {
+            let warp = zipzi_core::WarpTransform {
                 rows: 1,
                 columns: 1,
                 quad: true,
@@ -33,22 +68,22 @@ fn fixture(rotation: bool, bound: bool) -> Result<(Document, ObjectRef, String)>
                     zipzi_core::Vec2::new(0., 100.),
                     zipzi_core::Vec2::new(100., 100.),
                 ],
-            })
-        };
-        crate::test_sdk::insert_transform(
-            edit,
-            Transform {
-                id: object.id.clone(),
-                name: "Deformer".into(),
-                runtime_id: "Deformer".into(),
-                data,
-                appearance: zipzi_core::Appearance {
-                    opacity: 1.00005,
+            };
+            crate::test_sdk::insert_transform(
+                edit,
+                Transform {
+                    id: object.id.clone(),
+                    name: "Deformer".into(),
+                    runtime_id: "Deformer".into(),
+                    warp,
+                    appearance: zipzi_core::Appearance {
+                        opacity: 1.00005,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
-                ..Default::default()
-            },
-        )?;
+            )?;
+        }
         if bound {
             edit.create_parameter(zipzi_core::Parameter {
                 id: parameter.clone(),
@@ -57,41 +92,42 @@ fn fixture(rotation: bool, bound: bool) -> Result<(Document, ObjectRef, String)>
                 default_value: 0.,
                 ..Default::default()
             })?;
-            let track = if rotation {
-                SceneTrack::Rotation {
-                    target_id: object.id.clone().into(),
-                    keyforms: [0., 1.]
-                        .map(|key| zipzi_core::RotationKeyform {
-                            keys: vec![key],
-                            rotation: RotationPose {
-                                angle: key * 90.,
-                                ..pose
-                            },
+            let track = if is_bone {
+                zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
+                    object.id.clone(),
+                    &[0., 1.]
+                        .map(|key| zipzi_core::skeleton::BoneLocal {
                             appearance: zipzi_core::Appearance {
                                 opacity: 0.2 + key * 0.4,
                                 ..Default::default()
                             },
-                            ..Default::default()
+                            rotation: key * 90.,
+                            ..pose
                         })
                         .to_vec(),
-                }
+                ))
             } else {
                 let document = edit.read_document()?;
-                let warp = document.transform(&object.id).unwrap().warp().unwrap();
-                SceneTrack::Warp {
-                    target_id: object.id.clone().into(),
-                    keyforms: [0., 1.]
-                        .map(|key| zipzi_core::WarpKeyform {
-                            keys: vec![key],
-                            positions: warp.points.clone(),
-                            appearance: zipzi_core::Appearance {
-                                opacity: 0.2 + key * 0.4,
-                                ..Default::default()
-                            },
-                            ..Default::default()
+                let warp = &document.transform(&object.id).unwrap().warp;
+                zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                    object.id.clone(),
+                    1,
+                    1,
+                    [0., 1.]
+                        .map(|key| {
+                            (
+                                zipzi_core::WarpShape {
+                                    positions: warp.points.clone(),
+                                    bezier: None,
+                                },
+                                zipzi_core::Appearance {
+                                    opacity: 0.2 + key * 0.4,
+                                    ..Default::default()
+                                },
+                            )
                         })
                         .to_vec(),
-                }
+                ))
             };
             edit.create_scene_binding(zipzi_core::SceneBinding {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -106,117 +142,97 @@ fn fixture(rotation: bool, bound: bool) -> Result<(Document, ObjectRef, String)>
 }
 
 #[test]
-fn rotation_fields_preserve_origin_precision_and_definition_scope() -> Result<()> {
+fn bone_fields_preserve_origin_precision_and_definition_scope() -> Result<()> {
     let (mut doc, object, parameter) = fixture(true, true)?;
-    let base = doc.model().transform(&object.id).unwrap().clone();
-    let original_binding = doc.model().binding_for_scene(&object.id).unwrap().clone();
+    let base = doc.model().bone(&object.id).unwrap().clone();
+    let original_binding = binding(&doc.model(), &object).unwrap().clone();
     assert!(matches!(
         doc.property_scope(&object),
-        PropertyScope::DeformerKeyform { .. }
+        PropertyScope::Shape { .. }
     ));
     assert_eq!(
-        doc.property_values(&object)?[&fields::ANGLE.key],
+        doc.property_values(&object)?[&b::ROTATION.key],
         PropertyValue::Float(0.)
     );
     let x = 10_000_000.234_567_89;
-    doc.set_object_property(&object, fields::ORIGIN_X.path, json!(x))?;
-    doc.set_object_property(&object, fields::ANGLE.path, json!(1080.))?;
-    doc.set_object_property(&object, fields::SCALE.path, json!(-0.125))?;
-    doc.set_object_property(&object, fields::REFLECT_X.path, json!(true))?;
+    doc.set_object_property(&object, b::X.path, json!(x))?;
+    doc.set_object_property(&object, b::ROTATION.path, json!(1080.))?;
+    doc.set_object_property(&object, b::SCALE_X.path, json!(-0.125))?;
+    doc.set_object_property(&object, b::REFLECT_X.path, json!(true))?;
     let model = doc.model();
-    assert_eq!(model.transform(&object.id), Some(&base));
-    let SceneTrack::Rotation { keyforms, .. } = &model.binding_for_scene(&object.id).unwrap().track
-    else {
-        unreachable!()
-    };
-    assert_eq!(keyforms[0].rotation.origin.x, x);
+    assert_eq!(model.bone(&object.id), Some(&base));
+    let edited_binding = binding(&model, &object).unwrap().clone();
+    let s = edited_binding.track.properties().unwrap();
+    let first = s.bone_local(0, base.setup)?;
+    assert_eq!(first.x, x);
+    assert_eq!(first.y, base.setup.y);
+    assert_eq!(first.rotation, 1080.);
+    assert_eq!([first.scale_x, first.scale_y], [-0.125; 2]);
+    assert!(first.reflect_x);
     assert_eq!(
-        keyforms[0].rotation.origin.y,
-        base.rotation().unwrap().pose.origin.y
+        s.bone_local(1, base.setup)?,
+        original_binding
+            .track
+            .properties()
+            .unwrap()
+            .bone_local(1, base.setup)?
     );
-    assert_eq!(keyforms[0].rotation.angle, 1080.);
-    assert_eq!(keyforms[0].rotation.scale, -0.125);
-    assert!(keyforms[0].rotation.reflect_x);
-    let SceneTrack::Rotation {
-        keyforms: original, ..
-    } = &original_binding.track
-    else {
-        unreachable!()
-    };
-    assert_eq!(keyforms[1], original[1]);
-    let edited_binding = model.binding_for_scene(&object.id).unwrap().clone();
     drop(model);
     // Definition-level controls remain writable between ordinary keyforms.
     doc.set_preview_parameter(&parameter, 0.5)?;
-    assert_eq!(doc.property_scope(&object), PropertyScope::Interpolated);
-    doc.set_object_property(&object, fields::BASE_ANGLE.path, json!(-30.))?;
-    assert_eq!(
-        doc.model()
-            .transform(&object.id)
-            .unwrap()
-            .rotation()
-            .unwrap()
-            .base_angle,
-        -30.
-    );
-    assert_eq!(
-        doc.model().binding_for_scene(&object.id),
-        Some(&edited_binding)
-    );
+    assert!(!doc.property_scope(&object).member_editable("rotation"));
+    doc.set_object_property(&object, b::BASE_ANGLE.path, json!(-30.))?;
+    assert_eq!(doc.model().bone(&object.id).unwrap().base_angle, -30.);
+    assert_eq!(binding(&doc.model(), &object), Some(&edited_binding));
     doc.undo()?;
-    assert_eq!(doc.model().transform(&object.id), Some(&base));
+    assert_eq!(doc.model().bone(&object.id), Some(&base));
     Ok(())
 }
 
 #[test]
 fn deformer_appearance_preview_is_local_atomic_and_one_undo_step() -> Result<()> {
-    for rotation in [false, true] {
+    for is_bone in [false, true] {
         for bound in [false, true] {
-            let (mut doc, object, _) = fixture(rotation, bound)?;
+            let (mut doc, object, _) = fixture(is_bone, bound)?;
             let baseline = doc.property_values(&object)?;
-            let old_transform = doc.model().transform(&object.id).unwrap().clone();
-            let old_binding = doc.model().binding_for_scene(&object.id).cloned();
+            let old_transform = original(&doc, &object);
+            let field = if is_bone {
+                b::MODEL_OPACITY
+            } else {
+                fields::OPACITY
+            };
+            let old_binding = binding(&doc.model(), &object).cloned();
             let history = doc.history_lengths();
-            let patch = doc.object_property_patch(&object, fields::OPACITY.path, &json!(0.4))?;
+            let patch = doc.object_property_patch(&object, field.path, &json!(0.4))?;
             let serial = doc.begin_property_edit(&object, &patch)?;
             for value in [0.3, 0.7, 0.4] {
-                let patch =
-                    doc.object_property_patch(&object, fields::OPACITY.path, &json!(value))?;
+                let patch = doc.object_property_patch(&object, field.path, &json!(value))?;
                 doc.update_property_edit(&object, serial, &patch)?;
                 assert_eq!(doc.property_values(&object)?, baseline);
                 let preview = Document::property_values_in(&doc.model(), &object, &patch.scope)?;
-                assert_eq!(
-                    preview[&fields::OPACITY.key],
-                    PropertyValue::Float(value as f32)
-                );
+                assert_eq!(preview[&field.key], PropertyValue::Float(value as f32));
             }
             doc.cancel_edit();
             assert_eq!(doc.history_lengths(), history);
-            assert_eq!(doc.model().transform(&object.id), Some(&old_transform));
-            assert_eq!(
-                doc.model().binding_for_scene(&object.id),
-                old_binding.as_ref()
-            );
+            assert_eq!(original(&doc, &object), old_transform);
+            assert_eq!(binding(&doc.model(), &object), old_binding.as_ref());
             let serial = doc.begin_property_edit(&object, &patch)?;
             doc.update_property_edit(&object, serial, &patch)?;
             doc.finish_edit()?;
             assert_eq!(doc.history_lengths().0, history.0 + 1);
             assert_eq!(
-                doc.property_values(&object)?[&fields::OPACITY.key],
+                doc.property_values(&object)?[&field.key],
                 PropertyValue::Float(0.4)
             );
             if bound {
-                assert_eq!(doc.model().transform(&object.id), Some(&old_transform));
+                assert_eq!(original(&doc, &object), old_transform);
             }
             doc.undo()?;
-            assert_eq!(doc.model().transform(&object.id), Some(&old_transform));
-            assert_eq!(
-                doc.model().binding_for_scene(&object.id),
-                old_binding.as_ref()
-            );
+            assert_eq!(original(&doc, &object), old_transform);
+            assert_eq!(binding(&doc.model(), &object), old_binding.as_ref());
             doc.redo()?;
             assert_eq!(
-                doc.property_values(&object)?[&fields::OPACITY.key],
+                doc.property_values(&object)?[&field.key],
                 PropertyValue::Float(0.4)
             );
         }
@@ -227,34 +243,35 @@ fn deformer_appearance_preview_is_local_atomic_and_one_undo_step() -> Result<()>
 #[test]
 fn deformer_rejects_interpolated_stale_and_wrong_type_fields_without_history() -> Result<()> {
     let (mut doc, object, parameter) = fixture(true, true)?;
-    let patch = doc.object_property_patch(&object, fields::ANGLE.path, &json!(60.))?;
+    let patch = doc.object_property_patch(&object, b::ROTATION.path, &json!(60.))?;
     let history = doc.history_lengths();
     doc.set_preview_parameter(&parameter, 1.)?;
     assert!(doc.set_object_properties(&object, &patch).is_err());
     doc.set_preview_parameter(&parameter, 0.5)?;
     assert!(
-        doc.set_object_property(&object, fields::ANGLE.path, json!(60.))
+        doc.set_object_property(&object, b::ROTATION.path, json!(60.))
             .is_err()
     );
     assert!(
-        doc.set_object_property(&object, fields::MULTIPLY.path, json!([0.3, 0.4, 0.5]))
+        doc.set_object_property(&object, b::MULTIPLY.path, json!([0.3, 0.4, 0.5]))
             .is_err()
     );
     assert_eq!(doc.history_lengths(), history);
     doc.set_preview_parameter(&parameter, 0.)?;
-    assert!(
-        doc.set_object_property(&object, fields::SCALE.path, json!(0.))
-            .is_err()
+    doc.set_object_property(&object, b::SCALE_X.path, json!(0.))?;
+    assert_eq!(
+        doc.property_values(&object)?[&b::SCALE_X.key],
+        PropertyValue::Float(0.)
     );
-    assert_eq!(doc.history_lengths(), history);
+    doc.undo()?;
     let (mut warp, object, _) = fixture(false, false)?;
     assert!(
         !warp
             .property_values(&object)?
-            .contains_key(&fields::ANGLE.key)
+            .contains_key(&b::ROTATION.key)
     );
     assert!(
-        warp.set_object_property(&object, fields::ANGLE.path, json!(30.))
+        warp.set_object_property(&object, b::ROTATION.path, json!(30.))
             .is_err()
     );
     let values = warp.property_values(&object)?;
@@ -273,18 +290,18 @@ fn deformer_rejects_interpolated_stale_and_wrong_type_fields_without_history() -
 fn imported_opacity_and_precise_base_origin_survive_noop_and_other_field_edits() -> Result<()> {
     let (mut doc, object, _) = fixture(true, false)?;
     let values = doc.property_values(&object)?;
-    assert_eq!(values[&fields::OPACITY.key], PropertyValue::Float(1.00005));
-    let x = values[&fields::ORIGIN_X.key].number().unwrap();
+    assert_eq!(values[&b::MODEL_OPACITY.key], PropertyValue::Float(1.00005));
+    let x = values[&b::X.key].number().unwrap();
     assert_ne!(x, f64::from(x as f32));
     let history = doc.history_lengths();
-    doc.set_object_property(&object, fields::ORIGIN_X.path, json!(x))?;
+    doc.set_object_property(&object, b::X.path, json!(x))?;
     assert_eq!(doc.history_lengths(), history);
-    doc.set_object_property(&object, fields::REFLECT_Y.path, json!(true))?;
-    doc.set_object_property(&object, fields::MULTIPLY.path, json!([0.25, 0.5, 0.75]))?;
+    doc.set_object_property(&object, b::REFLECT_Y.path, json!(true))?;
+    doc.set_object_property(&object, b::MULTIPLY.path, json!([0.25, 0.5, 0.75]))?;
     let after = doc.property_values(&object)?;
-    assert_eq!(after[&fields::ORIGIN_X.key], values[&fields::ORIGIN_X.key]);
-    assert_eq!(after[&fields::ORIGIN_Y.key], values[&fields::ORIGIN_Y.key]);
-    assert_eq!(after[&fields::OPACITY.key], values[&fields::OPACITY.key]);
+    assert_eq!(after[&b::X.key], values[&b::X.key]);
+    assert_eq!(after[&b::Y.key], values[&b::Y.key]);
+    assert_eq!(after[&b::MODEL_OPACITY.key], values[&b::MODEL_OPACITY.key]);
     Ok(())
 }
 
@@ -292,8 +309,8 @@ fn imported_opacity_and_precise_base_origin_survive_noop_and_other_field_edits()
 fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_editable() -> Result<()>
 {
     use zipzi_core::*;
-    for rotation in [false, true] {
-        let (mut doc, object, _) = fixture(rotation, false)?;
+    for is_bone in [false, true] {
+        let (mut doc, object, _) = fixture(is_bone, false)?;
         let parameter = uuid::Uuid::new_v4().to_string();
         let table = uuid::Uuid::new_v4().to_string();
         doc.session.edit("Blend fixture", None, |edit| {
@@ -322,17 +339,17 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
                     constraint_mix: Default::default(),
                     id: uuid::Uuid::new_v4().to_string(),
                     target_id: object.id.clone(),
-                    target_kind: if rotation {
-                        BlendShapeTargetKind::Rotation
+                    target_kind: if is_bone {
+                        BlendShapeTargetKind::Bone
                     } else {
                         BlendShapeTargetKind::Warp
                     },
                     key_table_id: table.clone(),
                     constraint_ids: vec![],
-                    keyforms: if rotation {
-                        DeltaKeyforms::Rotation(vec![
-                            DeltaRotationKeyform::default(),
-                            DeltaRotationKeyform {
+                    keyforms: if is_bone {
+                        DeltaKeyforms::Bone(vec![
+                            DeltaBoneKeyform::default(),
+                            DeltaBoneKeyform {
                                 angle: Some(10.),
                                 ..Default::default()
                             },
@@ -354,8 +371,13 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
         })?;
         doc.invalidate_projection(true);
         assert_eq!(doc.property_scope(&object), PropertyScope::Object);
-        doc.set_object_property(&object, fields::OPACITY.path, json!(0.8))?;
-        let base = doc.model().transform(&object.id).unwrap().clone();
+        let field = if is_bone {
+            b::MODEL_OPACITY
+        } else {
+            fields::OPACITY
+        };
+        doc.set_object_property(&object, field.path, json!(0.8))?;
+        let base = original(&doc, &object);
         doc.set_preview_parameter(&parameter, 0.5)?;
         assert_eq!(
             doc.property_scope(&object),
@@ -363,24 +385,24 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
         );
         let history = doc.history_lengths();
         assert!(
-            doc.set_object_property(&object, fields::OPACITY.path, json!(0.4))
+            doc.set_object_property(&object, field.path, json!(0.4))
                 .is_err()
         );
-        if rotation {
+        if is_bone {
             assert!(
-                doc.set_object_property(&object, fields::ANGLE.path, json!(50.))
+                doc.set_object_property(&object, b::ROTATION.path, json!(50.))
                     .is_err()
             );
         }
         assert_eq!(doc.history_lengths(), history);
-        assert_eq!(doc.model().transform(&object.id), Some(&base));
+        assert_eq!(original(&doc, &object), base);
         doc.set_preview_parameter(&parameter, 0.)?;
         assert_eq!(doc.property_scope(&object), PropertyScope::Object);
-        doc.set_object_property(&object, fields::OPACITY.path, json!(0.6))?;
+        doc.set_object_property(&object, field.path, json!(0.6))?;
         doc.set_objects_locked(std::slice::from_ref(&object), true)?;
         let history = doc.history_lengths();
         assert!(
-            doc.set_object_property(&object, fields::OPACITY.path, json!(0.4))
+            doc.set_object_property(&object, field.path, json!(0.4))
                 .is_err()
         );
         assert_eq!(doc.history_lengths(), history);
@@ -400,21 +422,22 @@ fn repeating_parameter_upper_endpoint_targets_the_wrapped_deformer_keyform() -> 
     let scope = doc.property_scope(&object);
     doc.set_preview_parameter(&parameter, 1.)?;
     assert_eq!(doc.property_scope(&object), scope);
-    doc.set_object_property(&object, fields::ANGLE.path, json!(45.))?;
+    doc.set_object_property(&object, b::ROTATION.path, json!(45.))?;
     let model = doc.model();
-    let SceneTrack::Rotation { keyforms, .. } = &model.binding_for_scene(&object.id).unwrap().track
-    else {
-        unreachable!()
-    };
-    assert_eq!(keyforms[0].rotation.angle, 45.);
-    assert_eq!(keyforms[1].rotation.angle, 90.);
+    let s = binding(&model, &object)
+        .unwrap()
+        .track
+        .properties()
+        .unwrap();
+    assert_eq!(s.bone_local(0, Default::default())?.rotation, 45.);
+    assert_eq!(s.bone_local(1, Default::default())?.rotation, 90.);
     Ok(())
 }
 
 #[test]
 fn deformer_reference_properties_share_organization_and_preserving_tree_plans() -> Result<()> {
-    use zipzi_core::{Mesh, Part, PreciseVec2, RotationTransform, Vec2};
-    let (mut doc, object, parameter) = fixture(true, true)?;
+    use zipzi_core::{Mesh, Part, Vec2};
+    let (mut doc, object, parameter) = fixture(false, true)?;
     let parent = uuid::Uuid::new_v4().to_string();
     let part = uuid::Uuid::new_v4().to_string();
     let mesh = uuid::Uuid::new_v4().to_string();
@@ -427,43 +450,29 @@ fn deformer_reference_properties_share_organization_and_preserving_tree_plans() 
                 ..Default::default()
             },
         )?;
-        crate::test_sdk::insert_transform(
-            edit,
-            Transform {
+        edit.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: parent.clone(),
                 name: "Parent".into(),
-                data: TransformData::Rotation(RotationTransform {
-                    base_angle: 0.,
-                    pose: RotationPose {
-                        origin: PreciseVec2::new(10., 20.),
-                        angle: 30.,
-                        ..Default::default()
-                    },
-                }),
+                base_angle: 0.,
+                setup: zipzi_core::skeleton::BoneLocal {
+                    x: 10.,
+                    y: 20.,
+                    rotation: 30.,
+                    ..Default::default()
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
-        let mut transform = edit.read_document()?.transform(&object.id).unwrap().clone();
-        transform.rotation_mut().unwrap().pose.origin = PreciseVec2::default();
-        edit.replace_transform(transform)?;
-        let mut binding = edit
-            .read_document()?
-            .binding_for_scene(&object.id)
-            .unwrap()
-            .clone();
-        let SceneTrack::Rotation { keyforms, .. } = &mut binding.track else {
-            unreachable!()
-        };
-        for form in keyforms {
-            form.rotation.origin = PreciseVec2::default();
-        }
-        edit.replace_scene_binding(binding)?;
         crate::test_sdk::insert_fixture_mesh(
             edit,
             Mesh {
                 id: mesh.clone(),
                 name: "Child".into(),
-                parent_id: zipzi_core::SpaceParentId::transform(object.id.clone()),
+                parent_id: zipzi_core::SpaceParentId::warp(object.id.clone()),
                 vertex_ids: vec![0, 1, 2],
                 base_positions: vec![Vec2::new(1., 2.), Vec2::new(11., 2.), Vec2::new(1., 12.)],
                 uvs: vec![Vec2::default(); 3],
@@ -505,9 +514,9 @@ fn deformer_reference_properties_share_organization_and_preserving_tree_plans() 
         doc.set_object_property(&object, fields::PARENT.path, json!(object.id))
             .is_err()
     );
-    let parent_object = ObjectRef::new(ObjectKind::Deformer, &parent);
+    let parent_object = ObjectRef::new(ObjectKind::Bone, &parent);
     assert!(
-        doc.set_object_property(&parent_object, fields::PARENT.path, json!(object.id))
+        doc.set_object_property(&parent_object, b::PARENT.path, json!(object.id))
             .is_err()
     );
     assert_eq!(doc.model().transform(&object.id), Some(&frozen));
@@ -540,18 +549,22 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
             &Default::default(),
         )?;
         let mut transform = edit.read_document()?.transform(&object.id).unwrap().clone();
-        let grid = transform.warp_mut().unwrap();
+        let grid = &mut transform.warp;
         grid.points[4].x += 25.;
         grid.bezier = Some(WarpBezier::from_lattice(2, 2, true, &grid.points));
         let mut binding = edit
             .read_document()?
-            .binding_for_scene(&object.id)
+            .warp_binding(&object.id)
             .unwrap()
             .clone();
-        let SceneTrack::Warp { keyforms, .. } = &mut binding.track else {
-            unreachable!()
-        };
-        for form in keyforms {
+        for row in binding
+            .track
+            .properties_mut()
+            .unwrap()
+            .lattices_mut()
+            .unwrap()
+        {
+            let form = std::sync::Arc::make_mut(row);
             form.positions[4].y += 20.;
             form.bezier = Some(WarpBezier::from_lattice(2, 2, true, &form.positions));
         }
@@ -604,7 +617,7 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
     })?;
     doc.invalidate_projection(true);
     let original = doc.model().transform(&object.id).unwrap().clone();
-    let binding = doc.model().binding_for_scene(&object.id).unwrap().clone();
+    let binding = doc.model().warp_binding(&object.id).unwrap().clone();
     let deltas = doc.model().blend_binding(&blend).unwrap().clone();
     let values = doc.property_values(&object)?;
     let patch = PropertyPatch {
@@ -628,16 +641,18 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
         assert!(metrics.maximum_sample_error > 10.);
         assert_eq!(doc.history_lengths(), history);
         let model = doc.model();
-        let warp = model.transform(&object.id).unwrap().warp().unwrap();
+        let warp = &model.transform(&object.id).unwrap().warp;
         assert_eq!(warp.points.len(), 4);
-        assert_eq!(warp.bezier, original.warp().unwrap().bezier);
-        let SceneTrack::Warp { keyforms, .. } = &model.binding_for_scene(&object.id).unwrap().track
-        else {
-            unreachable!()
-        };
-        let SceneTrack::Warp { keyforms: old, .. } = &binding.track else {
-            unreachable!()
-        };
+        assert_eq!(warp.bezier, original.warp.bezier);
+        let keyforms = model
+            .warp_binding(&object.id)
+            .unwrap()
+            .track
+            .properties()
+            .unwrap()
+            .lattices()
+            .unwrap();
+        let old = binding.track.properties().unwrap().lattices().unwrap();
         for (form, old) in keyforms.iter().zip(old) {
             assert_eq!(form.positions.len(), 4);
             assert_eq!(form.bezier, old.bezier);
@@ -662,7 +677,7 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
             2
         );
         assert_eq!(doc.model().transform(&object.id), Some(&original));
-        assert_eq!(doc.model().binding_for_scene(&object.id), Some(&binding));
+        assert_eq!(doc.model().warp_binding(&object.id), Some(&binding));
         assert_eq!(doc.model().blend_binding(&blend), Some(&deltas));
     }
     doc.redo()?;
@@ -694,46 +709,42 @@ fn affine_warp_grid_sampling_stays_close_and_invalid_dimensions_are_atomic() -> 
 }
 
 #[test]
-fn bone_length_is_global_editor_metadata_with_history_and_no_runtime_changes() -> Result<()> {
+fn bone_length_is_persistent_setup_with_history_and_no_runtime_changes() -> Result<()> {
     let (mut doc, object, parameter) = fixture(true, true)?;
-    let transform = doc.model().transform(&object.id).unwrap().clone();
-    let binding = doc.model().binding_for_scene(&object.id).unwrap().clone();
+    let bone = doc.model().bone(&object.id).unwrap().clone();
+    let saved = binding(&doc.model(), &object).unwrap().clone();
     doc.set_preview_parameter(&parameter, 0.5)?;
     let frame = doc.snapshot()?.viewport_frame;
-    let patch = doc.object_property_patch(&object, fields::BONE_LENGTH.path, &json!(240.))?;
+    let patch = doc.object_property_patch(&object, b::LENGTH.path, &json!(240.))?;
     assert_eq!(patch.scope, PropertyScope::Object);
-    doc.set_object_property(&object, fields::BONE_LENGTH.path, json!(240.))?;
+    doc.set_object_property(&object, b::LENGTH.path, json!(240.))?;
     assert_eq!(
-        doc.property_values(&object)?[&fields::BONE_LENGTH.key],
+        doc.property_values(&object)?[&b::LENGTH.key],
         PropertyValue::Float(240.)
     );
     assert_eq!(frame.drawables, doc.snapshot()?.viewport_frame.drawables);
-    assert_eq!(doc.model().transform(&object.id), Some(&transform));
-    assert_eq!(doc.model().binding_for_scene(&object.id), Some(&binding));
+    assert_eq!(doc.model().bone(&object.id).unwrap().setup, bone.setup);
+    assert_eq!(binding(&doc.model(), &object), Some(&saved));
     doc.undo()?;
     assert_eq!(
-        doc.property_values(&object)?[&fields::BONE_LENGTH.key],
-        PropertyValue::Float(128.)
+        doc.property_values(&object)?[&b::LENGTH.key],
+        PropertyValue::Float(0.)
     );
     doc.redo()?;
     assert_eq!(
-        doc.property_values(&object)?[&fields::BONE_LENGTH.key],
+        doc.property_values(&object)?[&b::LENGTH.key],
         PropertyValue::Float(240.)
     );
-    for invalid in [0., -1.] {
-        assert!(
-            doc.set_object_property(&object, fields::BONE_LENGTH.path, json!(invalid))
-                .is_err()
-        );
-    }
-    let (mut warp, object, _) = fixture(false, false)?;
+    doc.set_object_property(&object, b::LENGTH.path, json!(0.))?;
+    assert_eq!(doc.model().bone(&object.id).unwrap().length, 0.);
     assert!(
-        !warp
-            .property_values(&object)?
-            .contains_key(&fields::BONE_LENGTH.key)
+        doc.set_object_property(&object, b::LENGTH.path, json!("invalid"))
+            .is_err()
     );
+    let (mut warp, object, _) = fixture(false, false)?;
+    assert!(!warp.property_values(&object)?.contains_key(&b::LENGTH.key));
     assert!(
-        warp.set_object_property(&object, fields::BONE_LENGTH.path, json!(240.))
+        warp.set_object_property(&object, b::LENGTH.path, json!(240.))
             .is_err()
     );
     Ok(())

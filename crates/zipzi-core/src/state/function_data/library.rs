@@ -24,9 +24,7 @@ fn generated_binding(id: &str, body: &FunctionDef) -> bool {
                 })
         }
         ("scene", FunctionDef::PartGrid(g)) => g.output_id == "draw_order",
-        ("scene", FunctionDef::WarpGrid(g)) => g.output_id == "warp",
-        ("scene", FunctionDef::RotationGrid(g)) => g.output_id == "rotation",
-        ("scene", FunctionDef::BoneGrid(g)) => g.output_id == "local",
+        ("scene", FunctionDef::Table(g)) => g.sampling == Sampling::Ordinary,
         ("weights", FunctionDef::SampleWeights(g)) => g.output_id == "weights",
         ("constraint", FunctionDef::WeightConstraint(g)) => g.output_id == "factor",
         ("delta", FunctionDef::Delta(g)) => g.output_id == "delta",
@@ -150,9 +148,7 @@ impl Content {
                             SceneBinding => {
                                 match self.scene_bindings.get(id).unwrap().source().unwrap() {
                                     SceneFunction::Part(f) => &f.call,
-                                    SceneFunction::Warp(f) => &f.call,
-                                    SceneFunction::Rotation(f) => &f.call,
-                                    SceneFunction::Bone(f) => &f.call,
+                                    SceneFunction::Properties(f) => &f.call,
                                 }
                             }
                             BlendKeyTable => {
@@ -195,9 +191,7 @@ impl Content {
                 Binding => keep!(base.mesh_shape(id).unwrap(), Table),
                 SceneBinding => match base.scene_function(id).unwrap() {
                     SceneFunction::Part(f) => keep!(f, PartGrid),
-                    SceneFunction::Warp(f) => keep!(f, WarpGrid),
-                    SceneFunction::Rotation(f) => keep!(f, RotationGrid),
-                    SceneFunction::Bone(f) => keep!(f, BoneGrid),
+                    SceneFunction::Properties(f) => keep!(f, Table),
                 },
                 BlendKeyTable => keep!(base.weight_function(id).unwrap(), SampleWeights),
                 BlendConstraint => keep!(base.constraint_function(id).unwrap(), WeightConstraint),
@@ -217,6 +211,13 @@ impl Content {
         // A deleted occurrence does not release a definition still owned by
         // another mesh. A dormant library copy would shadow subsequent edits.
         if removed.values().any(|d| matches!(d, FunctionDef::Table(_))) {
+            for shape in self
+                .scene_bindings
+                .ordered()
+                .filter_map(FunctionRecord::source)
+            {
+                removed.remove(&shape.call().function_id);
+            }
             for shape in self.bindings.ordered().filter_map(FunctionRecord::source) {
                 removed.remove(&shape.call.function_id);
             }

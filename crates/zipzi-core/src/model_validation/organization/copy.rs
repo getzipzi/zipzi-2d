@@ -16,6 +16,7 @@ impl Model<'_> {
         for id in ids {
             if self.get_mesh(id).is_none()
                 && self.get_transform(id).is_none()
+                && !self.content.bones.contains_key(id)
                 && self.get_offscreen(id).is_none()
                 && self.get_glue(id).is_none()
             {
@@ -24,18 +25,23 @@ impl Model<'_> {
         }
         let mut closure: HashSet<String> = ids.iter().cloned().collect();
         if scope == SceneCopyScope::DeformationSubtree {
-            loop {
-                let mut changed = false;
-                for id in self.transform_order().iter().chain(self.mesh_order()) {
-                    if self
-                        .scene_deformer_parent(id)
-                        .is_some_and(|parent| closure.contains(parent))
-                    {
-                        changed |= closure.insert(id.clone());
-                    }
+            let mut children: HashMap<&str, Vec<&String>> = HashMap::new();
+            for id in self
+                .transform_order()
+                .iter()
+                .chain(self.spatial_bone_ids())
+                .chain(self.mesh_order())
+            {
+                if let Some(parent) = self.scene_deformer_parent(id) {
+                    children.entry(parent).or_default().push(id);
                 }
-                if !changed {
-                    break;
+            }
+            let mut pending = ids.iter().collect::<Vec<_>>();
+            while let Some(id) = pending.pop() {
+                for child in children.get(id.as_str()).into_iter().flatten() {
+                    if closure.insert((*child).clone()) {
+                        pending.push(child);
+                    }
                 }
             }
         }
@@ -46,6 +52,7 @@ impl Model<'_> {
             .iter()
             .chain(self.part_order())
             .chain(self.transform_order())
+            .chain(self.spatial_bone_ids())
             .chain(self.mesh_order())
             .chain(self.offscreen_order())
             .chain(self.glue_order())

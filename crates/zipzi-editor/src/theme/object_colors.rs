@@ -1,5 +1,5 @@
 use super::*;
-use zipzi_editor_core::{Document, ObjectKind, ObjectRef};
+use zipzi_editor_core::{ObjectKind, ObjectRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -7,7 +7,6 @@ pub(crate) enum ObjectColorKind {
     Part,
     Mesh,
     Warp,
-    Rotation,
     Bone,
     Slot,
     Placeholder,
@@ -16,11 +15,10 @@ pub(crate) enum ObjectColorKind {
 }
 
 impl ObjectColorKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::Part,
         Self::Mesh,
         Self::Warp,
-        Self::Rotation,
         Self::Bone,
         Self::Slot,
         Self::Placeholder,
@@ -33,7 +31,6 @@ impl ObjectColorKind {
             TreeNodeKind::Part => Some(Self::Part),
             TreeNodeKind::Mesh => Some(Self::Mesh),
             TreeNodeKind::WarpDeformer => Some(Self::Warp),
-            TreeNodeKind::RotationDeformer => Some(Self::Rotation),
             TreeNodeKind::Skeletal(ObjectKind::Bone) => Some(Self::Bone),
             TreeNodeKind::Skeletal(ObjectKind::Slot) => Some(Self::Slot),
             TreeNodeKind::Skeletal(ObjectKind::Placeholder) => Some(Self::Placeholder),
@@ -42,23 +39,13 @@ impl ObjectColorKind {
         }
     }
 
-    pub fn object(document: &Document, object: &ObjectRef) -> Option<Self> {
+    pub fn object(object: &ObjectRef) -> Option<Self> {
         use TreeNodeKind as T;
         Self::tree(match object.kind {
             ObjectKind::Part => T::Part,
             ObjectKind::Mesh => T::Mesh,
             ObjectKind::ParameterGroup => return Some(Self::ParameterGroup),
-            ObjectKind::Deformer => {
-                if document
-                    .skeletal_document()
-                    .transform(&object.id)
-                    .is_some_and(|transform| transform.rotation().is_some())
-                {
-                    T::RotationDeformer
-                } else {
-                    T::WarpDeformer
-                }
-            }
+            ObjectKind::Deformer => T::WarpDeformer,
             kind => T::Skeletal(kind),
         })
     }
@@ -68,7 +55,6 @@ impl ObjectColorKind {
             Self::Part => "properties.type_Part",
             Self::Mesh => "properties.type_Mesh",
             Self::Warp => "properties.warp_deformer",
-            Self::Rotation => "properties.rotation_deformer",
             Self::Bone => "properties.type_Bone",
             Self::Slot => "properties.type_Slot",
             Self::Placeholder => "properties.type_Placeholder",
@@ -91,7 +77,7 @@ impl ObjectColorKind {
         let theme = cx.theme();
         let colors = zipzi_editor_render::canvas_overlay::CanvasPalette::new(theme.is_dark());
         let [r, g, b, a] = match self {
-            Self::Mesh | Self::Warp | Self::Rotation => colors.mesh,
+            Self::Mesh | Self::Warp => colors.mesh,
             Self::Bone => return gpui_kit::rgba(zipzi_core::skeleton::BoneDisplay::DEFAULT_RGBA),
             Self::Part => return object_icon(TreeNodeKind::Part, theme).into(),
             Self::ParameterGroup => return theme.muted.into(),
@@ -120,7 +106,6 @@ pub(crate) fn overlay_object_colors(
     zipzi_editor_render::canvas_overlay::ObjectOverlayColors {
         mesh: color(Kind::Mesh),
         warp: color(Kind::Warp),
-        rotation: color(Kind::Rotation),
         bone: color(Kind::Bone),
     }
 }

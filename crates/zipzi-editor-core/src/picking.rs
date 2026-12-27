@@ -43,9 +43,13 @@ impl MeshGeometry {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ControlLayer {
+    Bones,
+    Warps,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ControlKind {
     Warp,
-    Rotation,
     Glue,
 }
 #[derive(Clone, Debug)]
@@ -53,12 +57,6 @@ pub struct ControlGeometry {
     pub object: ObjectRef,
     pub kind: ControlKind,
     pub points: Vec<ModelPoint>,
-    /// Scale-independent rotation direction, separate from translated control points.
-    pub rotation_axis: Option<crate::ModelVector>,
-    /// Editor-only base length; pose/inherited scale and camera zoom apply at presentation.
-    pub rotation_bone_length: f32,
-    /// Authored baseline scale; separates coordinate conversion from subsequent deformation.
-    pub rotation_bone_reference_scale: f32,
     pub edges: Arc<[(usize, usize)]>,
     pub enabled: bool,
     /// Editor display only. Hidden controls still supply their children's coordinate space.
@@ -74,13 +72,12 @@ pub struct ComponentRef {
 pub enum HitTarget {
     Object(ObjectRef),
     Component(ComponentRef),
-    RotationHandle(ObjectRef),
     DeformerHandle(ObjectRef, crate::DeformerHandle),
 }
 impl HitTarget {
     pub fn object(&self) -> &ObjectRef {
         match self {
-            Self::Object(r) | Self::RotationHandle(r) | Self::DeformerHandle(r, _) => r,
+            Self::Object(r) | Self::DeformerHandle(r, _) => r,
             Self::Component(c) => &c.object,
         }
     }

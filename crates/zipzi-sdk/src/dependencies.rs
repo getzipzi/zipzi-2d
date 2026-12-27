@@ -83,7 +83,7 @@ impl Relations<'_> {
                 node(
                     match parent {
                         SpaceParentId::Bone(_) => K::Bone,
-                        SpaceParentId::Transform(_) => K::Transform,
+                        SpaceParentId::Warp(_) => K::Transform,
                     },
                     parent.as_str(),
                 ),
@@ -126,9 +126,7 @@ impl Relations<'_> {
             }
         }
         for id in doc.bone_order() {
-            if let Some(parent) = &doc.bone_record(id).unwrap().bone.parent_id {
-                self.edge(node(K::Bone, id), R::DeformParent, node(K::Bone, parent));
-            }
+            self.space(node(K::Bone, id), &doc.bone(id).unwrap().parent_id);
         }
         for id in doc.glue_order() {
             let g = doc.glue(id).unwrap();
@@ -241,7 +239,10 @@ impl Relations<'_> {
                         key: P::PartOrder { part },
                     } => node(K::Part, part),
                     MotionTrackTarget::Property {
-                        key: P::Rotation { deformer, .. } | P::DeformerAppearance { deformer, .. },
+                        key: P::Bone { bone, .. },
+                    } => node(K::Bone, bone),
+                    MotionTrackTarget::Property {
+                        key: P::WarpPoints { deformer } | P::WarpAppearance { deformer, .. },
                     } => node(K::Transform, deformer),
                     MotionTrackTarget::Property {
                         key: P::GlueIntensity { glue },
@@ -351,8 +352,10 @@ impl Relations<'_> {
 pub fn scene_binding_target(binding: &zipzi_core::SceneBinding) -> DependencyNode {
     let kind = match binding.track {
         SceneTrack::Part { .. } => K::Part,
-        SceneTrack::Bone { .. } => K::Bone,
-        _ => K::Transform,
+        SceneTrack::Properties(ref table) => match table.target {
+            SpaceParentId::Bone(_) => K::Bone,
+            SpaceParentId::Warp(_) => K::Transform,
+        },
     };
     node(kind, binding.target_id())
 }
@@ -360,7 +363,8 @@ pub fn scene_binding_target(binding: &zipzi_core::SceneBinding) -> DependencyNod
 pub fn blend_binding_target(binding: &zipzi_core::BlendShapeBinding) -> DependencyNode {
     let kind = match binding.target_kind {
         BlendShapeTargetKind::Mesh => K::Mesh,
-        BlendShapeTargetKind::Warp | BlendShapeTargetKind::Rotation => K::Transform,
+        BlendShapeTargetKind::Warp => K::Transform,
+        BlendShapeTargetKind::Bone => K::Bone,
         BlendShapeTargetKind::Part => K::Part,
         BlendShapeTargetKind::Glue => K::Glue,
         BlendShapeTargetKind::Offscreen => K::Offscreen,

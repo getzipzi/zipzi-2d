@@ -105,10 +105,7 @@ pub fn sample<'a>(
             "At most 4096 skin weight vertices per sample",
         ));
     }
-    if let Some(t) = doc
-        .transform(&request.mesh_id)
-        .filter(|t| t.warp().is_some())
-    {
+    if let Some(t) = doc.transform(&request.mesh_id) {
         let grid = frame
             .deformers
             .iter()

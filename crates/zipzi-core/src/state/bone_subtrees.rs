@@ -16,7 +16,7 @@ impl DocumentBuilder {
             .ok_or_else(|| Status::error("MISSING_BONE", root))?;
         let mut children = HashMap::<&str, Vec<&BoneRecord>>::new();
         for record in self.content.bones.ordered() {
-            if let Some(parent) = record.bone.parent_id.as_deref() {
+            if let Some(parent) = record.bone.parent_bone() {
                 children.entry(parent).or_default().push(record);
             }
         }
@@ -36,9 +36,9 @@ impl DocumentBuilder {
         let root = uuid::Uuid::new_v4().to_string();
         self.write(|this| {
             let records = this.bone_subtree(id)?;
-            this.authoring_unlocked(records[0].part_id.as_str())?;
+            this.authoring_unlocked(records[0].part())?;
             if let Some(parent) = &records[0].bone.parent_id {
-                this.authoring_unlocked(parent)?;
+                this.authoring_unlocked(parent.as_str())?;
             }
             let mut copies = HashMap::new();
             for mut record in records {
@@ -50,7 +50,7 @@ impl DocumentBuilder {
                     uuid::Uuid::new_v4().to_string()
                 };
                 this.check_new_id(&copy)?;
-                if let Some(parent) = record.bone.parent_id.as_mut() {
+                if let Some(crate::SpaceParentId::Bone(parent)) = record.bone.parent_id.as_mut() {
                     if let Some(replacement) = copies.get(parent) {
                         *parent = String::clone(replacement);
                     }
@@ -59,6 +59,9 @@ impl DocumentBuilder {
                     record.bone.name = format!("{} copy", record.bone.name);
                 }
                 record.bone.id = copy.clone();
+                if !record.bone.runtime_id.is_empty() {
+                    record.bone.runtime_id = copy.clone()
+                }
                 copies.insert(original, copy);
                 this.put_bone_record(record);
             }
@@ -111,11 +114,11 @@ impl DocumentBuilder {
         &mut self,
         id: &str,
         part: PartId,
-        parent: Option<String>,
+        parent: Option<crate::SpaceParentId>,
     ) -> Result<(), Status> {
         self.write(|this| {
             let records = this.bone_subtree(id)?;
-            if records[0].part_id == part {
+            if records[0].part_id.as_ref() == Some(&part) {
                 return this.reparent_bone(id, parent);
             }
             let dest = part.as_str();
@@ -124,13 +127,15 @@ impl DocumentBuilder {
             }
             this.authoring_unlocked(dest)?;
             if let Some(parent) = &parent {
-                this.bone(parent)
-                    .ok_or_else(|| Status::error("MISSING_BONE", parent))?;
-                this.authoring_unlocked(parent)?;
+                this.content
+                    .model()
+                    .validate_space_parent(Some(parent))
+                    .into_result()?;
+                this.authoring_unlocked(parent.as_str())?;
             }
             let moving: HashMap<_, _> = records
                 .iter()
-                .map(|r| (r.bone.id.as_str(), r.part_id.as_str()))
+                .map(|r| (r.bone.id.as_str(), r.part()))
                 .collect();
             for record in &records {
                 this.authoring_unlocked(&record.bone.id)?;
@@ -192,7 +197,7 @@ impl DocumentBuilder {
             }
             let source = this.preview()?;
             for mut record in records {
-                record.part_id = part.clone();
+                record.part_id = Some(part.clone());
                 this.put_bone_record(record);
             }
             if !geometry.is_empty() {
@@ -260,7 +265,7 @@ impl DocumentBuilder {
                 .content
                 .bones
                 .ordered()
-                .filter(|r| r.bone.parent_id.as_deref() == Some(id))
+                .filter(|r| r.bone.parent_bone() == Some(id))
                 .map(|r| r.bone.id.clone())
                 .collect();
             this.authoring_unlocked(id)?;

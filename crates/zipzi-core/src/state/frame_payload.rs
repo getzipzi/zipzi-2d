@@ -320,12 +320,12 @@ impl DocumentBuilder {
                         else {
                             return Ok(false);
                         };
-                        let shape = |t: &Transform| t.warp().map(|w| (w.rows, w.columns, w.quad));
+                        let shape = |t: &Transform| (t.warp.rows, t.warp.columns, t.warp.quad);
                         if shape(old) != shape(new) {
                             return Ok(false);
                         }
                         let mut layout = new.clone();
-                        layout.data.clone_from(&old.data);
+                        layout.warp.clone_from(&old.warp);
                         // Core reads weights from the current snapshot. The prepared
                         // plan only fixes the influence slots and their bone indices.
                         match (&old.warp_skinning, &new.warp_skinning) {
@@ -429,18 +429,36 @@ fn same_scene_track_layout(old: &SceneTrack, new: &SceneTrack) -> bool {
         return false;
     }
     match (old, new) {
-        (SceneTrack::Warp { keyforms: a, .. }, SceneTrack::Warp { keyforms: b, .. }) => a
-            .iter()
-            .zip(b)
-            .all(|(a, b)| a.keys == b.keys && a.samples == b.samples),
-        (SceneTrack::Rotation { keyforms: a, .. }, SceneTrack::Rotation { keyforms: b, .. }) => a
-            .iter()
-            .zip(b)
-            .all(|(a, b)| a.keys == b.keys && a.samples == b.samples),
-        (SceneTrack::Bone { keyforms: a, .. }, SceneTrack::Bone { keyforms: b, .. }) => a
-            .iter()
-            .zip(b)
-            .all(|(a, b)| a.keys == b.keys && a.samples == b.samples),
+        (SceneTrack::Properties(a), SceneTrack::Properties(b)) => {
+            a.target == b.target
+                && a.domain == b.domain
+                && a.ports == b.ports
+                && a.outputs.len() == b.outputs.len()
+                && a.outputs.iter().all(|(port, x)| {
+                    b.outputs.get(port).is_some_and(|y| {
+                        use crate::function::Column::*;
+                        x.cells() == y.cells()
+                            && match (x, y) {
+                                (Scalar { unit: a, .. }, Scalar { unit: b, .. }) => a == b,
+                                (
+                                    WarpPoints {
+                                        rows: r,
+                                        columns: c,
+                                        ..
+                                    },
+                                    WarpPoints {
+                                        rows: y,
+                                        columns: x,
+                                        ..
+                                    },
+                                ) => (r, c) == (y, x),
+                                (Reflection { .. }, Reflection { .. })
+                                | (Coordinate { .. }, Coordinate { .. }) => true,
+                                _ => false,
+                            }
+                    })
+                })
+        }
         _ => false,
     }
 }

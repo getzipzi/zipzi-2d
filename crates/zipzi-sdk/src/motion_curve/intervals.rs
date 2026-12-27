@@ -25,6 +25,7 @@ impl MotionIntervalCapabilities {
     ) -> Self {
         match channel {
             Channel::Bone(_) if start.time >= segment.end.time => Self::ReadOnly,
+            channel if channel.is_discrete() => Self::Stepped,
             Channel::Bone(_) if segment.handles().is_some() => Self::ManualBezier,
             Channel::Bone(_)
                 if (segment.stepped() || segment.interior().is_empty())
@@ -32,7 +33,6 @@ impl MotionIntervalCapabilities {
             {
                 Self::ManualBezier
             }
-            Channel::Constraint(c) if c.is_discrete() => Self::Stepped,
             Channel::Bone(_) | Channel::Constraint(_) => Self::LinearStepped,
             _ => Self::ReadOnly,
         }
@@ -155,6 +155,9 @@ pub(super) fn check_scalar_interpolation(
         return Err(error("ZERO_DURATION_MOTION_INTERVAL", start_id));
     }
     if !interpolation.is_some_and(|kind| capabilities.supports_interpolation(kind)) {
+        if matches!(track.channel,Channel::Bone(c) if c.discrete()) {
+            return Err(error("INVALID_REFLECTION_KEYS", &track.id));
+        }
         if interpolation == Some(MotionInterpolation::Bezier)
             && matches!(track.channel, Channel::Bone(_))
             && (segment.stepped() || segment.interior().is_empty())

@@ -45,10 +45,7 @@ pub(crate) fn with_display<'a>(
 fn chain_colors(bones: &[Bone]) -> HashMap<&str, u32> {
     let mut children = HashMap::<Option<&str>, Vec<&str>>::new();
     for b in bones {
-        children
-            .entry(b.parent_id.as_deref())
-            .or_default()
-            .push(&b.id);
+        children.entry(b.parent_bone()).or_default().push(&b.id);
     }
     let mut colors = HashMap::with_capacity(bones.len());
     let mut next = 0;
@@ -91,7 +88,7 @@ mod tests {
         ]
         .map(|(id, parent)| Bone {
             id: id.into(),
-            parent_id: parent.map(str::to_owned),
+            parent_id: parent.and_then(zipzi_core::SpaceParentId::bone),
             name: id.into(),
             length: 1.,
             surface_anchor: None,

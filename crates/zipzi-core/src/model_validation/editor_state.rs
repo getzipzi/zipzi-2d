@@ -28,7 +28,7 @@ impl Model<'_> {
                 let valid = self.content.assets.contains_key(id)
                     || self.content.meshes.contains_key(id)
                     || self.content.transforms.contains_key(id)
-                    || self.bone_part(id).is_some()
+                    || self.content.bones.contains_key(id)
                     || self.content.rig.is_some_and(|r|r.constraints.iter().any(|c|c.id==*id))
                     || self.content.slots.contains_key(id)
                     || self.content.parts.contains_key(id)
@@ -65,28 +65,6 @@ impl Model<'_> {
                     ),
                 })
             })
-            .chain(
-                state
-                    .rotation_bone_lengths
-                    .iter()
-                    .chain(state.rotation_bone_reference_scales.iter())
-                    .map(|(id, value)| (id, value, true))
-                    .chain(state.rotation_bone_angle_offsets.iter().map(|(id, value)| (id, value, false)))
-                    .filter_map(|(id, length, positive)| {
-                        (!length.is_finite()
-                            || (positive && *length <= 0.)
-                            || self
-                                .get_transform(id)
-                                .is_none_or(|t| t.rotation().is_none()))
-                        .then(|| StructureIssue {
-                            object_id: id.clone(),
-                            status: Status::error(
-                                "INVALID_EDITOR_STATE",
-                                "Bone display values must be finite, lengths and reference scales positive, and reference a Rotation",
-                            ),
-                        })
-                    }),
-            )
             .chain(state.cursor_preview_bindings.iter().flatten().filter_map(|(id, binding)| {
                 (!self.content.character_inputs.contains_key(id)
                     || !(0. ..=100.).contains(&binding.influence_percent))

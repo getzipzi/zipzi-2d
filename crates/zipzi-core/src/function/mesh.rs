@@ -20,9 +20,9 @@ pub const COMPONENTS: [&str; 7] = [
 /// Property to local port. Only the group has a domain, and it can outlive
 /// all of its member applications.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct MeshPorts(pub BTreeMap<String, String>);
+pub struct PropertyPorts(pub BTreeMap<String, String>);
 
-impl MeshPorts {
+impl PropertyPorts {
     pub fn all() -> Self {
         Self(
             std::iter::once(POSITIONS)
@@ -31,6 +31,38 @@ impl MeshPorts {
                 .map(|p| (p.into(), p.into()))
                 .collect(),
         )
+    }
+    pub fn group_edges(&self, group: &Application) -> Vec<(Export, Application)> {
+        match &group.target {
+            Target::MeshDomain { mesh_id } => self.edges(&group.id, mesh_id).collect(),
+            Target::ShapeDomain { target, .. } => {
+                let samples = ShapeSamples::empty(target.clone(), false);
+                self.0
+                    .iter()
+                    .map(|(field, port)| {
+                        let id = format!("{}/{}", group.id, field);
+                        let key = samples.property(field).expect("validated property port");
+                        (
+                            Export {
+                                id: id.clone(),
+                                call_id: group.id.clone(),
+                                output_id: port.clone(),
+                            },
+                            Application {
+                                id: id.clone(),
+                                output_id: id,
+                                weight: None,
+                                target: Target::Property {
+                                    key,
+                                    contribution: Contribution::Absolute,
+                                },
+                            },
+                        )
+                    })
+                    .collect()
+            }
+            _ => unreachable!("a table group always exposes its domain"),
+        }
     }
     pub fn edges<'a>(
         &'a self,
@@ -137,29 +169,31 @@ pub(crate) fn validate_mesh_column(
 
 pub(crate) struct ShapeRoute<'a> {
     pub path: Vec<&'a Call>,
-    pub ports: MeshPorts,
+    pub ports: PropertyPorts,
 }
 
-pub(crate) fn mesh_groups<'a>(
+pub(crate) fn property_groups<'a>(
     graph: &'a FunctionGraph,
     instance: &Instance,
 ) -> Result<HashMap<String, ShapeRoute<'a>>, Status> {
     let mut groups = HashMap::new();
-    let mut members = HashMap::<_, MeshPorts>::new();
+    let mut members = HashMap::<_, PropertyPorts>::new();
     let mut routes = HashMap::new();
     let mut edges = HashMap::new();
     for app in &instance.applications {
         let (mesh, field) = match &app.target {
-            Target::MeshDomain { mesh_id } => (mesh_id, None),
+            Target::MeshDomain { mesh_id } => (mesh_id.as_str(), None),
+            Target::ShapeDomain { target, .. } => (target.as_str(), None),
             Target::Property {
                 key,
                 contribution: Contribution::Absolute,
             } => match key {
                 PropertyKey::MeshAppearance { mesh, channel } => {
-                    (mesh, Some(COMPONENTS[*channel as usize]))
+                    (mesh.as_str(), Some(COMPONENTS[*channel as usize]))
                 }
-                PropertyKey::MeshOrder { mesh } => (mesh, Some(ORDER)),
-                PropertyKey::MeshGeometry { mesh } => (mesh, Some(POSITIONS)),
+                PropertyKey::MeshOrder { mesh } => (mesh.as_str(), Some(ORDER)),
+                PropertyKey::MeshGeometry { mesh } => (mesh.as_str(), Some(POSITIONS)),
+                _ if key.shape_field().is_some() => (key.object().unwrap(), key.shape_field()),
                 _ => continue,
             },
             _ => continue,
@@ -195,8 +229,13 @@ pub(crate) fn mesh_groups<'a>(
             match graph.functions.get(owner) {
                 Some(FunctionDef::Composite(_)) => continue,
                 Some(FunctionDef::Table(_)) => break,
+                _ if field.is_some() => break,
                 _ => return Err(invalid()),
             }
+        }
+        if !matches!(graph.functions.get(owner),Some(FunctionDef::Table(t)) if t.sampling==Sampling::Ordinary)
+        {
+            continue;
         }
         let use_id = (mesh, path.iter().map(|c| c.id.as_str()).collect::<Vec<_>>());
         if let Some(field) = field {

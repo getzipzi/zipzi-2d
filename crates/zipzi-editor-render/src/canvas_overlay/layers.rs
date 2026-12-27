@@ -139,11 +139,7 @@ impl Builder {
             } else {
                 0.2
             };
-            let color = if d.kind == zipzi_editor_core::ControlKind::Warp {
-                p.object_colors.warp.unwrap_or(p.mesh)
-            } else {
-                p.object_colors.rotation.unwrap_or(p.deformer_frame)
-            };
+            let color = p.object_colors.warp.unwrap_or(p.mesh);
             let color = d.display_color.map_or(color, object_rgb);
             self.lines(
                 &d.lines,
@@ -169,33 +165,6 @@ impl Builder {
                 style::line_width(glue.selected),
                 alpha(p.glue, if glue.hovered { 1. } else { 0.85 }),
             );
-        }
-        for selected in [false, true] {
-            for bone in overlay
-                .rotation_bones
-                .iter()
-                .filter(|b| b.selected == selected)
-            {
-                let display = bone
-                    .display_color
-                    .map(object_rgb)
-                    .or(p.object_colors.rotation);
-                let color = if selected {
-                    display.unwrap_or(p.deformer_frame)
-                } else {
-                    alpha(
-                        display.unwrap_or(p.mesh),
-                        if bone.hovered {
-                            0.65
-                        } else {
-                            style::ROTATION_IDLE_OPACITY
-                        },
-                    )
-                };
-                let [a, bone_shoulder, c, d] = bone.points.map(pt);
-                self.triangle(a, bone_shoulder, c, color);
-                self.triangle(a, c, d, color);
-            }
         }
     }
 

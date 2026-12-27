@@ -608,7 +608,7 @@ fn scene() -> (
                     id: id.clone(),
                     texture_asset_id: (asset.clone()).into(),
                     part_id: owner.clone(),
-                    parent_id: zipzi_core::SpaceParentId::transform(parent),
+                    parent_id: zipzi_core::SpaceParentId::warp(parent),
                     draw_order: Some(0.),
                     ..Default::default()
                 },
@@ -751,7 +751,7 @@ fn part_delete_closure_excludes_deformer_descendants_from_another_organization()
     s.edit("External deformer child", |e| {
         let mut m = e.read_document().unwrap().mesh(&n).unwrap().clone();
         m.part_id = q.clone();
-        m.parent_id = zipzi_core::SpaceParentId::transform(t.clone());
+        m.parent_id = zipzi_core::SpaceParentId::warp(t.clone());
         e.replace_mesh(m)
     })
     .unwrap();

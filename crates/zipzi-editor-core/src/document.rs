@@ -156,7 +156,6 @@ enum Gesture {
 enum PendingOriginal {
     Driver(String, zipzi_core::state::ContentId),
     ScalarCurve(String, Box<zipzi_core::function::Curve>),
-    RotationLength(String, Option<f32>),
     GlueWeights(zipzi_core::Glue),
     ExpressionEntry(crate::FieldCapture<zipzi_contract::document::ExpressionEntryFields>),
     Controls(crate::control_edit::EditOriginal),
@@ -169,7 +168,7 @@ enum PendingOriginal {
 impl PendingOriginal {
     fn id(&self) -> &str {
         match self {
-            Self::Driver(id, _) | Self::ScalarCurve(id, _) | Self::RotationLength(id, _) => id,
+            Self::Driver(id, _) | Self::ScalarCurve(id, _) => id,
             Self::GlueWeights(glue) => &glue.id,
             Self::ExpressionEntry(address) => &address.id,
             Self::Controls(original) => original.id(),
@@ -183,9 +182,6 @@ impl PendingOriginal {
                 model.function_program().and_then(|p| p.definition(id)),
                 Some(zipzi_core::function::FunctionDef::Curve(curve)) if curve == baseline.as_ref()
             ),
-            Self::RotationLength(id, value) => {
-                model.editor_state().rotation_bone_lengths.get(id).copied() == *value
-            }
             Self::GlueWeights(glue) => model.glue(&glue.id) == Some(glue),
             Self::ExpressionEntry(address) => {
                 model

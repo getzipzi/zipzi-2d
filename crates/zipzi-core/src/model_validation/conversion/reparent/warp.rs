@@ -1,9 +1,10 @@
 //! Re-express a Warp's lattice and controllers without flattening its subtree.
 use super::*;
-use crate::{DeltaKeyforms, SceneBinding, SceneTrack};
+use crate::{DeltaKeyforms, SceneBinding};
 
 pub(super) struct WarpChange {
     pub transforms: Vec<Transform>,
+    pub bones: Vec<crate::skeleton::Bone>,
     pub bindings: Vec<SceneBinding>,
     pub blends: Vec<crate::BlendShapeBinding>,
     pub magnitude: f64,
@@ -65,7 +66,7 @@ impl Model<'_> {
         let mut change = self.convert_warp_channels(id, parent, &mut convert)?;
         change.error = error;
         change.magnitude = magnitude;
-        self.compensate_warp_rotation_scale(id, old.scale, new.scale, &mut change, control)?;
+        self.compensate_warp_bone_scale(id, old.scale, new.scale, &mut change, control)?;
         Ok(change)
     }
 
@@ -77,6 +78,7 @@ impl Model<'_> {
     ) -> Result<WarpChange, Status> {
         let mut change = WarpChange {
             transforms: Vec::new(),
+            bones: Vec::new(),
             bindings: Vec::new(),
             blends: Vec::new(),
             magnitude: 1.,
@@ -84,24 +86,29 @@ impl Model<'_> {
             axes: 0,
         };
         let mut transform = self.get_transform(id).unwrap().clone();
-        let warp = transform.warp_mut().unwrap();
+        let warp = &mut transform.warp;
         convert(&mut warp.points, false)?;
         keep_children::convert_controller(&mut warp.bezier, convert)?;
         transform.parent_id = self.resolve_space_parent(parent);
         self.validate_transform(&transform).into_result()?;
         change.transforms.push(transform);
-        if let Some(binding) = self.binding_for_scene(id) {
+        if let Some(binding) = self.warp_binding(id) {
             let mut binding = binding.clone();
             change.axes = binding
                 .axes
                 .iter()
                 .filter(|a| !a.parameter_id.is_empty() && a.keys.len() > 1)
                 .count();
-            if let SceneTrack::Warp { keyforms, .. } = &mut binding.track {
-                for form in keyforms {
-                    convert(&mut form.positions, false)?;
-                    keep_children::convert_controller(&mut form.bezier, convert)?;
-                }
+            for row in binding
+                .track
+                .properties_mut()
+                .unwrap()
+                .lattices_mut()
+                .unwrap()
+            {
+                let form = Arc::make_mut(row);
+                convert(&mut form.positions, false)?;
+                keep_children::convert_controller(&mut form.bezier, convert)?;
             }
             self.canonicalize_scene_binding(&mut binding)
                 .into_result()?;
@@ -120,7 +127,7 @@ impl Model<'_> {
         Ok(change)
     }
 
-    pub(super) fn compensate_warp_rotation_scale(
+    pub(super) fn compensate_warp_bone_scale(
         &self,
         id: &str,
         old_scale: f32,
@@ -128,40 +135,29 @@ impl Model<'_> {
         change: &mut WarpChange,
         control: &ConversionControl,
     ) -> Result<(), Status> {
-        // Warp lattices carry the world-space shape, but Rotation descendants
-        // independently inherit scalar scale from the nearest Rotation ancestor.
-        // Compensate the first Rotation on each branch; its descendants then
-        // inherit the restored scale. All deeper local data remain unchanged.
-        for child in self.transform_order() {
+        // Restore the inherited scale once on each branch. Descendants
+        // receive the compensated value from their first bone ancestor.
+        if old_scale == new_scale {
+            return Ok(());
+        }
+        for child in self.spatial_bone_ids() {
             control.checkpoint()?;
-            let t = self.get_transform(child).unwrap();
-            if t.rotation().is_none() {
-                continue;
-            }
+            let t = &self.content.bones.get(child).unwrap().bone;
             let mut ancestor = t.parent();
             while !ancestor.is_empty() && ancestor != id {
                 let Some(t) = self.get_transform(ancestor) else {
                     break;
                 };
-                if t.rotation().is_some() {
-                    break;
-                }
                 ancestor = t.parent();
             }
-            if ancestor != id || old_scale == new_scale {
+            if ancestor != id {
                 continue;
             }
             let identity = ParentMap {
-                base: 0.,
-                angle: 0.,
-                scale: 1.,
-                origin: PsmVec2::default(),
-                rx: false,
-                ry: false,
-                warp_basis: Some([Vec2::new(1., 0.), Vec2::new(0., 1.)]),
-                residual: ParentResidual::default(),
+                warp: true,
+                ..ParentMap::identity()
             };
-            let converted = self.convert_rotation_parent(
+            let converted = self.convert_bone_parent(
                 child,
                 t.parent(),
                 ParentMap {
@@ -177,8 +173,8 @@ impl Model<'_> {
             change.magnitude = change.magnitude.max(converted.magnitude);
             change.error = change.error.max(converted.error);
             change.axes = change.axes.max(converted.axes);
-            change.transforms.push(converted.transform);
-            change.bindings.extend(converted.binding);
+            change.bones.push(converted.bone);
+            change.bindings.extend(converted.bindings);
             change.blends.extend(converted.blends);
         }
         Ok(())

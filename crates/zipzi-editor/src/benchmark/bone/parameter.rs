@@ -9,14 +9,20 @@ pub(super) fn bone_keyform_local(
     let binding = model
         .scene_binding(binding_id)
         .context("bone scene binding missing")?;
-    let zipzi_core::SceneTrack::Bone { keyforms, .. } = &binding.track else {
-        anyhow::bail!("scene binding is not a bone track");
-    };
-    keyforms
-        .iter()
-        .find(|form| form.samples == samples)
-        .map(|form| form.local)
-        .context("bone keyform missing from scene binding")
+    let column = binding
+        .track
+        .properties()
+        .context("expected bone samples")?;
+    let index = zipzi_core::function::GridLayout::new(&binding.axes)
+        .column_slot(samples)
+        .context("bone sample no longer exists")?;
+    Ok(column.bone_local(
+        index,
+        model
+            .bone(binding.target_id())
+            .context("bone missing")?
+            .setup,
+    )?)
 }
 
 struct ParameterBoneFixture {
@@ -49,14 +55,14 @@ fn prepare_parameter_bound(
         .max(1);
     let mut is_descendant = HashMap::<&str, bool>::new();
     for id in model.bone_order() {
-        let mut cur = model.bone(id).and_then(|b| b.parent_id.as_deref());
+        let mut cur = model.bone(id).and_then(|b| b.parent_bone());
         let mut matched = false;
         while let Some(parent) = cur {
             if parent == object.id {
                 matched = true;
                 break;
             }
-            cur = model.bone(parent).and_then(|b| b.parent_id.as_deref());
+            cur = model.bone(parent).and_then(|b| b.parent_bone());
         }
         if matched {
             is_descendant.insert(id.as_str(), true);
@@ -137,13 +143,15 @@ fn prepare_parameter_bound(
     view.editor
         .execute(EditorCommand::SelectObject(object.clone()))?;
     view.editor.open_character_axis(document, &parameter_id)?;
-    let PropertyScope::BoneKeyform {
-        binding: binding_id,
-        samples,
-    } = view.editor.document().unwrap().property_scope(&object)
-    else {
-        anyhow::bail!("target bone did not enter PropertyScope::BoneKeyform at default parameter");
-    };
+    let scope = view.editor.document().unwrap().property_scope(&object);
+    let group = scope
+        .group("x")
+        .context("expected joint coordinate samples")?;
+    let binding_id = group.binding.clone();
+    let samples = group
+        .samples
+        .clone()
+        .context("expected a bone sample at the default parameter")?;
     let drags = [
         Drag {
             mode: KEYFORM_TRANSLATE,

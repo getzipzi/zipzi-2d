@@ -21,7 +21,14 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BindingGridTargetScene](values-bindings.md#zipzi-values-bindinggridtargetscene)
 - [zipzi.values.BindingGridTargetGlue](values-bindings.md#zipzi-values-bindinggridtargetglue)
 - [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
-- [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform)
+- [zipzi.values.Column](values-bindings.md#zipzi-values-column)
+- [zipzi.values.ColumnCoordinate](values-bindings.md#zipzi-values-columncoordinate)
+- [zipzi.values.ColumnReflection](values-bindings.md#zipzi-values-columnreflection)
+- [zipzi.values.ColumnWarpPoints](values-bindings.md#zipzi-values-columnwarppoints)
+- [zipzi.values.ColumnScalar](values-bindings.md#zipzi-values-columnscalar)
+- [zipzi.values.ColumnPositions](values-bindings.md#zipzi-values-columnpositions)
+- [zipzi.values.ColumnVertexOffsets](values-bindings.md#zipzi-values-columnvertexoffsets)
+- [zipzi.values.ColumnOptionalOrder](values-bindings.md#zipzi-values-columnoptionalorder)
 - [zipzi.values.ConversionDomain](values-bindings.md#zipzi-values-conversiondomain)
 - [zipzi.values.GridAxis](values-bindings.md#zipzi-values-gridaxis)
 - [zipzi.values.GridInsertion](values-bindings.md#zipzi-values-gridinsertion)
@@ -58,23 +65,23 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.PartKeyformSlot](values-bindings.md#zipzi-values-partkeyformslot)
 - [zipzi.values.PartKeyformSlotStatic](values-bindings.md#zipzi-values-partkeyformslotstatic)
 - [zipzi.values.PartKeyformSlotSamples](values-bindings.md#zipzi-values-partkeyformslotsamples)
-- [zipzi.values.RotationKeyform](values-bindings.md#zipzi-values-rotationkeyform)
 - [zipzi.values.SceneBinding](values-bindings.md#zipzi-values-scenebinding)
 - [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
-- [zipzi.values.SceneKeyformWarp](values-bindings.md#zipzi-values-scenekeyformwarp)
-- [zipzi.values.SceneKeyformRotation](values-bindings.md#zipzi-values-scenekeyformrotation)
+- [zipzi.values.SceneKeyformProperty](values-bindings.md#zipzi-values-scenekeyformproperty)
 - [zipzi.values.SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart)
-- [zipzi.values.SceneKeyformBone](values-bindings.md#zipzi-values-scenekeyformbone)
 - [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
-- [zipzi.values.SceneTrackWarp](values-bindings.md#zipzi-values-scenetrackwarp)
-- [zipzi.values.SceneTrackRotation](values-bindings.md#zipzi-values-scenetrackrotation)
+- [zipzi.values.SceneTrackProperties](values-bindings.md#zipzi-values-scenetrackproperties)
 - [zipzi.values.SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart)
-- [zipzi.values.SceneTrackBone](values-bindings.md#zipzi-values-scenetrackbone)
+- [zipzi.values.ShapeSamples](values-bindings.md#zipzi-values-shapesamples)
 - [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget)
 - [zipzi.values.ShapeTargetBase](values-bindings.md#zipzi-values-shapetargetbase)
 - [zipzi.values.ShapeTargetOrdinary](values-bindings.md#zipzi-values-shapetargetordinary)
 - [zipzi.values.ShapeTargetBlend](values-bindings.md#zipzi-values-shapetargetblend)
-- [zipzi.values.WarpKeyform](values-bindings.md#zipzi-values-warpkeyform)
+- [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
+- [zipzi.values.ShapeValueCoordinate](values-bindings.md#zipzi-values-shapevaluecoordinate)
+- [zipzi.values.ShapeValueScalar](values-bindings.md#zipzi-values-shapevaluescalar)
+- [zipzi.values.ShapeValueReflection](values-bindings.md#zipzi-values-shapevaluereflection)
+- [zipzi.values.ShapeValueLattice](values-bindings.md#zipzi-values-shapevaluelattice)
 
 <a id="zipzi-values-axisreduction"></a>
 
@@ -275,22 +282,133 @@ Stable identity and numeric coordinate of one sample on a binding axis.
 | `id` | `str` | Required | Stable sample UUID within the binding axis; distinct from its numeric value. |
 | `value` | `float` | Required | Finite sample coordinate in the driving parameter domain; axis samples are strictly<br>increasing. |
 
-<a id="zipzi-values-bonekeyform"></a>
+<a id="zipzi-values-column"></a>
 
-## zipzi.values.BoneKeyform
+## zipzi.values.Column
 
 ```python
-class BoneKeyform(Value)
+class Column(Value)
 ```
 
-Bone-local pose at one combination of ordinary parameter samples.
+One typed output of a sampled table. The first active axis varies fastest.
+
+Variants: [ColumnCoordinate](values-bindings.md#zipzi-values-columncoordinate), [ColumnReflection](values-bindings.md#zipzi-values-columnreflection), [ColumnWarpPoints](values-bindings.md#zipzi-values-columnwarppoints), [ColumnScalar](values-bindings.md#zipzi-values-columnscalar), [ColumnPositions](values-bindings.md#zipzi-values-columnpositions), [ColumnVertexOffsets](values-bindings.md#zipzi-values-columnvertexoffsets), [ColumnOptionalOrder](values-bindings.md#zipzi-values-columnoptionalorder)
+
+<a id="zipzi-values-columncoordinate"></a>
+
+## zipzi.values.ColumnCoordinate
+
+```python
+class ColumnCoordinate(Column)
+```
+
+Bone-local X or Y. A native round trip must not narrow a translated pivot.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `samples` | `tuple[str, ...]` | Required | Stable sample IDs in active binding-axis order. |
-| `local` | `rig.BoneLocal` | Required | Absolute local pose evaluated before motion contributions and constraints. |
+| `values` | `tuple[float, ...]` | Required | Full-precision local pivot values in table order. |
 
-Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal)
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column)
+
+<a id="zipzi-values-columnreflection"></a>
+
+## zipzi.values.ColumnReflection
+
+```python
+class ColumnReflection(Column)
+```
+
+Ordered selection, never a threshold applied to a continuous curve.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `values` | `tuple[bool, ...]` | Required | One reflection switch per cell. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column)
+
+<a id="zipzi-values-columnwarppoints"></a>
+
+## zipzi.values.ColumnWarpPoints
+
+```python
+class ColumnWarpPoints(Column)
+```
+
+Absolute lattice and optional controller per cell.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `rows` | `int` | Required | Vertical cell count shared by all samples. |
+| `columns` | `int` | Required | Horizontal cell count shared by all samples. |
+| `values` | `tuple[scene.WarpShape, ...]` | Required | Absolute lattice and optional controller per cell. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column), [zipzi.values.WarpShape](values-scene.md#zipzi-values-warpshape)
+
+<a id="zipzi-values-columnscalar"></a>
+
+## zipzi.values.ColumnScalar
+
+```python
+class ColumnScalar(Column)
+```
+
+Scalar samples with a common unit.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `unit` | `common.Unit` | Required | Unit shared by all values of the output port. |
+| `values` | `tuple[float, ...]` | Required | Scalar samples with a common unit. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-columnpositions"></a>
+
+## zipzi.values.ColumnPositions
+
+```python
+class ColumnPositions(Column)
+```
+
+Mesh positions in stable vertex order.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertex_ids` | `tuple[int, ...]` | Required | Stable mesh vertex identifiers in the order stored by each cell. |
+| `values` | `tuple[tuple[common.Vec2, ...], ...]` | Required | Mesh positions in stable vertex order. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
+
+<a id="zipzi-values-columnvertexoffsets"></a>
+
+## zipzi.values.ColumnVertexOffsets
+
+```python
+class ColumnVertexOffsets(Column)
+```
+
+Sparse vertex displacement samples.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `values` | `tuple[tuple[motion.MeshVertexOffset, ...], ...]` | Required | Sparse vertex displacement samples. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column), [zipzi.values.MeshVertexOffset](values-motion.md#zipzi-values-meshvertexoffset)
+
+<a id="zipzi-values-columnoptionalorder"></a>
+
+## zipzi.values.ColumnOptionalOrder
+
+```python
+class ColumnOptionalOrder(Column)
+```
+
+Optional drawing priority per sample.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `values` | `tuple[float \| None, ...]` | Required | Optional drawing priority per sample. |
+
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column)
 
 <a id="zipzi-values-conversiondomain"></a>
 
@@ -875,24 +993,6 @@ Address one ordinary binding sample combination.
 
 Related: [zipzi.values.PartKeyformSlot](values-bindings.md#zipzi-values-partkeyformslot)
 
-<a id="zipzi-values-rotationkeyform"></a>
-
-## zipzi.values.RotationKeyform
-
-```python
-class RotationKeyform(Value)
-```
-
-Ordinary rotation pose at a binding sample combination.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `samples` | `tuple[str, ...]` | `[]` | Stable sample IDs in active binding-axis order; not numeric coordinates. |
-| `rotation` | `scene.RotationPose` | Required | Rotation pose containing origin, angle in degrees, scale and axis reflections. |
-| `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
-
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.RotationPose](values-scene.md#zipzi-values-rotationpose)
-
 <a id="zipzi-values-scenebinding"></a>
 
 ## zipzi.values.SceneBinding
@@ -901,7 +1001,7 @@ Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [z
 class SceneBinding(Value)
 ```
 
-Ordinary parameter grid driving a Warp, Rotation, Part or Bone track.
+Ordinary parameter grid driving a Warp, Part or Bone track.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -921,39 +1021,25 @@ class SceneKeyform(Value)
 
 A single typed replacement; a track only accepts its matching variant.
 
-Variants: [SceneKeyformWarp](values-bindings.md#zipzi-values-scenekeyformwarp), [SceneKeyformRotation](values-bindings.md#zipzi-values-scenekeyformrotation), [SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart), [SceneKeyformBone](values-bindings.md#zipzi-values-scenekeyformbone)
+Variants: [SceneKeyformProperty](values-bindings.md#zipzi-values-scenekeyformproperty), [SceneKeyformPart](values-bindings.md#zipzi-values-scenekeyformpart)
 
-<a id="zipzi-values-scenekeyformwarp"></a>
+<a id="zipzi-values-scenekeyformproperty"></a>
 
-## zipzi.values.SceneKeyformWarp
+## zipzi.values.SceneKeyformProperty
 
 ```python
-class SceneKeyformWarp(SceneKeyform)
+class SceneKeyformProperty(SceneKeyform)
 ```
 
-Replace a Warp track sample.
+Write one property at a combination of axis sample IDs.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `WarpKeyform` | Required | Complete Warp ordinary-binding keyform; samples identify the active axis combination. |
+| `key` | `common.PropertyKey` | Required | Exact Bone or Warp property linked to this table. |
+| `samples` | `tuple[str, ...]` | Required | Stable sample IDs in active axis order. |
+| `value` | `ShapeValue` | Required | Absolute value compatible with the property's column type. |
 
-Related: [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform), [zipzi.values.WarpKeyform](values-bindings.md#zipzi-values-warpkeyform)
-
-<a id="zipzi-values-scenekeyformrotation"></a>
-
-## zipzi.values.SceneKeyformRotation
-
-```python
-class SceneKeyformRotation(SceneKeyform)
-```
-
-Replace a Rotation track sample.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `RotationKeyform` | Required | Complete Rotation ordinary-binding keyform; samples identify the active axis<br>combination. |
-
-Related: [zipzi.values.RotationKeyform](values-bindings.md#zipzi-values-rotationkeyform), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
+Related: [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform), [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
 
 <a id="zipzi-values-scenekeyformpart"></a>
 
@@ -971,22 +1057,6 @@ Replace a Part track sample.
 
 Related: [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
 
-<a id="zipzi-values-scenekeyformbone"></a>
-
-## zipzi.values.SceneKeyformBone
-
-```python
-class SceneKeyformBone(SceneKeyform)
-```
-
-Replace a Bone track sample.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `BoneKeyform` | Required |  |
-
-Related: [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform), [zipzi.values.SceneKeyform](values-bindings.md#zipzi-values-scenekeyform)
-
 <a id="zipzi-values-scenetrack"></a>
 
 ## zipzi.values.SceneTrack
@@ -997,41 +1067,23 @@ class SceneTrack(Value)
 
 Target and ordinary keyforms driven by a scene binding.
 
-Variants: [SceneTrackWarp](values-bindings.md#zipzi-values-scenetrackwarp), [SceneTrackRotation](values-bindings.md#zipzi-values-scenetrackrotation), [SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart), [SceneTrackBone](values-bindings.md#zipzi-values-scenetrackbone)
+Variants: [SceneTrackProperties](values-bindings.md#zipzi-values-scenetrackproperties), [SceneTrackPart](values-bindings.md#zipzi-values-scenetrackpart)
 
-<a id="zipzi-values-scenetrackwarp"></a>
+<a id="zipzi-values-scenetrackproperties"></a>
 
-## zipzi.values.SceneTrackWarp
+## zipzi.values.SceneTrackProperties
 
 ```python
-class SceneTrackWarp(SceneTrack)
+class SceneTrackProperties(SceneTrack)
 ```
 
-Drive a warp transform with ordinary lattice shapes.
+One ordinary table call. Sample identity belongs to the axes.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `target_id` | `scene.TransformId` | Required | Stable warp transform ID driven by this ordinary binding. |
-| `keyforms` | `tuple[WarpKeyform, ...]` | Required | Ordered Warp shape records whose samples refer to this binding's active axes. |
+| `value` | `ShapeSamples` | Required | Linked properties, output columns and visibility policy for this call. |
 
-Related: [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack), [zipzi.values.TransformId](values-scene.md#zipzi-values-transformid), [zipzi.values.WarpKeyform](values-bindings.md#zipzi-values-warpkeyform)
-
-<a id="zipzi-values-scenetrackrotation"></a>
-
-## zipzi.values.SceneTrackRotation
-
-```python
-class SceneTrackRotation(SceneTrack)
-```
-
-Drive a rotation transform with ordinary poses.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `target_id` | `scene.TransformId` | Required | Stable rotation transform ID driven by this ordinary binding. |
-| `keyforms` | `tuple[RotationKeyform, ...]` | Required | Ordered Rotation shape records whose samples refer to this binding's active axes. |
-
-Related: [zipzi.values.RotationKeyform](values-bindings.md#zipzi-values-rotationkeyform), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack), [zipzi.values.TransformId](values-scene.md#zipzi-values-transformid)
+Related: [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack), [zipzi.values.ShapeSamples](values-bindings.md#zipzi-values-shapesamples)
 
 <a id="zipzi-values-scenetrackpart"></a>
 
@@ -1050,22 +1102,24 @@ Drive a Part with ordinary drawing-order samples.
 
 Related: [zipzi.values.PartId](values-scene.md#zipzi-values-partid), [zipzi.values.PartKeyform](values-bindings.md#zipzi-values-partkeyform), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
 
-<a id="zipzi-values-scenetrackbone"></a>
+<a id="zipzi-values-shapesamples"></a>
 
-## zipzi.values.SceneTrackBone
+## zipzi.values.ShapeSamples
 
 ```python
-class SceneTrackBone(SceneTrack)
+class ShapeSamples(Value)
 ```
 
-Drive a bone's local pose before animation and constraints.
+Property wiring and outputs for one ordinary Bone or Warp table call.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `target_id` | `str` | Required | Stable ID of the bone driven by this ordinary binding. |
-| `keyforms` | `tuple[BoneKeyform, ...]` | Required | Ordered local poses whose samples refer to this binding's active axes. |
+| `target` | `scene.SpaceParentId` | Required | Bone or Warp whose local properties read these ports. |
+| `domain` | `bool` | Required | Only the original range application may disable this branch. |
+| `ports` | `Mapping[str, str]` | Required | Canonical property name -> local output port of the table call. |
+| `outputs` | `Mapping[str, Column]` | Required | Table columns by output port. A port may feed several properties. |
 
-Related: [zipzi.values.BoneKeyform](values-bindings.md#zipzi-values-bonekeyform), [zipzi.values.SceneTrack](values-bindings.md#zipzi-values-scenetrack)
+Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-values-shapetarget"></a>
 
@@ -1125,21 +1179,79 @@ Edit the BlendShape displacement selected by binding and sample identities.
 
 Related: [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget)
 
-<a id="zipzi-values-warpkeyform"></a>
+<a id="zipzi-values-shapevalue"></a>
 
-## zipzi.values.WarpKeyform
+## zipzi.values.ShapeValue
 
 ```python
-class WarpKeyform(Value)
+class ShapeValue(Value)
 ```
 
-Ordinary absolute warp lattice shape at a binding sample combination.
+A cell edit always names just one column. Coordinates and reflection
+switches keep their own representations up to the evaluation boundary.
+
+Variants: [ShapeValueCoordinate](values-bindings.md#zipzi-values-shapevaluecoordinate), [ShapeValueScalar](values-bindings.md#zipzi-values-shapevaluescalar), [ShapeValueReflection](values-bindings.md#zipzi-values-shapevaluereflection), [ShapeValueLattice](values-bindings.md#zipzi-values-shapevaluelattice)
+
+<a id="zipzi-values-shapevaluecoordinate"></a>
+
+## zipzi.values.ShapeValueCoordinate
+
+```python
+class ShapeValueCoordinate(ShapeValue)
+```
+
+Set a local pivot coordinate.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `bezier` | `scene.WarpBezier \| None` | `null` (`None`) | Optional Bezier controller for this warp shape; None means this shape has no controller. |
-| `samples` | `tuple[str, ...]` | `[]` | Stable sample IDs in active binding-axis order. |
-| `positions` | `tuple[common.Vec2, ...]` | Required | Absolute warp lattice positions in row-major point order; not displacement vectors. |
-| `appearance` | `common.Appearance` | Required | Opacity and multiply/screen color factors for this object or shape. |
+| `value` | `float` | Required | Local X or Y, or U or V when the immediate parent is a Warp. |
 
-Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance), [zipzi.values.Vec2](values-common.md#zipzi-values-vec2), [zipzi.values.WarpBezier](values-scene.md#zipzi-values-warpbezier)
+Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
+
+<a id="zipzi-values-shapevaluescalar"></a>
+
+## zipzi.values.ShapeValueScalar
+
+```python
+class ShapeValueScalar(ShapeValue)
+```
+
+Set a continuous property.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `float` | Required | Absolute sample in the property’s unit. |
+
+Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
+
+<a id="zipzi-values-shapevaluereflection"></a>
+
+## zipzi.values.ShapeValueReflection
+
+```python
+class ShapeValueReflection(ShapeValue)
+```
+
+Set a discrete axis reflection.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `value` | `bool` | Required | True mirrors the corresponding local axis. |
+
+Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
+
+<a id="zipzi-values-shapevaluelattice"></a>
+
+## zipzi.values.ShapeValueLattice
+
+```python
+class ShapeValueLattice(ShapeValue)
+```
+
+Replace one sampled lattice.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `shape` | `scene.WarpShape` | Required | Local positions and optional Bezier control points for this sample. |
+
+Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue), [zipzi.values.WarpShape](values-scene.md#zipzi-values-warpshape)

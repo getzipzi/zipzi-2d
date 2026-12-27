@@ -57,4 +57,4 @@ At 0.5 the Slider samples the nested translate-X track at 0.5 seconds,
 giving X = 15. A Time track at 0.75 seconds wins and gives X = 17.5.
 Disconnecting reveals the setup time of zero and gives X = 10.
 
-SHA-256 is `d85a8c6e5e1b8bd2bd3dd67e2a669d8125c360c7a1e1dcd0eccab76c05f02cea`.
+SHA-256 is `269c50f56e79870e6a68e89fb5e6ea5b605d1aa30771e7ea5beaf3f52fa37a8a`.

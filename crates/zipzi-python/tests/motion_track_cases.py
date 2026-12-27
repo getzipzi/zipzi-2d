@@ -443,10 +443,10 @@ class MotionTrackCases:
     def test_group_preserves_first_reflection_error_and_rolls_back(self):
         with self.factory() as runtime:
             session = runtime.sessions.create()
-            rotation, clip, key = uid(), uid(), uid()
+            bone, clip, key = uid(), uid(), uid()
             track = v.TrackData(
                 id=uid(), extensions={}, binding=v.TrackBindingProperty(
-                    key=v.PropertyKeyRotation(deformer=rotation, channel=v.RotationChannel.REFLECT_X),
+                    key=v.PropertyKeyBone(bone=bone, channel=v.BoneChannel.REFLECT_X),
                     contribution=v.Contribution.SELECTION,
                 ), content=v.TrackContentNumeric(
                     before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=key, time=0, value=0),
@@ -457,12 +457,12 @@ class MotionTrackCases:
             other = replace(track, id=uid(), binding=v.TrackBindingProperty(
                 key=v.PropertyKeyModelOpacity(), contribution=v.Contribution.ABSOLUTE,
             ), content=replace(track.content, initial=replace(track.content.initial, id=uid()), segments=()))
-            before = v.MotionClip(id=clip, name="Reflect", duration=1, fps=30, looping=False,
+            before = v.MotionClip(id=clip, name="Reflect", skeletal_binding="Reflect", duration=1, fps=30, looping=False,
                                   restricted_beziers=False, events=(), track_order=(), tracks=(track, other),
                                   extensions={}, meta_extensions={})
             with session.draft("Reflection") as draft:
                 draft.apply(v.CommandScene(edit=v.SceneEditCreate(
-                    id=rotation, name="Rotation", object=v.SceneCreateRotation(),
+                    id=bone, name="Bone", object=v.SceneCreateBone(),
                 )), v.CommandCreateMotion(value=before))
             linear = v.MotionCurveEditInterpolation(
                 keys=(v.MotionKeyRef(track_id=track.id, key_id=key),), kind=v.MotionInterpolation.LINEAR,

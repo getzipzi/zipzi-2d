@@ -1,13 +1,10 @@
 use super::lattice::{self, active};
 use super::*;
 use crate::{
-    BoneKeyform, GlueBinding, GlueKeyform, OffscreenKeyform, PartKeyform, RotationKeyform,
-    SceneTrack, WarpKeyform,
+    GlueBinding, GlueKeyform, OffscreenKeyform, PartKeyform, SceneTrack, ShapeSamples, WarpShape,
 };
-use zipzi_core::OffscreenLookup;
-use zipzi_core::SceneTrackEvaluation;
-
 pub use zipzi_contract::document::{BindingGridEdit, BindingGridTarget};
+use zipzi_core::OffscreenLookup;
 
 #[derive(Debug, Clone)]
 pub(crate) enum GridFragment {
@@ -16,7 +13,7 @@ pub(crate) enum GridFragment {
         scene: bool,
     },
     Mesh {
-        source: crate::state::MeshFunction,
+        source: crate::state::PropertyFunction,
         base: Option<Mesh>,
         create: bool,
     },
@@ -141,7 +138,7 @@ impl Model<'_> {
                         .len()
                         .checked_mul(16),
                     BindingGridTarget::Scene(t) => {
-                        if let Some(w) = self.get_transform(t).and_then(Transform::warp) {
+                        if let Some(w) = self.get_transform(t).map(|t| &t.warp) {
                             w.points.len().checked_mul(16).and_then(|n| {
                                 n.checked_add(
                                     w.bezier
@@ -149,8 +146,7 @@ impl Model<'_> {
                                         .map_or(0, |b| std::mem::size_of_val(b.nodes.as_slice())),
                                 )
                             })
-                        } else if self.get_transform(t).is_some()
-                            || self.get_part(t).is_some()
+                        } else if self.get_part(t).is_some()
                             || self.content.rig.is_some_and(|rig| rig.bone(t).is_some())
                         {
                             Some(256)
@@ -248,191 +244,103 @@ impl Model<'_> {
                 }
             }
             BindingGridTarget::Scene(t) => {
-                if create && self.binding_for_scene(&t).is_some() {
+                if create && self.bindings_for_scene(&t).next().is_some() {
                     return Err(Status::error("BINDING_CONFLICT", t));
                 }
                 let source = (!create).then(|| self.get_scene_binding(&id).unwrap());
                 let mut transform = None;
                 let mut part = None;
                 let mut bone = None;
-                let track = if let Some(base) = self.get_transform(&t) {
-                    if let Some(warp) = base.warp() {
-                        let base_form = WarpKeyform {
-                            positions: if old_driven {
-                                vec![]
-                            } else {
-                                warp.points.clone()
-                            },
-                            appearance: base.appearance,
-                            bezier: if old_driven {
-                                None
-                            } else {
-                                warp.bezier.clone()
-                            },
-                            ..Default::default()
-                        };
-                        let form = |slot: usize| {
-                            if old_driven {
-                                match &source.unwrap().track {
-                                    SceneTrack::Warp { keyforms, .. } => &keyforms[slot],
-                                    _ => unreachable!(),
-                                }
-                            } else {
-                                &base_form
-                            }
-                        };
-                        let mut forms = Vec::with_capacity(plan.count);
-                        for (slot, source) in plan.sources().enumerate() {
-                            let pair = source.weights();
-                            let w = pair.slice();
-                            let coordinates = plan.coordinates(slot);
-                            control.checkpoint()?;
-                            let f = if w.len() == 1 {
-                                let f = form(w[0].0);
-                                WarpKeyform {
-                                    positions: f.positions.clone(),
-                                    appearance: f.appearance,
-                                    bezier: f.bezier.clone(),
-                                    ..Default::default()
-                                }
-                            } else {
-                                WarpKeyform {
-                                    positions: lattice::points(w, |i| {
-                                        form(i).positions.as_slice()
-                                    })?,
-                                    appearance: lattice::appearance(w, |i| form(i).appearance),
-                                    // A mixed segment is displayed as a lattice. Keep the
-                                    // evaluated points without inventing handles for the new key.
-                                    bezier: if inserting
-                                        && w.iter().any(|(i, _)| form(*i).bezier.is_none())
-                                    {
-                                        None
-                                    } else {
-                                        lattice::bezier(w, |i| form(i).bezier.as_ref())?
-                                    },
-                                    ..Default::default()
-                                }
-                            };
-                            forms.push(WarpKeyform {
-                                keys: vec![],
-                                samples: coordinates,
-                                ..f
-                            });
-                        }
-                        if !driven && old_driven {
-                            let mut b = base.clone();
-                            b.warp_mut().unwrap().points = forms[0].positions.clone();
-                            b.warp_mut().unwrap().bezier = forms[0].bezier.clone();
-                            b.appearance = forms[0].appearance;
-                            self.validate_transform(&b).into_result()?;
-                            transform = Some(b);
-                        }
-                        SceneTrack::Warp {
-                            target_id: t.clone().into(),
-                            keyforms: if driven { forms } else { vec![] },
-                        }
-                    } else {
-                        let base_form = RotationKeyform {
-                            rotation: base.rotation().unwrap().pose,
-                            appearance: base.appearance,
-                            ..Default::default()
-                        };
-                        let form = |slot: usize| {
-                            if old_driven {
-                                match &source.unwrap().track {
-                                    SceneTrack::Rotation { keyforms, .. } => &keyforms[slot],
-                                    _ => unreachable!(),
-                                }
-                            } else {
-                                &base_form
-                            }
-                        };
-                        let mut forms = Vec::with_capacity(plan.count);
-                        for (slot, source) in plan.sources().enumerate() {
-                            let pair = source.weights();
-                            let w = pair.slice();
-                            let coordinates = plan.coordinates(slot);
-                            control.checkpoint()?;
-                            let f = if w.len() == 1 {
-                                let f = form(w[0].0);
-                                RotationKeyform {
-                                    rotation: f.rotation,
-                                    appearance: f.appearance,
-                                    ..Default::default()
-                                }
-                            } else {
-                                RotationKeyform {
-                                    rotation: lattice::rotation(w, |i| form(i).rotation)?,
-                                    appearance: lattice::appearance(w, |i| form(i).appearance),
-                                    ..Default::default()
-                                }
-                            };
-                            forms.push(RotationKeyform {
-                                keys: vec![],
-                                samples: coordinates,
-                                ..f
-                            });
-                        }
-                        if !driven && old_driven {
-                            let mut b = base.clone();
-                            b.rotation_mut().unwrap().pose = forms[0].rotation;
-                            b.appearance = forms[0].appearance;
-                            self.validate_transform(&b).into_result()?;
-                            transform = Some(b);
-                        }
-                        SceneTrack::Rotation {
-                            target_id: t.clone().into(),
-                            keyforms: if driven { forms } else { vec![] },
-                        }
-                    }
-                } else if let Some(base) = self.content.rig.and_then(|rig| rig.bone(&t)) {
-                    let form = |slot: usize| {
-                        if old_driven {
-                            let SceneTrack::Bone { keyforms, .. } = &source.unwrap().track else {
-                                unreachable!("admitted bone binding");
-                            };
-                            keyforms[slot].local
+                let track = if self.get_part(&t).is_none() {
+                    use crate::function::{resample_columns, SampleTable, Sampling};
+                    let base_warp = self.get_transform(&t);
+                    let base_bone = self.content.bones.get(&t).map(|r| &r.bone);
+                    let setup = || {
+                        if let Some(b) = base_bone {
+                            ShapeSamples::bone(
+                                t.clone(),
+                                false,
+                                &crate::skeleton::BoneChannel::ALL,
+                                &[b.setup],
+                            )
                         } else {
-                            base.setup
+                            let base = base_warp.unwrap();
+                            let w = &base.warp;
+                            ShapeSamples::warp(
+                                t.clone(),
+                                w.rows,
+                                w.columns,
+                                [(
+                                    WarpShape {
+                                        positions: w.points.clone(),
+                                        bezier: w.bezier.clone(),
+                                    },
+                                    base.appearance,
+                                )],
+                            )
                         }
                     };
-                    let mut forms = Vec::with_capacity(plan.count);
-                    for (slot, source) in plan.sources().enumerate() {
-                        let pair = source.weights();
-                        let weights = pair.slice();
-                        let samples = plan.coordinates(slot);
-                        control.checkpoint()?;
-                        let local = if weights.len() == 1 {
-                            form(weights[0].0)
-                        } else {
-                            crate::evaluation::bones::blend_locals(
-                                weights.iter().map(|&(slot, weight)| (form(slot), weight)),
-                            )
-                        };
-                        if !local.is_finite() {
-                            return Err(Status::error("INVALID_BONE_KEYFORM", &id));
+                    let mut group = source
+                        .and_then(|b| b.track.properties())
+                        .cloned()
+                        .unwrap_or_else(setup);
+                    if !old_driven && driven && !create {
+                        // Activating an empty layout should only seed the columns it still owns.
+                        let base = setup();
+                        let mut outputs = std::collections::BTreeMap::new();
+                        for (field, port) in &group.ports {
+                            let value = base
+                                .column(field)
+                                .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", field))?;
+                            if outputs
+                                .insert(port.clone(), value.clone())
+                                .is_some_and(|v| v != *value)
+                            {
+                                return Err(Status::error("SHARED_COLUMN_CONFLICT", port));
+                            }
                         }
-                        forms.push(BoneKeyform {
-                            keys: vec![],
-                            samples,
-                            local,
-                        });
+                        group.outputs = outputs;
                     }
-                    if !driven && old_driven {
-                        bone = Some(crate::skeleton::Bone {
-                            setup: forms[0].local,
-                            ..base.clone()
-                        });
+                    if old_driven || driven {
+                        let table = SampleTable {
+                            axes: Default::default(),
+                            outputs: group.outputs,
+                            sampling: Sampling::Ordinary,
+                        };
+                        group.outputs =
+                            resample_columns(&table, plan, inserting, |_| None, control)?;
                     }
-                    SceneTrack::Bone {
-                        target_id: t.clone(),
-                        keyforms: if driven { forms } else { vec![] },
+                    if !driven {
+                        if old_driven {
+                            if let Some(base) = base_bone {
+                                let setup = group.bone_local(0, base.setup)?;
+                                bone = Some(crate::skeleton::Bone {
+                                    setup,
+                                    ..base.clone()
+                                });
+                            } else {
+                                let mut next = base_warp.unwrap().clone();
+                                if let Some(shapes) = group.lattices() {
+                                    next.warp.points.clone_from(&shapes[0].positions);
+                                    next.warp.bezier.clone_from(&shapes[0].bezier);
+                                }
+                                next.appearance = group.appearance(0, next.appearance);
+                                transform = Some(next);
+                            }
+                        }
+                        for col in group.outputs.values_mut() {
+                            col.clear();
+                        }
                     }
+                    SceneTrack::Properties(group)
                 } else {
                     let base = self.get_part(&t).unwrap();
                     let form = |slot: usize| {
                         if old_driven {
-                            source.unwrap().track.sample(slot).draw_order
+                            match &source.unwrap().track {
+                                SceneTrack::Part { keyforms, .. } => keyforms[slot].draw_order,
+                                _ => unreachable!(),
+                            }
                         } else {
                             base.draw_order
                         }

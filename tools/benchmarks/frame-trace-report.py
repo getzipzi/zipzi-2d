@@ -20,7 +20,7 @@ ANIMATION_BONE_MODES = {17: "animation_bone_translate", 18: "animation_bone_rota
 MESH_MODES = {5: "mesh_single_vertex", 6: "mesh_multi_vertex",
               14: "mesh_scale", 15: "mesh_rotate", 16: "mesh_move"}
 MODES = {1: "pan", 2: "zoom", 3: "opacity", 4: "parameter_slider",
-         7: "warp_deformer", 8: "rotation_deformer", 9: "animation_drag",
+         7: "warp_deformer", 8: "bone_rotate", 9: "animation_drag",
          23: "bone_parameter_slider",
          **MESH_MODES, **BONE_MODES, **BONE_PARAM_MODES, **ANIMATION_BONE_MODES}
 # Each metric is a difference on ONE correlated request, never a sum of percentiles.

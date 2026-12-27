@@ -59,7 +59,8 @@ impl Editor {
         let show_handles = self.active_tool() == ToolId::Select
             && animation.shows_pose_handles()
             && self.bone_transform(identity.binding) != Some(BoneTransform::Shear);
-        let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
+        let show_bones =
+            self.regular_deformers_visible(identity.binding, crate::ControlLayer::Bones);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
             if !self.viewport_contains(identity.binding, &bone.object)
@@ -155,7 +156,7 @@ impl Editor {
         );
         let label = match scope {
             _ if self.edit_target() == EditTarget::Character
-                && !matches!(scope, PropertyScope::BoneKeyform { .. }) =>
+                && !matches!(scope, PropertyScope::Shape { .. }) =>
             {
                 view.map(|v| format!("{} = {}", v.context.axis.name, v.cursor))
                     .unwrap_or_default()
@@ -170,13 +171,14 @@ impl Editor {
                 }
                 "Setup pose".into()
             }
-            PropertyScope::BoneKeyform { binding, samples } => {
+            PropertyScope::Shape { groups } => {
                 let model = document.model();
-                model
-                    .scene_binding(&binding)
-                    .and_then(|b| {
+                let labels = groups
+                    .iter()
+                    .filter_map(|g| {
+                        let b = model.scene_binding(&g.binding)?;
                         let layout = zipzi_core::function::GridLayout::new(&b.axes);
-                        let slot = layout.scene_slot(&samples, &b.track)?;
+                        let slot = layout.scene_slot(g.samples.as_ref()?, &b.track)?;
                         Some(
                             layout
                                 .coordinates(slot)?
@@ -192,7 +194,12 @@ impl Editor {
                                 .join(", "),
                         )
                     })
-                    .unwrap_or_else(|| "Parameter keyform".into())
+                    .collect::<Vec<_>>();
+                if labels.is_empty() {
+                    "Select a parameter sample".into()
+                } else {
+                    labels.join(" · ")
+                }
             }
             _ => "Locate or create a parameter keyform".into(),
         };

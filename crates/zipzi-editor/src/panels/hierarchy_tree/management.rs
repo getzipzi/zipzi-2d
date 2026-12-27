@@ -1,6 +1,6 @@
 use super::*;
 use crate::authoring::AuthoringContext;
-use crate::authoring::scene_creation::{COMMANDS, DEFORMATION_COMMANDS, creation_error};
+use crate::authoring::scene_creation::{COMMANDS, creation_error};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use zipzi_editor_core::ObjectRef;
 
@@ -65,14 +65,12 @@ pub(super) fn creation_menu(
     use zipzi_editor_core::CommandId as C;
     let hierarchy = entity.read(cx).kind;
     let commands: &[C] = match hierarchy {
-        HierarchyKind::Deformer => &DEFORMATION_COMMANDS,
-        HierarchyKind::Part => &[
-            C::CreatePart,
-            C::CreateMesh,
-            C::CreateWarp,
-            C::CreateRotation,
+        HierarchyKind::Deformer => &[
+            C::CreateDeformationMesh,
+            C::CreateDeformationWarp,
             C::CreateBone,
         ],
+        HierarchyKind::Part => &[C::CreatePart, C::CreateMesh, C::CreateWarp, C::CreateBone],
         HierarchyKind::Bone => &[
             C::CreateBone,
             C::CreateSlot,
@@ -82,10 +80,8 @@ pub(super) fn creation_menu(
     };
     for &command in commands {
         let kind = command.scene_creation_type().unwrap();
-        let selection = if matches!(
-            kind,
-            zipzi_editor_core::SceneObjectType::Warp | zipzi_editor_core::SceneObjectType::Rotation
-        ) && !doc.context().selections.is_empty()
+        let selection = if matches!(kind, zipzi_editor_core::SceneObjectType::Warp)
+            && !doc.context().selections.is_empty()
         {
             doc.context().selections.clone()
         } else {

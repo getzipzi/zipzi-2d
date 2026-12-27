@@ -86,20 +86,7 @@ impl crate::tools::ToolController {
         document: &Document,
         frame: &CanvasFrame,
     ) -> Option<crate::deformer::WarpGizmos> {
-        // Rotation has its own origin/axis/ring controls. A directly selected
-        // Rotation never owns or participates in the generic object frame.
-        let selection: Vec<_> = document
-            .context()
-            .selections
-            .iter()
-            .filter(|o| {
-                !frame
-                    .geometry
-                    .control(&o.id)
-                    .is_some_and(|c| c.kind == ControlKind::Rotation)
-            })
-            .cloned()
-            .collect();
+        let selection = document.context().selections.clone();
         // Preserve the existing Warp controller/selection semantics.
         if selection.iter().all(|o| {
             o.kind == ObjectKind::Deformer

@@ -3,7 +3,7 @@ use zipzi_core::types::{
     BlendShapeBinding, BlendShapeConstraint, BlendShapeKeyTable, BlendShapeTargetKind,
     DeltaKeyforms, DeltaMeshKeyform, Glue, GlueVertexPair, ParameterKind, Vec2,
 };
-use zipzi_core::{RotationTransform, TransformData, WarpTransform};
+use zipzi_core::WarpTransform;
 
 #[test]
 fn parameter_edits_validate_blend_dependents_atomically() {
@@ -52,13 +52,13 @@ fn warp_grid_edits_validate_blend_dependents_atomically() {
         .create_transform(Transform {
             id: warp_id.into(),
             runtime_id: "Warp".into(),
-            data: TransformData::Warp(WarpTransform {
+            warp: WarpTransform {
                 bezier: None,
                 rows: 1,
                 columns: 1,
                 quad: true,
                 points: vec![Vec2::default(); 4],
-            }),
+            },
             ..Default::default()
         })
         .unwrap();
@@ -91,12 +91,18 @@ fn warp_grid_edits_validate_blend_dependents_atomically() {
         .unwrap();
     let doc = builder.freeze().unwrap().state;
     let mut warp = doc.transform(warp_id).unwrap().clone();
-    warp.warp_mut().unwrap().rows = 2;
-    warp.warp_mut().unwrap().points = vec![Vec2::default(); 6];
+    warp.warp.rows = 2;
+    warp.warp.points = vec![Vec2::default(); 6];
     assert!(prepare(&doc, |b| b.replace_transform(warp)).is_err());
-    let mut warp = doc.transform(warp_id).unwrap().clone();
-    warp.data = TransformData::Rotation(RotationTransform::default());
-    assert!(prepare(&doc, |b| b.replace_transform(warp)).is_err());
+    // A second object cannot displace the target of the existing delta.
+    assert!(prepare(&doc, |b| b.create_bone(
+        None,
+        zipzi_core::skeleton::Bone {
+            id: warp_id.into(),
+            ..Default::default()
+        }
+    ))
+    .is_err());
 }
 
 #[test]

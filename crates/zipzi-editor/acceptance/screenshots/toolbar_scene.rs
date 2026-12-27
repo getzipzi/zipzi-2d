@@ -6,7 +6,7 @@ use crate::{
     theme::{self, ColorTheme},
 };
 use gpui_kit::{BorrowAppContext as _, test::TestWindowExt};
-use zipzi_core::{Canvas, Part, Transform, TransformData, Vec2, WarpTransform};
+use zipzi_core::{Canvas, Part, Transform, Vec2, WarpTransform};
 use zipzi_editor_core::{CommandId, Document, Editor, EditorCommand, ObjectKind, ObjectRef};
 
 pub(super) fn toolbar_document() -> anyhow::Result<(Document, tempfile::TempDir)> {
@@ -29,7 +29,7 @@ pub(super) fn toolbar_document() -> anyhow::Result<(Document, tempfile::TempDir)
             Transform {
                 id: uuid::Uuid::from_u128(502).to_string(),
                 name: "Warp".into(),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     bezier: None,
                     rows: 1,
                     columns: 1,
@@ -40,7 +40,7 @@ pub(super) fn toolbar_document() -> anyhow::Result<(Document, tempfile::TempDir)
                         Vec2::new(32., 224.),
                         Vec2::new(224., 224.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )

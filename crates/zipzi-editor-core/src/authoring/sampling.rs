@@ -271,8 +271,17 @@ impl Document {
                         .binding_for_mesh(&t.id)
                         .map(|b| ObjectRef::new(ObjectKind::MeshBinding, &b.id))
                 } else {
-                    result
-                        .binding_for_scene(&t.id)
+                    change
+                        .row
+                        .binding
+                        .as_ref()
+                        .and_then(|b| result.scene_binding(&b.id))
+                        .or_else(|| {
+                            let [id] = result.scene_binding_ids(&t.id) else {
+                                return None;
+                            };
+                            result.scene_binding(id)
+                        })
                         .map(|b| ObjectRef::new(ObjectKind::SceneBinding, &b.id))
                 };
                 if let Some(binding) = binding {

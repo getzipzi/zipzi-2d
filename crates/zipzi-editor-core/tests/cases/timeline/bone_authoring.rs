@@ -76,7 +76,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
                 ..Default::default()
             },
         )?;
-        edit.create_bone(id(2).into(), bone.clone())?;
+        edit.create_bone(Some(id(2).into()), bone.clone())?;
         for (motion, name, entry) in [(4, "Timeline", 40), (5, "SDK", 50)] {
             edit.edit_motion(MotionEdit::Create {
                 id: id(motion),
@@ -104,6 +104,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
         Ok(())
     })?;
     let before = sdk.snapshot().document().motion(&id(5)).unwrap().clone();
+    let bone = sdk.snapshot().document().bone(&id(3)).unwrap().clone();
     let path = temp.path().join("bone.zipzi");
     crate::support::save_fixture(&mut sdk, &path)?;
     let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
@@ -484,8 +485,7 @@ fn sleeve_fixture(
     anchored: bool,
 ) -> anyhow::Result<(zipzi_sdk::AuthoringSession, BoneLocal)> {
     use zipzi_core::{
-        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, Transform,
-        TransformData, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, Transform, WarpTransform,
     };
 
     let asset = temp.path().join("accent.png");
@@ -523,7 +523,7 @@ fn sleeve_fixture(
             ..Default::default()
         };
         if !anchored {
-            edit.create_bone(id(2).into(), bone(None))?;
+            edit.create_bone(Some(id(2).into()), bone(None))?;
         }
         edit.create_parameter(Parameter {
             id: id(4),
@@ -540,13 +540,13 @@ fn sleeve_fixture(
                 name: "Sleeve Warp".into(),
                 part_id: Some(id(2).into()),
                 parent_id: (!anchored).then(|| zipzi_core::SpaceParentId::Bone(id(3))),
-                data: TransformData::Warp(WarpTransform {
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: false,
                     points: grid.clone(),
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )?;
@@ -559,29 +559,35 @@ fn sleeve_fixture(
             Vec2::new(0.75, 0.5),
         )?;
         mesh.part_id = id(2);
-        mesh.parent_id = zipzi_core::SpaceParentId::transform(id(5));
+        mesh.parent_id = zipzi_core::SpaceParentId::warp(id(5));
         edit.create_mesh(mesh)?;
 
         let axis = BindingAxis::new(id(4), vec![0., 1.]);
-        let keyforms = [1., 2.]
+        let keyforms: Vec<_> = [1., 2.]
             .into_iter()
             .zip(&axis.samples)
-            .map(|(scale, sample)| WarpKeyform {
-                samples: vec![sample.id.clone()],
-                positions: grid
-                    .iter()
-                    .map(|point| Vec2::new(point.x * scale, point.y * scale))
-                    .collect(),
-                ..Default::default()
+            .map(|(scale, _)| {
+                (
+                    zipzi_core::WarpShape {
+                        positions: grid
+                            .iter()
+                            .map(|point| Vec2::new(point.x * scale, point.y * scale))
+                            .collect(),
+                        bezier: None,
+                    },
+                    Default::default(),
+                )
             })
             .collect();
         edit.create_scene_binding(SceneBinding {
             id: id(8),
             axes: vec![axis],
-            track: SceneTrack::Warp {
-                target_id: id(5).into(),
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                id(5),
+                1,
+                1,
                 keyforms,
-            },
+            )),
         })?;
         edit.edit_motion(MotionEdit::Create {
             id: id(10),
@@ -591,9 +597,9 @@ fn sleeve_fixture(
         })?;
         if anchored {
             edit.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 bone(Some(zipzi_core::skeleton::SurfaceAnchor {
-                    transform_id: id(5),
+                    source: zipzi_core::SpaceParentId::Warp(id(5)),
                     point: [0.5, 0.5],
                     orient: false,
                 })),
@@ -668,13 +674,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
     modeling.edit_selected_parameter_keyforms(&id(4), ParameterKeyformAction::AddEndpoints)?;
     modeling.set_preview_parameter(&id(4), 1.)?;
     let scope = modeling.property_scope(&bone);
-    let PropertyScope::BoneKeyform {
-        binding: bone_binding,
-        ..
-    } = &scope
-    else {
-        anyhow::bail!("Expected bone keyform scope, got {scope:?}");
-    };
+    let bone_binding = &scope.group("rotation").expect("bone angle cell").binding;
     modeling.set_object_property(&bone, angle.path, serde_json::json!(30.))?;
     modeling.undo()?;
     assert_eq!(
@@ -693,7 +693,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
         assert_vertex(&modeling.snapshot()?.runtime_frame, radius, angle);
     }
     modeling.set_preview_parameter(&id(4), 0.5)?;
-    assert_eq!(modeling.property_scope(&bone), PropertyScope::Interpolated);
+    assert!(!modeling.property_scope(&bone).member_editable("rotation"));
     assert_eq!(
         modeling.property_values(&bone)?[&angle.key],
         PropertyValue::Float(25.)
@@ -813,9 +813,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
 fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow::Result<()> {
     use zipzi_animation::MotionEditingPreview;
     use zipzi_core::document::{MotionPoint, MotionTrackTarget};
-    use zipzi_core::{
-        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-    };
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack};
     use zipzi_sdk::MotionKeyMove;
 
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -836,7 +834,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
         "Add a bone to the imported mesh",
         |edit| {
             edit.create_bone(
-                mesh.part_id.as_str().into(),
+                Some(mesh.part_id.as_str().into()),
                 Bone {
                     id: id(3),
                     name: "Mesh driver".into(),
@@ -858,25 +856,18 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                 ..Default::default()
             })?;
             let axis = BindingAxis::new(id(4), vec![0., 1.]);
-            let keyforms = axis
-                .samples
-                .iter()
-                .map(|sample| BoneKeyform {
-                    samples: vec![sample.id.clone()],
-                    local: BoneLocal {
-                        x: f64::from(sample.value) * 6.,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .collect();
             edit.create_scene_binding(SceneBinding {
                 id: id(7),
                 axes: vec![axis],
-                track: SceneTrack::Bone {
-                    target_id: id(3),
-                    keyforms,
-                },
+                track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                    id(3),
+                    false,
+                    &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                    &[0., 6.].map(|x| BoneLocal {
+                        x,
+                        ..Default::default()
+                    }),
+                )),
             })?;
             for (clip, entry, name) in [(10, 11, "Timeline"), (12, 13, "SDK")] {
                 edit.edit_motion(MotionEdit::Create {
@@ -1050,9 +1041,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
 
 #[test]
 fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Result<()> {
-    use zipzi_core::{
-        BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-    };
+    use zipzi_core::{BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack};
     use zipzi_editor_core::property::bone::ROTATION;
 
     fn ring(origin: ViewportPoint, angle: f32) -> ViewportPoint {
@@ -1094,7 +1083,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
             },
         )?;
         edit.create_bone(
-            id(2).into(),
+            Some(id(2).into()),
             Bone {
                 id: id(3),
                 name: "Forearm".into(),
@@ -1170,26 +1159,18 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     let session = editor.document().unwrap().runtime_session_id();
     crate::support::publish_host(&host, client, session, "Bind AngleX", |edit| {
         let axis = BindingAxis::new(id(4), vec![0., 30.]);
-        let keyforms = axis
-            .samples
-            .iter()
-            .map(|sample| BoneKeyform {
-                samples: vec![sample.id.clone()],
-                keys: vec![sample.value],
-                local: BoneLocal {
-                    rotation: 20. + sample.value / 3.,
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .collect();
         edit.create_scene_binding(SceneBinding {
             id: id(7),
             axes: vec![axis],
-            track: SceneTrack::Bone {
-                target_id: id(3),
-                keyforms,
-            },
+            track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                id(3),
+                false,
+                &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                &[20., 30.].map(|rotation| BoneLocal {
+                    rotation,
+                    ..Default::default()
+                }),
+            )),
         })
     })?;
     editor.sync_runtime()?;
@@ -1446,12 +1427,13 @@ fn joint_translation(keyboard: bool) -> anyhow::Result<()> {
             ),
         ] {
             commands.create_bone(
-                id(2).into(),
+                Some(id(2).into()),
                 Bone {
                     id: id(id_num),
                     name: format!("Bone {id_num}"),
                     length: 10.,
-                    parent_id: parent,
+                    parent_id: (Option::<String>::from(parent))
+                        .map(zipzi_core::SpaceParentId::Bone),
                     surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),

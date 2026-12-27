@@ -177,7 +177,7 @@ impl Document {
             ensure!(!spec.readonly, "This property is read only");
             if spec.keyframed {
                 ensure!(
-                    patch.scope.shape_editable(),
+                    patch.scope.field_editable(*id),
                     "Select a stored keyform or return BlendShapes to their base shape before editing this property"
                 );
                 ensure!(
@@ -566,7 +566,16 @@ impl Document {
                 "Parent changes must be independent"
             );
             let id = parent.text();
-            let parent = (!id.is_empty()).then(|| ObjectRef::new(ObjectKind::Bone, id));
+            let parent = (!id.is_empty()).then(|| {
+                ObjectRef::new(
+                    if self.model().transform(&id).is_some() {
+                        ObjectKind::Deformer
+                    } else {
+                        ObjectKind::Bone
+                    },
+                    id,
+                )
+            });
             let plan = self.plan_bone_reparent(object.clone(), parent)?;
             return Ok(Some(PreparedProperties::BoneParent(plan)));
         }

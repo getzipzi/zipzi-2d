@@ -286,7 +286,7 @@ fn warp_controls_align_with_mesh_after_canvas_y_reversal() -> anyhow::Result<()>
 fn reversed_canvas_control_drags_follow_the_displayed_pointer() -> anyhow::Result<()> {
     let mut canvas = zipzi_core::Canvas::new(320., 280., Vec2::new(110., 150.), 100.);
     canvas.flag = 0;
-    let (doc, _dir, warp, rotation, _) = rich_document_with_canvas(canvas)?;
+    let (doc, _dir, warp, _, _) = rich_document_with_canvas(canvas)?;
     let mesh = doc.context().selection.clone().unwrap();
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
@@ -294,11 +294,7 @@ fn reversed_canvas_control_drags_follow_the_displayed_pointer() -> anyhow::Resul
         height: 560.,
         scale_factor: 2.,
     });
-    for object in [
-        mesh,
-        ObjectRef::new(ObjectKind::Deformer, &warp),
-        ObjectRef::new(ObjectKind::Deformer, &rotation),
-    ] {
+    for object in [mesh, ObjectRef::new(ObjectKind::Deformer, &warp)] {
         editor.execute(EditorCommand::SelectObject(object.clone()))?;
         let position = |f: &CanvasFrame| {
             if object.kind == ObjectKind::Mesh {
@@ -341,43 +337,6 @@ fn reversed_canvas_control_drags_follow_the_displayed_pointer() -> anyhow::Resul
         let restored = position(&shown(&mut editor)?);
         assert!((restored.x - start.x).hypot(restored.y - start.y) < 0.01);
     }
-    // The dragged bone body must follow the cursor in the same final space.
-    let frame = shown(&mut editor)?;
-    let c = frame
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object.id == rotation)
-        .unwrap();
-    let points = frame.geometry.control_points(c, frame.transform);
-    let start = rotation_body_pointer(points[0], points[1]);
-    let end = ViewportPoint {
-        x: points[0].x,
-        y: points[0].y + (start.x - points[0].x).hypot(start.y - points[0].y),
-    };
-    crate::support::pointer_input(
-        &mut editor,
-        CanvasInput::Down {
-            primary: false,
-            point: start,
-            shift: false,
-            alt: false,
-        },
-    )?;
-    crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
-    let frame = shown(&mut editor)?;
-    let c = frame
-        .geometry
-        .controls
-        .iter()
-        .find(|c| c.object.id == rotation)
-        .unwrap();
-    let points = frame.geometry.control_points(c, frame.transform);
-    let after = rotation_body_pointer(points[0], points[1]);
-    assert!(
-        (after.x - end.x).hypot(after.y - end.y) < 0.01,
-        "{after:?} != {end:?}"
-    );
     Ok(())
 }
 

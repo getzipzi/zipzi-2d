@@ -89,6 +89,7 @@ impl Model<'_> {
                         .iter()
                         .chain(self.part_order())
                         .chain(self.transform_order())
+                        .chain(self.spatial_bone_ids())
                         .chain(self.mesh_order())
                         .chain(self.offscreen_order())
                         .filter(|id| self.scene_organization_owner(id).is_some())

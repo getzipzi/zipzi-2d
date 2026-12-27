@@ -34,6 +34,22 @@ impl Model<'_> {
                 |target| self.get_mesh(target).is_some(),
                 |source, target, _| reference(source, target),
             );
+            // The skeletal hierarchy deliberately omits Warp edges. They and
+            // independent surface sources still count as document references.
+            for bone in &rig.bones {
+                if bone
+                    .parent_id
+                    .as_ref()
+                    .and_then(crate::SpaceParentId::warp_id)
+                    == Some(id)
+                    || bone
+                        .surface_anchor
+                        .as_ref()
+                        .is_some_and(|anchor| anchor.source.as_str() == id)
+                {
+                    refs.push(bone.id.clone());
+                }
+            }
             if is_bone {
                 for member in rig.members() {
                     if member
@@ -73,7 +89,13 @@ impl Model<'_> {
             }
         }
         for (key, t) in &self.content.transforms {
-            if t.parent() == id || t.part() == id {
+            if t.parent() == id
+                || t.part() == id
+                || (is_bone
+                    && t.warp_skinning
+                        .as_ref()
+                        .is_some_and(|skin| skin.binding.references_bone(id)))
+            {
                 refs.push(key.clone());
             }
         }

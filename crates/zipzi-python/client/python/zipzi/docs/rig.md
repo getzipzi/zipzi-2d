@@ -47,7 +47,7 @@ with session.draft("Rig the sleeves") as draft:
         v.CommandCreateBone(part_id=part, bone=rig.Bone(
             id=upper_arm, name="Upper arm", length=10, inherit=rig.Inherit.NORMAL, setup=rest)),
         v.CommandCreateBone(part_id=part, bone=rig.Bone(
-            id=forearm, parent_id=upper_arm, name="Forearm", length=10,
+            id=forearm, parent_id=v.SpaceParentIdBone(value=upper_arm), name="Forearm", length=10,
             inherit=rig.Inherit.NORMAL, setup=replace(rest, x=10))),
         v.CommandRig(edit=rig.RigEditCreateSlot(
             id=slot, bone=upper_arm, name="Sleeve",

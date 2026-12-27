@@ -348,8 +348,7 @@ impl DocumentState {
                 | ObjectKind::Glue
                 | ObjectKind::GlueVertexPair
                 | ObjectKind::Offscreen
-        ) || (kind == ObjectKind::Transform
-            && d.get_transform(id).and_then(|t| t.warp()).is_some());
+        ) || (kind == ObjectKind::Transform && d.get_transform(id).is_some());
         let state = if !supported {
             CapabilityState::Unsupported {
                 code: "WRONG_CONTENT_OWNER",
@@ -429,6 +428,8 @@ fn scene_kind(d: &crate::model_validation::Model<'_>, id: &str) -> Option<Object
         Some(ObjectKind::Mesh)
     } else if d.get_transform(id).is_some() {
         Some(ObjectKind::Transform)
+    } else if d.spatial_bone_ids().any(|i| i == id) {
+        Some(ObjectKind::Bone)
     } else if d.get_offscreen(id).is_some() {
         Some(ObjectKind::Offscreen)
     } else if d.get_glue(id).is_some() {

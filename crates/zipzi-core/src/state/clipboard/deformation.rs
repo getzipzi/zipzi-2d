@@ -8,18 +8,22 @@ impl ObjectClipboard {
         previous: &BTreeMap<String, String>,
         suffix: &str,
     ) -> Result<PasteOutcome, Status> {
-        let PasteDestination::Deformer(parent) = destination else {
-            unreachable!()
+        let parent = match destination {
+            PasteDestination::Deformer(p) if builder.transform(p).is_some() => p,
+            PasteDestination::Deformer(p) => return Err(Status::error("MISSING_TRANSFORM", p)),
+            PasteDestination::Bone(p) if builder.bone(p).is_some() => p,
+            PasteDestination::Bone(p) => return Err(Status::error("MISSING_BONE", p)),
+            _ => unreachable!(),
         };
-        if builder.transform(parent).is_none() {
-            return Err(Status::error("MISSING_TRANSFORM", parent));
-        }
         builder.authoring_unlocked(parent)?;
         let selected: HashSet<_> = self.objects.iter().map(String::as_str).collect();
         let mut roots = Vec::new();
         let mut detach = BTreeMap::<usize, Vec<String>>::new();
         for id in &self.objects {
-            if self.source.mesh(id).is_none() && self.source.transform(id).is_none() {
+            if self.source.mesh(id).is_none()
+                && self.source.transform(id).is_none()
+                && self.source.bone(id).is_none()
+            {
                 return Err(Status::error("INCOMPATIBLE_PASTE_TARGET", id));
             }
             let old = self.source.scene_deformer_parent(id).unwrap_or("");

@@ -158,7 +158,7 @@ pub(crate) fn validate_timelines<'a, 'b>(
         }
         for (id, track) in &clip.warps {
             let warp = get_transform(id)
-                .and_then(|t| t.warp())
+                .map(|t| &t.warp)
                 .ok_or_else(|| Status::error("INVALID_WARP_TARGET", id))?;
             times(track.keys.iter().map(|k| k.time))?;
             if track.keys.windows(2).any(|w| w[0].time >= w[1].time) {

@@ -79,7 +79,7 @@ impl TransformConstraints {
 
     /// Apply once, after the pointer geometry has produced a transform. Pivots,
     /// parent-space conversion and shape scope remain owned by the gesture.
-    pub fn apply(self, change: ControlChange, rotation_snap: f32) -> ControlChange {
+    pub fn apply(self, change: ControlChange) -> ControlChange {
         match change {
             ControlChange::Translate(delta) => ControlChange::Translate(self.translation(delta)),
             ControlChange::MoveAll(delta) => ControlChange::MoveAll(self.translation(delta)),
@@ -101,15 +101,6 @@ impl TransformConstraints {
                 },
                 translation: self.translation(translation),
                 axes,
-            },
-            ControlChange::Rotation {
-                translation,
-                angle,
-                scale,
-            } => ControlChange::Rotation {
-                translation: self.translation(translation),
-                angle: self.angle(angle, rotation_snap),
-                scale: self.scale(scale),
             },
         }
     }

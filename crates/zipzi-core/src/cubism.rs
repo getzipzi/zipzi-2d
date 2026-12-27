@@ -1,7 +1,9 @@
 //! Native features without a Cubism model or motion representation.
 use crate::document::{MotionClipView, MotionTrackView};
-use crate::skeleton::Channel;
+use crate::skeleton::{Channel, Inherit};
+mod shapes;
 use crate::state::DocumentState;
+pub use shapes::ShapeLayout;
 use zipzi_contract::document::NumericBinding;
 
 pub struct Blocker<'a> {
@@ -28,20 +30,98 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
             );
         }
     }
-    for id in doc.bone_driven_geometry() {
-        add(
-            id,
-            "BONE_PARENT_NOT_REPRESENTABLE",
-            format!("Bone-driven geometry {id}"),
-        );
+    let mut external = std::collections::HashSet::new();
+    let representable = |bone: &crate::skeleton::Bone| {
+        bone.inherit == Inherit::Direction && bone.part_visibility && !bone.runtime_id.is_empty()
+    };
+    for id in doc.mesh_order().iter().chain(doc.transform_order()) {
+        let parent = doc
+            .mesh(id)
+            .and_then(|m| m.parent_id.as_ref())
+            .or_else(|| doc.transform(id).and_then(|t| t.parent_id.as_ref()));
+        if let Some(crate::SpaceParentId::Bone(b)) = parent {
+            if doc.bone(b).is_some_and(|bone| !representable(bone)) {
+                add(
+                    id.as_str(),
+                    "SKELETAL_MODEL_NOT_REPRESENTABLE",
+                    format!("{id}.parent_id -> {b}: parent bone cannot be encoded as a Cubism rotation deformer"),
+                );
+            }
+        }
+        if doc.geometry_skinning(id).is_some() {
+            add(
+                id.as_str(),
+                "BONE_SKINNING_NOT_REPRESENTABLE",
+                format!("{id}.skinning: weighted geometry uses native bone influences"),
+            );
+        }
+        if let Some(t) = doc.transform(id) {
+            external.insert(t.runtime_id.as_str());
+            if let Err(e) = ShapeLayout::prepare(doc, id) {
+                add(id.as_str(), "WARP_TABLE_NOT_REPRESENTABLE", e.message);
+            }
+        }
     }
     if let Some(rig) = doc.rig() {
         for bone in &rig.bones {
-            add(
-                &bone.id,
-                "SKELETAL_MODEL_NOT_REPRESENTABLE",
-                format!("Native bone '{}'", bone.name),
-            );
+            let id = bone.id.as_str();
+            if !representable(bone) {
+                add(
+                    id,
+                    "SKELETAL_MODEL_NOT_REPRESENTABLE",
+                    format!(
+                        "Native bone '{}' / {id}: Cubism requires direction inheritance, Part visibility and an external deformer ID",
+                        bone.name
+                    ),
+                );
+            } else if !external.insert(bone.runtime_id.as_str()) {
+                add(
+                    id,
+                    "DUPLICATE_RUNTIME_ID",
+                    format!("{id}.runtime_id: {}", bone.runtime_id),
+                );
+            }
+            if bone.surface_anchor.is_some() || bone.motion_space.is_some() {
+                add(
+                    id,
+                    "BONE_SPACE_NOT_REPRESENTABLE",
+                    format!("{id}: surface anchor or independent motion space"),
+                );
+            }
+            let mut inspect = |p: crate::skeleton::BoneLocal, site: &str| {
+                if p.scale_x != p.scale_y {
+                    add(
+                        id,
+                        "NON_UNIFORM_BONE_SCALE",
+                        format!("{id}.{site}: scale_x differs from scale_y"),
+                    );
+                }
+                if p.shear_x != 0. || p.shear_y != 0. {
+                    add(
+                        id,
+                        "BONE_SHEAR_NOT_REPRESENTABLE",
+                        format!("{id}.{site}: shear_x or shear_y is nonzero"),
+                    );
+                }
+            };
+            inspect(bone.setup, "setup");
+            match ShapeLayout::prepare(doc, id) {
+                Ok(layout) => {
+                    for i in 0..layout.count {
+                        match layout.bone(i, bone.setup) {
+                            Ok(p)
+                                if p.scale_x == p.scale_y && p.shear_x == 0. && p.shear_y == 0. =>
+                            {
+                                continue
+                            }
+                            Ok(p) => inspect(p, &format!("samples[{i}]")),
+                            Err(e) => add(id, "BONE_TABLE_NOT_REPRESENTABLE", e.message),
+                        }
+                        break;
+                    }
+                }
+                Err(e) => add(id, "BONE_TABLE_NOT_REPRESENTABLE", e.message),
+            }
         }
         for slot in &rig.slots {
             add(

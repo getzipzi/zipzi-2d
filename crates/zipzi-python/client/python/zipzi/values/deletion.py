@@ -159,8 +159,28 @@ class DeletionTargetPart(DeletionTarget):
     value: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class DeletionTargetBoneSubtree(DeletionTarget):
+    """Delete this bone and its entire geometry subtree across Parts.
+
+    Fields:
+    value: Root bone ID. The scope includes Warp descendants and their children.
+    """
+    _variant = 'BoneSubtree'
+    value: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class DeletionTargetRemoveBone(DeletionTarget):
+    """Remove the bone and migrate retained geometry children.
+
+    Fields:
+    value: Bone ID. Existing solver and skinning dependencies block removal.
+    """
+    _variant = 'RemoveBone'
+    value: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class DeletionTargetDeformer(DeletionTarget):
-    """Delete a deformation subtree, including meshes across Parts.
+    """Delete a Warp subtree, including meshes and bones across Parts.
 
     Fields:
     value: Delete this deformation subtree, including meshes across organization Parts.
@@ -303,9 +323,9 @@ class VertexDeletePolicy(StrEnum):
 __all__ = [
     'DeletionKind', 'DeletionObject', 'DeletionOffscreenPlacement', 'DeletionRequest',
     'DeletionTarget', 'DeletionTargetMesh', 'DeletionTargetGlue', 'DeletionTargetOffscreen',
-    'DeletionTargetPart', 'DeletionTargetDeformer', 'DeletionTargetDissolvePart', 'DeletionTargetRemoveDeformer',
-    'DeletionTargetParameter', 'DeletionTargetParameterFolder', 'DeletionTargetParameterFolderContents', 'DeletionTargetTexture',
-    'DeletionTargetAttachment', 'DeletionTargetRecord', 'DeletionTolerance', 'OffscreenDeletePolicy',
-    'OffscreenDeletePolicyRejectReferences', 'OffscreenDeletePolicyNeutral', 'OffscreenDeletePolicyRemap', 'OrganizationDeletePolicy',
-    'VertexDeletePolicy',
+    'DeletionTargetPart', 'DeletionTargetBoneSubtree', 'DeletionTargetRemoveBone', 'DeletionTargetDeformer',
+    'DeletionTargetDissolvePart', 'DeletionTargetRemoveDeformer', 'DeletionTargetParameter', 'DeletionTargetParameterFolder',
+    'DeletionTargetParameterFolderContents', 'DeletionTargetTexture', 'DeletionTargetAttachment', 'DeletionTargetRecord',
+    'DeletionTolerance', 'OffscreenDeletePolicy', 'OffscreenDeletePolicyRejectReferences', 'OffscreenDeletePolicyNeutral',
+    'OffscreenDeletePolicyRemap', 'OrganizationDeletePolicy', 'VertexDeletePolicy',
 ]

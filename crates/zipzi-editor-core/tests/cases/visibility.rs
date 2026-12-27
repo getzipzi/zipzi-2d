@@ -281,7 +281,7 @@ fn bone_state_follows_child_bones_slot_artwork_and_warp_children() -> anyhow::Re
     let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
     let root = ObjectRef::new(
         ObjectKind::Bone,
-        model.bone(&hand.id).unwrap().parent_id.as_ref().unwrap(),
+        model.bone(&hand.id).unwrap().parent_bone().unwrap(),
     );
     let artwork = ObjectRef::new(
         ObjectKind::Mesh,
@@ -672,9 +672,7 @@ fn bone_visibility_and_references_survive_weighted_slot_merge() -> anyhow::Resul
                 .incoming(&driver)
                 .any(|r| r.source == mesh && r.kind == RelationKind::Skinning)
         );
-        use zipzi_core::{
-            BindingAxis, BindingAxisEditing, BoneKeyform, Parameter, SceneBinding, SceneTrack,
-        };
+        use zipzi_core::{BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack};
         let mut builder = model.builder();
         let parameter = uuid::Uuid::new_v4().to_string();
         builder.create_parameter(Parameter {
@@ -683,25 +681,18 @@ fn bone_visibility_and_references_survive_weighted_slot_merge() -> anyhow::Resul
             ..Default::default()
         })?;
         let axis = BindingAxis::new(parameter, vec![0., 1.]);
-        let keyforms = axis
-            .samples
-            .iter()
-            .map(|sample| BoneKeyform {
-                keys: vec![sample.value],
-                samples: vec![sample.id.clone()],
-                local: zipzi_core::skeleton::BoneLocal {
-                    x: sample.value.into(),
-                    ..Default::default()
-                },
-            })
-            .collect();
         builder.create_scene_binding(SceneBinding {
             id: uuid::Uuid::new_v4().to_string(),
             axes: vec![axis],
-            track: SceneTrack::Bone {
-                target_id: driver.id.clone(),
-                keyforms,
-            },
+            track: SceneTrack::Properties(zipzi_core::ShapeSamples::bone(
+                driver.id.clone(),
+                false,
+                &zipzi_core::skeleton::BoneChannel::ALL[..7],
+                &[0., 1.].map(|x| zipzi_core::skeleton::BoneLocal {
+                    x,
+                    ..Default::default()
+                }),
+            )),
         })?;
         let bound = builder.freeze()?.state;
         assert!(!ObjectIndex::build(&bound).influences_for(&mesh).is_empty());

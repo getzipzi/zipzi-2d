@@ -73,7 +73,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         }
         .to_platform_input()
     };
-    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, SamplingAction};
 
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter_id = document.parameters()[0].id.clone();
@@ -152,10 +152,15 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 value: 0.0,
             })
             .unwrap();
-        let binding_id = match view.editor.document().unwrap().property_scope(&bone_obj) {
-            PropertyScope::BoneKeyform { binding, .. } => binding,
-            other => panic!("expected BoneKeyform scope, got {other:?}"),
-        };
+        let binding_id = view
+            .editor
+            .document()
+            .unwrap()
+            .property_scope(&bone_obj)
+            .group("x")
+            .unwrap()
+            .binding
+            .clone();
         view.redraw(cx);
         Some(binding_id)
     });
@@ -241,16 +246,18 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         let Some(binding_id) = &binding_id else {
             return model.bone(&model.bone_order()[0]).unwrap().setup.x;
         };
-        let zipzi_core::SceneTrack::Bone { keyforms, .. } =
-            &model.scene_binding(binding_id).unwrap().track
-        else {
-            panic!("expected bone keyforms");
-        };
-        keyforms
+        let binding = model.scene_binding(binding_id).unwrap();
+        let index = binding.axes[0]
+            .keys
             .iter()
-            .find(|form| form.keys[0].abs() < 1e-6)
+            .position(|k| k.abs() < 1e-6)
+            .unwrap();
+        binding
+            .track
+            .properties()
             .unwrap()
-            .local
+            .bone_local(index, Default::default())
+            .unwrap()
             .x
     };
     let original_x = h.view.read_with(cx, |view, _| candidate_x(view));
@@ -412,7 +419,12 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             // Coming back to horizontal removes just that provisional shape.
             slide(window, position(8) + point(px(0.), px(12.)), false, cx);
             let model = h.document(cx).skeletal_document();
-            assert!(model.binding_for_scene(&model.bone_order()[0]).is_some());
+            assert!(
+                model
+                    .bindings_for_scene(&model.bone_order()[0])
+                    .next()
+                    .is_some()
+            );
             slide(window, position(8), false, cx);
         }
         if keyboard {
@@ -432,7 +444,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             let model = view.editor.document().unwrap().skeletal_document();
             let id = &model.bone_order()[0];
             assert_eq!(
-                model.binding_for_scene(id).is_some(),
+                model.bindings_for_scene(id).next().is_some(),
                 matches!(input, BoneInput::Auto)
             );
             assert_eq!(model.bone(id).unwrap().setup.x, original_x);
@@ -524,7 +536,10 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             let model = doc.skeletal_document();
             assert_eq!(
-                model.binding_for_scene(&model.bone_order()[0]).is_some(),
+                model
+                    .bindings_for_scene(&model.bone_order()[0])
+                    .next()
+                    .is_some(),
                 matches!(input, BoneInput::Auto)
             );
             assert_eq!(candidate_x(h.view.read(cx)), original_x);
@@ -598,7 +613,8 @@ fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
         assert!(
             h.document(cx)
                 .skeletal_document()
-                .binding_for_scene(&bone.id)
+                .bindings_for_scene(&bone.id)
+                .next()
                 .is_some()
         );
         assert!(w.try_find("grid-cell-key").is_none());
@@ -702,11 +718,20 @@ fn parameter_canvas_bone_rotate_after_key_with_another_axis_driving_rotation(
 }
 
 #[gpui_kit::test]
-fn parameter_first_k_creates_rotation_and_warp_keyforms(cx: &mut TestAppContext) {
+fn parameter_first_k_creates_bone_and_warp_keyforms(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditorCommand, ObjectKind, PanelKind};
     let (mut doc, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
     let axis = doc.create_parameter(Default::default()).unwrap();
-    let objects = [501, 502].map(|id| document_fixture::object(ObjectKind::Deformer, id));
+    let create = doc
+        .plan_scene_object_creation(zipzi_editor_core::SceneObjectType::Bone, "Bone".into(), &[])
+        .unwrap();
+    let objects = [
+        doc.execute_scene_object_creation(&create)
+            .unwrap()
+            .suggested_selection[0]
+            .clone(),
+        document_fixture::object(ObjectKind::Deformer, 502),
+    ];
     let h = setup_with_document(cx, doc, assets);
     h.in_window(cx, |w, cx| {
         w.activate_window();

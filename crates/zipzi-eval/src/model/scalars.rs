@@ -102,6 +102,15 @@ impl ScalarPlan {
         let mut tracks = Vec::with_capacity(channels.scalars.len());
         for (i, t) in channels.scalars.iter().enumerate() {
             let target = topology.scalar_target(t.channel, &t.target)?;
+            if matches!(t.channel, Channel::Bone(c) if c.discrete())
+                && (!matches!(t.curve.initial.value, 0. | 1.)
+                    || t.curve.segments.iter().any(|s| {
+                        !matches!(s.end.value, 0. | 1.)
+                            || !matches!(s.curve, zipzi_contract::document::MotionCurve::Stepped {})
+                    }))
+            {
+                return Err(Status::error("INVALID_REFLECTION_KEYS", &t.id));
+            }
             // Editing one track detaches the channels Arc. Unchanged segment
             // allocations can still share compiled buffers with old readers.
             if let Some(old) = prior.and_then(|p| p.tracks.get(i)).filter(|old| {
@@ -179,7 +188,10 @@ impl ScalarPlan {
             .iter()
             .enumerate()
             .filter_map(move |(ordinal, t)| {
-                if !enabled(ordinal) {
+                if !enabled(ordinal)
+                    || (matches!(t.channel, Channel::Bone(c) if c.discrete())
+                        && time < t.curve.initial.time)
+                {
                     return None;
                 }
                 let value = t.curve.sample(time, restricted)?;

@@ -19,6 +19,7 @@ pub(super) struct EvalContext<'a> {
     pub(super) blend_selections: &'a mut Vec<BlendSelection>,
     pub(super) enabled_parts: &'a mut Vec<bool>,
     pub(super) selections: &'a mut Vec<Selection>,
+    pub(super) branches: &'a mut Vec<zipzi_eval::shape::Branch>,
     pub(super) transforms: &'a mut Vec<TransformState>,
     pub(super) points: &'a mut Vec<crate::types::Vec2>,
     pub(super) orders: &'a mut Vec<i32>,
@@ -43,6 +44,7 @@ pub struct FrameEvaluator {
     blend_selections: Vec<BlendSelection>,
     enabled_parts: Vec<bool>,
     selections: Vec<Selection>,
+    branches: Vec<zipzi_eval::shape::Branch>,
     transforms: Vec<TransformState>,
     points: Vec<crate::types::Vec2>,
     orders: Vec<i32>,
@@ -333,7 +335,7 @@ pub fn warp_binding_pose(
     id: &str,
     values: &PreviewValues,
 ) -> Result<zipzi_eval::transform::WarpBindingPose, Status> {
-    if doc.get_transform(id).and_then(|t| t.warp()).is_none() {
+    if doc.get_transform(id).is_none() {
         return Err(Status::error("NOT_WARP", id));
     }
     let mut pose = Default::default();
@@ -384,6 +386,7 @@ fn evaluate_into(
         enabled_parts,
         selections,
         transforms,
+        branches,
         points,
         orders,
         offscreen_orders,
@@ -427,6 +430,7 @@ fn evaluate_into(
         enabled_parts,
         selections,
         transforms,
+        branches,
         points,
         orders,
         offscreen_orders,
@@ -558,19 +562,21 @@ fn evaluate_into(
                 .as_ref()
                 .is_some_and(|r| !r.surfaces.is_empty()))
     {
-        super::bones::apply_prepared(doc, layout, state.selections, bone_locals, exclusions);
+        if let Err(e) =
+            super::bones::apply_prepared(doc, layout, state.selections, bone_locals, exclusions)
+        {
+            return e;
+        }
         if let Some(rig) = &prepared.rig {
             if let Err(status) = rig.surfaces.apply(
+                doc.rig().unwrap(),
                 bone_locals,
                 |id| doc.get_transform(id),
                 |id| {
-                    if !exclusions.includes_shape(id) {
-                        return None;
-                    }
-                    Some((
-                        doc.scene_samples(id)?,
-                        state.selections[*layout.scene_selections.get(id)?].clone(),
-                    ))
+                    let include = exclusions.includes_shape(id);
+                    layout
+                        .shape_tables(doc, id, state.selections)
+                        .filter(move |_| include)
                 },
             ) {
                 return status;
@@ -589,6 +595,45 @@ fn evaluate_into(
         RigPoseInput {
             locals: Some(bone_locals),
             ..pose
+        }
+    } else {
+        pose
+    };
+    // Animation hosts supply ordinary + direct local values. Apply sparse
+    // deltas exactly once, after either path has produced that input.
+    let mut blended_locals = Vec::new();
+    let pose = if let Some(rig) = doc.rig().filter(|_| !state.blend_selections.is_empty()) {
+        for (i, bone) in rig.bones.iter().enumerate() {
+            let mut inputs = layout
+                .deltas(doc, &bone.id)
+                .filter_map(|(_, rows, slot)| {
+                    let crate::DeltaKeyforms::Bone(forms) = rows else {
+                        return None;
+                    };
+                    Some((forms.as_slice(), state.blend_selections[slot].as_slice()))
+                })
+                .peekable();
+            if inputs.peek().is_none() {
+                continue;
+            }
+            if blended_locals.is_empty() {
+                blended_locals.extend_from_slice(
+                    pose.locals
+                        .unwrap_or_else(|| prepared.rig.as_ref().unwrap().bone_tree().setup()),
+                );
+            }
+            if i >= blended_locals.len() {
+                return Status::error("INVALID_BONE_POSE", &bone.id);
+            }
+            zipzi_eval::shape::apply_bone_deltas(bone, &mut blended_locals[i], inputs);
+        }
+        if blended_locals.is_empty() {
+            pose
+        } else {
+            RigPoseInput {
+                locals: Some(&blended_locals),
+                ..pose
+            }
         }
     } else {
         pose
@@ -667,18 +712,21 @@ fn evaluate_into(
             Ok(w) => w,
             Err(e) => return e,
         },
-        None => &[],
+        None => &mut [],
     };
-    let skin = match &prepared.rig {
-        Some(rig) => rig
-            .bone_tree()
-            .skin_worlds(worlds, &rig_workspace.solver.locals, skin_worlds),
-        None => worlds,
-    };
+    skin_worlds.clear();
+    if let Some(rig) = &prepared.rig {
+        rig.bone_tree()
+            .skin_worlds(worlds, &rig_workspace.solver.locals, skin_worlds);
+    }
     let appearance = appearance.as_ref().or(pose.channels);
     let target = match capture.as_mut() {
         Some(Capture::Warp(id, pose)) => {
-            pose.worlds.extend_from_slice(skin);
+            pose.worlds.extend_from_slice(if skin_worlds.is_empty() {
+                worlds
+            } else {
+                skin_worlds
+            });
             Some((*id, &mut **pose))
         }
         _ => None,
@@ -687,7 +735,13 @@ fn evaluate_into(
         doc,
         layout,
         worlds,
-        skin,
+        pose.locals.unwrap_or_else(|| {
+            prepared
+                .rig
+                .as_ref()
+                .map_or(&[][..], |r| r.bone_tree().setup())
+        }),
+        skin_worlds,
         prepared.rig.as_ref().map_or(&[][..], |r| r.skin_bind()),
         target,
         &mut state,
@@ -698,6 +752,12 @@ fn evaluate_into(
     if !status.is_ok() {
         return status;
     }
+    let worlds = &*worlds;
+    let skin = if skin_worlds.is_empty() {
+        worlds
+    } else {
+        skin_worlds.as_slice()
+    };
     record_stage!(transforms);
     if prepared.rig.is_none() && pose.channels.is_some_and(|c| !c.draw_order.is_empty()) {
         return Status::error("INVALID_DRAW_ORDER", "Slot order requires a rig");

@@ -10,7 +10,7 @@ pub const FRAME_PADDING: f32 = 6.;
 pub const IDLE_LINE_WIDTH: f32 = 0.5;
 pub const ACTIVE_LINE_WIDTH: f32 = 1.;
 pub const WARP_OUTLINE_OPACITY: f32 = 0.1;
-pub const ROTATION_IDLE_OPACITY: f32 = 0.2;
+
 /// Hover changes emphasis without changing the silhouette.
 pub const POINT_HOVER_COLOR: [f32; 4] = [98. / 255., 200. / 255., 120. / 255., 1.];
 

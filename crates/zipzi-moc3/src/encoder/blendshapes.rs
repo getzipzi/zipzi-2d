@@ -104,7 +104,7 @@ impl<'a> Moc3EncoderContext<'a> {
                         .or_default()
                         .push(bid);
                 }
-                BlendShapeTargetKind::Rotation => {
+                BlendShapeTargetKind::Bone => {
                     rot_targets
                         .entry(b.target_id.as_str())
                         .or_default()
@@ -178,9 +178,7 @@ impl<'a> Moc3EncoderContext<'a> {
                         &self.constraint_index_map,
                     )?;
                     self.l.counts[26] += 1;
-                    let pt_count = ((warp.warp().unwrap().rows + 1)
-                        * (warp.warp().unwrap().columns + 1))
-                        as usize;
+                    let pt_count = ((warp.warp.rows + 1) * (warp.warp.columns + 1)) as usize;
                     for f in forms {
                         self.l
                             .scalar("warp_key_src.opacity", f.opacity.unwrap_or(0.0))?;
@@ -287,7 +285,7 @@ impl<'a> Moc3EncoderContext<'a> {
             for target_id in sorted_rot_targets {
                 let target_local = self.rotation_local_indices[target_id];
                 let binding_ids = &rot_targets[target_id];
-                let rot = self.doc.transform(target_id).unwrap();
+                let rot = self.doc.bone(target_id).unwrap();
                 let bs_b_off = self.l.counts[26] as i32;
                 let bs_b_len = checked(binding_ids.len(), "bs_rot_b_len")?;
                 self.l
@@ -298,7 +296,7 @@ impl<'a> Moc3EncoderContext<'a> {
 
                 for &bid in binding_ids {
                     let b = self.doc.blend_binding(bid).unwrap();
-                    if let DeltaKeyforms::Rotation(ref forms) = b.keyforms {
+                    if let DeltaKeyforms::Bone(ref forms) = b.keyforms {
                         let key_bs_off = self.l.counts[8] as i32;
                         let key_bs_len = forms.len() as i32;
                         write_blend_binding(
@@ -324,7 +322,7 @@ impl<'a> Moc3EncoderContext<'a> {
                             self.l.scalar("rotation_key_src.origin_y", origin.y)?;
                             self.l.scalar(
                                 "rotation_key_src.scale",
-                                f.scale.unwrap_or(0.0) / rot.rotation_scale_unit(),
+                                f.scale.unwrap_or(0.0) / rot.scale_unit,
                             )?;
                             self.l.integer("rotation_key_src.reflect_x", 0)?;
                             self.l.integer("rotation_key_src.reflect_y", 0)?;

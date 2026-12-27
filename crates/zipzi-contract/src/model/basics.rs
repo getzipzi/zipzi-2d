@@ -127,13 +127,12 @@ impl ExportSettings {
     }
 }
 
-/// Model and rotation-local lengths are X-right/Y-up. Warp parameters
+/// Model and bone-local lengths are X-right/Y-up. Warp parameters
 /// have different dimensions, even though both are represented by Vec2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoordinateSpace {
     Model,
-    RotationLocal,
     BoneLocal,
     WarpParameter,
 }

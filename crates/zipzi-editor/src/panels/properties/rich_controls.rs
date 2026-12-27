@@ -35,11 +35,7 @@ impl PropertiesPanel {
             PropertyValue::DisplayColor(None) => self
                 .target
                 .as_ref()
-                .zip(self.owner.upgrade())
-                .and_then(|(target, owner)| {
-                    let doc = owner.read(cx).editor.document()?;
-                    crate::theme::ObjectColorKind::object(doc, &target.object)
-                })
+                .and_then(|target| crate::theme::ObjectColorKind::object(&target.object))
                 .map_or_else(|| rgb(0), |kind| kind.swatch(cx)),
             _ => unreachable!("Color field must have a color value"),
         };

@@ -290,7 +290,7 @@ mod tests {
     fn type_filter_applies_after_parent_search_and_keeps_only_needed_ancestors() {
         let filter = TreeFilter {
             query: "头部".into(),
-            excluded: vec![Part, WarpDeformer, RotationDeformer, Offscreen],
+            excluded: vec![Part, WarpDeformer, Offscreen],
             ..Default::default()
         };
         let rows = visible_rows(&fixture(), &HashSet::new(), &filter);

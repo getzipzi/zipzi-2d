@@ -343,13 +343,11 @@ impl Index {
                             key: PropertyKey::SlotColor { .. },
                             ..
                         } => SourceKind::SlotColor,
-                        Target::Bone { .. }
+                        Target::ShapeDomain { .. }
                         | Target::MeshDomain { .. }
                         | Target::Property { .. }
                         | Target::Part { .. }
                         | Target::Delta { .. }
-                        | Target::Rotation { .. }
-                        | Target::Warp { .. }
                         | Target::Glue { .. }
                         | Target::Offscreen { .. } => SourceKind::Shape,
                         Target::Timeline { .. }
@@ -692,14 +690,12 @@ fn target_id(target: &Target) -> Option<&str> {
     use TimelineTarget as T;
     Some(match target {
         Target::Property { key, .. } => return key.object(),
+        Target::ShapeDomain { target, .. } => target.as_str(),
         Target::Cursor { parameter: id }
         | Target::Breath { parameter: id }
         | Target::MeshDomain { mesh_id: id }
         | Target::Part { part_id: id }
         | Target::Delta { target_id: id, .. }
-        | Target::Warp { transform_id: id }
-        | Target::Rotation { transform_id: id }
-        | Target::Bone { bone_id: id }
         | Target::Glue { glue_id: id }
         | Target::Offscreen {
             offscreen_id: id, ..

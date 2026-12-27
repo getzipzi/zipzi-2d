@@ -104,7 +104,7 @@ macro_rules! scene_id {
 scene_id!(TransformId);
 scene_id!(PartId);
 
-/// The object whose local space contains a Mesh or Warp. An absent parent uses model space.
+/// The object whose local space contains a Mesh, Warp or Bone. An absent parent uses model space.
 #[derive(
     Debug,
     Clone,
@@ -118,40 +118,53 @@ scene_id!(PartId);
 )]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum SpaceParentId {
-    Transform(String),
-    Bone(String),
+    /// Lattice coordinates of the parent Warp.
+    Warp(
+        /// Stable Warp object ID.
+        String,
+    ),
+    /// Local XY coordinates of the parent Bone.
+    Bone(
+        /// Stable Bone object ID.
+        String,
+    ),
 }
 
 impl SpaceParentId {
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Transform(id) | Self::Bone(id) => id,
+            Self::Warp(id) | Self::Bone(id) => id,
         }
     }
 
-    pub fn transform(id: impl Into<String>) -> Option<Self> {
+    pub fn warp(id: impl Into<String>) -> Option<Self> {
         let id = id.into();
-        (!id.is_empty()).then_some(Self::Transform(id))
+        (!id.is_empty()).then_some(Self::Warp(id))
     }
 
+    pub fn bone(id: impl Into<String>) -> Option<Self> {
+        let id = id.into();
+        (!id.is_empty()).then_some(Self::Bone(id))
+    }
+    pub fn bone_id(&self) -> Option<&str> {
+        match self {
+            Self::Bone(id) => Some(id),
+            Self::Warp(_) => None,
+        }
+    }
+    pub fn warp_id(&self) -> Option<&str> {
+        match self {
+            Self::Warp(id) => Some(id),
+            Self::Bone(_) => None,
+        }
+    }
     pub fn remap(&mut self, ids: &std::collections::BTreeMap<String, String>) {
         let id = match self {
-            Self::Transform(id) | Self::Bone(id) => id,
+            Self::Warp(id) | Self::Bone(id) => id,
         };
         if let Some(new) = ids.get(id) {
             id.clone_from(new);
         }
-    }
-}
-
-impl From<String> for SpaceParentId {
-    fn from(id: String) -> Self {
-        Self::Transform(id)
-    }
-}
-impl From<&str> for SpaceParentId {
-    fn from(id: &str) -> Self {
-        Self::Transform(id.to_owned())
     }
 }
 
@@ -164,7 +177,7 @@ impl From<&str> for SpaceParentId {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
-/// Document deformation transform with independent organization and deformation parents.
+/// Warp with independent organizational and geometric parents.
 pub struct Transform {
     /// Stable document object ID used by references; it is distinct from the exported runtime_id.
     pub id: String,
@@ -175,12 +188,11 @@ pub struct Transform {
     /// Organizational Part owner ID; independent of the deformation parent. None selects the
     /// root/unassigned container.
     pub part_id: Option<PartId>,
-    /// Deformation parent ID. A Warp may reference a bone in its rig Part.
+    /// Geometric parent, independent of Part ownership.
     /// None expresses positions in model space.
     pub parent_id: Option<SpaceParentId>,
-    /// Typed Warp or Rotation deformation definition; its variant determines lattice versus
-    /// rotation-pose interpretation.
-    pub data: TransformData,
+    /// Local lattice and optional controller.
+    pub warp: WarpTransform,
     /// Whether this object participates in evaluation; editor hiding is a separate state.
     pub enabled: bool,
     /// Opacity and multiply/screen color factors for this object or shape.
@@ -191,11 +203,6 @@ pub struct Transform {
     /// Persistent Warp editing policy; never used for runtime deformation evaluation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warp_authoring: Option<crate::warp_bezier::WarpAuthoringSettings>,
-    /// Unit multiplier already applied to an imported Rotation's scale channel.
-    /// Retains its BlendShape clamp limits and export units without multiplying
-    /// the pose again. None uses native authoring units (1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rotation_scale_unit: Option<f32>,
     /// Independent original shape and its first-key update policy, retained only by native projects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_shape: Option<DeformerOriginal>,
@@ -230,44 +237,16 @@ impl Default for Transform {
             name: String::new(),
             part_id: None,
             parent_id: None,
-            data: TransformData::default(),
+            warp: WarpTransform::default(),
             enabled: true,
             appearance: Appearance::default(),
             warp_skinning: None,
             warp_authoring: None,
-            rotation_scale_unit: None,
             original_shape: None,
         }
     }
 }
 
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-/// Typed Warp or Rotation deformation definition.
-pub enum TransformData {
-    /// Use a Warp lattice definition.
-    Warp(
-        /// Warp deformation definition with its baked lattice and optional authoring controller.
-        WarpTransform,
-    ),
-    /// Use a Rotation definition.
-    Rotation(
-        /// Rotation deformation definition with its reference angle and base pose.
-        RotationTransform,
-    ),
-}
-impl Default for TransformData {
-    fn default() -> Self {
-        Self::Rotation(RotationTransform::default())
-    }
-}
 #[derive(
     Debug,
     Clone,
@@ -291,71 +270,29 @@ pub struct WarpTransform {
     /// Absolute lattice points in row-major order; index = row * (columns + 1) + column.
     pub points: Vec<Vec2>,
 }
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Serialize,
-    Deserialize,
-    Default,
-    zipzi_api_derive::ApiShape,
-    zipzi_api_derive::BinaryWire,
-)]
-/// Rotation reference angle and base pose.
-pub struct RotationTransform {
-    /// Reference angle in degrees used to orient the rotation control.
-    pub base_angle: f32,
-    /// Base rotation pose; its origin is expressed in the parent authoring space.
-    pub pose: RotationPose,
+impl Default for WarpTransform {
+    fn default() -> Self {
+        Self {
+            rows: 1,
+            columns: 1,
+            quad: false,
+            bezier: None,
+            points: vec![
+                Vec2::new(0., 0.),
+                Vec2::new(1., 0.),
+                Vec2::new(0., 1.),
+                Vec2::new(1., 1.),
+            ],
+        }
+    }
 }
 impl Transform {
-    /// Unit conversion already included in this Rotation's stored scale values.
-    pub fn rotation_scale_unit(&self) -> f32 {
-        self.rotation_scale_unit.unwrap_or(1.)
-    }
-
-    /// Native BlendShape scale limits expressed in the current authoring units.
-    pub fn rotation_scale_bounds(&self) -> (f32, f32) {
-        let unit = self.rotation_scale_unit();
-        (0.0001 * unit, 100. * unit)
-    }
-
     /// Borrow a lookup key; an absent parent uses the root coordinate space.
     pub fn parent(&self) -> &str {
         self.parent_id.as_ref().map_or("", SpaceParentId::as_str)
     }
     pub fn part(&self) -> &str {
         self.part_id.as_ref().map_or("", PartId::as_str)
-    }
-    pub fn kind(&self) -> TransformKind {
-        match self.data {
-            TransformData::Warp(_) => TransformKind::Warp,
-            TransformData::Rotation(_) => TransformKind::Rotation,
-        }
-    }
-    pub fn warp(&self) -> Option<&WarpTransform> {
-        match &self.data {
-            TransformData::Warp(w) => Some(w),
-            _ => None,
-        }
-    }
-    pub fn warp_mut(&mut self) -> Option<&mut WarpTransform> {
-        match &mut self.data {
-            TransformData::Warp(w) => Some(w),
-            _ => None,
-        }
-    }
-    pub fn rotation(&self) -> Option<&RotationTransform> {
-        match &self.data {
-            TransformData::Rotation(r) => Some(r),
-            _ => None,
-        }
-    }
-    pub fn rotation_mut(&mut self) -> Option<&mut RotationTransform> {
-        match &mut self.data {
-            TransformData::Rotation(r) => Some(r),
-            _ => None,
-        }
     }
 }
 

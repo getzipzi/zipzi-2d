@@ -2482,9 +2482,9 @@ fn bone_shortcuts_parent_picker_requires_submit_and_undo_restores_parent(cx: &mu
             .skeletal_document()
             .bone(&bones[1])
             .unwrap()
-            .parent_id
-            .clone()
+            .parent_bone()
             .unwrap()
+            .to_owned()
     };
     for submit in [false, true] {
         h.in_window(cx, |w, cx| {

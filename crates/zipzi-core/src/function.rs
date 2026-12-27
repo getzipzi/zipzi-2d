@@ -303,22 +303,6 @@ fn routes<'a>(
             FunctionDef::PartGrid(grid) => validate_ordinary_grid(id, grid, |f| {
                 crate::document::validate_draw_order(f.draw_order, id)
             })?,
-            FunctionDef::RotationGrid(grid) => validate_ordinary_grid(id, grid, |f| {
-                bindings::validate_rotation_keyform_payload(id, f)
-            })?,
-            FunctionDef::WarpGrid(grid) => validate_ordinary_grid(id, grid, |f| {
-                if f.positions.len() != grid.table.rows[0].positions.len() {
-                    return Status::error("INVALID_LENGTH", id);
-                }
-                bindings::validate_warp_row(id, f)
-            })?,
-            FunctionDef::BoneGrid(grid) => validate_ordinary_grid(id, grid, |f| {
-                if f.local.is_finite() {
-                    Status::ok()
-                } else {
-                    Status::error("INVALID_BONE_KEYFORM", id)
-                }
-            })?,
             FunctionDef::MappedAppearance(mapping) => {
                 if mapping.output_id.is_empty() {
                     return Err(Status::error("INVALID_FUNCTION_PORT", id));
@@ -614,19 +598,7 @@ fn link<'a>(
                 1
             }
             FunctionDef::Table(table) => validate_axes(&table.axes)?,
-            FunctionDef::WarpGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                ..
-            })
-            | FunctionDef::RotationGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                ..
-            })
-            | FunctionDef::BoneGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                ..
-            })
-            | FunctionDef::GlueGrid(OrdinaryGrid {
+            FunctionDef::GlueGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 ..
             })
@@ -763,22 +735,7 @@ fn link<'a>(
                 port: output,
                 inputs: Vec::new(),
             },
-            FunctionDef::WarpGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                output_id,
-                ..
-            })
-            | FunctionDef::RotationGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                output_id,
-                ..
-            })
-            | FunctionDef::BoneGrid(OrdinaryGrid {
-                table: Grid { axes, .. },
-                output_id,
-                ..
-            })
-            | FunctionDef::GlueGrid(OrdinaryGrid {
+            FunctionDef::GlueGrid(OrdinaryGrid {
                 table: Grid { axes, .. },
                 output_id,
                 ..
@@ -955,7 +912,7 @@ impl<'a> FunctionPlan<'a> {
             let mut deform_targets = HashSet::new();
             let mut domains = HashSet::new();
             let groups = if id == character {
-                mesh_groups(graph, instance)?
+                property_groups(graph, instance)?
             } else {
                 HashMap::new()
             };
@@ -1041,6 +998,14 @@ impl<'a> FunctionPlan<'a> {
                 if let Target::Property { key, .. } = &app.target {
                     if key.is_reflection()
                         && !match leaf {
+                            FunctionDef::Table(t)
+                                if matches!(
+                                    t.outputs.get(route.port),
+                                    Some(Column::Reflection { .. })
+                                ) =>
+                            {
+                                true
+                            }
                             FunctionDef::Curve(c) => {
                                 motions::reflection_curve(c.initial.value, &c.segments)
                             }
@@ -1054,6 +1019,86 @@ impl<'a> FunctionPlan<'a> {
                     }
                 }
                 let output = match (leaf, &app.target) {
+                    (FunctionDef::Table(table), Target::ShapeDomain { target, enable })
+                        if id == character
+                            && route.port == SampleTable::DOMAIN
+                            && table.sampling == Sampling::Ordinary =>
+                    {
+                        if *enable && !domains.insert(target.as_str()) {
+                            return Err(Status::error("BINDING_CONFLICT", target.as_str()));
+                        }
+                        let size = match target {
+                            crate::SpaceParentId::Warp(id) => {
+                                let w = &transforms
+                                    .get(id.as_str())
+                                    .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", id))?
+                                    .warp;
+                                Some((w.rows, w.columns))
+                            }
+                            crate::SpaceParentId::Bone(id) => {
+                                if rig.and_then(|r| r.bone(id)).is_none() {
+                                    return Err(Status::error("INVALID_BINDING_TARGET", id));
+                                }
+                                None
+                            }
+                        };
+                        let group = groups
+                            .get(&app.id)
+                            .ok_or_else(|| Status::error("MISSING_BINDING", &app.id))?;
+                        let samples = ShapeSamples {
+                            target: target.clone(),
+                            domain: *enable,
+                            ports: group.ports.0.clone(),
+                            outputs: table.outputs.clone(),
+                        };
+                        validate_shape_samples(&app.id, &samples, size)?;
+                        if let Some(rows) = samples.lattices() {
+                            for row in rows {
+                                bindings::validate_warp_shape(
+                                    &app.id,
+                                    transforms[target.as_str()],
+                                    row,
+                                )
+                                .into_result()?;
+                            }
+                        }
+                        bind_inputs(&app.id)?;
+                        BoundOutput::Computed
+                    }
+                    (
+                        FunctionDef::Table(table),
+                        Target::Property {
+                            key,
+                            contribution: Contribution::Absolute,
+                        },
+                    ) if id == character
+                        && table.sampling == Sampling::Ordinary
+                        && key.shape_field().is_some() =>
+                    {
+                        if !absolutes.insert(key) {
+                            return Err(Status::error("BINDING_CONFLICT", &app.id));
+                        }
+                        let size = match key {
+                            PropertyKey::Bone { bone, .. }
+                                if rig.and_then(|r| r.bone(bone)).is_some() =>
+                            {
+                                None
+                            }
+                            PropertyKey::WarpPoints { deformer }
+                            | PropertyKey::WarpAppearance { deformer, .. } => {
+                                let w = &transforms
+                                    .get(deformer.as_str())
+                                    .ok_or_else(|| {
+                                        Status::error("INVALID_BINDING_TARGET", deformer)
+                                    })?
+                                    .warp;
+                                Some((w.rows, w.columns))
+                            }
+                            _ => return Err(Status::error("INVALID_BINDING_TARGET", &app.id)),
+                        };
+                        validate_shape_column(key, &table.outputs[route.port], size)?;
+                        BoundOutput::Computed
+                    }
                     (_, Target::Property { key, contribution })
                         if id == CHARACTER_INSTANCE && key.is_scene_output() =>
                     {
@@ -1065,7 +1110,7 @@ impl<'a> FunctionPlan<'a> {
                             |_| false,
                             |id| part_ids.contains(id),
                             |_| false,
-                            |id| transforms.get(id).map(|t| t.kind()),
+                            |id| transforms.get(id).is_some(),
                             |id| glues.contains(id),
                         ) {
                             return Err(Status::error(code, &app.id));
@@ -1377,7 +1422,7 @@ impl<'a> FunctionPlan<'a> {
                                     |_| false,
                                     |id| part_ids.contains(id),
                                     |id| scene.contains_key(id),
-                                    |id| transforms.get(id).map(|t| t.kind()),
+                                    |id| transforms.get(id).is_some(),
                                     |id| glues.contains(id),
                                 ) {
                                     return Err(Status::error(code, &app.id));
@@ -1444,45 +1489,6 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Scene {
                             samples: SceneSamples::Part(&grid.table.rows),
                             inputs: bind_inputs(part_id)?,
-                        }
-                    }
-                    (FunctionDef::WarpGrid(grid), Target::Warp { transform_id })
-                        if id == character =>
-                    {
-                        let target = transforms
-                            .get(transform_id.as_str())
-                            .filter(|t| t.warp().is_some())
-                            .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", transform_id))?;
-                        for form in &grid.table.rows {
-                            bindings::validate_warp_keyform_payload(route.source_id, target, form)
-                                .into_result()?;
-                        }
-                        BoundOutput::Scene {
-                            samples: SceneSamples::Warp(&grid.table.rows),
-                            inputs: bind_inputs(transform_id)?,
-                        }
-                    }
-                    (FunctionDef::RotationGrid(grid), Target::Rotation { transform_id })
-                        if id == character =>
-                    {
-                        if !transforms
-                            .get(transform_id.as_str())
-                            .is_some_and(|t| t.rotation().is_some())
-                        {
-                            return Err(Status::error("INVALID_BINDING_TARGET", transform_id));
-                        }
-                        BoundOutput::Scene {
-                            samples: SceneSamples::Rotation(&grid.table.rows),
-                            inputs: bind_inputs(transform_id)?,
-                        }
-                    }
-                    (FunctionDef::BoneGrid(grid), Target::Bone { bone_id }) if id == character => {
-                        if rig.and_then(|r| r.bone(bone_id)).is_none() {
-                            return Err(Status::error("INVALID_BINDING_TARGET", bone_id));
-                        }
-                        BoundOutput::Scene {
-                            samples: SceneSamples::Bone(&grid.table.rows),
-                            inputs: bind_inputs(bone_id)?,
                         }
                     }
                     (

@@ -341,14 +341,6 @@ specs![
     (CreateMesh, "authoring.new_mesh", Document, false, []),
     #[serde(rename = "scene.create-warp")]
     (CreateWarp, "authoring.new_warp", Document, false, []),
-    #[serde(rename = "scene.create-rotation")]
-    (
-        CreateRotation,
-        "authoring.new_rotation",
-        Document,
-        false,
-        []
-    ),
     #[serde(rename = "scene.create-bone")]
     (CreateBone, "authoring.new_bone", Document, false, []),
     #[serde(rename = "scene.create-slot")]
@@ -391,14 +383,6 @@ specs![
     (
         CreateDeformationWarp,
         "authoring.new_deformation_warp",
-        Document,
-        false,
-        []
-    ),
-    #[serde(rename = "deformation.create-rotation")]
-    (
-        CreateDeformationRotation,
-        "authoring.new_deformation_rotation",
         Document,
         false,
         []
@@ -753,7 +737,6 @@ impl CommandId {
             Self::CreatePart => T::Part,
             Self::CreateMesh | Self::CreateDeformationMesh | Self::CreateBoneTreeMesh => T::Mesh,
             Self::CreateWarp | Self::CreateDeformationWarp => T::Warp,
-            Self::CreateRotation | Self::CreateDeformationRotation => T::Rotation,
             Self::CreateBone => T::Bone,
             Self::CreateSlot => T::Slot,
             Self::CreateSkin => T::Skin,
@@ -762,14 +745,24 @@ impl CommandId {
             _ => return None,
         })
     }
+    pub fn scene_creation_projection_for(
+        self,
+        selection: &[crate::ObjectRef],
+    ) -> Option<crate::PaletteProjection> {
+        if self == Self::CreateBone
+            && matches!(selection,[o] if o.kind==crate::ObjectKind::Deformer)
+        {
+            Some(crate::PaletteProjection::Deformation)
+        } else {
+            self.scene_creation_projection()
+        }
+    }
     pub fn scene_creation_projection(self) -> Option<crate::PaletteProjection> {
         self.scene_creation_type()?;
         Some(
             if matches!(
                 self,
-                Self::CreateDeformationMesh
-                    | Self::CreateDeformationWarp
-                    | Self::CreateDeformationRotation
+                Self::CreateDeformationMesh | Self::CreateDeformationWarp
             ) {
                 crate::PaletteProjection::Deformation
             } else if matches!(

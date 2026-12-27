@@ -834,8 +834,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
     use gpui_kit::px;
     use uuid::Uuid;
     use zipzi_core::{
-        BindingAxis, BindingAxisEditing, RotationPose, RotationTransform, SceneBinding, SceneTrack,
-        Transform, TransformData, Vec2, WarpKeyform, WarpTransform,
+        BindingAxis, BindingAxisEditing, SceneBinding, Transform, Vec2, WarpTransform,
     };
 
     let (mut document, assets) = document_fixture::sample_document_with_parameters(0).unwrap();
@@ -864,17 +863,17 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
     // The authored coordinate is finite, but its parent transform doubles it.
     overflow[0].x = f32::MAX;
     document_fixture::publish_fixture(&mut fixture, "Preview constraint", |edit| {
-        document_fixture::insert_transform(
-            edit,
-            Transform {
+        edit.create_bone(
+            None,
+            zipzi_core::skeleton::Bone {
                 id: parent.clone(),
-                data: TransformData::Rotation(RotationTransform {
-                    pose: RotationPose {
-                        scale: 2.,
-                        ..Default::default()
-                    },
+                setup: zipzi_core::skeleton::BoneLocal {
+                    scale_x: 2.,
+                    scale_y: 2.,
                     ..Default::default()
-                }),
+                },
+                inherit: zipzi_core::skeleton::Inherit::Direction,
+                part_visibility: true,
                 ..Default::default()
             },
         )?;
@@ -882,31 +881,36 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
             edit,
             Transform {
                 id: warp.clone(),
-                parent_id: Some(parent.clone().into()),
-                data: TransformData::Warp(WarpTransform {
+                parent_id: zipzi_core::SpaceParentId::bone(parent.clone()),
+                warp: WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
                     points: points.clone(),
                     bezier: None,
-                }),
+                },
                 ..Default::default()
             },
         )?;
         edit.create_scene_binding(SceneBinding {
             id: Uuid::new_v4().to_string(),
             axes: vec![BindingAxis::new(id.clone(), vec![0., 1.])],
-            track: SceneTrack::Warp {
-                target_id: warp.clone().into(),
-                keyforms: [(0., points), (1., overflow)]
+            track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::warp(
+                warp.clone(),
+                1,
+                1,
+                [(0., points), (1., overflow)]
                     .into_iter()
-                    .map(|(value, positions)| WarpKeyform {
-                        keys: vec![value],
-                        positions,
-                        ..Default::default()
-                    })
-                    .collect(),
-            },
+                    .map(|(_, positions)| {
+                        (
+                            zipzi_core::WarpShape {
+                                positions,
+                                bezier: None,
+                            },
+                            Default::default(),
+                        )
+                    }),
+            )),
         })
     })
     .unwrap();

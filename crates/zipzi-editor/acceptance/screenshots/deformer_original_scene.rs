@@ -27,7 +27,12 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         let (document, _assets, object) = fixture(zipzi_core::WarpBezierEditMode::Local)?;
         h.cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| {
-                view.replace_editor(Editor::from_document(document), cx);
+                let mut editor = Editor::from_document(document);
+                editor
+                    .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+                    .unwrap();
+                editor.enter_setup(editor.active_id().unwrap()).unwrap();
+                view.replace_editor(editor, cx);
                 view.editor
                     .execute(EditorCommand::SelectObject(object.clone()))
                     .unwrap();
@@ -127,25 +132,27 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         )?;
 
         let (mut document, assets, _) = fixture(zipzi_core::WarpBezierEditMode::Local)?;
-        let saved = document.save(&assets.path().join("rotation-original"))?;
+        let saved = document.save(&assets.path().join("bone-original"))?;
         drop(document);
         let mut sdk = crate::test_fixture::open_fixture(&saved.path)?;
-        let rotation = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(503).to_string());
-        crate::test_fixture::publish_fixture(&mut sdk, "Rotation original", |edit| {
-            crate::test_fixture::insert_transform(
-                edit,
-                zipzi_core::Transform {
-                    id: rotation.id.clone(),
-                    name: "Rotation".into(),
-                    data: zipzi_core::TransformData::Rotation(zipzi_core::RotationTransform {
-                        base_angle: 0.,
-                        pose: zipzi_core::RotationPose {
-                            origin: zipzi_core::PreciseVec2::new(128.123456789, 128.),
-                            angle: 20.,
-                            scale: 0.8,
-                            ..Default::default()
-                        },
-                    }),
+        let bone = ObjectRef::new(ObjectKind::Bone, uuid::Uuid::from_u128(503).to_string());
+        crate::test_fixture::publish_fixture(&mut sdk, "Bone original", |edit| {
+            edit.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
+                    id: bone.id.clone(),
+                    name: "Bone".into(),
+                    base_angle: 0.,
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        x: 128.123456789,
+                        y: 128.,
+                        rotation: 20.,
+                        scale_x: 0.8,
+                        scale_y: 0.8,
+                        ..Default::default()
+                    },
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )
@@ -156,9 +163,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         crate::i18n::activate(Some(locale));
         h.cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| {
-                view.replace_editor(Editor::from_document(document), cx);
+                let mut editor = Editor::from_document(document);
+                editor
+                    .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+                    .unwrap();
+                editor.enter_setup(editor.active_id().unwrap()).unwrap();
+                view.replace_editor(editor, cx);
                 view.editor
-                    .execute(EditorCommand::SelectObject(rotation.clone()))
+                    .execute(EditorCommand::SelectObject(bone.clone()))
                     .unwrap();
                 view.refresh_document(window, cx);
             })
@@ -172,7 +184,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         save(
             &h.capture()?,
             directory,
-            &format!("deformer-original-rotation-{locale}.png"),
+            &format!("deformer-original-bone-{locale}.png"),
         )?;
     }
     Ok(())

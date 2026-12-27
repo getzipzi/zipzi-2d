@@ -221,17 +221,7 @@ impl Inventory {
         }
     }
     pub(crate) fn scene(&mut self, b: &SceneBinding) {
-        self.clear(&b.id);
-        self.item(
-            &b.id,
-            ConversionElement::Object,
-            ConversionLocation::default(),
-        );
-        self.axes(&b.id, &b.axes);
-        self.forms(
-            &b.id,
-            (0..b.track.len()).map(|slot| b.track.sample_ids(slot)),
-        );
+        self.mesh_layout(&b.id, &b.axes);
     }
     pub(crate) fn glue(&mut self, g: &Glue) {
         self.clear(&g.id);
@@ -324,7 +314,7 @@ impl Inventory {
         match &b.keyforms {
             DeltaKeyforms::Mesh(v) => forms!(v),
             DeltaKeyforms::Warp(v) => forms!(v),
-            DeltaKeyforms::Rotation(v) => forms!(v),
+            DeltaKeyforms::Bone(v) => forms!(v),
             DeltaKeyforms::Part(v) => forms!(v),
             DeltaKeyforms::Glue(v) => forms!(v),
             DeltaKeyforms::Offscreen(v) => forms!(v),
@@ -407,7 +397,7 @@ impl Model<'_> {
             } else if let Some(b) = self.get_blend_binding(id) {
                 out.blend(b, self.get_blend_key_table(&b.key_table_id));
             } else if let Some(o) = self.get_offscreen(id) {
-                out.offscreen(o, self.binding_for_scene(&o.part_id));
+                out.offscreen(o, self.part_binding(&o.part_id));
             } else if self.get_parameter(id).is_some() {
                 out.item(
                     id,
@@ -515,7 +505,9 @@ impl Model<'_> {
             .get_scene_binding(owner)
             .filter(|b| !b.track.is_empty())
         {
-            b.track.sample_ids(slot).to_vec()
+            crate::function::GridLayout::new(&b.axes)
+                .sample_ids(slot)
+                .unwrap()
         } else if let Some(b) = self
             .get_glue(owner)
             .and_then(|g| g.binding.as_ref())
@@ -586,7 +578,7 @@ impl Model<'_> {
             count = count.checked_add(forms).ok_or_else(overflow)?;
             if let Some(o) = self.get_offscreen(id) {
                 let binding = self
-                    .binding_for_scene(&o.part_id)
+                    .part_binding(&o.part_id)
                     .filter(|b| lattice::active(&b.axes).next().is_some());
                 dimensions = dimensions.max(binding.map_or(0, |b| b.axes.len()));
                 let mappings = binding.map_or(1, |b| b.track.len());

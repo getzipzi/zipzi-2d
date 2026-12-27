@@ -310,7 +310,7 @@ fn transport_retains_compact_frames_until_pause() -> anyhow::Result<()> {
             },
         )?;
         for binding in e.visible_viewport_bindings() {
-            for kind in [ControlKind::Rotation, ControlKind::Warp] {
+            for kind in [ControlLayer::Bones, ControlLayer::Warps] {
                 e.set_regular_deformers_visible(binding, kind, false);
             }
         }
@@ -406,7 +406,7 @@ fn check_viewport(name: &str) {
     )
     .unwrap();
     for binding in e.visible_viewport_bindings() {
-        for kind in [ControlKind::Rotation, ControlKind::Warp] {
+        for kind in [ControlLayer::Bones, ControlLayer::Warps] {
             e.set_regular_deformers_visible(binding, kind, false);
         }
     }
@@ -588,7 +588,7 @@ fn viewport_keeps_linked_mesh_offsets() -> anyhow::Result<()> {
         },
     )?;
     for binding in e.visible_viewport_bindings() {
-        for kind in [ControlKind::Rotation, ControlKind::Warp] {
+        for kind in [ControlLayer::Bones, ControlLayer::Warps] {
             e.set_regular_deformers_visible(binding, kind, false);
         }
     }

@@ -6,11 +6,11 @@ use std::hint::black_box;
 use std::time::Instant;
 use support::image;
 use zipzi_core::state::DocumentState;
-use zipzi_core::{RotationTransform, TransformData, WarpTransform};
+use zipzi_core::WarpTransform;
 
 use zipzi_core::{
     BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, Parameter, Part,
-    RotationPose, SceneBinding, Transform, Vec2, VertexId,
+    SceneBinding, Transform, Vec2, VertexId,
 };
 
 fn make_id(kind: u32, n: u32) -> String {
@@ -74,25 +74,30 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
 
     // Transform 1: Root Rotation
     let rot_root = make_id(0x0005, 1);
-    let tfm_rot = Transform {
+    let tfm_rot = zipzi_core::skeleton::Bone {
         id: rot_root.clone(),
         runtime_id: "RootRotation".to_string(),
         name: "Root Rotation".to_string(),
-        part_id: zipzi_core::PartId::optional(part_child.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(String::new()),
-        data: TransformData::Rotation(RotationTransform {
-            base_angle: 0.0,
-            pose: RotationPose {
-                origin: Vec2::new(640.0, 360.0).into(),
-                angle: 0.0,
-                scale: 1.0,
-                reflect_x: false,
-                reflect_y: false,
-            },
-        }),
+        base_angle: 0.0,
+        setup: zipzi_core::skeleton::BoneLocal {
+            x: f64::from(640.0f32),
+            y: f64::from(360.0f32),
+            rotation: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            reflect_x: false,
+            reflect_y: false,
+            ..Default::default()
+        },
+        inherit: zipzi_core::skeleton::Inherit::Direction,
+        part_visibility: true,
         ..Default::default()
     };
-    doc.create_transform(tfm_rot.clone()).unwrap();
+    doc.create_bone(
+        zipzi_core::PartId::optional(part_child.clone()),
+        tfm_rot.clone(),
+    )
+    .unwrap();
 
     // Transform 2: Child Warp (3x3 grid = 16 points)
     let warp_child = make_id(0x0005, 2);
@@ -101,21 +106,20 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "ChildWarp".to_string(),
         name: "Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(part_child.clone()),
-        parent_id: zipzi_core::SpaceParentId::transform(rot_root.clone()),
-        data: TransformData::Warp(WarpTransform {
+        parent_id: zipzi_core::SpaceParentId::bone(rot_root.clone()),
+        warp: WarpTransform {
             bezier: None,
             rows: 3,
             columns: 3,
             quad: true,
             points: Vec::new(),
-        }),
+        },
         ..Default::default()
     };
     for r in 0..=3 {
         for c in 0..=3 {
             tfm_warp
-                .warp_mut()
-                .unwrap()
+                .warp
                 .points
                 .push(Vec2::new(c as f32 * 50.0 - 75.0, r as f32 * 50.0 - 75.0));
         }
@@ -129,43 +133,38 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
         } else {
             warp_child.clone()
         };
-        let track = if t == 1 {
-            zipzi_core::SceneTrack::Rotation {
-                target_id: tid.into(),
-                keyforms: [-1.0f32, 0., 1.]
-                    .into_iter()
-                    .map(|key| {
-                        let mut rotation = tfm_rot.rotation().unwrap().pose;
-                        rotation.angle = key * 25.;
-                        rotation.scale = 1. + key * 0.1;
-                        zipzi_core::RotationKeyform {
-                            keys: vec![key],
-                            rotation,
-                            ..Default::default()
-                        }
-                    })
-                    .collect(),
-            }
+        let keys = [-1.0f32, 0., 1.];
+        let track = zipzi_core::SceneTrack::Properties(if t == 1 {
+            zipzi_core::ShapeSamples::uniform_bone(
+                tid,
+                &keys.map(|k| zipzi_core::skeleton::BoneLocal {
+                    rotation: k * 25.,
+                    scale_x: 1. + k * 0.1,
+                    scale_y: 1. + k * 0.1,
+                    ..tfm_rot.setup
+                }),
+            )
         } else {
-            zipzi_core::SceneTrack::Warp {
-                target_id: tid.into(),
-                keyforms: [-1.0f32, 0., 1.]
-                    .into_iter()
-                    .map(|key| {
-                        let mut positions = tfm_warp.warp().unwrap().points.clone();
-                        for pt in &mut positions {
-                            pt.x += key * 15.;
-                        }
-                        zipzi_core::WarpKeyform {
-                            bezier: None,
-                            keys: vec![key],
+            let warp = &tfm_warp.warp;
+            zipzi_core::ShapeSamples::warp(
+                tid,
+                warp.rows,
+                warp.columns,
+                keys.map(|k| {
+                    let mut positions = warp.points.clone();
+                    for point in &mut positions {
+                        point.x += k * 15.;
+                    }
+                    (
+                        zipzi_core::WarpShape {
                             positions,
-                            ..Default::default()
-                        }
-                    })
-                    .collect(),
-            }
-        };
+                            bezier: None,
+                        },
+                        Default::default(),
+                    )
+                }),
+            )
+        });
         let sb = SceneBinding {
             id: make_id(0x0006, t),
             axes: vec![BindingAxis {
@@ -192,7 +191,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
                 asset2.clone().into()
             },
             part_id: part_child.clone(),
-            parent_id: zipzi_core::SpaceParentId::transform(warp_child.clone()),
+            parent_id: zipzi_core::SpaceParentId::warp(warp_child.clone()),
             draw_order: Some(m as f32),
             ..Default::default()
         };

@@ -12,7 +12,7 @@ use super::helpers::index_map;
 
 pub(super) struct BindingView<'a> {
     pub(super) id: &'a str,
-    pub(super) axes: &'a [zipzi_core::types::BindingAxis],
+    pub(super) axes: Vec<&'a zipzi_core::types::BindingAxis>,
 }
 
 pub(super) struct Moc3EncoderContext<'a> {
@@ -21,6 +21,7 @@ pub(super) struct Moc3EncoderContext<'a> {
     pub(super) drawables: &'a [Drawable],
     pub(super) parts: Vec<String>,
     pub(super) transforms: Vec<String>,
+    pub(super) shapes: HashMap<String, zipzi_core::cubism::ShapeLayout<'a>>,
     pub(super) part_indices: HashMap<String, usize>,
     pub(super) transform_indices: HashMap<String, usize>,
     pub(super) mesh_indices: HashMap<String, usize>,
@@ -48,7 +49,8 @@ impl<'a> Moc3EncoderContext<'a> {
         drawables: &'a [Drawable],
     ) -> Result<Self, Status> {
         let parts = doc.sorted_parts();
-        let transforms = doc.sorted_transforms();
+        let transforms = doc.spatial_order()?;
+        let mut shapes = HashMap::new();
         let part_indices = index_map(&parts);
         let transform_indices = index_map(&transforms);
         let mesh_indices = index_map(doc.mesh_order());
@@ -60,20 +62,33 @@ impl<'a> Moc3EncoderContext<'a> {
         for id in doc.binding_order() {
             all_bindings.push(BindingView {
                 id,
-                axes: &doc.binding(id).unwrap().axes,
+                axes: doc.binding(id).unwrap().axes.iter().collect(),
             });
         }
         for id in doc.scene_binding_order() {
-            all_bindings.push(BindingView {
-                id,
-                axes: &doc.scene_binding(id).unwrap().axes,
-            });
+            let b = doc.scene_binding(id).unwrap();
+            if matches!(b.track, zipzi_core::SceneTrack::Part { .. }) {
+                all_bindings.push(BindingView {
+                    id,
+                    axes: b.axes.iter().collect(),
+                });
+            }
+        }
+        for id in &transforms {
+            let shape = zipzi_core::cubism::ShapeLayout::prepare(doc, id)?;
+            if let Some(key) = shape.binding {
+                all_bindings.push(BindingView {
+                    id: key,
+                    axes: shape.axes.clone(),
+                });
+            }
+            shapes.insert(id.clone(), shape);
         }
         for id in doc.glue_order() {
             if let Some(binding) = &doc.glue(id).unwrap().binding {
                 all_bindings.push(BindingView {
                     id,
-                    axes: &binding.axes,
+                    axes: binding.axes.iter().collect(),
                 });
             }
         }
@@ -128,6 +143,7 @@ impl<'a> Moc3EncoderContext<'a> {
             drawables,
             parts,
             transforms,
+            shapes,
             part_indices,
             transform_indices,
             mesh_indices,

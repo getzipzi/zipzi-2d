@@ -125,9 +125,7 @@ pub(super) fn deformation_destination(
             &collection,
             SceneCollection::Deformation { parent_id: None }
         ) {
-            members.retain(|id| {
-                model.transform(id).is_some() == (target.kind == ObjectKind::Deformer)
-            });
+            members.retain(|id| model.mesh(id).is_some() == (target.kind == ObjectKind::Mesh));
         }
         super::moving::insertion(
             &members,
@@ -156,10 +154,10 @@ pub(super) fn reparent_edit(
     );
     ensure!(
         !request.sources.is_empty()
-            && request
-                .sources
-                .iter()
-                .all(|s| matches!(s.kind, ObjectKind::Mesh | ObjectKind::Deformer)),
+            && request.sources.iter().all(|s| matches!(
+                s.kind,
+                ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
+            )),
         "Select meshes or deformers"
     );
     for source in &request.sources {
@@ -167,6 +165,7 @@ pub(super) fn reparent_edit(
             match source.kind {
                 ObjectKind::Mesh => model.mesh(&source.id).is_some(),
                 ObjectKind::Deformer => model.transform(&source.id).is_some(),
+                ObjectKind::Bone => model.bone(&source.id).is_some(),
                 _ => false,
             },
             "Source identity changed"

@@ -10,9 +10,7 @@ use crate::function::{
 fn object(key: &mut K) -> Option<&mut String> {
     Some(match key {
         K::MeshGeometry { mesh } | K::MeshAppearance { mesh, .. } | K::MeshOrder { mesh } => mesh,
-        K::Rotation { deformer, .. }
-        | K::DeformerAppearance { deformer, .. }
-        | K::WarpPoints { deformer } => deformer,
+        K::WarpAppearance { deformer, .. } | K::WarpPoints { deformer } => deformer,
         K::PartOrder { part } | K::PartOpacity { part } => part,
         K::Parameter { parameter } => parameter,
         K::Bone { bone, .. } => bone,
@@ -180,6 +178,30 @@ impl DocumentBuilder {
             *view = Default::default();
             self.edited_mesh_sources.insert(dest.clone(), shape.clone());
         }
+        for id in source.scene_binding_order() {
+            let Some(dest) = objects.get(id) else {
+                continue;
+            };
+            let Some(SceneFunction::Properties(old)) = source.scene_function(id) else {
+                continue;
+            };
+            self.content.scene_bindings.publish(dest, None);
+            let Some(FunctionRecord::Published {
+                source: shape,
+                view,
+            }) = self.content.scene_bindings.get_mut(dest)
+            else {
+                return Err(Status::error("MISSING_BINDING", dest));
+            };
+            let SceneFunction::Properties(next) = Arc::make_mut(shape) else {
+                return Err(Status::error("WRONG_BINDING_KIND", dest));
+            };
+            next.call.function_id = definitions
+                .entry(old.call.function_id.clone())
+                .or_insert_with(|| next.call.function_id.clone())
+                .clone();
+            *view = Default::default();
+        }
         let Some(program) = source.function_program() else {
             return Ok(());
         };
@@ -189,6 +211,22 @@ impl DocumentBuilder {
             let Target::Property { key, .. } = &mut app.target else {
                 continue;
             };
+            if let Some(group) = source.binding_for_property(key) {
+                // Only skip connections supplied by the new domain. An
+                // independent scalar call may also write the same channel.
+                let domain = &program.instances()[CHARACTER_INSTANCE]
+                    .applications
+                    .iter()
+                    .find(|a| a.id == group.id)
+                    .ok_or_else(|| Status::error("MISSING_BINDING", &group.id))?
+                    .output_id;
+                if program
+                    .shared_output_ports(CHARACTER_INSTANCE, domain, &original.output_id)?
+                    .is_some()
+                {
+                    continue;
+                }
+            }
             let Some(id) = object(key) else { continue };
             let Some(dest) = objects.get(id) else {
                 continue;
@@ -220,12 +258,23 @@ impl DocumentBuilder {
             return Ok(());
         }
         let mut layout_ids = BTreeMap::new();
-        for id in source
+        for table in source
             .binding_order()
             .iter()
             .filter(|id| objects.contains_key(*id))
+            .map(|id| source.mesh_shape(id).unwrap())
+            .chain(
+                source
+                    .scene_binding_order()
+                    .iter()
+                    .filter(|id| objects.contains_key(*id))
+                    .filter_map(|id| match source.scene_function(id)? {
+                        SceneFunction::Properties(f) => Some(f),
+                        _ => None,
+                    }),
+            )
         {
-            for axis in source.mesh_shape(id).unwrap().definition.axes.iter() {
+            for axis in table.definition.axes.iter() {
                 for key in std::iter::once(&axis.id).chain(axis.samples.iter().map(|s| &s.id)) {
                     if let Some(dest) = objects.get(key) {
                         layout_ids.insert(key.clone(), dest.clone());

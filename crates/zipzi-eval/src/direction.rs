@@ -122,7 +122,7 @@ mod tests {
             };
             let child = Bone {
                 id: "b".into(),
-                parent_id: Some("a".into()),
+                parent_id: zipzi_contract::model::SpaceParentId::bone("a"),
                 inherit: Inherit::Direction,
                 setup: BoneLocal {
                     x: 1.,

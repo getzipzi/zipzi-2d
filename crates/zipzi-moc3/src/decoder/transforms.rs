@@ -1,341 +1,221 @@
-use zipzi_core::types::{RotationPose, SceneBinding, Status, Transform};
-use zipzi_core::{
-    RotationKeyform, RotationTransform, SceneTrack, TransformData, WarpKeyform, WarpTransform,
-};
-
-use crate::schema::section;
-
+//! The global deformer index and the two per-kind indices are independent.
+//! Resolve all three before using a parent, Mesh attachment or BlendShape.
 use super::context::Moc3DecoderContext;
-use super::helpers::{parent_order, read_f32, read_i32, read_string, stable_id};
+use super::helpers::{
+    checked_reference, checked_window, parent_order, read_f32, read_i32, read_string, stable_id,
+};
+use crate::schema::section;
+use zipzi_core::{
+    skeleton::{Bone, BoneLocal, BoneRecord, Inherit, SkeletalRecords},
+    PartId, SceneBinding, SceneTrack, ShapeSamples, SpaceParentId, Status, Transform, WarpShape,
+    WarpTransform,
+};
 
 pub(super) type DecodedTransforms = (Vec<SceneBinding>, Vec<String>, Vec<String>);
 
-impl<'a> Moc3DecoderContext<'a> {
+impl Moc3DecoderContext<'_> {
     pub(super) fn decode_transforms(&mut self) -> Result<DecodedTransforms, Status> {
-        let counts = &self.inspection.counts;
+        let n = &self.inspection.counts;
         let offsets = &self.inspection.section_offsets;
-
-        let mut deformer_parents = Vec::with_capacity(counts.deformers as usize);
-        for d in 0..counts.deformers as usize {
-            deformer_parents.push(read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_PARENT_DEFORMER_IDX] as usize + d * 4,
-            )?);
+        let bytes = self.bytes;
+        let integer = |section: usize, i: usize| read_i32(bytes, offsets[section] as usize + i * 4);
+        let scalar = |section: usize, i: usize| read_f32(bytes, offsets[section] as usize + i * 4);
+        let mut parents = Vec::with_capacity(n.deformers as usize);
+        let mut warps = vec![String::new(); n.warps as usize];
+        let mut rotations = vec![String::new(); n.rotations as usize];
+        for (d, target) in self.mapping.deformer_by_index.iter().enumerate() {
+            parents.push(integer(section::DEFORMER_SRC_PARENT_DEFORMER_IDX, d)?);
+            let index = integer(section::DEFORMER_SRC_LOCAL_IDX, d)? as usize;
+            let table = match target {
+                SpaceParentId::Warp(_) => &mut warps,
+                SpaceParentId::Bone(_) => &mut rotations,
+            };
+            let slot = table.get_mut(index).ok_or_else(|| {
+                Status::error(
+                    "INDEX_OUT_OF_BOUNDS",
+                    format!("deformer {d}: local index {index}"),
+                )
+            })?;
+            if !slot.is_empty() {
+                return Err(Status::error(
+                    "DUPLICATE_DEFORMER_INDEX",
+                    format!("deformer {d}: local index {index}"),
+                ));
+            }
+            *slot = target.as_str().to_owned();
         }
-
-        let deformer_creation_order = parent_order(&deformer_parents, "Deformer")?;
-
-        let mut warp_by_local_idx = vec![String::new(); counts.warps as usize];
-        let mut rotation_by_local_idx = vec![String::new(); counts.rotations as usize];
-        let mut deformer_scene_bindings = Vec::new();
-
-        for &d in &deformer_creation_order {
-            let id = self.mapping.deformer_by_index[d].clone();
-            let runtime_id = read_string(
-                self.bytes,
+        if warps.iter().chain(&rotations).any(String::is_empty) {
+            return Err(Status::error(
+                "MISSING_DEFORMER_INDEX",
+                "Incomplete local deformer table",
+            ));
+        }
+        let order = parent_order(&parents, "Deformer")?;
+        let mut bindings = Vec::new();
+        let mut rig = SkeletalRecords::default();
+        let mut has_bone = vec![false; parents.len()];
+        for d in order {
+            let target = &self.mapping.deformer_by_index[d];
+            let id = target.as_str().to_owned();
+            let local = integer(section::DEFORMER_SRC_LOCAL_IDX, d)? as usize;
+            let mut runtime_id = read_string(
+                bytes,
                 offsets[section::DEFORMER_SRC_ID] as usize + d * 64,
                 64,
             );
-            let b_idx = read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_BINDING_IDX] as usize + d * 4,
-            )?;
-            let enabled = read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_ENABLE] as usize + d * 4,
-            )? != 0;
-            let part_idx = read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_PARENT_PART_IDX] as usize + d * 4,
-            )?;
-            let parent_def_idx = deformer_parents[d];
-            let dtype = read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_TYPE] as usize + d * 4,
-            )?;
-            let local_idx = read_i32(
-                self.bytes,
-                offsets[section::DEFORMER_SRC_LOCAL_IDX] as usize + d * 4,
-            )? as usize;
-
-            let part_id = if part_idx >= 0 && (part_idx as usize) < counts.parts as usize {
-                self.mapping.part_by_index[part_idx as usize].clone()
+            if runtime_id.is_empty() {
+                runtime_id = format!("Deformer{d}");
+            }
+            let enabled = integer(section::DEFORMER_SRC_ENABLE, d)? != 0;
+            let part = integer(section::DEFORMER_SRC_PARENT_PART_IDX, d)?;
+            let part_id = if part == -1 {
+                None
             } else {
-                String::new()
+                PartId::optional(
+                    checked_reference(&self.mapping.part_by_index, part as usize, "deformer.part")?
+                        .clone(),
+                )
             };
-
-            let parent_id =
-                if parent_def_idx >= 0 && (parent_def_idx as usize) < counts.deformers as usize {
-                    self.mapping.deformer_by_index[parent_def_idx as usize].clone()
-                } else {
-                    String::new()
-                };
-
-            let axes = self.get_binding_axes(b_idx)?;
-            let is_bound = !axes.is_empty();
-            let total_combos = if is_bound {
-                axes.iter().map(|a| a.keys.len()).product()
-            } else {
-                1
-            };
-
-            let is_warp = dtype == 0;
-            if is_warp {
-                let kf_off = read_i32(
-                    self.bytes,
-                    offsets[section::WARP_SRC_KEYFORM_OFF] as usize + local_idx * 4,
-                )? as usize;
-                let rows = read_i32(
-                    self.bytes,
-                    offsets[section::WARP_SRC_ROW] as usize + local_idx * 4,
-                )? as u32;
-                let cols = read_i32(
-                    self.bytes,
-                    offsets[section::WARP_SRC_COL] as usize + local_idx * 4,
-                )? as u32;
-                // MOC3 3.0 uses triangular interpolation and has no quad field.
-                let quad = self.inspection.version_number >= 2
-                    && read_i32(
-                        self.bytes,
-                        offsets[section::WARP_SRC_QUAD_TRANSFORM] as usize + local_idx * 4,
-                    )? != 0;
-
-                let pt_count = ((rows + 1) * (cols + 1)) as usize;
-                let mut keyforms = Vec::with_capacity(total_combos);
-
-                for k in 0..total_combos {
-                    let opacity = if kf_off + k < counts.warp_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::WARP_KEY_SRC_OPACITY] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        1.0
-                    };
-                    let pos_off = if kf_off + k < counts.warp_keyforms as usize {
-                        read_i32(
-                            self.bytes,
-                            offsets[section::WARP_KEY_SRC_KEY_POS_OFF] as usize + (kf_off + k) * 4,
-                        )? as usize
-                    } else {
-                        0
-                    };
-
-                    let mut points = Vec::with_capacity(pt_count);
-                    for p_idx in 0..pt_count {
-                        let rx = read_f32(
-                            self.bytes,
-                            offsets[section::KEY_POS_SRC_XY] as usize + (pos_off + p_idx * 2) * 4,
-                        )?;
-                        let ry = read_f32(
-                            self.bytes,
-                            offsets[section::KEY_POS_SRC_XY] as usize
-                                + (pos_off + p_idx * 2 + 1) * 4,
-                        )?;
-                        points.push(self.import_point(&parent_id, rx, ry));
+            let parent_id = self.parent_space(parents[d])?;
+            let inherited = parents[d] >= 0 && has_bone[parents[d] as usize];
+            has_bone[d] = inherited || matches!(target, SpaceParentId::Bone(_));
+            let axes = self.get_binding_axes(integer(section::DEFORMER_SRC_BINDING_IDX, d)?)?;
+            let count = axes
+                .iter()
+                .try_fold(1usize, |n, a| n.checked_mul(a.keys.len()))
+                .filter(|n| *n > 0)
+                .ok_or_else(|| Status::error("INVALID_BINDING", &id))?;
+            let group = match target {
+                SpaceParentId::Warp(_) => {
+                    let first = integer(section::WARP_SRC_KEYFORM_OFF, local)? as usize;
+                    checked_window(first, count, n.warp_keyforms as usize, "warp.keyforms")?;
+                    let rows = integer(section::WARP_SRC_ROW, local)? as u32;
+                    let columns = integer(section::WARP_SRC_COL, local)? as u32;
+                    if !(1..=1024).contains(&rows) || !(1..=1024).contains(&columns) {
+                        return Err(Status::error("INVALID_WARP_GRID", &id));
                     }
-
-                    let mut appearance =
-                        self.get_colors(section::WARP_SRC_KEY_COLOR_OFF, local_idx, k)?;
-                    appearance.opacity = opacity;
-
-                    keyforms.push(WarpKeyform {
-                        samples: Default::default(),
-                        bezier: None,
-                        keys: if is_bound {
-                            Self::combo_keys(&axes, k)
-                        } else {
-                            Vec::new()
+                    let quad = self.inspection.version_number >= 2
+                        && integer(section::WARP_SRC_QUAD_TRANSFORM, local)? != 0;
+                    let size = ((rows + 1) * (columns + 1)) as usize;
+                    let mut forms = Vec::with_capacity(count);
+                    for k in 0..count {
+                        let start = integer(section::WARP_KEY_SRC_KEY_POS_OFF, first + k)? as usize;
+                        checked_window(start, size * 2, n.keyform_pos as usize, "warp.points")?;
+                        let mut positions = Vec::with_capacity(size);
+                        for i in 0..size {
+                            let at = start + 2 * i;
+                            positions.push(self.import_point(
+                                parent_id.as_ref(),
+                                scalar(section::KEY_POS_SRC_XY, at)?,
+                                scalar(section::KEY_POS_SRC_XY, at + 1)?,
+                            ));
+                        }
+                        let mut appearance =
+                            self.get_colors(section::WARP_SRC_KEY_COLOR_OFF, local, k)?;
+                        appearance.opacity = scalar(section::WARP_KEY_SRC_OPACITY, first + k)?;
+                        forms.push((
+                            WarpShape {
+                                positions,
+                                bezier: None,
+                            },
+                            appearance,
+                        ));
+                    }
+                    self.doc.create_transform(Transform {
+                        id: id.clone(),
+                        name: runtime_id.clone(),
+                        runtime_id,
+                        part_id,
+                        parent_id,
+                        enabled,
+                        appearance: forms[0].1,
+                        warp: WarpTransform {
+                            rows,
+                            columns,
+                            quad,
+                            points: forms[0].0.positions.clone(),
+                            bezier: None,
                         },
-                        positions: points,
-                        appearance,
-                    });
+                        ..Default::default()
+                    })?;
+                    (!axes.is_empty()).then(|| ShapeSamples::warp(id.clone(), rows, columns, forms))
                 }
-
-                let base = &keyforms[0];
-                check_status!(self.doc.create_transform(Transform {
-                    rotation_scale_unit: None,
-                    warp_skinning: None,
-                    warp_authoring: None,
-                    original_shape: None,
-                    id: id.clone(),
-                    runtime_id: if runtime_id.is_empty() {
-                        format!("Warp{local_idx}")
+                SpaceParentId::Bone(_) => {
+                    let first = integer(section::ROTATION_SRC_KEYFORM_OFF, local)? as usize;
+                    checked_window(
+                        first,
+                        count,
+                        n.rotation_keyforms as usize,
+                        "rotation.keyforms",
+                    )?;
+                    let base_angle = self.import_base_angle(
+                        parent_id.as_ref(),
+                        scalar(section::ROTATION_SRC_BASE_ANGLE, local)?,
+                    );
+                    // Only the first bone on the branch carries PPU, across any number of Warps.
+                    let scale_unit = if inherited {
+                        1.
                     } else {
-                        runtime_id.clone()
-                    },
-                    name: if runtime_id.is_empty() {
-                        format!("Warp{local_idx}")
-                    } else {
-                        runtime_id
-                    },
-                    part_id: zipzi_core::PartId::optional(part_id),
-                    parent_id: zipzi_core::SpaceParentId::transform(parent_id),
-                    enabled,
-                    appearance: base.appearance,
-                    data: TransformData::Warp(WarpTransform {
-                        bezier: None,
-                        rows,
-                        columns: cols,
-                        quad,
-                        points: base.positions.clone(),
-                    }),
-                }));
-                warp_by_local_idx[local_idx] = id.clone();
-
-                if is_bound {
-                    deformer_scene_bindings.push(SceneBinding {
-                        id: stable_id(&self.doc_id, "deformer_binding", d, &id),
-                        axes,
-                        track: SceneTrack::Warp {
-                            target_id: id.into(),
-                            keyforms,
-                        },
-                    });
-                }
-            } else {
-                // Rotation Deformer
-                let scale_unit = self.import_scale_unit(&parent_id);
-                let kf_off = read_i32(
-                    self.bytes,
-                    offsets[section::ROTATION_SRC_KEYFORM_OFF] as usize + local_idx * 4,
-                )? as usize;
-                let base_angle = read_f32(
-                    self.bytes,
-                    offsets[section::ROTATION_SRC_BASE_ANGLE] as usize + local_idx * 4,
-                )?;
-
-                let mut keyforms = Vec::with_capacity(total_combos);
-                for k in 0..total_combos {
-                    let opacity = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_OPACITY] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        1.0
+                        self.inspection.canvas.pixels_per_unit
                     };
-                    let angle = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_ANGLE] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        0.0
-                    };
-                    let ox = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_ORIGIN_X] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        0.0
-                    };
-                    let oy = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_ORIGIN_Y] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        0.0
-                    };
-                    let scale = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_SCALE] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        1.0
-                    };
-                    let ref_x = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_i32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_REFLECT_X] as usize
-                                + (kf_off + k) * 4,
-                        )? != 0
-                    } else {
-                        false
-                    };
-                    let ref_y = if kf_off + k < counts.rotation_keyforms as usize {
-                        read_i32(
-                            self.bytes,
-                            offsets[section::ROTATION_KEY_SRC_REFLECT_Y] as usize
-                                + (kf_off + k) * 4,
-                        )? != 0
-                    } else {
-                        false
-                    };
-
-                    let origin = self.import_origin(&parent_id, f64::from(ox), f64::from(oy));
-
-                    let mut appearance =
-                        self.get_colors(section::ROTATION_SRC_KEY_COLOR_OFF, local_idx, k)?;
-                    appearance.opacity = opacity;
-
-                    keyforms.push(RotationKeyform {
-                        samples: Default::default(),
-                        keys: if is_bound {
-                            Self::combo_keys(&axes, k)
-                        } else {
-                            Vec::new()
-                        },
-                        rotation: RotationPose {
-                            origin,
-                            angle: self.import_angle(angle),
-                            scale: scale * scale_unit,
-                            reflect_x: ref_x,
-                            reflect_y: ref_y,
-                        },
-                        appearance,
-                    });
-                }
-
-                let base_angle = self.import_base_angle(&parent_id, base_angle);
-                let base = &keyforms[0];
-                check_status!(self.doc.create_transform(Transform {
-                    rotation_scale_unit: (scale_unit != 1.).then_some(scale_unit),
-                    warp_skinning: None,
-                    warp_authoring: None,
-                    original_shape: None,
-                    id: id.clone(),
-                    runtime_id: if runtime_id.is_empty() {
-                        format!("Rotation{local_idx}")
-                    } else {
-                        runtime_id.clone()
-                    },
-                    name: if runtime_id.is_empty() {
-                        format!("Rotation{local_idx}")
-                    } else {
-                        runtime_id
-                    },
-                    part_id: zipzi_core::PartId::optional(part_id),
-                    parent_id: zipzi_core::SpaceParentId::transform(parent_id),
-                    enabled,
-                    appearance: base.appearance,
-                    data: TransformData::Rotation(RotationTransform {
-                        base_angle,
-                        pose: base.rotation,
-                    }),
-                }));
-                rotation_by_local_idx[local_idx] = id.clone();
-
-                if is_bound {
-                    deformer_scene_bindings.push(SceneBinding {
-                        id: stable_id(&self.doc_id, "deformer_binding", d, &id),
-                        axes,
-                        track: SceneTrack::Rotation {
-                            target_id: id.into(),
-                            keyforms,
+                    let mut forms = Vec::with_capacity(count);
+                    for k in 0..count {
+                        let i = first + k;
+                        let mut appearance =
+                            self.get_colors(section::ROTATION_SRC_KEY_COLOR_OFF, local, k)?;
+                        appearance.opacity = scalar(section::ROTATION_KEY_SRC_OPACITY, i)?;
+                        let p = self.import_origin(
+                            parent_id.as_ref(),
+                            scalar(section::ROTATION_KEY_SRC_ORIGIN_X, i)?.into(),
+                            scalar(section::ROTATION_KEY_SRC_ORIGIN_Y, i)?.into(),
+                        );
+                        let scale = scalar(section::ROTATION_KEY_SRC_SCALE, i)? * scale_unit;
+                        forms.push(BoneLocal {
+                            x: p.x,
+                            y: p.y,
+                            rotation: self
+                                .import_angle(scalar(section::ROTATION_KEY_SRC_ANGLE, i)?),
+                            reflect_x: integer(section::ROTATION_KEY_SRC_REFLECT_X, i)? != 0,
+                            reflect_y: integer(section::ROTATION_KEY_SRC_REFLECT_Y, i)? != 0,
+                            scale_x: scale,
+                            scale_y: scale,
+                            appearance,
+                            ..Default::default()
+                        });
+                    }
+                    rig.bones.push(BoneRecord {
+                        part_id,
+                        skin_required: false,
+                        display: None,
+                        bone: Bone {
+                            id: id.clone(),
+                            name: runtime_id.clone(),
+                            runtime_id,
+                            parent_id,
+                            enabled,
+                            part_visibility: true,
+                            scale_unit,
+                            base_angle,
+                            inherit: Inherit::Direction,
+                            length: 0.,
+                            setup: forms[0],
+                            ..Default::default()
                         },
                     });
+                    (!axes.is_empty()).then(|| ShapeSamples::uniform_bone(id.clone(), &forms))
                 }
+            };
+            if let Some(group) = group {
+                bindings.push(SceneBinding {
+                    id: stable_id(&self.doc_id, "deformer_binding", d, &id),
+                    axes,
+                    track: SceneTrack::Properties(group),
+                });
             }
         }
-
-        Ok((
-            deformer_scene_bindings,
-            warp_by_local_idx,
-            rotation_by_local_idx,
-        ))
+        if !rig.bones.is_empty() {
+            self.doc.admit_skeletal_records(rig)?;
+        }
+        Ok((bindings, warps, rotations))
     }
 }

@@ -20,8 +20,8 @@ pub struct BoneSegmentSpec {
     pub id: String,
     /// Display name of the new bone.
     pub name: String,
-    /// Parent bone ID, or None to create a root bone in the selected Part.
-    pub parent: Option<String>,
+    /// Bone or Warp parent, or None for model space.
+    pub parent: Option<SpaceParentId>,
     /// Start and tip of the segment, in model-space (x, y) coordinates.
     pub endpoints: [[f64; 2]; 2],
     /// Reference pose for the endpoints and parameter domain to preserve when attaching meshes.
@@ -564,8 +564,8 @@ pub enum Command {
     },
     /// Add a bone to the model skeleton.
     CreateBone {
-        /// Part that owns the new bone. Its parent may belong to another Part.
-        part_id: PartId,
+        /// Optional Part owner, independent of the geometry parent.
+        part_id: Option<PartId>,
         /// New bone ID, hierarchy and setup pose.
         bone: crate::skeleton::Bone,
     },
@@ -871,8 +871,8 @@ pub enum Command {
     ReparentBone {
         /// Bone whose parent changes.
         id: String,
-        /// New parent bone ID in any Part. Omit to make the bone a root.
-        parent: Option<String>,
+        /// New Bone or Warp parent in any Part. Omit to make the bone a root.
+        parent: Option<SpaceParentId>,
     },
     /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
     DuplicateBoneSubtree {
@@ -885,8 +885,8 @@ pub enum Command {
         id: String,
         /// Destination Part.
         part_id: PartId,
-        /// New parent in any Part. Omit to make the chain a root.
-        parent: Option<String>,
+        /// New Bone or Warp parent in any Part. Omit to make the chain a root.
+        parent: Option<SpaceParentId>,
     },
     /// Remove one bone and promote its immediate children. Remaining references to the removed bone block the edit.
     DissolveBone {

@@ -2,7 +2,7 @@ use super::*;
 impl Model<'_> {
     pub(crate) fn validate_offscreen(&self, os: &Offscreen) -> Status {
         let klen = self
-            .binding_for_scene(&os.part_id)
+            .part_binding(&os.part_id)
             .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
             .map_or(1, |binding| binding.track.len());
         self.validate_offscreen_key_count(os, klen)

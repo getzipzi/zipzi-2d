@@ -275,6 +275,11 @@ impl PropertiesPanel {
             {
                 rows.push(Row::Constraint(super::constraint::ConstraintRow::Mappings));
             }
+            if spec.binding.key == zipzi_editor_core::property::bone::ORIGINAL_AUTO.key
+                && target.context == zipzi_editor_core::EditingContext::Modeling
+            {
+                rows.push(Row::DeformerOriginal);
+            }
             rows.push(Row::Field(spec.binding.key));
             if spec.binding.key == zipzi_editor_core::property::SKELETAL_CONSTRAINT_NAME.key
                 && target.context == zipzi_editor_core::EditingContext::Modeling

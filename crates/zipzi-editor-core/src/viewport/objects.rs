@@ -85,9 +85,10 @@ impl Editor {
 
     pub(super) fn animation_visibility(&self, binding: ViewportBinding) -> DeformerVisibility {
         DeformerVisibility {
-            hide_unselected_warps: !self.regular_deformers_visible(binding, ControlKind::Warp),
+            hide_unselected_warps: !self
+                .regular_deformers_visible(binding, crate::ControlLayer::Warps),
             hide_unselected_bone_controls: !self
-                .regular_deformers_visible(binding, ControlKind::Rotation),
+                .regular_deformers_visible(binding, crate::ControlLayer::Bones),
             all: true,
             ..Default::default()
         }

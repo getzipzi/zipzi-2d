@@ -126,10 +126,10 @@ class Bone
 | --- | --- |
 | `id` | `str` |
 | `name` | `str` |
-| `parent_id` | `str \| None` |
+| `parent_id` | `v.SpaceParentId \| None` |
 | `setup` | `v.BoneLocal` |
 
-Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal)
+Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 
 <a id="zipzi-animation-bone-parent"></a>
 
@@ -140,6 +140,8 @@ Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal)
 def parent(self) -> Bone | None:
     ...
 ```
+
+Immediate Bone parent, or None in model or Warp UV space.
 
 Related: [zipzi.animation.Bone](animation.md#zipzi-animation-bone)
 

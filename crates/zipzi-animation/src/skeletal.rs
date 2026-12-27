@@ -175,10 +175,7 @@ impl TrackTarget<'_> {
             }) => document.mesh(mesh_id).is_some(),
             Self::Motion(MotionTrackTarget::Property { key }) if key.scene_scalar().is_some() => {
                 match key {
-                    PropertyKey::Rotation { deformer, .. } => document
-                        .transform(deformer)
-                        .is_some_and(|t| t.rotation().is_some()),
-                    PropertyKey::DeformerAppearance { deformer, .. } => {
+                    PropertyKey::WarpAppearance { deformer, .. } => {
                         document.transform(deformer).is_some()
                     }
                     PropertyKey::GlueIntensity { glue } => document.glue(glue).is_some(),
@@ -192,7 +189,7 @@ impl TrackTarget<'_> {
                 document.skeletal_constraint(id).is_some()
             }
             Self::Scalar(id, _) | Self::Attachment(id) => document.slot(id).is_some(),
-            Self::Warp(id) => document.transform(id).is_some_and(|t| t.warp().is_some()),
+            Self::Warp(id) => document.transform(id).is_some(),
             Self::MeshDeform(id) => document.mesh(id).is_some(),
             Self::Sequence(id) => {
                 document.mesh_sequence(id).is_some() || document.slot_member(id).is_some()
@@ -466,6 +463,17 @@ impl SkeletalClip {
         self.player().advance_to(time, None)
     }
     fn sample_rig(
+        &self,
+        rig: Option<&Skeleton>,
+        time: f32,
+        base: &[BoneLocal],
+        observation: Option<(&mut crate::FunctionTrace, usize, f32)>,
+    ) -> Result<SkeletalSample<'_>, Status> {
+        let mut sample = self.sample_layer(rig, time, base, observation)?;
+        sample.finish_direct(rig);
+        Ok(sample)
+    }
+    fn sample_layer(
         &self,
         rig: Option<&Skeleton>,
         time: f32,
@@ -1018,17 +1026,25 @@ impl<'a> SkeletalSample<'a> {
             channels: Default::default(),
         }
     }
+    fn finish_direct(&mut self, rig: Option<&Skeleton>) {
+        if let Some(rig) = rig {
+            for &(i, _, _) in &self.written {
+                zipzi_eval::shape::finish_direct(&rig.bones[i], &mut self.locals[i]);
+            }
+        }
+    }
     fn blend(&mut self, rig: Option<&Skeleton>, other: Self, w: f32, mode: MixMode) {
         if w == 0. {
             return;
         }
         let mix = zipzi_eval::mixing::Blend { weight: w, mode };
-        for (i, c, raw) in other.written {
+        for &(i, c, raw) in &other.written {
             let x = c.value(self.locals[i]);
             let y = c.value(other.locals[i]);
             let value = mix.bone(c, x, y, raw);
             c.set(&mut self.locals[i], value);
         }
+        self.written.extend(other.written);
         let a = &mut self.channels;
         let b = other.channels;
         if mix.discrete() {
@@ -1148,7 +1164,7 @@ impl SkeletalLibrary {
         let mut result = SkeletalSample::from_base(base.to_vec());
         for (id, time, w, slot) in selected {
             let start = trace.as_ref().map_or(0, |t| t.contributions.len());
-            let sample = self.clips[id].sample_rig(
+            let sample = self.clips[id].sample_layer(
                 rig,
                 time,
                 base,
@@ -1209,6 +1225,7 @@ impl SkeletalLibrary {
                 }
             }
         }
+        result.finish_direct(rig);
         Ok(Some(result))
     }
 }

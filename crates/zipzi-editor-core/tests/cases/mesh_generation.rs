@@ -2700,25 +2700,27 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
         let sid = editor.document().unwrap().runtime_session_id();
         let client = host.write().register_client()?;
         support::publish_host(&host, client, sid, "Small rotation", |e| {
-            crate::support::insert_transform(
-                e,
-                zipzi_core::Transform {
+            e.create_bone(
+                None,
+                zipzi_core::skeleton::Bone {
                     id: id(990),
-                    data: zipzi_core::TransformData::Rotation(zipzi_core::RotationTransform {
-                        pose: zipzi_core::RotationPose {
-                            origin: Vec2::new(10_000., 10_000.).into(),
-                            angle,
-                            scale: 0.1,
-                            reflect_x,
-                            reflect_y,
-                        },
+                    setup: zipzi_core::skeleton::BoneLocal {
+                        x: f64::from((Vec2::new(10_000., 10_000.)).x),
+                        y: f64::from((Vec2::new(10_000., 10_000.)).y),
+                        rotation: angle,
+                        scale_x: 0.1,
+                        scale_y: 0.1,
+                        reflect_x,
+                        reflect_y,
                         ..Default::default()
-                    }),
+                    },
+                    inherit: zipzi_core::skeleton::Inherit::Direction,
+                    part_visibility: true,
                     ..Default::default()
                 },
             )?;
             let mut m = e.read_document()?.mesh(&mesh().id).unwrap().clone();
-            m.parent_id = zipzi_core::SpaceParentId::transform(id(990));
+            m.parent_id = zipzi_core::SpaceParentId::bone(id(990));
             e.replace_mesh(m)
         })?;
         editor.sync_runtime()?;
@@ -2843,13 +2845,13 @@ fn manual_mesh_model_glue_point_drag_inverts_mixed_pose_from_one_frozen_source()
             .collect();
         let local =
             zipzi_core::evaluation::authoring_mesh_positions(&before, &id(2), &values).unwrap();
-        let r = before.transform(&id(3)).unwrap().rotation().unwrap().pose;
-        let (sin, cos) = r.angle.to_radians().sin_cos();
+        let r = before.bone(&id(3)).unwrap().setup;
+        let (sin, cos) = r.rotation.to_radians().sin_cos();
         let x = (local[4].x - local[0].x) * 0.15;
         let y = (local[4].y - local[0].y) * 0.15;
         let delta = ModelVector {
-            x: (x * cos - y * sin) * r.scale,
-            y: (x * sin + y * cos) * r.scale,
+            x: (x * cos - y * sin) * r.scale_x,
+            y: (x * sin + y * cos) * r.scale_x,
         };
         let original = shown.vertices[0].1;
         let center = editor
@@ -3057,7 +3059,7 @@ fn manual_mesh_model_drag_and_insertion_invert_nonlinear_parent() -> anyhow::Res
             e,
             zipzi_core::Transform {
                 id: id(990),
-                data: zipzi_core::TransformData::Warp(zipzi_core::WarpTransform {
+                warp: zipzi_core::WarpTransform {
                     rows: 1,
                     columns: 1,
                     quad: true,
@@ -3068,13 +3070,13 @@ fn manual_mesh_model_drag_and_insertion_invert_nonlinear_parent() -> anyhow::Res
                         Vec2::new(0., 200.),
                         Vec2::new(260., 240.),
                     ],
-                }),
+                },
                 ..Default::default()
             },
         )?;
         let mut m = e.read_document()?.mesh(&mesh().id).unwrap().clone();
         m.base_positions = m.uvs.clone();
-        m.parent_id = zipzi_core::SpaceParentId::transform(id(990));
+        m.parent_id = zipzi_core::SpaceParentId::warp(id(990));
         e.replace_mesh(m)
     })?;
     editor.sync_runtime()?;

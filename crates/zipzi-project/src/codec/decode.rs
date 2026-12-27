@@ -1,18 +1,6 @@
-use zipzi_core::{
-    BlendMode, Mesh, RotationPose, RotationTransform, Status, Transform, TransformData,
-    TransformKind, Vec2, WarpTransform,
-};
-
 use super::types::*;
 use super::validation::validate_json_syntax;
-
-fn decode_transform_kind(kind: i32) -> Result<TransformKind, Status> {
-    match kind {
-        0 => Ok(TransformKind::Warp),
-        1 => Ok(TransformKind::Rotation),
-        _ => Err(Status::error("INVALID_PROJECT", "Unknown Transform kind")),
-    }
-}
+use zipzi_core::{BlendMode, Mesh, Status, Vec2};
 
 fn decode_blend_mode(mode: i32) -> Result<BlendMode, Status> {
     match mode {
@@ -21,47 +9,6 @@ fn decode_blend_mode(mode: i32) -> Result<BlendMode, Status> {
         2 => Ok(BlendMode::Multiplicative),
         _ => Err(Status::error("INVALID_PROJECT", "Unknown blend mode")),
     }
-}
-
-pub(super) fn transform_from_wire(
-    transform: TransformWire,
-    version: u64,
-) -> Result<Transform, Status> {
-    let kind = decode_transform_kind(transform.kind)?;
-    let data = match kind {
-        TransformKind::Warp => TransformData::Warp(WarpTransform {
-            bezier: transform.bezier,
-            rows: transform.rows,
-            columns: transform.columns,
-            quad: transform.quad,
-            points: transform
-                .points
-                .into_iter()
-                .map(|p| Vec2::new(p[0], p[1]))
-                .collect(),
-        }),
-        TransformKind::Rotation => TransformData::Rotation(RotationTransform {
-            base_angle: transform.base_angle,
-            pose: RotationPose::from(transform.rotation),
-        }),
-    };
-
-    Ok(Transform {
-        rotation_scale_unit: transform.rotation_scale_unit,
-        original_shape: transform.original_shape,
-        warp_skinning: None,
-        warp_authoring: transform.warp_authoring,
-        id: transform.id,
-        runtime_id: transform.runtime_id,
-        name: transform.name,
-        part_id: zipzi_core::PartId::optional(transform.part_id),
-        parent_id: transform
-            .geometry_parent
-            .into_parent(transform.legacy_parent, version)?,
-        enabled: transform.enabled,
-        appearance: transform.appearance.into(),
-        data,
-    })
 }
 
 pub(super) fn mesh_from_wire(mesh: MeshWire, version: u64) -> Result<Mesh, Status> {

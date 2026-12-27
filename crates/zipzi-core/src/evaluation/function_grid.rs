@@ -2,7 +2,7 @@
 //! character. Only the derived numeric keys and sampling precision are cached.
 use super::{parameters, prepared::SelectionAxis, selection, PreviewValues};
 use crate::document::GridOperation;
-use crate::function::{Grid, GridLayout, GridRow, MeshPorts};
+use crate::function::{Grid, GridLayout, GridRow, PropertyPorts};
 use crate::state::{ConversionControl, ConversionLimits};
 use crate::{Appearance, BindingSample, Parameter, ParameterKind, Status, Vec2};
 pub(crate) use selection::Selection as GridScratch;
@@ -36,9 +36,6 @@ impl GridPoint {
             }
             Some(FunctionDef::PartGrid(grid)) => resolve!(grid),
             Some(FunctionDef::GlueGrid(grid)) => resolve!(grid),
-            Some(FunctionDef::WarpGrid(grid)) => resolve!(grid),
-            Some(FunctionDef::RotationGrid(grid)) => resolve!(grid),
-            Some(FunctionDef::BoneGrid(grid)) => resolve!(grid),
             _ => Err(Status::error("MISSING_FUNCTION", &self.function_id)),
         }
     }
@@ -138,7 +135,7 @@ pub(crate) fn edit_scalar_grid(
 pub struct PreparedMeshGrid<'a> {
     id: &'a str,
     grid: &'a SampleTable,
-    ports: MeshPorts,
+    ports: PropertyPorts,
     inputs: Vec<Parameter>,
     axes: Vec<SelectionAxis>,
     mesh: &'a crate::Mesh,
@@ -149,7 +146,7 @@ impl<'a> PreparedMeshGrid<'a> {
     pub(crate) fn bind(
         id: &'a str,
         grid: &'a SampleTable,
-        ports: MeshPorts,
+        ports: PropertyPorts,
         inputs: Vec<Parameter>,
         mesh: &'a crate::Mesh,
         base_order: f32,
@@ -339,7 +336,7 @@ mod tests {
     }
     use zipzi_contract::{
         function::{GridAxis, OrdinaryGrid, Unit},
-        model::{BoneKeyform, GlueKeyform, PartKeyform, RotationKeyform, WarpKeyform},
+        model::{GlueKeyform, PartKeyform},
     };
 
     #[test]
@@ -419,9 +416,44 @@ mod tests {
                 };
             }
             ordinary!("part", PartGrid, PartKeyform);
-            ordinary!("bone", BoneGrid, BoneKeyform);
-            ordinary!("warp", WarpGrid, WarpKeyform);
-            ordinary!("rotation", RotationGrid, RotationKeyform);
+            for (id, column) in [
+                (
+                    "bone",
+                    crate::function::Column::Coordinate {
+                        values: vec![0.; cells.len()].into(),
+                    },
+                ),
+                (
+                    "reflection",
+                    crate::function::Column::Reflection {
+                        values: vec![false; cells.len()].into(),
+                    },
+                ),
+                (
+                    "warp",
+                    crate::function::Column::WarpPoints {
+                        rows: 1,
+                        columns: 1,
+                        values: vec![
+                            std::sync::Arc::new(crate::WarpShape {
+                                positions: vec![crate::Vec2::default(); 4],
+                                bezier: None
+                            });
+                            cells.len()
+                        ]
+                        .into(),
+                    },
+                ),
+            ] {
+                insert(
+                    id,
+                    FunctionDef::Table(SampleTable {
+                        axes: axes.clone().into(),
+                        sampling: crate::function::Sampling::Ordinary,
+                        outputs: BTreeMap::from([("value".into(), column)]),
+                    }),
+                );
+            }
             insert(
                 "glue",
                 FunctionDef::GlueGrid(OrdinaryGrid {

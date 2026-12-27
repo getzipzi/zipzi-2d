@@ -1,5 +1,6 @@
 //! Opt-in, deterministic, local-only differential test. The reference writer
 //! lives in the baseline commit. Never commit models or exported frame data.
+mod common;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,7 +10,7 @@ use std::{
 };
 use zipzi_core::{state::DocumentState, DrawableFrame, FrameEvaluator, PreviewValues, Vec2};
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct Node {
     runtime: String,
     parent: String,
@@ -21,24 +22,42 @@ struct Node {
 fn nodes(d: &DocumentState) -> BTreeMap<String, Node> {
     d.transform_order()
         .iter()
+        .chain(d.bone_order())
         .map(|id| {
-            let t = d.transform(id).unwrap();
+            let (runtime, parent, part, bone) = if let Some(t) = d.transform(id) {
+                (t.runtime_id.clone(), t.parent(), t.part(), false)
+            } else {
+                let r = d.bone_record(id).unwrap();
+                let b = &r.bone;
+                assert_eq!(b.length, 0.);
+                assert_eq!(b.inherit, zipzi_core::skeleton::Inherit::Direction);
+                assert!(b.part_visibility);
+                (b.runtime_id.clone(), b.parent(), r.part(), true)
+            };
+            let mut groups = d.bindings_for_scene(id);
+            let axes = groups
+                .next()
+                .map(|b| {
+                    let table = b.track.properties().unwrap();
+                    assert!(table.domain);
+                    if bone {
+                        assert_eq!(table.ports["scale_x"], table.ports["scale_y"]);
+                    }
+                    b.axes
+                        .iter()
+                        .map(|a| (a.parameter_id.clone(), a.keys.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(groups.next().is_none());
             (
                 id.clone(),
                 Node {
-                    runtime: t.runtime_id.clone(),
-                    parent: t.parent().into(),
-                    part: t.part().into(),
-                    bone: t.rotation().is_some(),
-                    axes: d
-                        .binding_for_scene(id)
-                        .map(|b| {
-                            b.axes
-                                .iter()
-                                .map(|a| (a.parameter_id.clone(), a.keys.clone()))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    runtime,
+                    parent: parent.into(),
+                    part: part.into(),
+                    bone,
+                    axes,
                 },
             )
         })
@@ -71,6 +90,15 @@ fn snapshot(f: &DrawableFrame, inputs: &PreviewValues) -> Frame {
             .deformers
             .iter()
             .map(|t| (t.id.clone(), (t.enabled, t.points.clone())))
+            .chain(f.bones.iter().map(|b| {
+                (
+                    b.id.clone(),
+                    (
+                        b.enabled,
+                        vec![Vec2::new(b.origin[0] as f32, b.origin[1] as f32)],
+                    ),
+                )
+            }))
             .collect(),
         meshes: f
             .drawables
@@ -201,10 +229,6 @@ fn fixed_corpus() {
         std::env::var_os("ZIPZI_BONE_REFERENCE").expect("absolute path to local frame directory");
     let base = Path::new(&base);
     assert!(base.is_absolute());
-    let record = std::env::var_os("ZIPZI_RECORD_BONE_REFERENCE").is_some();
-    if record {
-        fs::create_dir(base).unwrap();
-    }
     let mut totals = [0usize; 9];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for line in include_str!("bone_reference/sources.sha256").lines() {
@@ -225,10 +249,6 @@ fn fixed_corpus() {
         let nodes = nodes(&d);
         let dir = base.join(hash);
         let map_path = dir.join("nodes.json");
-        if record {
-            fs::create_dir(&dir).unwrap();
-            fs::write(&map_path, serde_json::to_vec_pretty(&nodes).unwrap()).unwrap();
-        }
         let expected: BTreeMap<String, Node> =
             serde_json::from_slice(&fs::read(map_path).unwrap()).unwrap();
         assert_eq!(nodes, expected, "{name}");
@@ -281,9 +301,7 @@ fn fixed_corpus() {
                 }
             }
             let path = dir.join(format!("{i}.json"));
-            if record {
-                fs::write(&path, serde_json::to_vec(&actual).unwrap()).unwrap();
-            } else {
+            {
                 let reference = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
                 errors.compare(i, &nodes, &reference, &actual);
             }
@@ -302,4 +320,98 @@ fn fixed_corpus() {
         );
     }
     assert_eq!(totals, [13, 596, 120, 508, 546, 115, 7, 432, 4_138_236]);
+}
+
+// MOC3 assigns new document IDs when deformer arrays are interleaved differently.
+// Compare parent edges and layouts in the external namespace.
+fn external_nodes(d: &DocumentState) -> BTreeMap<String, Node> {
+    let local = nodes(d);
+    let mut result = BTreeMap::new();
+    for mut node in local.values().cloned() {
+        if !node.parent.is_empty() {
+            node.parent = local[&node.parent].runtime.clone();
+        }
+        if !node.part.is_empty() {
+            node.part = d.part(&node.part).unwrap().runtime_id.clone();
+        }
+        for (p, _) in &mut node.axes {
+            *p = d.parameter(p).unwrap().runtime_id.clone();
+        }
+        assert!(result.insert(node.runtime.clone(), node).is_none());
+    }
+    result
+}
+
+#[test]
+#[ignore = "requires the local MOC3 corpus with companion Model3 descriptors and images"]
+fn model3_native_and_moc3_roundtrip() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = std::env::var_os("ZIPZI_BONE_CORE_INPUT").map(std::path::PathBuf::from);
+    let mut count = 0;
+    let mut failures = Vec::new();
+    for line in include_str!("bone_reference/sources.sha256").lines() {
+        let (hash, name) = line.split_once("  ").unwrap();
+        let file = root.join(name);
+        let bytes = fs::read(&file).unwrap();
+        assert_eq!(
+            hash,
+            Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
+        eprintln!("{name}");
+        let run = || -> Result<(), zipzi_core::Status> {
+            let bare = zipzi_moc3::import_from_bare_moc3(&bytes, &Default::default())?.document;
+            let model =
+                zipzi_moc3::import_from_model3_file(&file.with_extension("model3.json"))?.document;
+            assert_eq!(nodes(&bare), nodes(&model), "{name}");
+            let saved = common::native_roundtrip(&model);
+            assert_eq!(nodes(&model), nodes(&saved), "{name}");
+            let before = external_nodes(&saved);
+            let artifact = zipzi_moc3::encode_moc3(&saved)?;
+            let back =
+                zipzi_moc3::import_from_bare_moc3(&artifact.bytes, &Default::default())?.document;
+            let after = external_nodes(&back);
+            assert_eq!(before.len(), after.len(), "{name}");
+            for (id, n) in &before {
+                assert_eq!(Some(n), after.get(id), "{name} {id}");
+            }
+            let params = |d: &DocumentState| {
+                d.parameter_order()
+                    .iter()
+                    .map(|id| d.parameter(id).unwrap().runtime_id.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(params(&saved), params(&back), "{name}");
+            if let Some(output) = &output {
+                assert!(output.is_absolute());
+                let folder = output.join(hash);
+                fs::create_dir_all(&folder).unwrap();
+                let mut input = String::from("36\n");
+                for frame in stimuli(&saved, &nodes(&saved)).iter().take(36) {
+                    for id in saved.parameter_order() {
+                        let value = frame
+                            .get(id)
+                            .copied()
+                            .unwrap_or_else(|| saved.parameter(id).unwrap().default_value);
+                        input.push_str(&format!("{value} "));
+                    }
+                    input.push('\n');
+                }
+                fs::write(folder.join("model.moc3"), artifact.bytes).unwrap();
+                fs::write(folder.join("inputs.txt"), input).unwrap();
+            }
+            Ok(())
+        };
+        match run() {
+            Ok(()) => count += 1,
+            Err(status) => {
+                eprintln!("{} {}", status.code, status.message);
+                failures.push((name, status));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(count, 13);
 }

@@ -715,11 +715,11 @@ fn native_elbow() -> NativeElbow {
         (&forearm, "forearm", Some(upper.clone()), 8.),
     ] {
         edit.create_bone(
-            PART.into(),
+            Some(PART.into()),
             Bone {
                 id: bone.clone(),
                 name: name.into(),
-                parent_id: parent,
+                parent_id: (Option::<String>::from(parent)).map(zipzi_core::SpaceParentId::Bone),
                 length: 8.,
                 surface_anchor: None,
                 motion_space: None,
@@ -1228,11 +1228,11 @@ fn export_preserves_five_distinct_bone_influences_including_zero_weight() {
     let bones: Vec<_> = (0..5).map(|_| id()).collect();
     for (i, bone) in bones.iter().enumerate() {
         edit.create_bone(
-            PART.into(),
+            Some(PART.into()),
             Bone {
                 id: bone.clone(),
                 name: format!("b{i}"),
-                parent_id: (i > 0).then(|| bones[0].clone()),
+                parent_id: ((i > 0).then(|| bones[0].clone())).map(zipzi_core::SpaceParentId::Bone),
                 length: 4.,
                 surface_anchor: None,
                 motion_space: None,
@@ -1396,11 +1396,11 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         ),
     ] {
         edit.create_bone(
-            PART.into(),
+            Some(PART.into()),
             Bone {
                 id: bone.clone(),
                 name: name.into(),
-                parent_id: parent,
+                parent_id: (Option::<String>::from(parent)).map(zipzi_core::SpaceParentId::Bone),
                 length: 5.,
                 surface_anchor: None,
                 motion_space: None,
@@ -2012,7 +2012,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
     let used_mesh = "77777777-7777-4777-8777-777777777777".to_owned();
     let unused_mesh = "88888888-8888-4888-8888-888888888888".to_owned();
     edit.create_bone(
-        PART.into(),
+        Some(PART.into()),
         Bone {
             id: bone_id.clone(),
             name: "root".into(),
@@ -2163,7 +2163,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
     let skin_id = "22222222-2222-4222-8222-222222222222".to_owned();
     let bone_id = "33333333-3333-4333-8333-333333333333".to_owned();
     edit.create_bone(
-        PART.into(),
+        Some(PART.into()),
         Bone {
             id: bone_id,
             name: "root".into(),
@@ -2275,7 +2275,7 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     other.id = "00000000-0000-4000-8000-000000000099".into();
     other.name = "other".into();
     other.setup.x = 20.;
-    edit.create_bone(PART.into(), other.clone()).unwrap();
+    edit.create_bone(Some(PART.into()), other.clone()).unwrap();
     let doc = edit.freeze().unwrap().state;
     let issues = zipzi_spine::export::plan(&doc).unwrap_err();
     assert!(issues
@@ -2291,7 +2291,8 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     let before = sample(&doc);
     assert_eq!(before[0].x, 18.5);
     let mut edit = doc.builder();
-    edit.reparent_bone(&id, Some(other.id)).unwrap();
+    edit.reparent_bone(&id, zipzi_core::SpaceParentId::bone(other.id))
+        .unwrap();
     let after = edit.freeze().unwrap().state;
     assert_eq!(sample(&after), before);
     assert_eq!(
@@ -2316,12 +2317,20 @@ fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
     edit.create_transform(zipzi_core::Transform {
         id: surface.into(),
         runtime_id: "surface".into(),
-        data: zipzi_core::TransformData::Rotation(Default::default()),
+        warp: zipzi_core::WarpTransform {
+            rows: 1,
+            columns: 1,
+            quad: true,
+            points: [[0., 0.], [1., 0.], [0., 1.], [1., 1.]]
+                .map(|[x, y]| zipzi_core::Vec2::new(x, y))
+                .to_vec(),
+            bezier: None,
+        },
         ..Default::default()
     })
     .unwrap();
     root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
-        transform_id: surface.into(),
+        source: zipzi_core::SpaceParentId::Warp(surface.into()),
         point: [0.; 2],
         orient: false,
     });

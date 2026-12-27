@@ -311,22 +311,22 @@ Animatable bone-local channel on a skeletal scalar track.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `X` | `'X'` | Additive bone-local X translation offset in model units (neutral 0.0). |
-| `Y` | `'Y'` | Additive bone-local Y translation offset in model units (neutral 0.0). |
+| `X` | `'X'` | Additive local pivot offset along X or Warp U (neutral 0.0). |
+| `Y` | `'Y'` | Additive local pivot offset along Y or Warp V (neutral 0.0). |
 | `ROTATION` | `'Rotation'` | Additive bone-local rotation offset in degrees (neutral 0.0). |
 | `SCALE_X` | `'ScaleX'` | Bone-local X scale multiplier (neutral 1.0). |
 | `SCALE_Y` | `'ScaleY'` | Bone-local Y scale multiplier (neutral 1.0). |
 | `SHEAR_X` | `'ShearX'` | Additive bone-local X shear offset in degrees (neutral 0.0). |
 | `SHEAR_Y` | `'ShearY'` | Additive bone-local Y shear offset in degrees (neutral 0.0). |
-| `REFLECT_X` | `'ReflectX'` |  |
-| `REFLECT_Y` | `'ReflectY'` |  |
-| `OPACITY` | `'Opacity'` |  |
-| `MULTIPLY_RED` | `'MultiplyRed'` |  |
-| `MULTIPLY_GREEN` | `'MultiplyGreen'` |  |
-| `MULTIPLY_BLUE` | `'MultiplyBlue'` |  |
-| `SCREEN_RED` | `'ScreenRed'` |  |
-| `SCREEN_GREEN` | `'ScreenGreen'` |  |
-| `SCREEN_BLUE` | `'ScreenBlue'` |  |
+| `REFLECT_X` | `'ReflectX'` | Select X reflection with a stepped 0 or 1. |
+| `REFLECT_Y` | `'ReflectY'` | Select Y reflection with a stepped 0 or 1. |
+| `OPACITY` | `'Opacity'` | Local opacity before ancestor composition. |
+| `MULTIPLY_RED` | `'MultiplyRed'` | Red component of the local multiply color. |
+| `MULTIPLY_GREEN` | `'MultiplyGreen'` | Green component of the local multiply color. |
+| `MULTIPLY_BLUE` | `'MultiplyBlue'` | Blue component of the local multiply color. |
+| `SCREEN_RED` | `'ScreenRed'` | Red component of the local screen color. |
+| `SCREEN_GREEN` | `'ScreenGreen'` | Green component of the local screen color. |
+| `SCREEN_BLUE` | `'ScreenBlue'` | Blue component of the local screen color. |
 
 <a id="zipzi-values-boneposemode"></a>
 

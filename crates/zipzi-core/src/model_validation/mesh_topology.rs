@@ -780,11 +780,18 @@ impl Model<'_> {
             HashMap::new()
         } else {
             let rig = rig.ok_or_else(|| Status::error("MISSING_RIG", &mesh.id))?;
-            let tree = BoneTree::prepare(&rig.bones)?;
+            let tree = BoneTree::prepare_mixed(
+                &rig.bones,
+                self.transform_order()
+                    .iter()
+                    .map(|id| self.get_transform(id).unwrap()),
+            )?;
             rig.bones
                 .iter()
-                .map(|b| b.id.as_str())
                 .zip(tree.evaluate(tree.setup())?)
+                .enumerate()
+                .filter(|(i, _)| tree.geometry().early_index(*i).is_some())
+                .map(|(_, (b, w))| (b.id.as_str(), w))
                 .collect()
         };
         let (binding, seeded) = skinning(old, &mesh, &sources, &bind_worlds, control)?;

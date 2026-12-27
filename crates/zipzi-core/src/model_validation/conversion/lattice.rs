@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Appearance, BindingSample, RotationPose, WarpBezier};
+use crate::{BindingSample, WarpBezier};
 
 pub use zipzi_contract::document::GridOperation;
 
@@ -182,25 +182,6 @@ impl BindingConversion {
     }
 }
 
-pub(super) fn appearance(
-    weights: &[(usize, f32)],
-    get: impl Fn(usize) -> Appearance,
-) -> Appearance {
-    let mut out = Appearance {
-        opacity: 0.,
-        multiply: [0.; 3],
-        screen: [0.; 3],
-    };
-    for &(i, w) in weights {
-        let a = get(i);
-        out.opacity += a.opacity * w;
-        for c in 0..3 {
-            out.multiply[c] += a.multiply[c] * w;
-            out.screen[c] += a.screen[c] * w;
-        }
-    }
-    out
-}
 pub(crate) fn points<'a>(
     weights: &[(usize, f32)],
     get: impl Fn(usize) -> &'a [Vec2],
@@ -217,33 +198,6 @@ pub(crate) fn points<'a>(
         }
     }
     crate::geometry::validate_positions(&out).into_result()?;
-    Ok(out)
-}
-pub(super) fn rotation(
-    weights: &[(usize, f32)],
-    get: impl Fn(usize) -> RotationPose,
-) -> Result<RotationPose, Status> {
-    let first = get(weights[0].0);
-    let mut out = RotationPose {
-        origin: crate::PreciseVec2::default(),
-        angle: 0.,
-        scale: 0.,
-        reflect_x: first.reflect_x,
-        reflect_y: first.reflect_y,
-    };
-    for &(i, w) in weights {
-        let p = get(i);
-        if p.reflect_x != first.reflect_x || p.reflect_y != first.reflect_y {
-            return Err(Status::error(
-                "DISCRETE_ROTATION_NOT_REPRESENTABLE",
-                "Reflection changes across the resampled segment",
-            ));
-        }
-        out.origin.x += p.origin.x * f64::from(w);
-        out.origin.y += p.origin.y * f64::from(w);
-        out.angle += p.angle * w;
-        out.scale += p.scale * w;
-    }
     Ok(out)
 }
 pub(crate) fn bezier<'a>(
