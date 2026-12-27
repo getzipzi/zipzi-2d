@@ -424,10 +424,11 @@ pub fn sample_document_with_nonuniform_parameter_keys() -> anyhow::Result<(Docum
 /// and an ungrouped looping clip.
 #[allow(dead_code)]
 pub fn animation_document() -> anyhow::Result<(Document, TempDir)> {
-    animation_document_with_sound_bytes(None)
+    animation_document_with_clip(2., None)
 }
 
-pub fn animation_document_with_sound_bytes(
+pub fn animation_document_with_clip(
+    duration: f32,
     sound: Option<&[u8]>,
 ) -> anyhow::Result<(Document, TempDir)> {
     use zipzi_core::document::{
@@ -540,7 +541,7 @@ pub fn animation_document_with_sound_bytes(
                 opaque_source_content_hash: None,
             })?;
         }
-        edit.create_motion(make_clip(clip.clone(), "Once", false, 2.))?;
+        edit.create_motion(make_clip(clip.clone(), "Once", false, duration))?;
         edit.create_motion(make_clip(Uuid::new_v4().to_string(), "Loop", true, 1.))?;
         let group = Uuid::new_v4().to_string();
         edit.edit_motion(MotionEdit::CreateGroup {

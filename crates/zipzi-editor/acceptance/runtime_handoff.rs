@@ -30,7 +30,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     wav.extend_from_slice(b"\x02\0\x10\0data");
     wav.extend_from_slice(&1600_u32.to_le_bytes());
     wav.resize(1644, 0);
-    let (document, _assets) = super::fixture::animation_document_with_sound_bytes(Some(&wav))?;
+    let (document, _assets) = super::fixture::animation_document_with_clip(2., Some(&wav))?;
     let (mut h, host, endpoint) = setup(document)?;
     let (session, mesh, clip, parameter) = h.view.read_with(&h.cx, |v, _| {
         let d = v.editor.document().unwrap();

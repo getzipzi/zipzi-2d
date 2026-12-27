@@ -780,7 +780,9 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
     use std::time::{Duration, Instant};
     use zipzi_editor_core::AnimationPreviewMode;
 
-    let (document, assets) = document_fixture::animation_document().unwrap();
+    // The menu settles the real clock at 2x when Enter arrives. Keep this
+    // monotonicity check away from the loop seam even on a slow test host.
+    let (document, assets) = document_fixture::animation_document_with_clip(60., None).unwrap();
     let harness = setup_function_document(cx, document, assets);
     harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
@@ -818,6 +820,7 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
             .unwrap()
             .clone()
     });
+    assert_eq!(original.duration, 60.);
     for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
         harness.in_window(cx, |window, cx| {
             let anchor = Instant::now() - Duration::from_millis(100);
