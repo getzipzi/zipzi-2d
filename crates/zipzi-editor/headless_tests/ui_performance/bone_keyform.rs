@@ -5,7 +5,7 @@ use super::super::{
 use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum BoneInput {
     Canvas,
     Warp,
@@ -490,7 +490,20 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     let mut last_origin = h
         .view
         .read_with(cx, |view, _| view.editor.overlay().bones[0].origin.x);
-    for step in 3..=8 {
+    // Optional CPU probe. Repeat the same six positions after warm-up and
+    // keep the per-move correctness assertions outside the timed intervals.
+    let timed = matches!(
+        input,
+        BoneInput::Canvas | BoneInput::Warp | BoneInput::Split | BoneInput::KeepChildren
+    ) && std::env::var_os("ZIPZI_BONE_DRAG_TIMING").is_some();
+    let mut dispatch = Vec::with_capacity(if timed { 120 } else { 0 });
+    let mut draws = Vec::with_capacity(dispatch.capacity());
+    for (index, step) in (3..=8)
+        .cycle()
+        .take(if timed { 126 } else { 6 })
+        .enumerate()
+    {
+        let start = (index >= 6).then(std::time::Instant::now);
         h.in_window(cx, |window, cx| {
             if keyboard {
                 window.dispatch_event(arrow(true), cx);
@@ -499,10 +512,16 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             }
         });
         cx.run_until_parked();
+        if let Some(start) = start {
+            dispatch.push(start.elapsed().as_nanos());
+        }
         h.in_window(cx, |window, cx| {
             h.view
                 .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
             window.draw(cx).clear(cx);
+            if let Some(start) = start {
+                draws.push(start.elapsed().as_nanos());
+            }
             let view = h.view.read(cx);
             let x = candidate_x(view);
             if let Some(last) = last_y {
@@ -567,6 +586,15 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     }
     cx.run_until_parked();
 
+    if timed {
+        assert_eq!((dispatch.len(), draws.len()), (120, 120));
+        dispatch.sort_unstable();
+        draws.sort_unstable();
+        eprintln!(
+            "{input:?} (120 moves, ns) dispatch p50={} p95={}, through headless draw p50={} p95={}",
+            dispatch[59], dispatch[113], draws[59], draws[113]
+        );
+    }
     assert_eq!(
         owner_notifications.get(),
         0,

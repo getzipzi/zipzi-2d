@@ -278,3 +278,135 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_CLIENT_PYTHON="$PWD/target/python/connected/v
   cargo test --locked -p zipzi-editor --features test-support \
   --test runtime_ipc_acceptance --test runtime_handoff_acceptance
 ```
+
+## 单独运行的测试
+
+常规回归中默认忽略的 64 项用例按入口核对，下面只统计各用例首次通过的结果。需要的模型、厂商运行时和基线文件留在本机。
+
+| 入口 | 数量 | 验证范围 |
+| --- | ---: | --- |
+| Eval、Core、Project、MOC3、Spine | 18 | 两条曲线计时、图标与姿势编辑、播放夹具、MOC3 语料与往返、Framework 动作、C# 与 TypeScript/Spine 一致性 |
+| SDK、Observe、Runtime | 28 | 22 项 Spine 对照、动作库规划、物理字段、256 骨采集、Metal 对照、分块导出和大型模型保存 |
+| Editor Core、Editor Render | 5 | Mao 多轮格式转换、黑角 PSD、角色拾取与旋转、Mao 遮罩缓存 |
+| Editor | 5 | 两项 Mao 属性回访、两项导出任务取消与恢复、画布平移计时 |
+| Rust 播放 | 8 | 多动作宿主、空间查询、表面锚点和五项大肥鱼回放 |
+
+[函数夹具生成器](../../crates/zipzi-project/tests/function_playback/record.rs)在新的临时目录输出 615 行。发梢、编辑后发梢和 Joy 共 611 行与仓库逐字节相同。Slider 的 4 行只差 Spine 导入时分配的 5 个 ID，按一一对应关系替换后完全相同。仓库中的期望值未被本次复测覆盖。
+
+[画布计时](../../crates/zipzi-editor/headless_tests/canvas/pan_gestures.rs)先进入 Setup，提交并接受一帧真实 Metal 图像和几何。静止与平移各预热 10 帧、测量 100 帧，计时结束后核对最终平移与指针输入一致。Mao 的 release 单轮计时中，静止绘制 P50/P95 为 0.275/0.304 ms，平移至绘制为 1.295/1.511 ms，平移事件派发为 0.010/0.017 ms。
+
+```sh
+cargo test --locked --release -p zipzi-eval --test curve_semantics -- --ignored --nocapture --test-threads=1
+cargo test --locked --release -p zipzi-observe --lib measure_default_capture_on_256_bones -- --ignored --nocapture
+cargo test --locked --release -p zipzi-sdk --test authoring -- --ignored \
+  library_planning_shares_curves_in_a_large_library physics_field_patch_benchmark --test-threads=1 --nocapture
+ZIPZI_RECORD_FUNCTION="$(mktemp -d)/recordings" cargo test --locked -p zipzi-project \
+  --test function_playback record_function_fixtures -- --ignored
+for workload in idle pan; do
+  env -u ZIPZI_DEV_SESSION_DIR ZIPZI_BENCH_MODEL="$PWD/models/local/mao/runtime/mao_pro.model3.json" \
+    ZIPZI_BENCH_WORKLOAD="$workload" cargo test --locked --release -p zipzi-editor --features test-support \
+    --lib canvas_ui_cpu_benchmark -- --ignored --nocapture
+done
+```
+
+## 同机性能复测
+
+在同一台 Apple M4、16 GiB、macOS 27.2.1、Rust 1.100.1 上分别构建 `1d44ac547` 和本批的 release 版本。编译完毕后，交替变更新旧版本的执行顺序。下表取各版本 5 轮对应指标的中位数，箭头左为改造前，右为统一后。相同数值只列一次。旧版只加测量代码，产品逻辑保持原样。
+
+### 首帧和热帧
+
+[求值探针](../../crates/zipzi-rust/examples/bone_cost.rs)的冷帧含准备，热帧预热 30 次后测 600 帧。峰值和留存按额外分配的字节数计算。
+
+| 输入 | 冷帧 μs | 峰值 B | 留存 B | 热帧 P50 ns | 热帧 P95 ns | 600 帧分配次数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 普通骨链 128 根 | 62 → 70 | 115786 → 194906 | 115786 → 194906 | 1583 → 3375 | 1625 → 3459 | 2400 |
+| Spine 加权网格 | 16 → 20 | 14236 → 16124 | 14236 → 16124 | 500 → 583 | 542 → 625 | 4200 |
+| 128 根骨与 33 × 33 点蒙皮 Warp | 116 → 149 | 228374 → 288882 | 209754 → 288882 | 6084 → 7541 | 6292 → 8334 | 2400 |
+
+这三组输入的热帧分配次数都与改造前相同。128 根普通骨仍只执行一次前向求解，每帧还要发布全局姿势、显隐与合成外观。该组热帧中位数增加 1.792 μs，留存增加 79,120 B。带蒙皮的 Warp 热帧中位数增加 1.457 μs。分配次数相同不代表每次分配的字节数或求值成本相同。
+
+### 共享播放
+
+按[共享内核的基准](../archive/plans/shared-playback-kernel/verification.md#渲染与基准)，用同一份 weighted Spine 输入运行 [model_cost](../../crates/zipzi-rust/examples/model_cost.rs) 和 [sdk_cost](../../crates/zipzi-rust/examples/sdk_cost.rs)。每轮测试 0、1、2、100 个动作和 1、16、64、256、1,024 个实例的全部组合。每组预热后切换并采样 60 帧，热帧分配均为零。变更动作目录大小时，已选动作的实例私有字节数不变。释放后分配器计数回到创建实例之前。
+
+| 动作数 | 实例数 | 共享 B | 实例合计 B | 切换并采样 ns/实例 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 13292 → 14300 | 5762 → 6394 | 168 → 180 |
+| 1 | 1024 | 13292 → 14300 | 5900288 → 6547456 | 181 → 191 |
+| 100 | 1 | 299402 → 300410 | 5762 → 6394 | 181 → 195 |
+| 100 | 1024 | 299402 → 300410 | 5900288 → 6547456 | 182 → 191 |
+
+1,024 个实例共享 100 个动作时，每个实例多占用 632 B，切换并采样的中位数增加 9 ns。
+
+SDK 每轮预热后改 40 次曲线，先取轮内中位数。每次编辑都检查拓扑、几何和未改动作的复用，对照缓存命中与重新编译、增量与冷编译、双轨跳转与逐帧播放的结果。分配次数的中位数可含半次。缓存命中读数为 0 时，耗时低于计时器分辨率。
+
+| 操作 | μs | 分配次数 | 请求 B |
+| --- | ---: | ---: | ---: |
+| 冷编译 | 4.208 → 4.354 | 130.5 → 131.5 | 15891 → 16467 |
+| 单动作增量编译 | 4.000 → 4.125 | 112.5 → 113.5 | 12567 → 13143 |
+| 缓存命中 | 0.041 → 0.000 | 0.0 | 0 |
+| 双轨跳转 600 帧 | 314.459 → 317.417 | 6944.0 → 6946.0 | 367668 → 367884 |
+
+```sh
+cargo run --locked --release -p zipzi-rust --features authoring --example bone_cost
+cargo run --locked --release -p zipzi-rust --features authoring --example model_cost
+cargo run --locked --release -p zipzi-rust --features sdk --example sdk_cost
+cargo test --locked --release -p zipzi-core --test skeletal_rig measure_bone_display_and_setup_edits -- --ignored --nocapture
+```
+
+## 交互计时
+
+[Core 编辑](../../crates/zipzi-core/tests/skeletal_rig.rs)按每轮预热 20 次、计时 200 次，检查单次仅写入一条 Bone 记录。换图标沿用布局，修改 setup 坐标使布局失效。下表的下一帧包含写入和冻结时间。
+
+| 操作 | 冻结 P50 μs | 冻结 P95 μs | 至下一帧 P50 μs | 至下一帧 P95 μs |
+| --- | ---: | ---: | ---: | ---: |
+| 换图标 | 1.875 → 1.959 | 1.917 → 2.083 | 3.250 → 3.334 | 3.334 → 3.458 |
+| 改局部 X | 3.667 → 3.792 | 3.792 → 4.125 | 4.375 → 4.500 | 4.541 → 4.917 |
+
+[画布拖动](../../crates/zipzi-editor/headless_tests/ui_performance/bone_keyform.rs)从真实指针入口发出 6 次预热和 120 次移动。每次核对候选、显示位置和属性输入。连续移动期间，EditorView 和属性面板通知、属性投影及下拉选项重建、状态栏重绘的增量均为 0。手势开始、释放、撤销和取消另有断言。输入派发计至界面任务队列排空，绘制还包含投递建模预览和一次无窗口绘制。逐次结果断言在计时区间外。
+
+| 操作 | 派发 P50 μs | 派发 P95 μs | 至绘制 P50 ms | 至绘制 P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 普通骨关键形 | 38.209 → 63.917 | 98.292 → 112.166 | 1.466 → 1.494 | 6.384 → 6.284 |
+| Warp 下的 Bone | 51.125 | 107.083 | 1.431 | 5.901 |
+| 支点 X、Y 分表 | 157.583 | 284.708 | 1.657 | 5.069 |
+| 移动父骨并保持子级 | 109.250 | 171.917 | 1.666 | 4.720 |
+
+仅第一行复用改造前的同一交互。其余三行只报新版数值。[双视口](../../crates/zipzi-editor/acceptance/runtime_interaction.rs)使用 Mao，每次交替选择一个视口用中键平移画布，检查两个原生 Metal 表面。每轮预热 10 次、测量 60 次。保留当前文档历史，分别测量另一会话空闲和批量提交时的延迟。计时到两个表面都收到当前结果，不包含像素读回和系统窗口合成。
+
+| 操作 | 派发 P50 ms | 派发 P95 ms | 至 Metal 绘制 P50 ms | 至 Metal 绘制 P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 交替平移 | 0.662 → 0.575 | 0.877 → 0.732 | 1.012 → 0.924 | 4.201 → 4.038 |
+| 另一会话同时提交 | 0.664 → 0.579 | 0.831 → 0.733 | 1.000 → 0.919 | 4.192 → 4.036 |
+
+普通骨输入派发的中位数增加 25.708 μs，至绘制的中位数增加 0.028 ms。四条路径的至绘制 P95 都高于各自的中位数，范围为 4.720–6.284 ms。双视口的两组中位数均略降。上述结果受任务调度和 GPU 负载影响，只用于同机对照。测试时屏幕锁定，未测系统输入派发和窗口合成后的实际显示延迟。
+
+```sh
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_BONE_DRAG_TIMING=1 \
+  cargo test --locked --release -p zipzi-editor --features test-support --lib -- \
+  modeling_bone_keyform_moves_keep_owner warp_child_keeps_its_table \
+  split_pivot_tables_drag_both primary_setup_drag_preserves_children --test-threads=1 --nocapture
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_TIMELINE_MODEL="$PWD/models/local/mao/runtime/mao_pro.model3.json" \
+  ZIPZI_RUNTIME_INTERACTION_SAMPLES=60 ZIPZI_RUNTIME_INTERACTION_OUTPUT="$PWD/target/bone-interaction" \
+  cargo test --locked --release -p zipzi-editor --features test-support --test runtime_interaction_acceptance
+```
+
+### 实际模型的动画与时间线
+
+另用两个版本各跑一轮 release 验收。Mao、Shirousagi、黑角均通过[动画工作流](../../crates/zipzi-editor/acceptance/animation.rs)。只有 Mao 带动作，两个版本都对它发出 60 次播放请求，各观测到 59 帧，最大滞后约 33.3 ms。
+
+Mao 的[时间线验收](../../crates/zipzi-editor/acceptance/timeline.rs)使用 134 条轨，分别测试 779 个键的动作和 34,438 个键的密集版本。每组拖动和跳转各测 32 次。输入到当前 Metal 画面绘制的 P50 如下。两个版本均确认取消后像素恢复、一次拖动一次撤销、SDK 快照与几何一致、保存重开没有变化。
+
+| 动作 | 拖动 ms | 跳转 ms |
+| --- | ---: | ---: |
+| 原动作 | 8.815 → 8.949 | 16.367 → 16.759 |
+| 密集版本 | 9.619 → 9.398 | 17.556 → 17.469 |
+
+```sh
+model="$PWD/models/local/mao/runtime/mao_pro.model3.json"
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_ANIMATION_REQUIRE_ASSET=1 ZIPZI_ANIMATION_SAMPLES=60 \
+  cargo test --locked --release -p zipzi-editor --features test-support --test animation_acceptance -- \
+  "$model" "$PWD/models/local/Shirousagi/Shirousagi.model3.json" "$PWD/models/local/heijiao/heijiao.model3.json"
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_TIMELINE_REQUIRE_ASSET=1 ZIPZI_TIMELINE_MODEL="$model" ZIPZI_TIMELINE_SAMPLES=12 \
+  cargo test --locked --release -p zipzi-editor --features test-support --test timeline_acceptance
+```

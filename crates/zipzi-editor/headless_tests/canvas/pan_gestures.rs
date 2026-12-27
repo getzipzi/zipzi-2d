@@ -676,7 +676,6 @@ fn continuous_pan_does_not_notify_document_panels(cx: &mut TestAppContext) {
 fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent};
     use std::time::Instant;
-    let harness = setup(cx);
     let path = std::env::var("ZIPZI_BENCH_MODEL").expect("ZIPZI_BENCH_MODEL=model3 path");
     let mut editor = zipzi_editor_core::Editor::empty();
     let task = editor
@@ -684,11 +683,9 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
         .unwrap()
         .unwrap();
     editor.finish_load(task.run()).unwrap();
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
+    let harness = super::super::setup_with_editor(cx, editor, tempfile::tempdir().unwrap());
     let from = harness.in_window(cx, |window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.replace_editor(editor, cx);
-            cx.notify();
-        });
         window.render_frame(cx);
         // Prime a real image/geometry pair so timed paints include the
         // surface and editable overlay, as well as the surrounding UI.
@@ -748,14 +745,17 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
     let mut dispatch_samples = Vec::new();
     let workload = std::env::var("ZIPZI_BENCH_WORKLOAD").unwrap_or_else(|_| "pan".into());
     assert!(matches!(workload.as_str(), "pan" | "idle"));
+    let initial = harness.view.read_with(cx, |v, _| v.editor.view().pan);
+    let mut delta = 0.;
     for index in 0..110 {
         let start = Instant::now();
         let mut dispatch_ms = 0.;
         harness.in_window(cx, |window, cx| {
             if workload == "pan" {
+                delta = (index as f32 * 0.1).sin() * 80.;
                 window.dispatch_event(
                     MouseMoveEvent {
-                        position: from + point(px((index as f32 * 0.1).sin() * 80.), px(0.)),
+                        position: from + point(px(delta), px(0.)),
                         pressed_button: Some(MouseButton::Left),
                         modifiers: Default::default(),
                     }
@@ -771,6 +771,9 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
             dispatch_samples.push(dispatch_ms);
         }
     }
+    let actual = harness.view.read_with(cx, |v, _| v.editor.view().pan);
+    assert!((actual.x - initial.x - delta).abs() < 1e-3);
+    assert_eq!(actual.y, initial.y);
     samples.sort_by(f64::total_cmp);
     dispatch_samples.sort_by(f64::total_cmp);
     println!(
