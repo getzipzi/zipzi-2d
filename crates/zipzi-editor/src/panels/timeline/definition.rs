@@ -283,6 +283,7 @@ impl FunctionEditor {
                     &edge.function_id,
                     source,
                     local && can_key,
+                    cx,
                 );
                 row = row.child(
                     compact::button(Button::new(SharedString::from(format!(

@@ -1,5 +1,8 @@
 //! Versioned application preferences. No model path or SDK history is involved.
-use crate::{COMMANDS, CommandId, CommandScope, KeyboardPolicy, ShortcutPlatform};
+use crate::{
+    COMMANDS, CommandId, CommandScope, KeyboardPolicy, LocalShortcut, ShortcutCollision,
+    ShortcutPlatform,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -76,6 +79,8 @@ impl ShortcutPreset {
             || matches!(
                 id,
                 StartIk
+                    | TimelineKeySelection
+                    | ViewportKeySelection
                     | DrawBoneChain
                     | ToggleBones
                     | ToggleDeformers
@@ -160,6 +165,7 @@ impl ShortcutOverrides {
                 binding.platform
             );
         }
+        let locals = LocalShortcut::normalized_keys(&normalize)?;
         let reserved = policy
             .reserved
             .iter()
@@ -217,6 +223,16 @@ impl ShortcutOverrides {
                     !reserved.contains(&key),
                     "Shortcut conflicts with a platform command: {key}"
                 );
+                if let Some(&(_, local)) = locals
+                    .iter()
+                    .find(|(fixed, local)| *fixed == key && local.competes_with(spec.id))
+                {
+                    bail!(ShortcutCollision::Local {
+                        key,
+                        command: spec.id,
+                        local
+                    });
+                }
                 if matches!(spec.scope, CommandScope::Window | CommandScope::Property) {
                     ensure!(
                         !text_editing.contains(&key),
@@ -248,11 +264,11 @@ impl ShortcutOverrides {
                             });
                             continue 'keys;
                         }
-                        bail!(
-                            "Shortcut conflict: {key} ({:?}, {:?})",
-                            other.command,
-                            spec.id
-                        );
+                        bail!(ShortcutCollision::Commands {
+                            key,
+                            first: other.command,
+                            second: spec.id
+                        });
                     }
                 }
                 result.push(EffectiveBinding {

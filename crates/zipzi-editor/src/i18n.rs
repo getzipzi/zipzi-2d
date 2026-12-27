@@ -11,13 +11,6 @@ fn shortcut_modifiers(platform: ShortcutPlatform) -> (&'static str, &'static str
     }
 }
 
-fn delete_key_label(platform: ShortcutPlatform) -> &'static str {
-    match platform {
-        ShortcutPlatform::Macos => "Delete",
-        ShortcutPlatform::Windows | ShortcutPlatform::Linux => "Delete / Backspace",
-    }
-}
-
 fn current_shortcut_platform() -> ShortcutPlatform {
     if cfg!(target_os = "macos") {
         ShortcutPlatform::Macos
@@ -35,13 +28,7 @@ pub(crate) fn alt_modifier() -> &'static str {
 pub(crate) fn shortcut_hint(key: &'static str) -> String {
     let platform = current_shortcut_platform();
     let (alt, primary) = shortcut_modifiers(platform);
-    t!(
-        key,
-        alt = alt,
-        primary = primary,
-        delete_keys = delete_key_label(platform)
-    )
-    .into_owned()
+    t!(key, alt = alt, primary = primary).into_owned()
 }
 
 /// Select a shipped catalog for a BCP-47 locale or a POSIX-style locale.
@@ -132,11 +119,6 @@ mod tests {
             ("Alt", "Ctrl")
         );
         assert_eq!(shortcut_modifiers(ShortcutPlatform::Linux), ("Alt", "Ctrl"));
-        assert_eq!(delete_key_label(ShortcutPlatform::Macos), "Delete");
-        assert_eq!(
-            delete_key_label(ShortcutPlatform::Windows),
-            "Delete / Backspace"
-        );
         let hint = shortcut_hint("editor.tool_select_hint");
         assert!(hint.contains(alt_modifier()));
         assert!(!hint.contains(if cfg!(target_os = "macos") {

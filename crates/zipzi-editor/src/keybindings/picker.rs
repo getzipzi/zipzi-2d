@@ -6,7 +6,9 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use zipzi_editor_core::{COMMANDS, CommandId, ShortcutConflict, ShortcutPreset};
+use zipzi_editor_core::{
+    COMMANDS, CommandId, LocalShortcut, ShortcutCollision, ShortcutConflict, ShortcutPreset,
+};
 
 impl EditorView {
     pub(crate) fn shortcuts_changed(&mut self, cx: &mut Context<Self>) {
@@ -25,6 +27,7 @@ fn scope_label(command: CommandId) -> String {
         Document => "shortcuts.document",
         Viewport if command.bone_transform().is_some() => "shortcuts.bones",
         Viewport => "shortcuts.viewport",
+        Timeline if command == CommandId::TimelineKeySelection => "timeline.editor",
         Timeline => "shortcuts.timeline",
         Property => "shortcuts.property",
         Palette => "shortcuts.palette",
@@ -35,23 +38,87 @@ fn scope_label(command: CommandId) -> String {
     .into_owned()
 }
 
+fn command_label(id: CommandId) -> String {
+    format!("{} ({})", t!(id.spec().label), scope_label(id))
+}
+
 pub(crate) fn conflict_label(conflict: &ShortcutConflict) -> String {
-    let label = |id: CommandId| format!("{} ({})", t!(id.spec().label), scope_label(id));
     t!(
         "shortcuts.conflict",
         key = display_binding(&conflict.key),
-        kept = label(conflict.kept),
-        skipped = label(conflict.skipped)
+        kept = command_label(conflict.kept),
+        skipped = command_label(conflict.skipped)
     )
     .into_owned()
 }
 
-fn keys(bindings: &[EffectiveBinding], id: CommandId) -> String {
-    let keys = binding_label(bindings, id);
+fn local_area(local: LocalShortcut) -> String {
+    use LocalShortcut::*;
+    let area = t!(match local {
+        TreeNavigation | TreeExtend => "shortcuts.palette",
+        InputStep | InputConfirm => "shortcuts.input",
+        ContextMenu | Cancel => "shortcuts.window",
+        _ => "shortcuts.viewport",
+    });
+    t!("shortcuts.fixed", area = area).into_owned()
+}
+
+fn local_label(local: LocalShortcut, preset: ShortcutPreset) -> String {
+    use LocalShortcut::*;
+    if matches!(local, NudgeShift | NudgeAlt | NudgeBoth) {
+        let shift = local != NudgeAlt;
+        let alt = local != NudgeShift;
+        return t!(
+            "shortcuts.nudge_step",
+            bone = preset.nudge_step(shift, alt),
+            object = ShortcutPreset::Zipzi.nudge_step(shift, alt)
+        )
+        .into_owned();
+    }
+    t!(match local {
+        Nudge | NudgeShift | NudgeAlt | NudgeBoth => "shortcuts.nudge",
+        ConfirmBones => "shortcuts.confirm_bones",
+        FinishPath => "shortcuts.finish_path",
+        Cancel => "shortcuts.cancel_local",
+        TreeNavigation => "shortcuts.navigate_tree",
+        TreeExtend => "shortcuts.extend_tree",
+        InputStep => "shortcuts.input_step",
+        InputConfirm => "shortcuts.input_confirm",
+        ContextMenu => "shortcuts.context_menu",
+    })
+    .into_owned()
+}
+
+pub(crate) fn error_label(error: &anyhow::Error, preset: ShortcutPreset) -> String {
+    let (key, first, second) = match error.downcast_ref::<ShortcutCollision>() {
+        Some(ShortcutCollision::Commands { key, first, second }) => {
+            (key, command_label(*first), command_label(*second))
+        }
+        Some(ShortcutCollision::Local {
+            key,
+            command,
+            local,
+        }) => (
+            key,
+            command_label(*command),
+            format!("{} ({})", local_label(*local, preset), local_area(*local)),
+        ),
+        None => return error.to_string(),
+    };
+    t!(
+        "shortcuts.collision",
+        key = display_binding(key),
+        first = first,
+        second = second
+    )
+    .into_owned()
+}
+
+fn keys_or_unbound(keys: &[&str]) -> String {
     if keys.is_empty() {
         t!("shortcuts.unbound").into_owned()
     } else {
-        keys
+        display_keys(keys)
     }
 }
 
@@ -122,7 +189,7 @@ impl Picker {
                 self.conflicts = conflicts;
                 self.scroll.set_offset(Default::default());
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.error = Some(error_label(&error, preset)),
         }
     }
 
@@ -148,58 +215,94 @@ impl Render for Picker {
         let muted = cx.theme().muted_foreground;
         let query = self.search.read(cx).value().trim().to_lowercase();
         // Also match "shift+k" or "cmd-k" when the display uses platform symbols.
-        let query_key = query.replace('+', "-").replace(' ', "");
+        let query_key =
+            settings::keyboard_policy().expand(&query.replace('+', "-").replace(' ', ""));
         let mut rows = Vec::new();
-        for spec in COMMANDS {
-            let label = t!(spec.label).into_owned();
-            let scope = scope_label(spec.id);
-            let before = keys(&settings.bindings, spec.id);
-            let after = keys(&self.bindings, spec.id);
-            let changed = before != after;
-            let text = if changed {
-                format!("{before} → {after}")
-            } else {
-                after
+        let mut add_row =
+            |id: String, label: String, scope: String, before: &[&str], after: &[&str]| {
+                let assigned = !after.is_empty();
+                let changed = before != after;
+                let text = if changed {
+                    format!("{} → {}", keys_or_unbound(before), keys_or_unbound(after))
+                } else {
+                    keys_or_unbound(after)
+                };
+                let summary = format!("{label}  {scope}  {text}");
+                if !query.is_empty()
+                    && !summary.to_lowercase().contains(&query)
+                    && !before
+                        .iter()
+                        .chain(after)
+                        .any(|key| key.contains(&query_key))
+                {
+                    return;
+                }
+                // A single letter such as K also occurs in many command names.
+                let exact = before.iter().chain(after).any(|key| *key == query_key);
+                rows.push((
+                    (!exact, !changed, !assigned),
+                    div()
+                        .id(SharedString::from(format!("shortcut-{id}")))
+                        .test_support()
+                        .aria_label(summary)
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_1()
+                        .px_2()
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .child(div().flex_1().min_w_0().child(label))
+                        .child(div().w(compact::rem(110.)).text_color(muted).child(scope))
+                        .child(
+                            div()
+                                .w(compact::rem(185.))
+                                .flex()
+                                .justify_end()
+                                .when(changed, |el| {
+                                    el.text_color(cx.theme().primary)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                })
+                                .child(text),
+                        ),
+                ));
             };
-            let summary = format!("{label}  {scope}  {text}");
-            if !query.is_empty()
-                && !summary.to_lowercase().contains(&query)
-                && !settings
-                    .bindings
-                    .iter()
-                    .chain(&self.bindings)
-                    .any(|b| b.command == spec.id && b.key.contains(&query_key))
-            {
-                continue;
-            }
-            let assigned = self.bindings.iter().any(|b| b.command == spec.id);
-            rows.push((
-                (!changed, !assigned),
-                div()
-                    .id(SharedString::from(format!("shortcut-{:?}", spec.id)))
-                    .test_support()
-                    .aria_label(summary)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_1()
-                    .px_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(div().flex_1().min_w_0().child(label))
-                    .child(div().w(compact::rem(110.)).text_color(muted).child(scope))
-                    .child(
-                        div()
-                            .w(compact::rem(185.))
-                            .flex()
-                            .justify_end()
-                            .when(changed, |el| {
-                                el.text_color(cx.theme().primary)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(text),
-                    ),
-            ));
+        for spec in COMMANDS {
+            add_row(
+                format!("{:?}", spec.id),
+                t!(spec.label).into_owned(),
+                scope_label(spec.id),
+                &command_keys(&settings.bindings, spec.id),
+                &command_keys(&self.bindings, spec.id),
+            );
+        }
+        for &local in LocalShortcut::ALL {
+            add_row(
+                format!("local-{local:?}"),
+                local_label(local, self.selected),
+                local_area(local),
+                local.keys(),
+                local.keys(),
+            );
+        }
+        for hold in [
+            HoldShortcut::Brush,
+            HoldShortcut::Weights,
+            HoldShortcut::Glue,
+            HoldShortcut::DrawOrder,
+        ] {
+            let area = if matches!(hold, HoldShortcut::DrawOrder) {
+                t!("shortcuts.objects")
+            } else {
+                t!("shortcuts.viewport")
+            };
+            add_row(
+                format!("hold-{hold:?}"),
+                hold.label(),
+                t!("shortcuts.held", area = area).into_owned(),
+                &hold.keys(&settings.bindings),
+                &hold.keys(&self.bindings),
+            );
         }
         rows.sort_by_key(|(priority, _)| *priority);
         let list = div()
@@ -310,7 +413,7 @@ impl Render for Picker {
                             .on_click(cx.listener(|this, _, window, cx| match this.apply(cx) {
                                 Ok(()) => window.close_dialog(cx),
                                 Err(error) => {
-                                    this.error = Some(error.to_string());
+                                    this.error = Some(error_label(&error, this.selected));
                                     cx.notify();
                                 }
                             })),

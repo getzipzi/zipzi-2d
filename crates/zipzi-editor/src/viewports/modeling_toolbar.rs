@@ -205,22 +205,28 @@ fn render_mesh_edit_bar(
             )
             .icon(icon)
             .accessibility_label(t!(label).into_owned())
-            .tooltip(crate::i18n::shortcut_hint(match command {
-                CommandId::ManualSelect => "editor.manual_box_select_hint",
-                CommandId::ManualLasso => "editor.manual_lasso_hint",
-                CommandId::ManualPadSource if targets.len() > 1 => {
-                    "editor.manual_multi_pad_source_hint"
-                }
-                CommandId::ManualPadSource => "editor.manual_pad_source_hint",
-                CommandId::GenerateMesh if targets.len() > 1 => "editor.manual_multi_generate_hint",
-                CommandId::ManualReconnect if targets.len() > 1 => {
-                    "editor.manual_multi_reconnect_hint"
-                }
-                CommandId::ManualSourceView if targets.len() > 1 => {
-                    "editor.manual_multi_source_hint"
-                }
-                _ => label,
-            }))
+            .tooltip(crate::keybindings::with_shortcut(
+                command,
+                &crate::i18n::shortcut_hint(match command {
+                    CommandId::ManualSelect => "editor.manual_box_select_hint",
+                    CommandId::ManualLasso => "editor.manual_lasso_hint",
+                    CommandId::ManualPadSource if targets.len() > 1 => {
+                        "editor.manual_multi_pad_source_hint"
+                    }
+                    CommandId::ManualPadSource => "editor.manual_pad_source_hint",
+                    CommandId::GenerateMesh if targets.len() > 1 => {
+                        "editor.manual_multi_generate_hint"
+                    }
+                    CommandId::ManualReconnect if targets.len() > 1 => {
+                        "editor.manual_multi_reconnect_hint"
+                    }
+                    CommandId::ManualSourceView if targets.len() > 1 => {
+                        "editor.manual_multi_source_hint"
+                    }
+                    _ => label,
+                }),
+                cx,
+            ))
             .disabled(modal || (!status.enabled && !generating))
             .on_click(move |_, window, cx| {
                 let focus = canvas.read(cx).focus.clone();

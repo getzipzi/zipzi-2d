@@ -252,3 +252,29 @@ fn timeline_select_all_respects_search_and_includes_collapsed_parameters() -> an
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
+
+#[test]
+fn selection_key_requires_a_live_panel_and_a_writable_paused_target() -> anyhow::Result<()> {
+    use CommandId::TimelineKeySelection;
+    for readonly in [false, true] {
+        let (mut editor, _temp) = fixture(false, readonly)?;
+        let panel = TimelineId::new();
+        editor.set_timeline_visible(panel, true);
+        let binding = editor.timeline_binding(panel).unwrap();
+        let command =
+            editor.command_for_timeline(TimelineKeySelection, binding, CommandSource::Shortcut);
+        assert!(!editor.command_available(editor.command(TimelineKeySelection)));
+        assert_eq!(editor.command_available(command), !readonly);
+        if !readonly {
+            run(&mut editor, CommandId::PlayPause)?;
+            assert!(editor.dispatch(command).is_err());
+            editor.pause_animation();
+            assert!(editor.command_available(command));
+            editor.unregister_timeline(panel);
+            editor.set_timeline_visible(panel, true);
+        }
+        assert!(editor.dispatch(command).is_err());
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    }
+    Ok(())
+}

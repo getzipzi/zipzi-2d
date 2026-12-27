@@ -45,16 +45,34 @@ impl InputRouter {
 }
 
 impl EditorView {
-    pub(crate) fn route_key(
+    pub(crate) fn key_listener(
+        cx: &Context<Self>,
+    ) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + use<> {
+        let owner = cx.weak_entity();
+        move |event, window, cx| {
+            // Release the editor borrow before entering the focused panel.
+            // Keep sampling synchronous with KeyDown for frame tracing and paired KeyUp.
+            if let Ok(Some((panel, command))) =
+                owner.update(cx, |view, cx| view.route_key(event, window, cx))
+            {
+                panel.update(cx, |panel, cx| panel.key_selection(command, window, cx));
+            }
+        }
+    }
+
+    fn route_key(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<(
+        Entity<crate::panels::timeline::FunctionEditor>,
+        zipzi_editor_core::Command,
+    )> {
         if event.keystroke.key == "escape" && self.input_router.draw_order.is_some() {
             self.end_draw_order_key(false, cx);
             cx.stop_propagation();
-            return;
+            return None;
         }
         if event.keystroke.key == "escape"
             && !window.has_active_dialog(cx)
@@ -63,7 +81,7 @@ impl EditorView {
             self.stop_audition(cx);
             self.finish_path_position(false, cx);
             cx.stop_propagation();
-            return;
+            return None;
         }
         // Escape dismisses the query both in the header input and after
         // Enter moves focus to the results. It takes priority over canvas keys.
@@ -75,12 +93,12 @@ impl EditorView {
             dock.assets
                 .update(cx, |panel, cx| panel.cancel_search(window, cx));
             cx.stop_propagation();
-            return;
+            return None;
         }
         let snapshot = self.collect_key_facts(event, window, cx);
         if self.route_bone_nudge(event, &snapshot.facts, window, cx) {
             cx.stop_propagation();
-            return;
+            return None;
         }
         if self.constraint_draft().is_some()
             && !snapshot.facts.focus.blocked
@@ -91,12 +109,12 @@ impl EditorView {
                 "escape" => {
                     self.cancel_constraint(cx);
                     cx.stop_propagation();
-                    return;
+                    return None;
                 }
                 "enter" if self.constraint_draft().is_some_and(|d| d.drawing_path()) => {
                     self.finish_constraint_path(window, cx);
                     cx.stop_propagation();
-                    return;
+                    return None;
                 }
                 _ => {}
             }
@@ -120,7 +138,7 @@ impl EditorView {
                     self.confirm_binding(window, cx);
                 }
                 cx.stop_propagation();
-                return;
+                return None;
             }
             let target = snapshot.facts.focused.or(snapshot.facts.hovered);
             if let Some(LocalTarget::Viewport(binding)) = target.map(|t| t.local) {
@@ -133,7 +151,7 @@ impl EditorView {
                 {
                     self.confirm_binding(window, cx);
                     cx.stop_propagation();
-                    return;
+                    return None;
                 }
                 if binding.kind == zipzi_editor_core::ViewportKind::Modeling
                     && self.editor.bone_transform(binding).is_none()
@@ -141,21 +159,17 @@ impl EditorView {
                     && !modifiers.platform
                     && !self.editor.manual_for_viewport(binding.viewport)
                 {
-                    let direction = match event.keystroke.key.as_str() {
-                        "left" => Some((-1., 0.)),
-                        "right" => Some((1., 0.)),
-                        "up" => Some((0., 1.)),
-                        "down" => Some((0., -1.)),
-                        _ => None,
-                    };
-                    if let Some((x, y)) = direction {
-                        let step = if modifiers.alt {
-                            0.1
-                        } else if modifiers.shift {
-                            10.
-                        } else {
-                            1.
+                    use zipzi_editor_core::NudgeDirection;
+                    if let Some(direction) = NudgeDirection::from_key(&event.keystroke.key) {
+                        let (x, y) = match direction {
+                            NudgeDirection::Left => (-1., 0.),
+                            NudgeDirection::Right => (1., 0.),
+                            NudgeDirection::Up => (0., 1.),
+                            NudgeDirection::Down => (0., -1.),
                         };
+                        let step = zipzi_editor_core::ShortcutPreset::Zipzi
+                            .nudge_step(modifiers.shift, modifiers.alt)
+                            as f32;
                         let result = self.editor.nudge_selection(
                             binding,
                             zipzi_editor_core::ModelVector {
@@ -165,7 +179,7 @@ impl EditorView {
                         );
                         self.complete_edit(result, cx);
                         cx.stop_propagation();
-                        return;
+                        return None;
                     }
                 }
             }
@@ -196,7 +210,7 @@ impl EditorView {
         {
             self.press_draw_order_key(event, step, window, cx);
             cx.stop_propagation();
-            return;
+            return None;
         }
         // Holding the configured unmodified brush shortcut arms brush sizing.
         if let KeyDecision::Invoke {
@@ -224,10 +238,20 @@ impl EditorView {
                     )
             ) {
                 cx.stop_propagation();
-                return;
+                return None;
             }
         }
+        if let KeyDecision::Invoke {
+            id: CommandId::TimelineKeySelection,
+            target,
+        } = decision
+        {
+            cx.stop_propagation();
+            let command = target::command_at(self, cx, CommandId::TimelineKeySelection, target);
+            return Some((self.dock.as_ref()?.timeline.clone(), command));
+        }
         self.execute_key_decision(decision, snapshot.capture, window, cx);
+        None
     }
 
     fn execute_key_decision(

@@ -10,15 +10,20 @@ const Y: &str = "54000000-0000-0000-0000-000000000002";
 
 #[gpui_kit::test]
 fn parameter_name_opens_a_live_axis_and_keys_one_joint_cell(cx: &mut TestAppContext) {
-    face_axis(false, cx);
+    face_axis(false, "k", cx);
+}
+
+#[gpui_kit::test]
+fn remapped_key_only_keys_the_focused_function_selection(cx: &mut TestAppContext) {
+    face_axis(false, "alt-k", cx);
 }
 
 #[gpui_kit::test]
 fn function_editor_face_axis_in_animation_layout(cx: &mut TestAppContext) {
-    face_axis(true, cx);
+    face_axis(true, "k", cx);
 }
 
-fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
+fn face_axis(animation_layout: bool, shortcut: &str, cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
     std::fs::write(
@@ -225,13 +230,31 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
                 h.document(cx).parameter_timeline().unwrap().selected,
                 Some(0)
             );
-            w.press("k", cx);
+            if shortcut != "k" {
+                use crate::headless_tests::shortcuts::{ignored_key_presses, set_keys};
+                use zipzi_editor_core::CommandId::TimelineKeySelection;
+                w.hover("canvas-body", cx);
+                set_keys(cx, TimelineKeySelection, &[]);
+                w.press("k", cx);
+                set_keys(cx, TimelineKeySelection, &[shortcut]);
+                h.view.update(cx, |view, cx| view.redraw(cx));
+                w.render_frame(cx);
+                w.press("k", cx);
+                ignored_key_presses(w, cx, shortcut);
+                assert_eq!(h.document(cx).history_lengths().0, 0);
+                let label = w.find(key.clone()).label().unwrap().to_string();
+                assert!(
+                    label.contains(&crate::keybindings::display_binding(shortcut)),
+                    "{label}"
+                );
+            }
+            w.press(shortcut, cx);
         }
         w.render_frame(cx);
         assert!(w.try_find("grid-cell-dialog").is_none());
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         assert_ne!(w.find(key).disabled(), Some(true));
-        w.press("k", cx);
+        w.press(shortcut, cx);
         w.render_frame(cx);
         assert_eq!(h.document(cx).history_lengths(), (1, 0));
         before

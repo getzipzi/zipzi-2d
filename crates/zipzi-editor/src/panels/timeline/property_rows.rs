@@ -179,7 +179,15 @@ impl FunctionEditor {
                 .labeled_button(
                     SharedString::from(format!("property-key-{}", row.application)),
                     !writable,
-                    hint.into_owned(),
+                    if selected && writable && !stored {
+                        crate::keybindings::with_shortcut(
+                            zipzi_editor_core::CommandId::TimelineKeySelection,
+                            &hint,
+                            cx,
+                        )
+                    } else {
+                        hint.into_owned()
+                    },
                     None,
                 )
                 .on_click(move |_, w, cx| {

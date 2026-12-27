@@ -112,10 +112,12 @@ impl Settings {
         let policy = keyboard_policy();
         let normalize = |key: &str| normalize_key(key, mapper);
         let mut notices = Vec::new();
+        let mut requested_preset = zipzi_editor_core::ShortcutPreset::default();
         let requested = store
             .read::<ShortcutOverrides>("keybindings.json")
             .and_then(|config| {
                 let config = config.unwrap_or_default();
+                requested_preset = config.preset;
                 let mut conflicts = Vec::new();
                 let effective = config.resolve_with_notices(&policy, normalize, &mut conflicts)?;
                 notices.extend(conflicts.iter().map(crate::keybindings::conflict_label));
@@ -129,7 +131,7 @@ impl Settings {
                 (effective, config.preset)
             }
             Err(e) => {
-                notices.push(e.to_string());
+                notices.push(crate::keybindings::error_label(&e, requested_preset));
                 store
                     .read::<ShortcutOverrides>("keybindings.last-good.json")
                     .ok()

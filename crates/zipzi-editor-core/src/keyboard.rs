@@ -129,3 +129,146 @@ impl KeyboardPolicy {
         result
     }
 }
+
+/// Local actions are owned by a gesture or a focused control. They are not
+/// remappable commands. Only reserve keys where the two routes can compete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalShortcut {
+    Nudge,
+    NudgeShift,
+    NudgeAlt,
+    NudgeBoth,
+    ConfirmBones,
+    FinishPath,
+    Cancel,
+    TreeNavigation,
+    TreeExtend,
+    InputStep,
+    InputConfirm,
+    ContextMenu,
+}
+
+impl LocalShortcut {
+    pub const ALL: &[Self] = &[
+        Self::Nudge,
+        Self::NudgeShift,
+        Self::NudgeAlt,
+        Self::NudgeBoth,
+        Self::ConfirmBones,
+        Self::FinishPath,
+        Self::Cancel,
+        Self::TreeNavigation,
+        Self::TreeExtend,
+        Self::InputStep,
+        Self::InputConfirm,
+        Self::ContextMenu,
+    ];
+
+    pub fn keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Nudge => &["left", "right", "up", "down"],
+            Self::NudgeShift => &["shift-left", "shift-right", "shift-up", "shift-down"],
+            Self::NudgeAlt => &["alt-left", "alt-right", "alt-up", "alt-down"],
+            Self::NudgeBoth => &[
+                "alt-shift-left",
+                "alt-shift-right",
+                "alt-shift-up",
+                "alt-shift-down",
+            ],
+            Self::ConfirmBones => &["enter", "space"],
+            Self::FinishPath => &["enter"],
+            Self::Cancel => &["escape"],
+            Self::TreeNavigation => &["up", "down", "left", "right", "home", "end", "enter"],
+            Self::TreeExtend => &[
+                "shift-up",
+                "shift-down",
+                "shift-home",
+                "shift-end",
+                "shift-enter",
+            ],
+            Self::InputStep => &["up", "down", "shift-up", "shift-down"],
+            Self::InputConfirm => &["enter", "escape"],
+            Self::ContextMenu => &["shift-f10"],
+        }
+    }
+
+    pub(crate) fn competes_with(self, id: CommandId) -> bool {
+        use crate::CommandScope::*;
+        let scope = id.spec().scope;
+        match self {
+            Self::Nudge | Self::NudgeShift | Self::NudgeAlt | Self::NudgeBoth => {
+                matches!(scope, Viewport | Objects | Document | Window)
+            }
+            // During bone picking Space confirms in the viewport before playback.
+            Self::ConfirmBones => {
+                id != CommandId::PlayPause
+                    && matches!(scope, Viewport | Objects | Document | Window)
+            }
+            Self::FinishPath => scope != Property,
+            Self::Cancel => !matches!(id, CommandId::CancelGesture | CommandId::CancelProperty),
+            Self::TreeNavigation | Self::TreeExtend => {
+                matches!(scope, Palette | Objects | Document | Window)
+                    || id.bone_transform().is_some()
+            }
+            Self::InputStep | Self::InputConfirm => {
+                scope == Window
+                    || (scope == Property
+                        && !matches!(id, CommandId::CommitProperty | CommandId::CancelProperty))
+            }
+            Self::ContextMenu => true,
+        }
+    }
+
+    pub(crate) fn normalized_keys(
+        normalize: &impl Fn(&str) -> anyhow::Result<String>,
+    ) -> anyhow::Result<Vec<(String, LocalShortcut)>> {
+        let mut keys = Vec::new();
+        for &action in LocalShortcut::ALL {
+            for key in action.keys() {
+                keys.push((normalize(key)?, action));
+            }
+        }
+        Ok(keys)
+    }
+}
+
+impl crate::NudgeDirection {
+    pub fn from_key(key: &str) -> Option<Self> {
+        LocalShortcut::Nudge
+            .keys()
+            .iter()
+            .zip([Self::Left, Self::Right, Self::Up, Self::Down])
+            .find_map(|(&name, direction)| (key == name).then_some(direction))
+    }
+}
+
+/// An invalid binding. Unlike a skipped preset default, it rejects the config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutCollision {
+    Local {
+        key: String,
+        command: CommandId,
+        local: LocalShortcut,
+    },
+    Commands {
+        key: String,
+        first: CommandId,
+        second: CommandId,
+    },
+}
+
+impl std::fmt::Display for ShortcutCollision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Local {
+                key,
+                command,
+                local,
+            } => write!(f, "Shortcut conflict: {key} ({command:?}, {local:?})"),
+            Self::Commands { key, first, second } => {
+                write!(f, "Shortcut conflict: {key} ({first:?}, {second:?})")
+            }
+        }
+    }
+}
+impl std::error::Error for ShortcutCollision {}

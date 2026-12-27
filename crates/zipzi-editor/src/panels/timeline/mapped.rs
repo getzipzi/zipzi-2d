@@ -237,6 +237,7 @@ impl FunctionEditor {
                 &m.driver,
                 curve.into(),
                 local,
+                cx,
             ));
             row = row.children(function_curve::tools(
                 self.owner.clone(),

@@ -117,6 +117,8 @@ specs![
     ),
     #[serde(rename = "panel.function-editor")]
     (FunctionEditor, "timeline.editor", Window, false, ["f9"]),
+    #[serde(rename = "timeline.key-selection")]
+    (TimelineKeySelection, "shortcuts.key_timeline", Timeline, false, ["k"]),
     #[serde(rename = "timeline.select-all")]
     (TimelineSelectAll, "menu.select_all", Timeline, false, ["secondary-a"]),
     #[serde(rename = "timeline.delete")]
@@ -521,6 +523,8 @@ specs![
     (BoneScale, "editor.bone_scale", Viewport, false, ["x"]),
     #[serde(rename = "bone.shear")]
     (BoneShear, "editor.bone_shear", Viewport, false, ["z"]),
+    #[serde(rename = "view.key-selection")]
+    (ViewportKeySelection, "shortcuts.key_viewport", Viewport, false, ["k"]),
     #[serde(rename = "bone.key-transform")]
     (BoneKeyTransform, "editor.bone_key_transform", Viewport, false, ["shift-k"]),
     #[serde(rename = "tool.lasso")]

@@ -320,7 +320,11 @@ impl FunctionEditor {
                 } else if stored {
                     t!("editor.stored_keyform").into_owned()
                 } else {
-                    format!("{}  K", t!("parameter.add_keyform"))
+                    crate::keybindings::with_shortcut(
+                        zipzi_editor_core::CommandId::TimelineKeySelection,
+                        &t!("parameter.add_keyform"),
+                        cx,
+                    )
                 };
                 let source = view.source();
                 let key_panel = panel.clone();

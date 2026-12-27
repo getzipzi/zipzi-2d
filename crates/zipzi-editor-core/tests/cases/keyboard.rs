@@ -510,3 +510,119 @@ fn presets_preserve_platform_overrides_unbindings_and_partial_conflicts() -> any
     }
     Ok(())
 }
+
+#[test]
+fn selection_key_commands_share_defaults_but_accept_independent_overrides() -> anyhow::Result<()> {
+    use CommandId::*;
+    for (command, name) in [
+        (ViewportKeySelection, "view.key-selection"),
+        (TimelineKeySelection, "timeline.key-selection"),
+    ] {
+        assert_eq!(serde_json::to_value(command)?, name);
+        assert!(!command.spec().repeat);
+    }
+    for platform in [ShortcutPlatform::Macos, ShortcutPlatform::Windows] {
+        let policy = KeyboardPolicy::for_platform(platform);
+        for preset in ShortcutPreset::ALL {
+            let defaults = ShortcutOverrides {
+                preset,
+                bindings: vec![],
+            }
+            .resolve(&policy, |k| Ok(k.into()))?;
+            for command in [ViewportKeySelection, TimelineKeySelection] {
+                assert_eq!(keys(&defaults, command), ["k"]);
+            }
+            let mut notices = vec![];
+            let custom = ShortcutOverrides {
+                preset,
+                bindings: vec![binding(SelectTool, None, &["k"])],
+            }
+            .resolve_with_notices(&policy, |k| Ok(k.into()), &mut notices)?;
+            assert!(keys(&custom, ViewportKeySelection).is_empty());
+            assert_eq!(keys(&custom, TimelineKeySelection), ["k"]);
+            assert!(
+                notices
+                    .iter()
+                    .any(|n| n.kept == SelectTool && n.skipped == ViewportKeySelection)
+            );
+        }
+        let configured = resolve(
+            platform,
+            vec![
+                binding(ViewportKeySelection, None, &["alt-k"]),
+                binding(TimelineKeySelection, None, &["alt-k", "ctrl-alt-k"]),
+                binding(ViewportKeySelection, Some(ShortcutPlatform::Windows), &[]),
+            ],
+        )?;
+        assert_eq!(
+            keys(&configured, ViewportKeySelection).is_empty(),
+            platform == ShortcutPlatform::Windows
+        );
+        assert_eq!(
+            keys(&configured, TimelineKeySelection),
+            ["alt-k", "ctrl-alt-k"]
+        );
+        let conflict = resolve(
+            platform,
+            vec![
+                binding(SelectTool, None, &["k"]),
+                binding(ViewportKeySelection, None, &["k"]),
+            ],
+        )
+        .unwrap_err();
+        assert!(matches!(
+            conflict.downcast_ref::<ShortcutCollision>(),
+            Some(ShortcutCollision::Commands { .. })
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn local_keys_protect_only_competing_scopes_and_keep_context_exceptions() -> anyhow::Result<()> {
+    use CommandId::*;
+    use LocalShortcut::*;
+    for platform in [ShortcutPlatform::Macos, ShortcutPlatform::Windows] {
+        for (command, key, expected) in [
+            (ViewportKeySelection, "left", Nudge),
+            (BoneRotate, "shift-right", NudgeShift),
+            (StartIk, "alt-down", NudgeAlt),
+            (CreatePart, "alt-shift-up", NudgeBoth),
+            (SetBoneParent, "space", ConfirmBones),
+            (TimelineKeySelection, "enter", FinishPath),
+            (TimelineKeySelection, "escape", Cancel),
+            (PaletteMoveUp, "home", TreeNavigation),
+            (BoneTranslate, "shift-end", TreeExtend),
+            (ViewportKeySelection, "shift-f10", ContextMenu),
+        ] {
+            let error = resolve(
+                platform,
+                vec![
+                    binding(PlayPause, None, &[]),
+                    binding(CancelGesture, None, &[]),
+                    binding(command, None, &[key]),
+                ],
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<ShortcutCollision>(),
+                Some(&ShortcutCollision::Local {
+                    command,
+                    key: key.into(),
+                    local: expected
+                })
+            );
+        }
+        let defaults = resolve(
+            platform,
+            vec![binding(TimelineKeySelection, None, &["alt-up"])],
+        )?;
+        assert_eq!(keys(&defaults, TimelineKeySelection), ["alt-up"]);
+        assert_eq!(keys(&defaults, PaletteMoveUp), ["alt-up"]);
+        assert_eq!(keys(&defaults, PlayPause), ["space"]);
+        assert_eq!(keys(&defaults, CancelGesture), ["escape"]);
+        assert_eq!(keys(&defaults, CommitProperty), ["enter"]);
+        assert_eq!(keys(&defaults, CancelProperty), ["escape"]);
+    }
+    Ok(())
+}

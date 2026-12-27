@@ -738,10 +738,11 @@ impl FunctionEditor {
                 let channel = channel.id.clone();
                 let track_id = row.track_id.clone();
                 item.key = Some(
-                    mark.button(
+                    mark.timeline_button(
                         SharedString::from(format!("timeline-insert-{:?}", row.id)),
                         blocked,
                         reason.as_deref(),
+                        cx,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let Some(command) = this.owner.upgrade().and_then(|owner| {

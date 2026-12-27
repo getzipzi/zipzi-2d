@@ -39,13 +39,34 @@ impl KeyframeMark {
         blocked: bool,
         reason: Option<&str>,
     ) -> Button {
+        self.labeled_button(id, blocked || reason.is_some(), self.label(), reason)
+    }
+
+    fn label(self) -> String {
         let label = match self {
             Self::NoTrack => "timeline.key_first",
             Self::BetweenKeys => "timeline.key_between",
             Self::AtPlayhead => "timeline.key_remove",
         };
-        let label = t!(label);
-        self.labeled_button(id, blocked || reason.is_some(), label.into_owned(), reason)
+        t!(label).into_owned()
+    }
+
+    pub(crate) fn timeline_button(
+        self,
+        id: impl Into<ElementId>,
+        blocked: bool,
+        reason: Option<&str>,
+        cx: &gpui_kit::App,
+    ) -> Button {
+        let mut label = self.label();
+        if !blocked && reason.is_none() && self != Self::AtPlayhead {
+            crate::keybindings::append_hint(
+                &mut label,
+                zipzi_editor_core::CommandId::TimelineKeySelection,
+                cx,
+            );
+        }
+        self.labeled_button(id, blocked || reason.is_some(), label, reason)
     }
 
     pub(crate) fn labeled_button(

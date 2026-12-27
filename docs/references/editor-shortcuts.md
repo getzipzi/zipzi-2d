@@ -1,6 +1,6 @@
 # Zipzi 编辑器快捷键清单
 
-**Zipzi 预设的 140 条可配置命令中，69 条有默认键，71 条默认留空**。69 条对应 72 个「命令 × 按键」组合，Windows 另加一个重做键。相同按键可分属不同区域。`K`、画布方向键、绑定确认等还有单独的处理逻辑，不能只看菜单里的清单。
+**Zipzi 预设有 142 条可配置命令，其中 71 条有默认键，71 条默认留空**。默认共有 74 个「命令 × 按键」组合，Windows 另加一个重做键。清单还显示固定的局部操作和跟随工具改键的长按操作。
 
 [默认键](#默认键) · [骨骼和变形器](#骨骼和变形器) · [局部按键和手势](#局部按键和手势) · [可配置但未绑定](#可配置但未绑定) · [改键和排查](#改键和排查) · [设计与试用配置](../plans/editor-shortcuts.md)
 
@@ -20,6 +20,7 @@
 | 骨骼绑定 / Glue 权重 | Shift+B / G | G / J | Shift+B / G |
 | 笔刷 / 套索 | B / L | Y / Shift+L | B / L |
 | 补当前变换组 | Shift+K | L | Shift+K |
+| 给获得焦点的画布或函数编辑器选区补键 | K | K | K |
 | 变换细调 / 旋转吸附步长 | Alt / 15° | Shift / 15° | Alt / 45° |
 | 打开快捷键清单 | 主键+Shift+K | 主键+Shift+K | 主键+Alt+Shift+K |
 
@@ -50,6 +51,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | --- | --- | --- |
 | V / L / B | 选择 / 套索 / 笔刷选择 | `tool.select` / `tool.lasso` / `tool.brush-select` |
 | T / C / X / Z | 平移 / 旋转 / 缩放 / 剪切原生骨骼 | `bone.translate` / `bone.rotate` / `bone.scale` / `bone.shear` |
+| K | 给获得焦点的画布选区补键 | `view.key-selection` |
 | Shift+K | 给主骨补齐当前变换组的关键帧，仅暂停且可编辑的 Motion | `bone.key-transform` |
 | G / H | 编辑 Glue 权重 / 抓手 | `tool.glue` / `tool.hand` |
 | N / Shift+B | 画骨链 / 骨骼绑定 | `tool.draw-bone-chain` / `tool.bone-weights` |
@@ -76,6 +78,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 
 | 默认键 | 操作 | 配置命令 |
 | --- | --- | --- |
+| K | 给获得焦点的函数编辑器选区补键 | `timeline.key-selection` |
 | 主键+A | 全选时间轴内容 | `timeline.select-all` |
 | 主键+C / 主键+V | 复制 / 粘贴关键帧或事件 | `timeline.copy` / `timeline.paste` |
 | Backspace 或 Delete | 删除时间轴选区 | `timeline.delete` |
@@ -83,7 +86,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | 主键+← / 主键+→ | 上一个 / 下一个关键帧，连发 | `timeline.previous-key` / `timeline.next-key` |
 | Shift+← / Shift+→ | 跳到动作起点 / 终点 | `timeline.start` / `timeline.end` |
 
-这 10 条是 Timeline 命令。可用范围还取决于当前页签、选区、播放和可写状态。[时间轴命令](../../crates/zipzi-editor-core/src/commands/timeline.rs)
+这 11 条是 Timeline 命令。可用范围还取决于当前页签、选区、播放和可写状态。[时间轴命令](../../crates/zipzi-editor-core/src/commands/timeline.rs)
 
 ## 骨骼和变形器
 
@@ -96,7 +99,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | X 缩放 | ←→ 减加 X，↓↑ 减加 Y，每次 0.01 | 首次越过阈值时按局部投影锁定一轴 | ScaleX、ScaleY |
 | Z 剪切 | ←→ 减加 X，↓↑ 减加 Y，每次 1° | 用方向键或属性栏调整，拖动不变形 | ShearX、ShearY |
 
-Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换键不会打键。Shift+K 只补缺失的通道，已有键保留。Spine 预设 用 Shift 细调、Alt 粗调、L 补键，Live2D 用 Shift 按 45° 吸附骨骼与 Rotation。两者用 V 平移，分别用 B 和 A 返回直接操作。[方向键处理](../../crates/zipzi-editor/src/input_routing/bone.rs) · [变换目标](../../crates/zipzi-editor-core/src/viewport/pose/transform.rs)
+Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换键不会打键。Shift+K 只补缺失的通道，已有键保留。Spine 预设用 Shift 细调、Alt 粗调、L 补键，Live2D 用 Shift 按 45° 吸附骨骼与 Rotation。两者用 V 平移，分别用 B 和 A 返回直接操作。[方向键处理](../../crates/zipzi-editor/src/input_routing/bone.rs) · [变换目标](../../crates/zipzi-editor-core/src/viewport/pose/transform.rs)
 
 **按 V 后拖关节移动，拖骨身或圆环旋转，拖外框末端或侧边分别缩放 X 或 Y。** 在基础建模中，拖骨尖的长度手柄会改骨长。剪切 X/Y 在属性面板的“局部变换”（Transform）分组中。新建单骨仍从菜单进入。
 
@@ -116,7 +119,7 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | Rotation 与 Warp 的可用控制柄 | 主键起拖 | 在支持的编辑范围内保持子级形状。受父空间和可写性限制 |
 | 对象框及变形器控制 | Shift 拖平移、旋转或框角，Alt 缩放框，Shift+Alt | 可锁主方向、15° 步进或等比缩放，Alt 以中心缩放。组合键按操作取整到模型单位、1° 或 0.01 比例。Alt 起拖 Rotation 末端仍是显示长度 |
 
-**K 取决于键盘焦点。** 它没有独立的配置命令。画布和函数编辑器各自接收裸 K，切换焦点会改变写入对象。
+**K 只给键盘焦点所在区域补键。** 鼠标停在另一区域不会改变写入目标。`view.key-selection` 和 `timeline.key-selection` 可以共用同一按键，也能分别改键或解绑。按住不会连发。输入框、输入法组字、弹窗和拖动期间，打键命令让出按键。
 
 | 焦点与目标 | K 写入什么 |
 | --- | --- |
@@ -129,6 +132,9 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 
 ## 局部按键和手势
 
+在清单里搜索“固定”可查看方向键微调、选骨确认、结束路径、取消、树导航、输入框和上下文菜单等操作。搜索“长按”可查看笔刷调整和绘制顺序预览。切换预设时留意骨骼和普通对象各自的微调倍率。
+
+
 ### 画布
 
 | 按键或手势 | 生效范围与结果 |
@@ -137,7 +143,7 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | Shift / Alt 点选、框选、套索 | Shift 追加或切换，Alt 减选。选点状态和对象状态分别计算 |
 | 中键拖动，或 H 工具左拖 | 平移视图。精细触控滚动默认平移，按 Control 或平台键改为缩放，普通滚轮缩放。Space 没有临时抓手行为 |
 | 笔刷中 Shift / Alt / 主键拖动 | 追加 / 擦除选点，主键抓已涂选的点做加权移动。膨胀时 Shift 收缩 |
-| 先按住无修饰 B 或 G，再横拖 | B 对应选择笔刷及已激活的骨骼权重，G 对应 Glue。建模骨权重或 Glue 中，起拖时加 Shift 调非圆笔刷角度、Alt 调硬度。主键起拖会绕过调大小。触发键跟随这两条工具命令的改键 |
+| 先按住无修饰 B 或 G，再横拖 | B 对应选择笔刷及已激活的骨骼权重，G 对应 Glue。建模骨权重或 Glue 中，起拖时加 Shift 调非圆笔刷角度、Alt 调硬度。主键起拖会绕过调大小。触发键跟随工具的无修饰按键。Spine 用 Y 调选择笔刷，Y 或 G 调骨权重笔刷，J 调 Glue |
 | Glue 涂刷时 Shift | 跟随模式交换两侧，贴合和松开模式反转，单侧松开改为恢复该侧 |
 | 网格编辑时主键点虚线或从顶点拖动，主键+Shift 操作 | 固定边或建连接，后者临时切删除。Shift / Alt 调整选点范围。双击网格可从选择工具进入，空闲时可通过取消命令退出 |
 | Esc | 正在拖动时取消所属操作。空闲的选择、套索、笔刷、骨权重工具可路由到取消选择。骨链与绑定有各自的退出处理。部分捕获使用配置的 `tool.cancel`，改键不会替换所有局部 Esc |
@@ -264,10 +270,10 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 
 - macOS 默认文件为 `~/Library/Application Support/Zipzi Editor/keybindings.json`，Windows 为 `%APPDATA%\Zipzi Editor\keybindings.json`。开发环境如设置 `ZIPZI_CONFIG_DIR`，以它指定的绝对目录为准。
 - `data.preset` 可取 `zipzi`（默认）、`spine` 或 `live2d`。个人绑定优先于新增或随预设变化的键位。遇到冲突时清单会显示保留和跳过的命令、所在区域与按键。
-- 文件格式为 `{"version":1,"data":{"preset":"spine","bindings":[{"command":"bone.set-parent","keys":["alt-p"]}]}}`。命令名对应上表。用小写字母，`secondary-` 表示主键，`ctrl-` 始终是 Control。每个字符串是一次组合键，数组提供多个可用键。空数组解绑。
+- 文件格式为 `{"version":1,"data":{"preset":"spine","bindings":[{"command":"bone.set-parent","keys":["alt-p"]}]}}`。命令名对应上表。用小写字母，`secondary-` 表示主键，`ctrl-` 始终是 Control。每个字符串是一次组合键，数组提供多个可用键。空数组解绑。例如只在函数编辑器改用 Alt+K，可在 `bindings` 中添加 `{"command":"timeline.key-selection","keys":["alt-k"]}`，画布继续使用 K。
 - 同一命令的覆盖**替换整组**。可加 `"platform":"macos"`、`"windows"` 或 `"linux"`。平台覆盖优先于通用覆盖，再用出厂键及平台追加键。同一命令在同一平台只能声明一次。两条个人改键冲突或占用受保护的原有键位时整份配置失效，编辑器依次尝试上一次有效配置和出厂值。
 - 业务命令一般先看捕获，再看悬停，最后看焦点。对象操作、全选和时间轴复制粘贴优先跟随键盘焦点。建模方向键先看焦点，K 要求相应控件获得焦点。**时间轴删除**走一般目标顺序，**对象删除**走对象目标顺序。两者在跨区域时不能假设总跟随同一目标。
-- 组字、弹窗和控件会拦截按键。普通文本输入时主要保留 Window 命令。若命令已匹配但当前禁用，不会继续寻找其他同键命令。局部 K、方向键、Esc、Enter、Space 和长按行为无法只靠现有冲突检查穷举。改键后也要在真实区域验证。
+- 组字、弹窗和控件会拦截按键。普通文本输入时主要保留 Window 命令。若命令已匹配但当前禁用，不会继续寻找其他同键命令。固定按键按作用区域检查冲突。例如画布命令不能占用 Shift+←，时间轴仍可用它跳到开头。保留选骨时 Space 确认、其他时候 Space 播放的优先级。快捷键清单会指出冲突的按键、操作和区域。
 - 切换预设后，常用工具提示和时间轴导航按实际绑定显示。局部手势仍按上文的区域与目标生效。
 
 [命令表](../../crates/zipzi-editor-core/src/commands/catalog.rs) · [平台差异](../../crates/zipzi-editor-core/src/keyboard.rs) · [配置解析](../../crates/zipzi-editor-core/src/settings.rs) · [配置路径](../../crates/zipzi-editor-core/src/platform_paths.rs) · [安装和显示](../../crates/zipzi-editor/src/keybindings.rs) · [路由策略](../../crates/zipzi-editor/src/input_routing/policy.rs) · [中文资源](../../crates/zipzi-editor/assets/locales/zh-CN.toml)

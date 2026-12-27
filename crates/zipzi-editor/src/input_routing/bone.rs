@@ -18,13 +18,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> bool {
         let key = event.keystroke.key.as_str();
-        let direction = match key {
-            "left" => Some(NudgeDirection::Left),
-            "right" => Some(NudgeDirection::Right),
-            "up" => Some(NudgeDirection::Up),
-            "down" => Some(NudgeDirection::Down),
-            _ => None,
-        };
+        let direction = NudgeDirection::from_key(key);
         let modifiers = event.keystroke.modifiers;
         let focus = window.focused(cx);
         let step = self

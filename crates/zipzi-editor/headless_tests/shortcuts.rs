@@ -34,6 +34,11 @@ fn switch_shortcuts_from_settings_and_list_preview_cancel_and_apply(cx: &mut Tes
         );
         assert_eq!(h.editor(cx).shortcut_preset, Zipzi);
         w.click("shortcut-search", cx);
+        w.input("K", cx);
+        w.render_frame(cx);
+        assert!(w.find("shortcut-ViewportKeySelection").visible());
+        assert!(w.find("shortcut-TimelineKeySelection").visible());
+        w.press("secondary-a", cx);
         w.input("IK", cx);
         w.render_frame(cx);
         assert!(w.find("shortcut-StartIk").visible());
@@ -201,6 +206,156 @@ fn shortcut_preview_preserves_personal_bindings_and_rejects_external_changes(
                 .unwrap()
                 .unwrap(),
             ShortcutOverrides::default()
+        );
+    });
+}
+
+pub(super) fn set_keys(cx: &mut gpui_kit::App, command: CommandId, keys: &[&str]) {
+    let config = ShortcutOverrides {
+        bindings: vec![ShortcutOverride {
+            command,
+            platform: None,
+            keys: keys.iter().map(|&k| k.into()).collect(),
+        }],
+        ..Default::default()
+    };
+    cx.global::<Settings>()
+        .store
+        .write("keybindings.json", &config)
+        .unwrap();
+    crate::keybindings::reload(cx);
+}
+
+pub(super) fn ignored_key_presses(w: &mut gpui_kit::Window, cx: &mut gpui_kit::App, key: &str) {
+    for (is_held, prefer_character_input) in [(true, false), (false, true)] {
+        w.dispatch_event(
+            KeyDownEvent {
+                keystroke: Keystroke::parse_with_os(key, crate::settings::keyboard_os()).unwrap(),
+                is_held,
+                prefer_character_input,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            KeyUpEvent {
+                keystroke: Keystroke::parse_with_os(key, crate::settings::keyboard_os()).unwrap(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn shortcut_list_searches_fixed_gestures_hold_triggers_and_remapped_selection(
+    cx: &mut TestAppContext,
+) {
+    let h = setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    h.in_window(cx, |w, cx| {
+        set_keys(cx, CommandId::TimelineKeySelection, &["alt-k"]);
+        w.press("secondary-shift-k", cx);
+        w.render_frame(cx);
+        w.click("Spine", cx);
+        w.render_frame(cx);
+        w.click("shortcut-search", cx);
+        for (query, row) in [
+            ("shift+left", "local-NudgeShift"),
+            ("shift+f10", "local-ContextMenu"),
+            ("enter", "local-ConfirmBones"),
+            ("alt+k", "TimelineKeySelection"),
+        ] {
+            w.press("secondary-a", cx);
+            w.input(query, cx);
+            w.render_frame(cx);
+            assert!(w.find(format!("shortcut-{row}")).visible(), "{query}");
+            assert!(w.try_find("shortcut-ViewportKeySelection").is_none());
+        }
+        w.press("secondary-a", cx);
+        w.input(&crate::keybindings::HoldShortcut::Weights.label(), cx);
+        w.render_frame(cx);
+        let label = w.find("shortcut-hold-Weights").label().unwrap().to_string();
+        assert!(
+            label.contains("→") && label.contains('Y') && label.contains('G'),
+            "{label}"
+        );
+        w.click("shortcut-cancel", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).shortcut_preset, ShortcutPreset::Zipzi);
+    });
+}
+
+#[gpui_kit::test]
+fn invalid_local_binding_explains_the_conflict_and_preserves_the_last_map(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    h.in_window(cx, |w, cx| {
+        use crate::keybindings::{display_binding, with_shortcut};
+        use CommandId::{TimelineKeySelection, ViewportKeySelection};
+        set_keys(cx, TimelineKeySelection, &["alt-k"]);
+        let hint = with_shortcut(TimelineKeySelection, "Add", cx);
+        assert_eq!(hint, format!("Add  {}", display_binding("alt-k")));
+        set_keys(cx, ViewportKeySelection, &["shift-left"]);
+        assert_eq!(with_shortcut(TimelineKeySelection, "Add", cx), hint);
+        let message = cx.global::<Settings>().notices.join(" ");
+        assert!(
+            message.contains(&display_binding("shift-left")),
+            "{message}"
+        );
+        assert!(
+            message.contains(rust_i18n::t!(ViewportKeySelection.spec().label).as_ref()),
+            "{message}"
+        );
+        assert!(message.contains("keybindings.json"), "{message}");
+        w.press("secondary-shift-k", cx);
+        w.render_frame(cx);
+        assert!(w.find("shortcut-error").visible());
+        assert_eq!(w.find("shortcut-apply").disabled(), Some(true));
+        w.click("shortcut-cancel", cx);
+        w.render_frame(cx);
+        set_keys(cx, TimelineKeySelection, &[]);
+        assert_eq!(with_shortcut(TimelineKeySelection, "Add", cx), "Add");
+        assert_eq!(with_shortcut(ViewportKeySelection, "Add", cx), "Add  K");
+    });
+}
+
+#[gpui_kit::test]
+fn toolbar_hints_follow_keying_and_unmodified_brush_bindings(cx: &mut TestAppContext) {
+    use crate::keybindings::{display_binding, tool_hint};
+    use zipzi_editor_core::{CommandId::*, EditTarget::*};
+    let _h = setup(cx);
+    cx.update(|cx| {
+        set_keys(cx, ViewportKeySelection, &["alt-k"]);
+        let motion = tool_hint(BoneRotate, Motion, "Rotate".into(), cx);
+        assert!(
+            motion.contains(&display_binding("alt-k"))
+                && motion.contains(&display_binding("shift-k")),
+            "{motion}"
+        );
+        let character = tool_hint(BoneRotate, Character, "Rotate".into(), cx);
+        assert!(
+            character.contains(&display_binding("alt-k"))
+                && !character.contains(&display_binding("shift-k"))
+        );
+        let setup = tool_hint(BoneRotate, Setup, "Rotate".into(), cx);
+        assert!(!setup.contains(&display_binding("alt-k")));
+        set_keys(cx, BrushSelectTool, &["alt-b", "y"]);
+        let weights = tool_hint(BoneWeightsTool, Setup, "Weights".into(), cx);
+        assert!(
+            weights.contains(&display_binding("y")) && !weights.contains(&display_binding("alt-b")),
+            "{weights}"
+        );
+        set_keys(cx, DeleteObject, &["alt-delete"]);
+        let mesh = tool_hint(ManualMesh, Setup, "Mesh".into(), cx);
+        assert!(
+            mesh.contains(&display_binding("alt-delete"))
+                && !mesh.contains(&display_binding("backspace")),
+            "{mesh}"
+        );
+        set_keys(cx, DeleteObject, &[]);
+        assert!(
+            !tool_hint(ManualMesh, Setup, "Mesh".into(), cx)
+                .contains(&display_binding("alt-delete"))
         );
     });
 }

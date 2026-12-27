@@ -99,9 +99,7 @@ impl Render for EditorView {
             .text_color(theme.foreground)
             .text_size(compact::rem(compact::BODY))
             .on_modifiers_changed(cx.listener(Self::canvas_modifiers_changed))
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.route_key(event, window, cx)
-            }))
+            .capture_key_down(Self::key_listener(cx))
             .capture_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
                 this.release_bone_nudge(&event.keystroke.key, window, cx);
                 this.release_draw_order_key(&event.keystroke.key, window, cx);

@@ -355,14 +355,22 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
             grid(h.view.read(cx)).as_ref(),
             baseline.binding_for_mesh(id)
         );
+        use crate::headless_tests::shortcuts::{ignored_key_presses, set_keys};
+        use zipzi_editor_core::CommandId::ViewportKeySelection;
         assert_eq!(h.document(cx).history_lengths().0, 0);
+        set_keys(cx, ViewportKeySelection, &[]);
         w.press("k", cx);
+        set_keys(cx, ViewportKeySelection, &["alt-k"]);
+        w.press("k", cx);
+        ignored_key_presses(w, cx, "alt-k");
+        assert_eq!(h.document(cx).history_lengths().0, 0);
+        w.press("alt-k", cx);
         w.render_frame(cx);
         assert_eq!(
             grid(h.view.read(cx)).unwrap().axes[0].keys,
             vec![0., 0.5, 1.]
         );
-        w.press("k", cx);
+        w.press("alt-k", cx);
         assert_eq!(h.document(cx).history_lengths().0, 1);
         assert_eq!(
             h.document(cx).skeletal_document().mesh(id),

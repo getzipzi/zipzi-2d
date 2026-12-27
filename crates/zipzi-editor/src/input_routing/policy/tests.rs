@@ -450,3 +450,48 @@ fn bone_parent_and_ik_only_follow_editor_focus_on_canvas_or_bone_tree() {
         }
     }
 }
+
+#[test]
+fn key_selection_needs_focus_and_wins_over_a_disjoint_hover_binding() {
+    use CommandId::*;
+    let [canvas, timeline, properties] = targets();
+    let both = bindings(&[ViewportKeySelection, TimelineKeySelection]);
+    let mut f = facts();
+    for (focus, hover, id, other) in [
+        (canvas, timeline, ViewportKeySelection, TimelineNextFrame),
+        (timeline, canvas, TimelineKeySelection, SelectTool),
+    ] {
+        f.hovered = Some(hover);
+        f.focused = Some(focus);
+        for map in [&both, &bindings(&[other, id])] {
+            assert_eq!(
+                decide(&f, map, |_| true),
+                KeyDecision::Invoke {
+                    id,
+                    target: Some(focus.local)
+                }
+            );
+            f.held = true;
+            assert_eq!(decide(&f, map, |_| true), KeyDecision::Consume);
+            f.held = false;
+        }
+        f.prefer_character_input = true;
+        assert_eq!(decide(&f, &both, |_| true), KeyDecision::Ignore);
+        f.prefer_character_input = false;
+        for owner in [KeyboardOwner::Text, KeyboardOwner::Control] {
+            set_keyboard(&mut f, owner);
+            assert_eq!(decide(&f, &both, |_| true), KeyDecision::Ignore);
+        }
+        set_keyboard(&mut f, KeyboardOwner::Editor);
+        f.capture = Some(CaptureFacts {
+            target: focus.local,
+            cancel_key: CaptureCancelKey::Escape,
+        });
+        assert_eq!(decide(&f, &both, |_| true), KeyDecision::Ignore);
+        f.capture = None;
+        for target in [None, Some(properties)] {
+            f.focused = target;
+            assert_eq!(decide(&f, &both, |_| true), KeyDecision::Ignore);
+        }
+    }
+}

@@ -54,7 +54,11 @@ impl FunctionEditor {
         {
             bar = bar.child(
                 super::add::side_action("grid-cell-key")
-                    .label(format!("{}  K", t!("parameter.add_keyform")))
+                    .label(crate::keybindings::with_shortcut(
+                        zipzi_editor_core::CommandId::TimelineKeySelection,
+                        &t!("parameter.add_keyform"),
+                        cx,
+                    ))
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.dismiss_add(w, cx);
                         this.key_cell(w, cx);

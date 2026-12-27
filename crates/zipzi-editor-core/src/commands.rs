@@ -104,7 +104,7 @@ impl Editor {
                 .map(CommandTarget::Viewport)
                 .unwrap_or(CommandTarget::Unavailable),
             CommandTargetKind::Timeline => self
-                .timeline_command_target()
+                .timeline_command_target(id)
                 .map(CommandTarget::Timeline)
                 .unwrap_or(CommandTarget::Unavailable),
         };
@@ -126,11 +126,16 @@ impl Editor {
             source,
         }
     }
-    pub fn timeline_command_target(&self) -> Option<TimelineCommandTarget> {
+    fn timeline_command_target(&self, id: CommandId) -> Option<TimelineCommandTarget> {
         let session = self.active_session()?;
         ((self.editing_context() == Some(crate::EditingContext::Animation)
             && session.animation.timeline.current().is_some())
-            || self.call_key_selection().is_some())
+            || self.call_key_selection().is_some()
+            || (id == CommandId::TimelineKeySelection
+                && matches!(
+                    self.edit_target(),
+                    crate::EditTarget::Character | crate::EditTarget::Definition
+                )))
         .then(|| TimelineCommandTarget {
             panel: None,
             document: self.active_id().unwrap(),
@@ -139,11 +144,11 @@ impl Editor {
             model_generation: session.document().model_generation(),
         })
     }
-    pub fn timeline_command_target_valid(&self, target: TimelineCommandTarget) -> bool {
+    fn timeline_command_target_valid(&self, id: CommandId, target: TimelineCommandTarget) -> bool {
         target
             .panel
             .is_none_or(|binding| self.timeline_binding_valid(binding))
-            && self.timeline_command_target()
+            && self.timeline_command_target(id)
                 == Some(TimelineCommandTarget {
                     panel: None,
                     ..target
@@ -161,7 +166,7 @@ impl Editor {
             id,
             source,
             target: self
-                .timeline_command_target()
+                .timeline_command_target(id)
                 .filter(|_| self.timeline_binding_valid(binding))
                 .map(|target| {
                     CommandTarget::Timeline(TimelineCommandTarget {
@@ -187,7 +192,7 @@ impl Editor {
                 CommandTarget::Viewport(binding),
             ) => self.viewport_binding_valid(binding),
             (CommandTargetKind::Timeline, CommandTarget::Timeline(target)) => {
-                self.timeline_command_target_valid(target)
+                self.timeline_command_target_valid(command.id, target)
             }
             (CommandTargetKind::Window, CommandTarget::Window) => true,
             (
@@ -416,6 +421,21 @@ impl Editor {
                 !self.exiting() && self.panel_for_command(command.id).is_some()
             }
             SearchAssets => self.active_id().is_some() && !self.exiting(),
+            TimelineKeySelection => {
+                matches!(command.target, CommandTarget::Timeline(t) if t.panel.is_some())
+                    && !self.gesture_active()
+                    && !self.viewport_interaction_active()
+                    && self.timeline_edit().is_none()
+                    && !self.manual_active()
+                    && self
+                        .document()
+                        .is_some_and(|d| !d.has_pending_edit() && !d.linked_preview())
+                    && match self.edit_target() {
+                        EditTarget::Character | EditTarget::Definition => true,
+                        EditTarget::Motion => self.can_key_motion_selection(),
+                        _ => false,
+                    }
+            }
             TimelineDelete
             | TimelineSelectAll
             | TimelineCopy
@@ -672,8 +692,10 @@ impl Editor {
             BoneTranslate | BoneRotate | BoneScale | BoneShear => {
                 matches!(command.target, CommandTarget::Viewport(binding) if self.can_transform_bone(binding))
             }
+            ViewportKeySelection => matches!(command.target, CommandTarget::Viewport(binding)
+                if self.can_key_viewport_selection(binding)),
             BoneKeyTransform => matches!(command.target, CommandTarget::Viewport(binding)
-                if self.can_transform_bone(binding) && self.motion_head_editable()
+                if self.can_transform_bone(binding) && self.can_key_motion_selection()
                     && self.bone_transform(binding).is_some() && self.primary_pose_bone(binding).is_some()),
             SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | HandTool => {
                 (modeling || animation_canvas) && target && !self.is_busy()
@@ -780,6 +802,7 @@ impl Editor {
             ResetView => self.reset_viewport(viewport.unwrap())?,
             FitView => self.fit_viewport(viewport.unwrap())?,
             ToggleViewportIsolation => self.toggle_viewport_isolation(viewport.unwrap())?,
+            ViewportKeySelection => self.key_viewport_selection(viewport.unwrap())?,
             BoneKeyTransform => self.key_bone_transform(viewport.unwrap())?,
             BoneTranslate | BoneRotate | BoneScale | BoneShear => {
                 let binding = viewport.unwrap();
@@ -985,6 +1008,7 @@ impl Editor {
             | PaletteMoveDown
             | PaletteMoveTo
             | SetBoneParent
+            | TimelineKeySelection
             | StartIk
             | CreatePart
             | CreatePhysicsGroup

@@ -1,6 +1,6 @@
 # 编辑器快捷键与骨骼 Transform
 
-**第一、二阶段已接入。** 从视图菜单或偏好设置打开[快捷键清单](../references/editor-shortcuts.md)，可预览并切换 Zipzi、Spine 和 Live2D 预设。已支持四个骨骼变换模式、方向键微调、当前变换组补键、父骨选择器和 IK 目标拾取。
+**前三阶段已接入。** 从视图菜单或偏好设置打开[快捷键清单](../references/editor-shortcuts.md)，可预览并切换 Zipzi、Spine 和 Live2D 预设。已支持四个骨骼变换模式、方向键微调、当前变换组补键、父骨选择器和 IK 目标拾取。画布与函数编辑器的 K 按焦点派发，可分别改键。清单和工具提示显示实际绑定，清单也可搜索固定和长按操作。
 
 [试用配置](#可以立即试用的部分) · [竞品依据](#竞品依据与取舍) · [骨骼 Transform](#骨骼-transform) · [其他功能](#其他功能的默认分配) · [冲突处理](#最容易按错的键) · [验收](#验收)
 
@@ -106,7 +106,7 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 
 ## 其他功能的默认分配
 
-[Zipzi 默认键](../references/editor-shortcuts.md#默认键)覆盖 69 条命令，另有 [71 条未绑定命令](../references/editor-shortcuts.md#可配置但未绑定)。低频入口和破坏性操作留在菜单中，需要时可自行绑定。下表记录各预设的分配和仍待实施的调整。
+[Zipzi 默认键](../references/editor-shortcuts.md#默认键)覆盖 71 条命令，另有 [71 条未绑定命令](../references/editor-shortcuts.md#可配置但未绑定)。低频入口和破坏性操作留在菜单中，需要时可自行绑定。下表记录各预设的分配和仍待实施的调整。
 
 | 任务 | Zipzi 建议 | 两套预设的差异与范围 |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 
 ### 需要新增的命令入口
 
-以下 `bone.translate`、`bone.rotate`、`bone.scale`、`bone.shear`、`bone.key-transform`、`bone.set-parent` 和 `constraint.start-ik` 已接入命令表。复用现有 `tool.select` 返回直接操作。单键不连发，方向键单独处理按住和释放。
+以下 `bone.translate`、`bone.rotate`、`bone.scale`、`bone.shear`、`bone.key-transform`、`view.key-selection`、`timeline.key-selection`、`bone.set-parent` 和 `constraint.start-ik` 已接入命令表。复用现有 `tool.select` 返回直接操作。单键不连发，方向键单独处理按住和释放。
 
 | 建议 ID | 范围 | 命令边界 |
 | --- | --- | --- |
@@ -170,6 +170,6 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 
 ### 本次核对结果
 
-- [快捷键测试](../../crates/zipzi-editor-core/tests/cases/keyboard.rs)读取三份示例，检查主要按键、修饰键和冲突。个人映射优先于新增和随预设变化的按键。
-- [预设切换测试](../../crates/zipzi-editor/headless_tests/shortcuts.rs)覆盖应用、取消、重置、重启加载和文件冲突。[骨骼工作流测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)通过树和画布验证父骨选择、IK 目标、个人改键、焦点恢复与撤销。
+- [快捷键测试](../../crates/zipzi-editor-core/tests/cases/keyboard.rs)读取三份示例，检查主要按键、修饰键和冲突。个人映射优先于新增和随预设变化的按键。局部操作按生效区域检查冲突。画布和函数编辑器可共用 K，单独改键或解绑。
+- [预设切换测试](../../crates/zipzi-editor/headless_tests/shortcuts.rs)覆盖应用、取消、重置、重启加载、固定与长按操作搜索和文件冲突。[骨骼工作流测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)通过树和画布验证父骨选择、IK 目标、个人改键、焦点恢复与撤销。
 - [核心交互测试](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs)覆盖方向、拖动、撤销与多选。[建模与参数](../../crates/zipzi-editor/headless_tests/ui_performance/bone_keyform.rs)和[动作](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)通过 GPUI 键盘事件检查预览、面板更新、松开和取消。未做跨平台实体键盘或用户迁移效率测试。

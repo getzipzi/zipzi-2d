@@ -93,6 +93,13 @@ impl EditorView {
         self.run_invocation(command, window, cx);
     }
 
+    pub(crate) fn authoring_shortcut_blocked(&self) -> bool {
+        self.constraint_draft().is_some()
+            || self.audition_active().is_some()
+            || self.authoring.path_position.is_some()
+            || self.authoring.mesh_generation.is_some()
+    }
+
     pub(super) fn run_invocation(
         &mut self,
         command: Command,
@@ -113,13 +120,16 @@ impl EditorView {
         {
             return;
         }
-        if matches!(id, CommandId::SetBoneParent | CommandId::StartIk)
-            && (self.constraint_draft().is_some()
-                || self.audition_active().is_some()
-                || self.authoring.path_position.is_some()
-                || self.authoring.mesh_generation.is_some()
-                || self.has_focused_input(window, cx)
-                || cx.has_active_drag())
+        if matches!(
+            id,
+            CommandId::SetBoneParent
+                | CommandId::StartIk
+                | CommandId::ViewportKeySelection
+                | CommandId::TimelineKeySelection
+                | CommandId::BoneKeyTransform
+        ) && (self.authoring_shortcut_blocked()
+            || self.has_focused_input(window, cx)
+            || cx.has_active_drag())
         {
             return;
         }
@@ -347,6 +357,14 @@ impl EditorView {
                         cx,
                     );
                 }
+                CommandId::TimelineKeySelection => {
+                    if let Some(dock) = &self.dock {
+                        let panel = dock.timeline.clone();
+                        window.defer(cx, move |window, cx| {
+                            panel.update(cx, |panel, cx| panel.key_selection(command, window, cx));
+                        });
+                    }
+                }
                 CommandId::SetBoneParent => self.choose_bone_parent(command, window, cx),
                 CommandId::StartIk => {
                     if let Some(context) = crate::authoring::AuthoringContext::capture(&self.editor)
@@ -448,6 +466,7 @@ impl EditorView {
                 | CommandId::ZoomOut
                 | CommandId::ResetView
                 | CommandId::BoneKeyTransform
+                | CommandId::ViewportKeySelection
                 | CommandId::FitView
                 | CommandId::ToggleViewportIsolation
                 | CommandId::SelectTool

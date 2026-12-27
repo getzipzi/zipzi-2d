@@ -209,13 +209,23 @@ impl Editor {
         .then_some(binding)
     }
 
+    pub(crate) fn can_key_motion_selection(&self) -> bool {
+        self.motion_head_editable()
+            && self
+                .timeline_projection()
+                .is_some_and(|projection| projection.editable)
+    }
+
     pub(crate) fn key_motion_objects(
         &mut self,
         binding: ViewportBinding,
         objects: Vec<ObjectRef>,
         channels: &[BoneChannel],
     ) -> Result<()> {
-        ensure!(self.motion_head_editable(), "Pause on an editable motion");
+        ensure!(
+            self.can_key_motion_selection(),
+            "Pause on an editable motion"
+        );
         let mut writes = vec![];
         let mut key = |property| -> Result<()> {
             let channel = TimelineChannelId::Property(property);
@@ -244,17 +254,33 @@ impl Editor {
         self.execute_timeline(binding.document, TimelineCommand::WriteSelection(writes))
     }
 
-    /// K with canvas focus keys the selected pose without toggling existing keys.
-    pub fn key_viewport_selection(&mut self, binding: ViewportBinding) -> Result<()> {
+    pub(crate) fn can_key_viewport_selection(&self, binding: ViewportBinding) -> bool {
+        self.validate_viewport_keys(binding).is_ok()
+    }
+
+    fn validate_viewport_keys(&self, binding: ViewportBinding) -> Result<()> {
         ensure!(
             self.viewport_binding_valid(binding)
                 && !self.viewport_interaction_active()
                 && !self.gesture_active()
-                && !self.manual_active(),
+                && !self.manual_active()
+                && !self.picking_weight_bones()
+                && !self.cursor_physics_active(),
             "Finish the viewport gesture first"
         );
         self.ensure_authoring_session(binding.document, "Viewport")?;
         let doc = self.document().unwrap();
+        ensure!(
+            !doc.has_pending_edit()
+                && !doc.linked_preview()
+                && match (self.edit_target(), binding.kind) {
+                    (EditTarget::Character, ViewportKind::Modeling) => true,
+                    (EditTarget::Motion, ViewportKind::Animation) =>
+                        self.can_key_motion_selection(),
+                    _ => false,
+                },
+            "Choose an editable parameter or pause on an editable motion"
+        );
         let objects = self.workspace_selection();
         ensure!(
             !objects.is_empty()
@@ -270,7 +296,14 @@ impl Editor {
                 "Select visible meshes or bones"
             }
         );
-        doc.ensure_editable(objects)?;
+        doc.ensure_editable(objects)
+    }
+
+    /// Key the selected pose without toggling existing keys.
+    pub fn key_viewport_selection(&mut self, binding: ViewportBinding) -> Result<()> {
+        self.validate_viewport_keys(binding)?;
+        let doc = self.document().unwrap();
+        let objects = self.workspace_selection();
         match (self.edit_target(), binding.kind) {
             (EditTarget::Motion, ViewportKind::Animation) => {
                 self.key_motion_objects(binding, objects.to_vec(), &BoneChannel::ALL)

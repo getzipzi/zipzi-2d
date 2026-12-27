@@ -272,7 +272,7 @@ impl FunctionEditor {
                 None,
             )
         } else {
-            mark.button(id, blocked, None)
+            mark.timeline_button(id, blocked, None, cx)
         };
         let lane = lane.clone();
         button.on_click(cx.listener(move |this, _, w, cx| {

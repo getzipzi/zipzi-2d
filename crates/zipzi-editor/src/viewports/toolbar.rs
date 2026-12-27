@@ -310,7 +310,12 @@ impl RenderOnce for CanvasToolbar {
                     .map(|button| attached_button(button, PRIMARY, cx))
                     .icon(item.icon.render())
                     .accessibility_label(label)
-                    .tooltip(crate::keybindings::with_shortcut(command, &tooltip, cx))
+                    .tooltip(crate::keybindings::tool_hint(
+                        command,
+                        view.editor.edit_target(),
+                        tooltip,
+                        cx,
+                    ))
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
                         let id = canvas.entity_id();

@@ -200,7 +200,14 @@ impl BrushSelectionBar {
                 })
                 .into_owned()
             } else if count == 0 {
-                t!("editor.weight_pick_bones").into_owned()
+                format!(
+                    "{}\n{}  {}",
+                    t!("editor.weight_pick_bones"),
+                    t!("shortcuts.confirm_bones"),
+                    crate::keybindings::display_keys(
+                        zipzi_editor_core::LocalShortcut::ConfirmBones.keys()
+                    )
+                )
             } else {
                 t!("editor.weight_picked_bones", count = count).into_owned()
             };

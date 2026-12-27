@@ -1155,6 +1155,7 @@ impl FunctionEditor {
         source: &str,
         curve: CurveSource<'_>,
         enabled: bool,
+        cx: &App,
     ) -> Button {
         let owner = self.owner.clone();
         let focus = self.focus_local_row(at, source);
@@ -1168,7 +1169,7 @@ impl FunctionEditor {
         let at = at.clone();
         let source = source.to_owned();
         crate::ui::keyframe_mark::KeyframeMark::from(Some(stored))
-            .button(id, !enabled || (stored && remove.is_none()), None)
+            .timeline_button(id, !enabled || (stored && remove.is_none()), None, cx)
             .on_click(move |_, w, cx| {
                 if !focus(w, cx) {
                     return;

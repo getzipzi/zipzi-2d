@@ -93,6 +93,30 @@ pub(super) fn decide(
         .map(|c| InputTarget::new(c.target))
         .or(facts.focused)
         .or(facts.hovered);
+    // Keying writes to the focused selection only. Resolve it before a
+    // disjoint shortcut under the pointer, even when the operation is disabled.
+    if !text
+        && facts.capture.is_none()
+        && let Some(focused) = facts.focused
+    {
+        let id = match focused.local {
+            LocalTarget::Viewport(_) => Some(CommandId::ViewportKeySelection),
+            LocalTarget::Timeline(_) => Some(CommandId::TimelineKeySelection),
+            LocalTarget::Panel(_) => None,
+        };
+        if let Some(id) = id
+            && bindings.iter().any(|b| b.command == id && matches(b))
+        {
+            return if facts.held {
+                KeyDecision::Consume
+            } else {
+                KeyDecision::Invoke {
+                    id,
+                    target: Some(focused.local),
+                }
+            };
+        }
+    }
     // Palette bindings are dispatched by GPUI at list focus. Reserve a matching
     // local key before the hovered viewport can take its disjoint binding.
     if !text
@@ -145,6 +169,12 @@ pub(super) fn decide(
         bindings
             .iter()
             .find(|binding| {
+                if matches!(
+                    binding.command,
+                    CommandId::ViewportKeySelection | CommandId::TimelineKeySelection
+                ) {
+                    return false;
+                }
                 if binding.command.draw_order_step().is_some() {
                     return !text
                         && facts.capture.is_none()

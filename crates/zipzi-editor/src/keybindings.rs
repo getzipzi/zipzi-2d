@@ -103,18 +103,76 @@ pub(crate) fn display_binding(key: &str) -> String {
     label
 }
 
-fn binding_label(bindings: &[EffectiveBinding], id: zipzi_editor_core::CommandId) -> String {
+fn command_keys(bindings: &[EffectiveBinding], id: zipzi_editor_core::CommandId) -> Vec<&str> {
     bindings
         .iter()
         .filter(|b| b.command == id)
-        .map(|b| display_binding(&b.key))
+        .map(|b| b.key.as_str())
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HoldShortcut {
+    Brush,
+    Weights,
+    Glue,
+    DrawOrder,
+}
+
+impl HoldShortcut {
+    pub(crate) fn label(self) -> String {
+        t!(match self {
+            Self::Brush => "shortcuts.size_brush",
+            Self::Weights => "shortcuts.size_weights",
+            Self::Glue => "shortcuts.size_glue",
+            Self::DrawOrder => "shortcuts.order_hold",
+        })
+        .into_owned()
+    }
+
+    pub(crate) fn keys(self, bindings: &[EffectiveBinding]) -> Vec<&str> {
+        use zipzi_editor_core::CommandId::*;
+        bindings
+            .iter()
+            .filter(|b| {
+                let tool = match self {
+                    Self::Brush => b.command == BrushSelectTool,
+                    Self::Weights => matches!(b.command, BrushSelectTool | BoneWeightsTool),
+                    Self::Glue => b.command == GlueTool,
+                    Self::DrawOrder => return b.command.draw_order_step().is_some(),
+                };
+                tool && Keystroke::parse_with_os(&b.key, crate::settings::keyboard_os())
+                    .is_ok_and(|k| !k.modifiers.modified())
+            })
+            .map(|b| b.key.as_str())
+            .collect()
+    }
+}
+
+pub(crate) fn display_keys(keys: &[&str]) -> String {
+    keys.iter()
+        .map(|key| display_binding(key))
         .collect::<Vec<_>>()
         .join(" / ")
 }
 
+/// Add a separate line for a related command, omitting unbound actions.
+pub(crate) fn append_hint(text: &mut String, id: zipzi_editor_core::CommandId, cx: &App) {
+    let keys = display_keys(&command_keys(
+        &cx.global::<settings::Settings>().bindings,
+        id,
+    ));
+    if !keys.is_empty() {
+        text.push_str(&format!("\n{}  {keys}", t!(id.spec().label)));
+    }
+}
+
 /// Always describe the active platform map, including personal unbindings.
 pub(crate) fn with_shortcut(id: zipzi_editor_core::CommandId, label: &str, cx: &App) -> String {
-    let keys = binding_label(&cx.global::<settings::Settings>().bindings, id);
+    let keys = display_keys(&command_keys(
+        &cx.global::<settings::Settings>().bindings,
+        id,
+    ));
     if keys.is_empty() {
         label.to_owned()
     } else if let Some((title, detail)) = label.split_once('\n') {
@@ -124,8 +182,57 @@ pub(crate) fn with_shortcut(id: zipzi_editor_core::CommandId, label: &str, cx: &
     }
 }
 
+pub(crate) fn tool_hint(
+    command: zipzi_editor_core::CommandId,
+    target: zipzi_editor_core::EditTarget,
+    mut hint: String,
+    cx: &App,
+) -> String {
+    use zipzi_editor_core::{CommandId::*, EditTarget};
+    let bindings = &cx.global::<settings::Settings>().bindings;
+    if (command.bone_transform().is_some() || command == SelectTool)
+        && matches!(target, EditTarget::Motion | EditTarget::Character)
+    {
+        append_hint(&mut hint, ViewportKeySelection, cx);
+        if command.bone_transform().is_some() && target == EditTarget::Motion {
+            append_hint(&mut hint, BoneKeyTransform, cx);
+        }
+    }
+    if command == ManualMesh {
+        // Object deletion also removes selected points while editing a mesh.
+        let mut keys = command_keys(bindings, DeleteObject);
+        keys.extend(command_keys(bindings, ManualRemoveSelection));
+        if !keys.is_empty() {
+            hint.push_str(&format!(
+                "\n{}  {}",
+                t!(ManualRemoveSelection.spec().label),
+                display_keys(&keys)
+            ));
+        }
+    }
+    let hold = match command {
+        BrushSelectTool => Some(HoldShortcut::Brush),
+        GlueTool if matches!(target, EditTarget::Setup | EditTarget::SetupWeights) => {
+            Some(HoldShortcut::Glue)
+        }
+        BoneWeightsTool => Some(HoldShortcut::Weights),
+        _ => None,
+    };
+    if let Some(hold) = hold {
+        let keys = hold.keys(bindings);
+        if !keys.is_empty() {
+            hint.push_str(&format!(
+                "\n{}  {}",
+                t!("shortcuts.held", area = display_keys(&keys)),
+                hold.label()
+            ));
+        }
+    }
+    with_shortcut(command, &hint, cx)
+}
+
 mod picker;
-pub(super) use picker::{conflict_label, show};
+pub(super) use picker::{conflict_label, error_label, show};
 
 #[cfg(test)]
 mod tests {

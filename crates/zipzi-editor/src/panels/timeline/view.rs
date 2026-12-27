@@ -10,7 +10,84 @@ fn fast_motion_key() -> bool {
     })
 }
 
+// GPUI's paired-release optimization accepts a single static bare key.
+// Remapped or multiple bindings still use the same selection writer.
+fn paired_selection_key(cx: &App) -> Option<&'static str> {
+    let command = zipzi_editor_core::CommandId::TimelineKeySelection;
+    let &[default] = command.spec().keys else {
+        return None;
+    };
+    let mut keys = cx
+        .global::<crate::settings::Settings>()
+        .bindings
+        .iter()
+        .filter(|b| b.command == command);
+    (keys.next()?.key == default && keys.next().is_none()).then_some(default)
+}
+
 impl FunctionEditor {
+    pub(crate) fn key_selection(
+        &mut self,
+        command: zipzi_editor_core::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let zipzi_editor_core::CommandTarget::Timeline(target) = command.target else {
+            return;
+        };
+        if command.id != zipzi_editor_core::CommandId::TimelineKeySelection
+            || target.panel.is_none_or(|binding| binding.panel != self.id)
+            || !self.focus.is_focused(window)
+            || self.view.connections
+            || self.axis_drag.is_some()
+            || self.interaction.is_some()
+            || !self.allowed(window, cx)
+        {
+            return;
+        }
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let host = owner.read(cx);
+        if host.authoring_shortcut_blocked() || !host.editor.command_available(command) {
+            return;
+        }
+        let local = self.numeric(cx);
+        if local && host.editor.focused_function_curve().is_none() {
+            if host.editor.edit_target() == zipzi_editor_core::EditTarget::Character {
+                self.key_cell(window, cx);
+            }
+        } else if !self.key_selected_call(window, cx) && (local || self.editable(window, cx)) {
+            let _ = self.owner.update(cx, |o, cx| {
+                let Some(doc) = o.editor.active_id() else {
+                    return;
+                };
+                let input = gpui_kit::frame_trace::current_input();
+                gpui_kit::frame_trace::emit(input, "key_selection_begin", &[]);
+                let result = o.editor.key_function_selection(doc);
+                gpui_kit::frame_trace::emit(input, "key_selection_end", &[]);
+                if fast_motion_key()
+                    && result.is_ok()
+                    && let Some(key) = paired_selection_key(cx)
+                    && o.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
+                    && o.editor.timeline_edit().is_none()
+                    && o.editor.animation().is_some_and(|a| {
+                        !a.playing
+                            && a.error.is_none()
+                            && a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
+                    })
+                {
+                    o.clear_edit_error(cx);
+                    o.redraw_after_edit(input, true, cx);
+                    window.pair_shortcut_release(&self.focus, key);
+                    gpui_kit::frame_trace::emit(input, "key_commit_queued", &[]);
+                } else {
+                    o.complete_edit(result, cx);
+                }
+            });
+        }
+    }
+
     // Header controls are siblings of the content now. Both regions must use
     // the same edit guards, commit-on-click behavior and keyboard actions.
     fn interactive_frame<E: StatefulInteractiveElement>(
@@ -75,68 +152,7 @@ impl FunctionEditor {
                     cx.stop_propagation();
                     return;
                 }
-                if event.keystroke.key == "k"
-                    && event.keystroke.modifiers == Modifiers::default()
-                    && this.focus.is_focused(window)
-                {
-                    if this.view.connections {
-                        cx.stop_propagation();
-                        return;
-                    }
-                    if this.axis_drag.is_some()
-                        || this.interaction.is_some()
-                        || !this.allowed(window, cx)
-                    {
-                        return;
-                    }
-                    let local = this.numeric(cx);
-                    let curve = this
-                        .owner
-                        .upgrade()
-                        .is_some_and(|o| o.read(cx).editor.focused_function_curve().is_some());
-                    if local && !curve {
-                        if this.owner.upgrade().is_some_and(|o| {
-                            o.read(cx).editor.edit_target()
-                                == zipzi_editor_core::EditTarget::Character
-                        }) {
-                            this.key_cell(window, cx);
-                            cx.stop_propagation();
-                        }
-                    } else if this.key_selected_call(window, cx) {
-                        cx.stop_propagation();
-                    } else if local || this.editable(window, cx) {
-                        let _ = this.owner.update(cx, |o, cx| {
-                            let Some(doc) = o.editor.active_id() else {
-                                return;
-                            };
-                            let input = gpui_kit::frame_trace::current_input();
-                            gpui_kit::frame_trace::emit(input, "key_selection_begin", &[]);
-                            let result = o.editor.key_function_selection(doc);
-                            gpui_kit::frame_trace::emit(input, "key_selection_end", &[]);
-                            if fast_motion_key()
-                                && result.is_ok()
-                                && !event.is_held
-                                && !event.prefer_character_input
-                                && o.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
-                                && o.editor.timeline_edit().is_none()
-                                && o.editor.animation().is_some_and(|a| {
-                                    !a.playing
-                                        && a.error.is_none()
-                                        && a.preview_mode
-                                            == zipzi_editor_core::AnimationPreviewMode::Editing
-                                })
-                            {
-                                o.clear_edit_error(cx);
-                                o.redraw_after_edit(input, true, cx);
-                                window.pair_shortcut_release(&this.focus, "k");
-                                gpui_kit::frame_trace::emit(input, "key_commit_queued", &[]);
-                            } else {
-                                o.complete_edit(result, cx);
-                            }
-                        });
-                        cx.stop_propagation();
-                    }
-                } else if event.keystroke.key == "escape" && this.axis_drag.is_some() {
+                if event.keystroke.key == "escape" && this.axis_drag.is_some() {
                     this.cancel_axis_drag(window, cx);
                     cx.stop_propagation();
                 } else if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
@@ -337,10 +353,12 @@ impl FunctionEditor {
 impl Render for FunctionEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         static DEFER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if fast_motion_key()
-            || *DEFER.get_or_init(|| std::env::var("ZIPZI_DEFER_KEY_STYLING").as_deref() == Ok("1"))
+        if (fast_motion_key()
+            || *DEFER
+                .get_or_init(|| std::env::var("ZIPZI_DEFER_KEY_STYLING").as_deref() == Ok("1")))
+            && let Some(key) = paired_selection_key(cx)
         {
-            window.defer_shortcut_styling(&self.focus, "k");
+            window.defer_shortcut_styling(&self.focus, key);
         }
         #[cfg(any(test, feature = "test-support"))]
         {
