@@ -221,6 +221,7 @@ pub enum RelationKind {
     PartOwner,
     RigParent,
     DeformParent,
+    SurfaceAnchor,
     Skinning,
     ParameterAxis,
     BindingTarget,
@@ -256,6 +257,7 @@ impl From<zipzi_sdk::dependencies::DependencyRelation> for RelationKind {
         use zipzi_sdk::dependencies::DependencyRelation as R;
         match relation {
             R::DeformParent => Self::DeformParent,
+            R::SurfaceAnchor => Self::SurfaceAnchor,
             R::RigParent => Self::RigParent,
             R::Skinning => Self::Skinning,
             R::DrawMember => Self::DrawMember,
@@ -289,6 +291,8 @@ impl RelationKind {
             (PartOwner, true) => "owns",
             (DeformParent, false) => "deformed by",
             (DeformParent, true) => "deforms",
+            (SurfaceAnchor, false) => "anchored to",
+            (SurfaceAnchor, true) => "drives surface anchor",
             (Skinning, false) => "weighted to",
             (Skinning, true) => "deforms through skinning",
             (ParameterAxis, false) => "drives binding axis",

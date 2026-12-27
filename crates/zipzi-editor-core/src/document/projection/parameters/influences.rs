@@ -45,6 +45,11 @@ impl Builder {
             }
         }
 
+        for source in &mut self.sources {
+            if let Some(ParameterRowId::Grid(binding)) = &source.row {
+                source.outputs.extend(objects.surface_drivers(binding));
+            }
+        }
         self.parts(model);
         self.constraints(model);
         self.expressions(model);

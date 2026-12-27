@@ -12,6 +12,12 @@ pub use zipzi_contract::authoring::reports::{
     DependencyEdge, DependencyNode, DependencyRelation, DependencyRole, DependencySpecial,
 };
 use DependencyRelation as R;
+fn space_node(parent: &SpaceParentId) -> DependencyNode {
+    match parent {
+        SpaceParentId::Bone(id) => node(K::Bone, id),
+        SpaceParentId::Warp(id) => node(K::Transform, id),
+    }
+}
 fn node(k: K, id: &str) -> DependencyNode {
     DependencyNode::object(k, id)
 }
@@ -77,17 +83,7 @@ impl Relations<'_> {
 
     fn space(&mut self, source: DependencyNode, parent: &Option<SpaceParentId>) {
         if let Some(parent) = parent {
-            self.edge(
-                source,
-                R::DeformParent,
-                node(
-                    match parent {
-                        SpaceParentId::Bone(_) => K::Bone,
-                        SpaceParentId::Warp(_) => K::Transform,
-                    },
-                    parent.as_str(),
-                ),
-            );
+            self.edge(source, R::DeformParent, space_node(parent));
         }
     }
     fn geometry(&mut self, doc: &DocumentState) {
@@ -126,7 +122,15 @@ impl Relations<'_> {
             }
         }
         for id in doc.bone_order() {
-            self.space(node(K::Bone, id), &doc.bone(id).unwrap().parent_id);
+            let bone = doc.bone(id).unwrap();
+            self.space(node(K::Bone, id), &bone.parent_id);
+            if let Some(anchor) = &bone.surface_anchor {
+                self.edge(
+                    node(K::Bone, id),
+                    R::SurfaceAnchor,
+                    space_node(&anchor.source),
+                );
+            }
         }
         for id in doc.glue_order() {
             let g = doc.glue(id).unwrap();
@@ -464,7 +468,10 @@ pub fn bone_reparent_dependencies(
             }
             affected.insert(e.source.clone());
             evidence.insert(e.clone());
-            if matches!(e.relation, R::RigParent | R::DeformParent) {
+            if matches!(
+                e.relation,
+                R::RigParent | R::DeformParent | R::SurfaceAnchor
+            ) {
                 pending.push(e.source.clone());
             }
         }
@@ -500,22 +507,50 @@ pub fn bone_reparent_dependencies(
 pub use zipzi_contract::authoring::reports::{InfluencePath, InfluenceReport};
 #[derive(Debug, Clone, Default)]
 pub struct ParameterInfluenceIndex {
+    // Keyed by ordinary binding ID. Opacity, BlendShapes and solver
+    // outputs on the same object never enter independent sampling.
+    surface_drivers: HashMap<String, BTreeSet<DependencyNode>>,
     bindings: HashMap<DependencyNode, Vec<(R, DependencyNode)>>,
     geometry: HashMap<DependencyNode, Vec<(R, DependencyNode)>>,
 }
 impl ParameterInfluenceIndex {
     pub fn new(d: &DocumentState) -> Self {
         let mut index = Self::default();
-        let mut visit = |e: DependencyEdge, _detail: DependencyDetail<'_>| index.insert(&e);
+        let mut visit = |e: DependencyEdge, _detail: DependencyDetail<'_>| index.insert(d, &e);
         let mut g = Relations(&mut visit);
         g.geometry(d);
         g.bindings(d);
         index
     }
 
-    pub fn insert(&mut self, e: &DependencyEdge) {
+    pub fn surface_drivers(&self, binding: &str) -> impl Iterator<Item = &DependencyNode> {
+        self.surface_drivers.get(binding).into_iter().flatten()
+    }
+
+    pub fn insert(&mut self, doc: &DocumentState, e: &DependencyEdge) {
+        if e.relation == R::SurfaceAnchor {
+            // The prepared surface has admitted this entire chain.
+            let mut source = Some(e.target.id.as_str());
+            while let Some(id) = source {
+                for binding in doc.bindings_for_scene(id) {
+                    if binding
+                        .track
+                        .properties()
+                        .is_some_and(|samples| samples.has_geometry())
+                    {
+                        self.surface_drivers
+                            .entry(binding.id.clone())
+                            .or_default()
+                            .insert(e.source.clone());
+                    }
+                }
+                source = doc.scene_deformer_parent(id).filter(|p| !p.is_empty());
+            }
+        }
         let (edges, parent, child) = match e.relation {
-            R::Skinning | R::DeformParent => (&mut self.geometry, &e.target, &e.source),
+            R::Skinning | R::DeformParent | R::SurfaceAnchor => {
+                (&mut self.geometry, &e.target, &e.source)
+            }
             R::GlueA | R::GlueB => (&mut self.geometry, &e.source, &e.target),
             R::ParameterAxis | R::BindingTarget | R::BlendTarget => {
                 (&mut self.bindings, &e.source, &e.target)
@@ -529,7 +564,7 @@ impl ParameterInfluenceIndex {
     }
 
     pub fn same_geometry(&self, other: &Self) -> bool {
-        self.geometry == other.geometry
+        self.geometry == other.geometry && self.surface_drivers == other.surface_drivers
     }
 
     /// Each path starts with parameter, binding and direct target. Later hops are indirect effects.
@@ -553,6 +588,14 @@ impl ParameterInfluenceIndex {
                 break;
             }
             work += 1;
+            if *relation == R::SurfaceAnchor
+                && !self
+                    .surface_drivers
+                    .get(&nodes[1].id)
+                    .is_some_and(|targets| targets.contains(child))
+            {
+                continue;
+            }
             if nodes.contains(child) {
                 continue;
             }

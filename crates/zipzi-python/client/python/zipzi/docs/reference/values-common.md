@@ -388,6 +388,7 @@ DependencyRelation choices.
 | Member | Value | Description |
 | --- | --- | --- |
 | `DEFORM_PARENT` | `'deform_parent'` |  |
+| `SURFACE_ANCHOR` | `'surface_anchor'` | Independent setup and ordinary parameter pose sampled by a root bone. |
 | `RIG_PARENT` | `'rig_parent'` |  |
 | `SKINNING` | `'skinning'` |  |
 | `DRAW_MEMBER` | `'draw_member'` |  |

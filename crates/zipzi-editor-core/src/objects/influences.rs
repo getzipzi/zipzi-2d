@@ -34,6 +34,13 @@ impl ParameterBindings {
     }
 }
 impl ObjectIndex {
+    pub(crate) fn surface_drivers(&self, binding: &str) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.structure
+            .influences
+            .surface_drivers(binding)
+            .cloned()
+            .map(ObjectRef::from)
+    }
     pub(super) fn build_influences(
         &mut self,
         influences: ParameterInfluenceIndex,

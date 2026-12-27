@@ -1733,6 +1733,102 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
 }
 
 #[test]
+fn surface_dependencies_follow_independent_pose_inputs_through_a_warp_but_exclude_tint()
+-> anyhow::Result<()> {
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, ShapeSamples,
+        SpaceParentId,
+    };
+    use zipzi_sdk::dependencies::{DependencyRelation as R, ParameterInfluenceIndex};
+    let temp = tempfile::tempdir()?;
+    let (mut sdk, _) = sleeve_fixture(&temp, true)?;
+    crate::support::publish_fixture(&mut sdk, "Sample a pivot below the sleeve", |edit| {
+        let setup = BoneLocal {
+            x: 0.5,
+            y: 0.5,
+            ..Default::default()
+        };
+        edit.create_bone(
+            None,
+            Bone {
+                id: id(12),
+                parent_id: SpaceParentId::warp(id(5)),
+                setup,
+                ..Default::default()
+            },
+        )?;
+        let mut root = edit.read_document()?.bone(&id(3)).unwrap().clone();
+        let anchor = root.surface_anchor.as_mut().unwrap();
+        anchor.source = SpaceParentId::Bone(id(12));
+        anchor.point = [0., 0.];
+        edit.set_bone_properties(root, None)?;
+        let mut next = setup;
+        next.x += 0.1;
+        next.appearance.opacity = 0.5;
+        for (n, channel) in [(13, BoneChannel::X), (15, BoneChannel::Opacity)] {
+            edit.create_parameter(Parameter {
+                id: id(n),
+                name: format!("{channel:?}"),
+                minimum: 0.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
+            edit.create_scene_binding(SceneBinding {
+                id: id(n + 1),
+                axes: vec![BindingAxis::new(id(n), vec![0., 1.])],
+                track: SceneTrack::Properties(ShapeSamples::bone(
+                    id(12),
+                    false,
+                    &[channel],
+                    &[setup, next],
+                )),
+            })?;
+        }
+        Ok(())
+    })?;
+    let path = temp.path().join("anchor.zipzi");
+    crate::support::save_fixture(&mut sdk, &path)?;
+    let doc = Document::open(&path)?;
+    let index = ParameterInfluenceIndex::new(&doc.skeletal_document());
+    let anchor = ObjectRef::new(ObjectKind::Bone, id(3));
+    let view = doc.parameter_visuals_for_targets(std::slice::from_ref(&anchor));
+    for (n, source) in [
+        (4, ObjectRef::new(ObjectKind::Deformer, id(5))),
+        (13, ObjectRef::new(ObjectKind::Bone, id(12))),
+    ] {
+        let paths = index.paths(&id(n), 0, 100).paths;
+        let to_root = paths
+            .iter()
+            .find(|p| p.nodes.last().unwrap().id == id(3))
+            .unwrap();
+        assert_eq!(to_root.relations.last(), Some(&R::SurfaceAnchor));
+        if n == 4 {
+            assert_eq!(to_root.relations[2], R::DeformParent);
+        }
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.relations.ends_with(&[R::SurfaceAnchor, R::Skinning]))
+        );
+        assert_eq!(view[&id(n)].indirect_source, Some(source));
+    }
+    assert!(!view[&id(15)].matches_filter());
+    assert!(
+        index
+            .paths(&id(15), 0, 100)
+            .paths
+            .iter()
+            .all(|p| !p.relations.contains(&R::SurfaceAnchor))
+    );
+    assert!(
+        doc.object_index()
+            .outgoing(&anchor)
+            .any(|r| r.kind == RelationKind::SurfaceAnchor && r.target.id == id(12))
+    );
+    Ok(())
+}
+
+#[test]
 fn anchored_bone_uses_surface_base_for_keys_and_projects_weight_lines() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let (mut sdk, _) = sleeve_fixture(&temp, true)?;

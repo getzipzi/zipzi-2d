@@ -688,7 +688,7 @@ impl ObjectIndex {
             if edge.relation == dependencies::DependencyRelation::Mask {
                 return;
             }
-            influences.insert(&edge);
+            influences.insert(m, &edge);
             let source = ObjectRef::from(edge.source);
             let target = ObjectRef::from(edge.target);
             let label = match detail {

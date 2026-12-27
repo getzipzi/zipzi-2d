@@ -140,6 +140,7 @@ class DependencyRelation(StrEnum):
     """DependencyRelation choices.
     """
     DEFORM_PARENT = 'deform_parent'
+    SURFACE_ANCHOR = 'surface_anchor'
     RIG_PARENT = 'rig_parent'
     SKINNING = 'skinning'
     DRAW_MEMBER = 'draw_member'

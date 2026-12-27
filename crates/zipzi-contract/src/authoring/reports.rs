@@ -182,6 +182,8 @@ impl From<SkeletalNode<'_>> for DependencyNode {
 #[serde(rename_all = "snake_case")]
 pub enum DependencyRelation {
     DeformParent,
+    /// Independent setup and ordinary parameter pose sampled by a root bone.
+    SurfaceAnchor,
     RigParent,
     Skinning,
     DrawMember,

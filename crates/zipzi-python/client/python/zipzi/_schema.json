@@ -8438,6 +8438,13 @@
           "rust_name": "DeformParent"
         },
         {
+          "doc": "Independent setup and ordinary parameter pose sampled by a root bone.",
+          "fields": [],
+          "form": "unit",
+          "name": "surface_anchor",
+          "rust_name": "SurfaceAnchor"
+        },
+        {
           "fields": [],
           "form": "unit",
           "name": "rig_parent",
