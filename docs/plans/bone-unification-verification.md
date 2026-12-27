@@ -130,3 +130,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - Picker 对整个移动分支最多执行一次移入 Warp 的依赖检查，覆盖外部插槽与权重。换父命令、完整骨架准备和独立播放包也检查 Slider 的直接轨与函数映射。表面锚点同时排除这些输出骨及其后代。
 - [Slider 回归](../../crates/zipzi-sdk/tests/function_timeline.rs)用零 Mix 和空的显式骨列表，分别让直接轨和嵌套函数写子骨。先建约束再移动祖先、先移动再建约束均拒绝，错误包含约束、动作、输出、骨和 Warp。编辑器覆盖孙骨挂载插槽，祖先改父失败时历史保持不变。
 - Eval 37 项、Core 单元 177 项和集成 33 项、SDK 单元 143 项和创作 589 项、编辑器核心单元 131 项和集成 947 项、Spine 骨架 19 项通过。各套件默认忽略合计 30 项。
+
+## 第 4 批 H · 骨骼树与混合复制
+
+- 骨骼树显示连接骨骼的 Warp 路径。没有子骨的 Warp 不占骨骼树行，Slot 附件保持原归属。选中路径中的 Warp 与另外两棵树使用同一套 UV 新建逻辑。投影按共享祖先一次检查环。
+- [编辑器复制回归](../../crates/zipzi-editor-core/tests/cases/object_clipboard.rs)覆盖连续交错的 Bone、Warp 与 Mesh。重叠选择只复制一次。复制骨链包含中间 Warp，不复制附件和无骨分支。复制变形子树包括经过的骨和下游图形。检查复制前后路径、另存重开、撤销与重做。
+- 编辑器核心单元 131 项、集成 948 项通过，忽略 2 项。真实界面 1,109 项通过，忽略 5 项。SDK 排序与显示定向回归 13 项通过。

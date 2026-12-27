@@ -1271,3 +1271,107 @@ fn child_paste_can_replace_a_deleted_deformer_without_changing_the_snapshot() ->
     }
     Ok(())
 }
+
+#[test]
+fn mixed_geometry_chains_keep_visible_warp_paths_and_remap_each_copy_once() -> anyhow::Result<()> {
+    use zipzi_editor_core::PaletteProjection as P;
+    let mut doc = Document::new_blank()?;
+    let part = create(&mut doc, T::Part, &[])?;
+    let root = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let warp = |doc: &mut Document, bone: &O| -> anyhow::Result<O> {
+        let plan = doc.plan_scene_object_creation_in(
+            P::Deformation,
+            T::Warp,
+            "Lattice".into(),
+            std::slice::from_ref(bone),
+        )?;
+        Ok(doc
+            .execute_scene_object_creation(&plan)?
+            .suggested_selection[0]
+            .clone())
+    };
+    let middle = warp(&mut doc, &root)?;
+    let side = warp(&mut doc, &root)?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&middle))?;
+    let inner = warp(&mut doc, &child)?;
+    let leaf = create(&mut doc, T::Bone, std::slice::from_ref(&inner))?;
+    let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&leaf))?;
+    let state = doc.skeletal_document();
+    let layout = state.hierarchy_layout(HierarchyProjection::Bone);
+    assert!(layout.rank(&side.id).is_none());
+    let path = [&root, &middle, &child, &inner, &leaf, &mesh];
+    let tree = doc.bone_tree();
+    let mut rows = &tree;
+    for (i, object) in path.iter().enumerate() {
+        assert_eq!(
+            layout.parent(&object.id),
+            i.checked_sub(1).map(|n| path[n].id.as_str())
+        );
+        let row = rows
+            .iter()
+            .find(|r| r.id == object.id)
+            .expect("bone tree path");
+        // A blank mesh has no texture. The projection must not add a missing parent diagnostic.
+        assert_eq!(
+            row.diagnostic,
+            doc.object_index().get(object).unwrap().diagnostic
+        );
+        rows = &row.children;
+    }
+    let mut e = support::editor_from_document(doc);
+    let d = e.active_id().unwrap();
+    for chain in [true, false] {
+        let selection = if chain {
+            vec![root.clone(), child.clone()]
+        } else {
+            vec![middle.clone(), child.clone()]
+        };
+        let plan = e.plan_object_subtree_duplicate(d, &selection, "copy")?;
+        let map = &plan.effects().copied_ids;
+        assert!(map.contains_key(&inner.id));
+        assert!(map.contains_key(&middle.id));
+        assert_eq!(map.contains_key(&mesh.id), !chain);
+        assert!(!map.contains_key(&side.id));
+        assert_eq!(map.contains_key(&root.id), chain);
+        assert_eq!(plan.effects().created, 5);
+        e.execute_object_paste(d, &plan)?;
+        let after = e.document().unwrap().skeletal_document();
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("chain.zipzi");
+        let mut session = zipzi_sdk::AuthoringSession::new(zipzi_sdk::Snapshot::new(
+            after.clone(),
+            Default::default(),
+        )?);
+        support::save_fixture(&mut session, &file)?;
+        let reopened = Document::open(&file)?.skeletal_document();
+        for model in [&after, &reopened] {
+            let copied = model.hierarchy_layout(HierarchyProjection::Bone);
+            for edge in path.windows(2) {
+                let [parent, object] = edge else {
+                    unreachable!()
+                };
+                if let Some(id) = map.get(&object.id) {
+                    let expected = map.get(&parent.id).unwrap_or(&parent.id).as_str();
+                    assert_eq!(model.scene_deformer_parent(id), Some(expected));
+                    assert_eq!(copied.parent(id), Some(expected));
+                    assert_eq!(
+                        model.scene_deformer_parent(&object.id),
+                        Some(parent.id.as_str())
+                    );
+                }
+            }
+        }
+        e.execute(C::Undo)?;
+        assert_eq!(e.document().unwrap().bone_tree(), tree);
+        e.execute(C::Redo)?;
+        assert!(
+            e.document()
+                .unwrap()
+                .skeletal_document()
+                .bone(&map[&leaf.id])
+                .is_some()
+        );
+        e.execute(C::Undo)?;
+    }
+    Ok(())
+}

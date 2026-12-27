@@ -56,7 +56,9 @@ impl Model<'_> {
             }
         }
         if !order.skeleton.is_empty() {
-            let mut nodes = HashSet::new();
+            // A Warp row appears while it connects a bone. Its rank can
+            // remain dormant when the last child leaves that branch.
+            let mut nodes: HashSet<_> = self.transform_order().iter().map(String::as_str).collect();
             if let Some(rig) = self.content.rig {
                 nodes.extend(rig.bones.iter().map(|bone| bone.id.as_str()));
                 for slot in &rig.slots {

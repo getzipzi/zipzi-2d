@@ -59,6 +59,20 @@ fn selected_warp(kind: SceneObjectType, selection: &[ObjectRef]) -> Option<&str>
     }
 }
 
+/// A Warp shown on a Bone Tree path supplies the same space and UV
+/// placement as the corresponding row in the deformation hierarchy.
+fn creation_projection(
+    projection: PaletteProjection,
+    kind: SceneObjectType,
+    selection: &[ObjectRef],
+) -> PaletteProjection {
+    if projection == PaletteProjection::Skeleton && selected_warp(kind, selection).is_some() {
+        PaletteProjection::Deformation
+    } else {
+        projection
+    }
+}
+
 impl Document {
     /// Lightweight menu availability. Query native destination locks and
     /// Offscreen validation without allocating identities or building plans.
@@ -98,6 +112,7 @@ impl Document {
             self.rig_creation_owner(projection, kind, selection)?;
             return Ok(());
         }
+        let projection = creation_projection(projection, kind, selection);
         if kind == SceneObjectType::Bone
             && (projection == PaletteProjection::Skeleton
                 || (projection == PaletteProjection::Organization
@@ -273,6 +288,7 @@ impl Document {
                 plan: CreationPlan::Object(plan),
             });
         }
+        let projection = creation_projection(projection, kind, selection);
         if kind == SceneObjectType::Bone
             && (projection == PaletteProjection::Skeleton
                 || (projection == PaletteProjection::Organization

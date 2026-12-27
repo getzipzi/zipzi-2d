@@ -601,7 +601,10 @@ pub(crate) fn append_menu(
     }
     if row.kind == ObjectKind::Bone
         && kind == Some(ObjectKind::RigConstraint)
-        && objects.iter().all(|o| o.kind == ObjectKind::Bone)
+        && let Some(doc) = editor.document()
+        && objects
+            .iter()
+            .all(|o| o.kind == ObjectKind::Bone && doc.skeletal_document().is_solver_bone(&o.id))
     {
         items.push((
             CommandId::PasteObjects,
@@ -746,10 +749,13 @@ pub(crate) fn append_menu(
         ObjectKind::Bone if objects.iter().all(|o| o.kind == ObjectKind::Bone) => {
             Some(t!("authoring.duplicate_bone_chain"))
         }
-        ObjectKind::Deformer
-            if objects
-                .iter()
-                .all(|o| matches!(o.kind, ObjectKind::Deformer | ObjectKind::Mesh)) =>
+        ObjectKind::Bone | ObjectKind::Deformer
+            if objects.iter().all(|o| {
+                matches!(
+                    o.kind,
+                    ObjectKind::Bone | ObjectKind::Deformer | ObjectKind::Mesh
+                )
+            }) =>
         {
             Some(t!("object_clipboard.duplicate_deformation"))
         }

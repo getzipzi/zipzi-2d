@@ -451,7 +451,6 @@ impl DocumentView {
                 K::Slot | K::Placeholder | K::ControlShape if hierarchy != HierarchyKind::Bone => {
                     continue;
                 }
-                K::Deformer if hierarchy == HierarchyKind::Bone => continue,
                 _ => {}
             }
             let mesh_member = mesh_slots.get(x.reference.id.as_str()).copied();
@@ -499,16 +498,27 @@ impl DocumentView {
             }
             parents.push(parent);
         }
+        // Classify a shared ancestor path once, even on long alternating
+        // Bone/Warp chains. A revisit on the current path denotes a cycle.
+        let mut cyclic = vec![None; nodes.len()];
+        let mut path = Vec::new();
         for i in 0..nodes.len() {
-            let mut visited = std::collections::HashSet::new();
             let mut cursor = Some(i);
-            while let Some(j) = cursor {
-                if !visited.insert(j) {
-                    nodes[i].diagnostic = Some("Parent cycle".into());
-                    broken.push(i);
-                    break;
+            let invalid = loop {
+                let Some(j) = cursor else { break false };
+                if let Some(result) = cyclic[j] {
+                    break result;
                 }
+                cyclic[j] = Some(true);
+                path.push(j);
                 cursor = parents[j];
+            };
+            for j in path.drain(..) {
+                cyclic[j] = Some(invalid);
+                if invalid {
+                    nodes[j].diagnostic = Some("Parent cycle".into());
+                    broken.push(j);
+                }
             }
         }
         let mut add_group = |id: &str, name: &str, items: &[usize], nodes: &mut Vec<TreeNode>| {

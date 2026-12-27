@@ -11,13 +11,26 @@ fn create(d: &mut Document, kind: T, selection: &[ObjectRef]) -> anyhow::Result<
 }
 
 #[test]
-fn both_scene_trees_create_a_warp_child_at_the_visible_model_point() -> anyhow::Result<()> {
+fn all_scene_trees_create_a_warp_child_at_the_visible_model_point() -> anyhow::Result<()> {
     use zipzi_editor_core::{
         EditorCommand, PaletteProjection as Projection, ViewportMetrics, ViewportPoint,
     };
-    for projection in [Projection::Organization, Projection::Deformation] {
+    for projection in [
+        Projection::Organization,
+        Projection::Deformation,
+        Projection::Skeleton,
+    ] {
         let mut doc = Document::new_blank()?;
         let warp = create(&mut doc, T::Warp, &[])?;
+        if projection == Projection::Skeleton {
+            create(&mut doc, T::Bone, std::slice::from_ref(&warp))?;
+            assert!(node(&doc.bone_tree(), &warp.id).is_some());
+            doc.validate_scene_object_creation_in(
+                projection,
+                T::Bone,
+                std::slice::from_ref(&warp),
+            )?;
+        }
         let mut editor = support::editor_from_document(doc);
         editor.set_canvas_metrics(ViewportMetrics {
             width: 640.,

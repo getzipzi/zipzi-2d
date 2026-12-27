@@ -136,21 +136,32 @@ impl<'a> HierarchyLayout<'a> {
                     rank: 0,
                 },
             );
-            if projection == Bone && matches!(kind, K::Bone | K::Slot) {
+            if projection == Bone && matches!(kind, K::Bone | K::Slot | K::Transform) {
                 labels.insert(id, if name.is_empty() { id } else { name });
             }
         };
         let mut mesh_slots = HashMap::new();
+        let mut warp_paths = HashSet::new();
         for record in content.bones.ordered() {
             let bone = &record.bone;
             let owner = if projection == Part {
                 record.part_id.as_ref().map_or(UNASSIGNED, |p| p.as_str())
             } else {
                 if projection == Bone {
-                    bone.parent_bone().unwrap_or(ROOT)
-                } else {
-                    bone.parent()
+                    // Keep the exact path to each bone. A shared chain of Warp
+                    // parents is collected once. Unrelated Warps have no rig row.
+                    let mut parent = bone.parent_id.as_ref();
+                    while let Some(crate::SpaceParentId::Warp(id)) = parent {
+                        if !warp_paths.insert(id.as_str()) {
+                            break;
+                        }
+                        parent = content
+                            .transforms
+                            .get(id)
+                            .and_then(|t| t.parent_id.as_ref());
+                    }
                 }
+                bone.parent()
             };
             add(&bone.id, owner, K::Bone, &bone.name);
         }
@@ -193,8 +204,11 @@ impl<'a> HierarchyLayout<'a> {
                 add(&part.id, &part.parent_id, K::Part, "");
             }
         }
-        if projection != Bone {
+        if projection != Bone || !warp_paths.is_empty() {
             for transform in content.transforms.ordered() {
+                if projection == Bone && !warp_paths.contains(transform.id.as_str()) {
+                    continue;
+                }
                 let owner = if projection == Part {
                     transform.part()
                 } else {
@@ -205,7 +219,7 @@ impl<'a> HierarchyLayout<'a> {
                 } else {
                     owner
                 };
-                add(&transform.id, owner, K::Transform, "");
+                add(&transform.id, owner, K::Transform, &transform.name);
             }
         }
         for mesh in content.meshes.ordered() {
@@ -224,6 +238,7 @@ impl<'a> HierarchyLayout<'a> {
                             .map(String::as_str)
                     })
                     .or_else(|| content.bones.get(mesh.parent()).map(|r| r.bone.id.as_str()))
+                    .or_else(|| warp_paths.get(mesh.parent()).copied())
                     .unwrap_or(ROOT),
             };
             add(
@@ -246,11 +261,13 @@ impl<'a> HierarchyLayout<'a> {
             .map(|(i, id)| (id.as_str(), i))
             .collect();
         for (&owner, siblings) in &mut groups {
-            if projection == Bone && content.bones.get(owner).is_some() {
+            if projection == Bone
+                && (content.bones.get(owner).is_some() || warp_paths.contains(owner))
+            {
                 siblings.sort_by_cached_key(|id| {
                     let kind = match rows[id].kind {
                         K::Slot => 0,
-                        K::Bone => 1,
+                        K::Bone | K::Transform => 1,
                         _ => 2,
                     };
                     (kind, labels.get(id).map(|name| natural_name(name)))
@@ -285,6 +302,21 @@ impl<'a> HierarchyLayout<'a> {
             .get(id)
             .zip(self.rows.get(other))
             .is_some_and(|(a, b)| a.parent == b.parent)
+    }
+
+    /// Unique descendants of one or more rows, independent of filters and
+    /// expansion state. Roots in an overlapping selection are excluded.
+    pub fn descendants(&self, roots: &HashSet<&str>) -> HashSet<&'a str> {
+        let mut result = HashSet::new();
+        let mut pending = roots.iter().copied().collect::<Vec<_>>();
+        while let Some(owner) = pending.pop() {
+            for &child in self.groups.get(owner).into_iter().flatten() {
+                if !roots.contains(child) && result.insert(child) {
+                    pending.push(child);
+                }
+            }
+        }
+        result
     }
 
     pub fn has_selected_ancestor(&self, id: &str, selected: &HashSet<&str>) -> bool {

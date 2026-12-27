@@ -178,34 +178,32 @@ impl Document {
             use zipzi_core::document::HierarchyProjection;
             let state = self.session.document();
             let roots: HashSet<_> = selection.iter().map(|o| o.id.as_str()).collect();
-            let projection = if selection.iter().all(|o| o.kind == Bone) {
+            let chain = selection.iter().all(|o| o.kind == Bone);
+            let projection = if chain {
                 HierarchyProjection::Bone
             } else {
                 ensure!(
-                    selection.iter().all(|o| matches!(o.kind, Deformer | Mesh))
-                        && selection.iter().any(|o| o.kind == Deformer),
+                    selection
+                        .iter()
+                        .all(|o| matches!(o.kind, Bone | Deformer | Mesh))
+                        && selection.iter().any(|o| matches!(o.kind, Bone | Deformer)),
                     "Select bones or a deformation subtree"
                 );
                 HierarchyProjection::Deformer
             };
-            // Expand the structural graph, independent of visible, filtered or
-            // collapsed rows. Bone chains deliberately exclude Slots and meshes.
-            let layout = state.hierarchy_layout(projection);
-            let descendant = |id: &&String| {
-                !roots.contains(id.as_str()) && layout.has_selected_ancestor(id, &roots)
-            };
-            if projection == HierarchyProjection::Bone {
-                ids.extend(state.bone_order().iter().filter(descendant).cloned());
-            } else {
-                ids.extend(
-                    state
-                        .transform_order()
-                        .iter()
-                        .chain(state.mesh_order())
-                        .filter(descendant)
-                        .cloned(),
-                );
-            }
+            // A chain includes every intermediate Warp but no drawings or
+            // slots. A deformation subtree also includes child artwork.
+            let descendants = state.hierarchy_layout(projection).descendants(&roots);
+            let meshes = if chain { &[][..] } else { state.mesh_order() };
+            ids.extend(
+                state
+                    .bone_order()
+                    .iter()
+                    .chain(state.transform_order())
+                    .chain(meshes)
+                    .filter(|id| descendants.contains(id.as_str()))
+                    .cloned(),
+            );
         }
         let snapshot = self
             .session
