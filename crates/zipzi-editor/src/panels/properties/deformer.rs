@@ -56,10 +56,20 @@ impl PropertiesPanel {
         rows
     }
 
+    pub(super) fn can_edit_shape(&self, target: &properties::InspectorTarget, cx: &App) -> bool {
+        !self.disabled
+            && self.owner.upgrade().is_some_and(|o| {
+                o.read(cx)
+                    .editor
+                    .property_write_allowed(&target.object, &target.scope)
+            })
+    }
+
     pub(super) fn warp_shape_actions(&self, cx: &Context<Self>) -> AnyElement {
         let target = self.target.clone().unwrap();
         let epoch = self.epoch;
         let panel = cx.weak_entity();
+        let can_edit = self.can_edit_shape(&target, cx) && target.scope.member_editable("points");
         let context = self
             .owner
             .upgrade()
@@ -92,7 +102,7 @@ impl PropertiesPanel {
                     .min_w_0()
                     .label(t!(label).into_owned())
                     .tooltip(t!(hint))
-                    .disabled(self.disabled || !target.scope.shape_editable())
+                    .disabled(!can_edit)
                     .on_click(move |_, window, cx| {
                         if window.has_active_dialog(cx)
                             || !panel.upgrade().is_some_and(|p| {

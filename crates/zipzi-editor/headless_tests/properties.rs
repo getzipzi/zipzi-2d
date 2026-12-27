@@ -159,6 +159,131 @@ fn part_properties_document() -> (zipzi_editor_core::Document, tempfile::TempDir
 }
 
 #[gpui_kit::test]
+fn setup_edits_bound_objects_without_overwriting_their_samples(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{
+        EditorCommand, ObjectKind, ObjectRef, PropertyScope, PropertyValue, SamplingAction,
+        SceneObjectType as Scene,
+    };
+    for (kind, setup, pose, text, expected) in [
+        (
+            Scene::Mesh,
+            schema::mesh::NAME,
+            schema::mesh::OPACITY,
+            "Face",
+            PropertyValue::Text("Face".into()),
+        ),
+        (
+            Scene::Bone,
+            schema::bone::LENGTH,
+            schema::bone::X,
+            "21",
+            PropertyValue::Float(21.),
+        ),
+        (
+            Scene::Warp,
+            schema::deformer::NAME,
+            schema::deformer::OPACITY,
+            "Warped",
+            PropertyValue::Text("Warped".into()),
+        ),
+    ] {
+        let (mut doc, assets) = document_fixture::sample_document_with_binding(true).unwrap();
+        let object = if kind == Scene::Mesh {
+            ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id)
+        } else {
+            let plan = doc
+                .plan_scene_object_creation(kind, "Target".into(), &[])
+                .unwrap();
+            doc.execute_scene_object_creation(&plan)
+                .unwrap()
+                .suggested_selection[0]
+                .clone()
+        };
+        doc.navigate(object.clone()).unwrap();
+        let h = super::setup_character_document(cx, doc, assets);
+        let check_fields = |editor: &zipzi_editor_core::Editor, in_setup: bool| {
+            let target = crate::properties::target(editor).unwrap();
+            assert_eq!(target.object, object);
+            assert!(matches!(
+                target.scope,
+                PropertyScope::MeshCell { .. } | PropertyScope::Shape { .. }
+            ));
+            assert!(target.editable(editor));
+            let form = target.definition(editor);
+            assert_eq!(
+                form.field(setup.key).unwrap().binding.readonly,
+                !in_setup,
+                "{kind:?}"
+            );
+            assert_eq!(
+                form.field(pose.key).unwrap().binding.readonly,
+                in_setup,
+                "{kind:?}"
+            );
+        };
+        let (before, history, original) = h.view.update(cx, |view, cx| {
+            let editor = &mut view.editor;
+            let id = editor.active_id().unwrap();
+            if kind != Scene::Mesh {
+                editor
+                    .execute(EditorCommand::SelectObjects(vec![object.clone()]))
+                    .unwrap();
+                let doc = editor.document().unwrap();
+                let plan = doc
+                    .plan_parameter_sampling(
+                        doc.parameter_timeline().unwrap().source(),
+                        std::slice::from_ref(&object),
+                        SamplingAction::Three,
+                    )
+                    .unwrap();
+                editor.execute_parameter_sampling(id, &plan).unwrap();
+                editor.inspect_authoring_object(id, object.clone()).unwrap();
+            }
+            check_fields(editor, false);
+            editor.enter_setup(id).unwrap();
+            editor.inspect_authoring_object(id, object.clone()).unwrap();
+            check_fields(editor, true);
+            let doc = editor.document().unwrap();
+            let baseline = (
+                doc.skeletal_document(),
+                doc.history_lengths().0,
+                doc.property_values(&object).unwrap()[&setup.key].clone(),
+            );
+            view.redraw(cx);
+            baseline
+        });
+        fill(
+            &h,
+            &format!("property-input-{}", setup.key.name()),
+            text,
+            cx,
+        );
+        h.in_window(cx, |window, cx| window.press("enter", cx));
+        cx.run_until_parked();
+        h.view.update(cx, |view, _| {
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (history + 1, 0));
+            assert_eq!(doc.property_values(&object).unwrap()[&setup.key], expected);
+            let after = doc.skeletal_document();
+            assert_eq!(
+                before.binding_for_mesh(&object.id),
+                after.binding_for_mesh(&object.id)
+            );
+            assert!(
+                before
+                    .bindings_for_scene(&object.id)
+                    .eq(after.bindings_for_scene(&object.id))
+            );
+            view.editor.execute(EditorCommand::Undo).unwrap();
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (history, 1));
+            assert_eq!(doc.property_values(&object).unwrap()[&setup.key], original);
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn bone_properties_inputs_keep_precision_and_switch_concrete_forms(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditorCommand, ObjectKind, PropertyValue};
     let (mut document, assets, bone) = bone_document();

@@ -412,7 +412,7 @@ with zipzi.connect() as c:
             v.CommandCreateMesh(spec=v.MeshCreateSpec(name='Second',geometry=geometry,id=u(4))),
             move_to_part((mesh,u(4)),u(1)),
             scene(5,'Warp',v.SceneCreateWarp(bounds=(-10.,-10.,20.,20.)),u(1)),
-            scene(6,'Rotation',v.SceneCreateRotation(),u(1),u(5)),
+            scene(6,'Pivot',v.SceneCreateBone(origin=v.PreciseVec2(x=.25,y=.5)),u(1),u(5)),
             scene(7,'Glue',v.SceneCreateGlue(a=ref(mesh),b=ref(u(4)))),
             content(v.SceneContentEditInsertGluePair(glue_id=u(7),pair=v.GlueVertexPair(
                 id=u(8),weight_a=.5,weight_b=.5,vertex_a=value.vertex_ids[0],vertex_b=value.vertex_ids[1]))),
@@ -457,7 +457,7 @@ with zipzi.connect() as c:
             (ObjectKind::Parameter, 3),
             (ObjectKind::Mesh, 4),
             (ObjectKind::Deformer, 5),
-            (ObjectKind::Deformer, 6),
+            (ObjectKind::Bone, 6),
             (ObjectKind::Glue, 7),
             (ObjectKind::GlueVertexPair, 8),
             (ObjectKind::Offscreen, 9),
@@ -471,6 +471,22 @@ with zipzi.connect() as c:
                 "missing R4 projection {kind:?} {n}"
             );
         }
+        let pivot = ObjectRef::new(ObjectKind::Bone, id(6));
+        let warp = ObjectRef::new(ObjectKind::Deformer, id(5));
+        ensure!(
+            index
+                .outgoing(&pivot)
+                .any(|edge| edge.kind == RelationKind::DeformParent && edge.target == warp),
+            "the new bone is missing its Warp parent"
+        );
+        let model = document.skeletal_document();
+        let bone = model.bone(&pivot.id).context("missing external pivot")?;
+        ensure!(
+            (bone.setup.x, bone.setup.y) == (0.25, 0.5)
+                && bone.inherit == zipzi_core::skeleton::Inherit::Direction
+                && !model.is_solver_bone(&pivot.id),
+            "the external pivot lost its UV pose, inheritance or Warp restriction"
+        );
         let reference = ObjectRef::new(ObjectKind::Mesh, &mesh);
         ensure!(
             index
@@ -633,9 +649,12 @@ pub(super) fn setup(
         crate::ipc::start(owner, cx)?;
         Ok::<_, anyhow::Error>(())
     })?;
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)?;
+    editor.enter_setup(editor.active_id().context("missing fixture document")?)?;
     update(&mut h, |view, window, cx| {
         view.host = Some(host.clone());
-        view.replace_editor(Editor::from_document(document), cx);
+        view.replace_editor(editor, cx);
         view.refresh_document(window, cx);
     })?;
     Ok((h, host, endpoint))

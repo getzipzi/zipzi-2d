@@ -262,3 +262,19 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 
 - 编辑器以前将动作坐标冲突替换为通用的翻译提示。现在 Bone、Warp、Mesh 共用从动作到轨道再到目标属性的路径。对受限骨和动作坐标冲突，界面用当前语言显示操作建议，再列出原始路径。直接报错和预检错误保留同样的定位信息。
 - [换父界面回归](../../crates/zipzi-editor/src/panels/sorting/reparent/tests.rs)在同一骨上创建两个插槽，验证两条引用及阻塞 Warp 均保留，失败不增加历史。另测直接和包装后的动作错误。三种语言的目录检查和界面专项共 7 项、SDK 换父与保持子级专项 16 项通过。
+
+## 绑定对象的属性与跨进程编辑
+
+- [属性面板](../../crates/zipzi-editor/src/properties/editing.rs)分别检查对象和采样目标。绑定 Mesh、Bone、Warp 后仍能在 Setup 下编辑名称、骨长等对象字段。参数页只允许编辑命中且有写权限的形态字段。Warp 控制器还要检查几何列，记录或恢复原形要检查所有相关几何来源。
+- [界面测试](../../crates/zipzi-editor/headless_tests/properties.rs)在参数页和 Setup 之间切换，分别修改网格名称、骨长和 Warp 名称，核对历史只增加一步、全部绑定及样本未变、撤销后原值恢复。
+- [原生 IPC](../../crates/zipzi-editor/acceptance/runtime_ipc.rs)显式进入 Setup。已安装的 Python 客户端在 Warp 下创建 Bone，编辑器检查几何父级、UV 支点、方向继承与求解限制。[交接验收](../../crates/zipzi-editor/acceptance/runtime_handoff.rs)覆盖外部批量编辑、Metal 图像变化、人工改名、撤销重做、时间线拖动、另一个进程继续编辑、保存重开和播放包导出。两项均通过。
+- [观察夹具](../../fixtures/observe_inspection/build_fixtures.py)保留三份 v22 文件，使用当前 SDK 重建副本。检查 6 个文件摘要，核对新旧两侧的零长支点和 5 组完整几何采样，包含旧文件 UV 原点转换。首次生成、覆盖临时副本和 `--verify` 都通过。
+
+```sh
+./tools/dev-python fixtures/observe_inspection/build_fixtures.py --verify
+./tools/test-editor.sh ui setup_edits_bound_objects
+./tools/test-sdk.sh python-connected
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_CLIENT_PYTHON="$PWD/target/python/connected/venv/bin/python" \
+  cargo test --locked -p zipzi-editor --features test-support \
+  --test runtime_ipc_acceptance --test runtime_handoff_acceptance
+```

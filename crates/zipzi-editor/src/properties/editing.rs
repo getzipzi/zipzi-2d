@@ -3,7 +3,9 @@
 use super::*;
 use zipzi_core::function::PropertyKey as StateProperty;
 use zipzi_editor_core::property::PropertyPreview;
-use zipzi_editor_core::{PropertyEditToken, PropertyPatch, TimelineCandidateIdentity};
+use zipzi_editor_core::{
+    PropertyEditToken, PropertyPatch, PropertyScope, TimelineCandidateIdentity,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) enum PreviewToken {
@@ -207,6 +209,20 @@ impl InspectorTarget {
             }
             form.fields.extend(model_fields);
         }
+        // Object fields produce Object patches even when the inspector also
+        // shows a stored or interpolated shape. Gate the two destinations
+        // independently, keeping provider-specific restrictions in place.
+        if self.has_separate_object_fields() {
+            let setup = editor.property_write_allowed(&self.object, &PropertyScope::Object);
+            let pose = editor.property_write_allowed(&self.object, &self.scope);
+            for field in &mut form.fields {
+                field.binding.readonly |= if field.binding.keyframed {
+                    !pose
+                } else {
+                    !setup
+                };
+            }
+        }
         if self.motion_object() {
             if self.object.kind == ObjectKind::Part {
                 form.fields.insert(
@@ -364,12 +380,25 @@ impl InspectorTarget {
             editor.commit_properties(context, object, patch)
         }
     }
+    fn has_separate_object_fields(&self) -> bool {
+        self.context == EditingContext::Modeling
+            && matches!(self.subject, InspectorSubject::Object { .. })
+            && matches!(
+                self.object.kind,
+                ObjectKind::Mesh | ObjectKind::Bone | ObjectKind::Deformer
+            )
+            && self.scope != PropertyScope::Object
+    }
+
     pub(crate) fn editable(&self, editor: &Editor) -> bool {
         if self.motion_object() || self.timeline().is_some() {
             if !editor.motion_head_editable() {
                 return false;
             }
-        } else if !editor.property_write_allowed(&self.object, &self.scope) {
+        } else if !(editor.property_write_allowed(&self.object, &self.scope)
+            || (self.has_separate_object_fields()
+                && editor.property_write_allowed(&self.object, &PropertyScope::Object)))
+        {
             return false;
         }
         if self.motion_object() {
@@ -496,7 +525,7 @@ pub(crate) fn update_edit(
 /// Resolve its owner and strip the form-specific identity before applying the patch.
 fn field_target(
     object: &ObjectRef,
-    scope: &zipzi_editor_core::PropertyScope,
+    scope: &PropertyScope,
     patch: &zipzi_editor_core::PropertyPatch,
 ) -> (ObjectRef, zipzi_editor_core::PropertyPatch) {
     let key = patch
@@ -514,7 +543,7 @@ fn field_target(
         .and_then(|key| key.entity_id().map(|id| (*key, id)))
     else {
         let mut patch = patch.clone();
-        if matches!(scope, zipzi_editor_core::PropertyScope::Resource { .. }) {
+        if matches!(scope, PropertyScope::Resource { .. }) {
             patch.scope = scope.clone();
         }
         return (object.clone(), patch);
@@ -532,7 +561,7 @@ fn field_target(
         ObjectRef::new(key.object_kind(), &id),
         zipzi_editor_core::PropertyPatch {
             scope: if key.object_kind() == ObjectKind::Slot {
-                zipzi_editor_core::PropertyScope::Object
+                PropertyScope::Object
             } else {
                 scope.clone()
             },

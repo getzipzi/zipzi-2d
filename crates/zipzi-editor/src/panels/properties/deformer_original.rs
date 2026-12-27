@@ -8,6 +8,7 @@ impl PropertiesPanel {
         let target = self.target.clone().unwrap();
         let panel = cx.weak_entity();
         let epoch = self.epoch;
+        let can_edit = self.can_edit_shape(&target, cx) && target.scope.can_edit_original();
         let info = self.owner.upgrade().and_then(|o| {
             o.read(cx)
                 .editor
@@ -61,9 +62,7 @@ impl PropertiesPanel {
                     .label(t!(label).into_owned())
                     .tooltip(t!(hint))
                     .disabled(
-                        self.disabled
-                            || !target.scope.can_edit_original()
-                            || (restore && info.as_ref().is_none_or(|i| i.source.is_none())),
+                        !can_edit || (restore && info.as_ref().is_none_or(|i| i.source.is_none())),
                     )
                     .on_click(move |_, window, cx| {
                         if window.has_active_dialog(cx)
