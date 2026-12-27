@@ -813,3 +813,76 @@ fn source_ppu_only_changes_export_units_and_rejects_export_overflow() {
     assert_eq!(before.bones, after.bones);
     assert_eq!(encode_moc3(&doc).unwrap_err().code, "NON_FINITE");
 }
+
+#[test]
+fn split_bone_and_warp_columns_roundtrip_or_report_the_conflicting_property() {
+    use zipzi_core::document::GridOperation;
+    use zipzi_core::function::{FunctionEdit as Edit, WARP_POINTS};
+    for warp_root in [false, true] {
+        let doc = scene_fixture(warp_root, true);
+        let (warp, bone) = if warp_root {
+            (sid(5), sid(6))
+        } else {
+            (sid(6), sid(5))
+        };
+        let opacity = format!("{warp}/opacity");
+        let split = prepare(&doc, |b| {
+            b.edit_function_batch(
+                [
+                    format!("{warp}/{WARP_POINTS}"),
+                    opacity.clone(),
+                    format!("{bone}/x"),
+                    format!("{bone}/scale_y"),
+                ]
+                .map(|application| Edit::IsolateColumn { application })
+                .into(),
+            )
+        });
+        let split = common::native_roundtrip(&split);
+        split.check_flat_export(Some("character")).unwrap();
+        let artifact = encode_moc3(&split).unwrap();
+        let back = zipzi_moc3::import_from_bare_moc3(&artifact.bytes, &Default::default())
+            .unwrap()
+            .document;
+        assert_eq!(
+            back.scene_binding_order().len(),
+            doc.scene_binding_order().len()
+        );
+        for p in [-1., -0.5, 0., 0.5, 1.] {
+            verify_with_purism(&doc, &artifact, &[(id(6), p)].into());
+        }
+        let key = zipzi_core::function::PropertyKey::WarpAppearance {
+            deformer: split.scene_binding(&warp).unwrap().target_id().to_owned(),
+            channel: zipzi_core::document::MeshAppearanceChannel::Opacity,
+        };
+        let g = split.binding_for_property(&key).unwrap();
+        let samples = zipzi_core::function::GridLayout::new(&g.axes)
+            .address(0)
+            .unwrap();
+        let updated = prepare(&split, |b| {
+            b.edit_function(Edit::SetColumnScalar {
+                application: opacity.clone(),
+                samples,
+                value: 0.875,
+            })
+        });
+        let changed = encode_moc3(&updated).unwrap();
+        assert_ne!(changed.bytes, artifact.bytes);
+        verify_with_purism(&updated, &changed, &[(id(6), -1.)].into());
+        let broken = prepare(&updated, |b| {
+            b.edit_function(Edit::EditColumnLayout {
+                application: opacity,
+                operation: GridOperation::InsertSample {
+                    axis_id: g.axes[0].id.clone(),
+                    id: sid(99),
+                    value: 0.25,
+                },
+            })
+        });
+        let error = encode_moc3(&broken).unwrap_err();
+        assert!(
+            error.message.contains("opacity") && error.message.contains(g.target_id()),
+            "{error:?}"
+        );
+    }
+}

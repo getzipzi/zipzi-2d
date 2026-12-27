@@ -27,13 +27,10 @@ impl DocumentBuilder {
             .base
             .binding(&binding.id)
             .is_some_and(|old| old.axes == binding.axes)
-            || self
-                .edited_mesh_sources
-                .get(&binding.id)
-                .is_some_and(|old| {
-                    super::shape_functions::project_axes(&old.definition.axes, &old.call)
-                        == binding.axes
-                })
+            || self.edited_tables.get(&binding.id).is_some_and(|old| {
+                super::shape_functions::project_axes(&old.definition.axes, &old.call)
+                    == binding.axes
+            })
         {
             return self
                 .content
@@ -166,6 +163,13 @@ impl DocumentBuilder {
                     let SceneKeyform::Property { value, key, .. } = form else {
                         unreachable!()
                     };
+                    // A property write is never implicit confirmation to update a
+                    // second property (in particular the other uniform scale axis).
+                    if let Some(port) = key.shape_field().and_then(|field| s.ports.get(field)) {
+                        if s.ports.values().filter(|p| *p == port).count() > 1 {
+                            return Err(Status::error("SHARED_FUNCTION_SOURCE", id));
+                        }
+                    }
                     s.set(slot, &key, value)?;
                     crate::function::validate_shape_samples(id, s, size)?;
                     preserve_validation = matches!(validation, CandidateValidation::Validated(_));

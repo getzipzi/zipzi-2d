@@ -276,17 +276,21 @@ class FunctionEdit(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditIsolateColumn(FunctionEdit):
-    """Move a single absolute mesh contribution to a private table, preserving its application.
+    """Move one absolute mesh, bone or warp contribution to a private table, preserving its application.
     """
     _variant = 'isolate_column'
     application: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditRejoinColumn(FunctionEdit):
-    """Return a column to its mesh group only when the layout and input mapping match.
+    """Move a column into a group with an equivalent layout and input mapping.
+
+    Fields:
+    binding: Destination binding. Omit only when the destination is unambiguous.
     """
     _variant = 'rejoin_column'
     application: str
+    binding: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditDisconnectColumn(FunctionEdit):
@@ -743,11 +747,11 @@ class FunctionEditMoveKey(FunctionEdit):
     value: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
-class FunctionEditExtractMeshes(FunctionEdit):
-    """Move the selected direct mesh uses into a named composite. Character
-    ports, mesh IDs, axis IDs and sample identities are preserved.
+class FunctionEditExtractShapes(FunctionEdit):
+    """Move selected direct Mesh, Bone or Warp tables into a named composite. Character
+    ports, object IDs, axis IDs and sample identities are preserved.
     """
-    _variant = 'extract_meshes'
+    _variant = 'extract_shapes'
     definition: str
     name: str
     call: str
@@ -1363,7 +1367,7 @@ __all__ = [
     'FunctionEditSetSceneScalar', 'FunctionEditSetSlotColor', 'FunctionEditSetConstraintInput', 'FunctionEditApplyControl',
     'FunctionEditApplyBone', 'FunctionEditApplyMeshAppearance', 'FunctionEditRemoveMeshAppearance', 'FunctionEditRemoveDiscrete',
     'FunctionEditRemoveBone', 'FunctionEditMoveControl', 'FunctionEditRemoveControl', 'FunctionEditBoneKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionEditMoveKey', 'FunctionEditExtractShapes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
     'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditBindExpression', 'FunctionEditDisconnectExpression',
     'FunctionEditExpressionCurve', 'FunctionOutput', 'FunctionValue', 'FunctionValueInput',
     'FunctionValueConstant', 'FunctionValueOutput', 'InfluencePath', 'InfluenceReport',

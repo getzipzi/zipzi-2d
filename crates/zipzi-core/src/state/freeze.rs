@@ -42,7 +42,7 @@ impl DocumentBuilder {
                 &self.base,
                 &mut writes,
                 mode,
-                &self.edited_mesh_sources,
+                &self.edited_tables,
             )?;
         }
         Ok(FrozenDocument { state, writes })
@@ -66,10 +66,25 @@ impl DocumentBuilder {
             &mut writes.records,
         );
         self.publish_mesh_functions()?;
+        // A property group can be created or rewired and then receive a
+        // typed cell edit in this same draft. Preserve the admitted call's
+        // definition identity instead of deriving it from a new binding ID.
+        for (id, group) in &self.edited_tables {
+            if matches!(
+                self.content.scene_bindings.get(id),
+                Some(FunctionRecord::Domain(_))
+            ) {
+                self.content.scene_bindings.publish(
+                    id,
+                    Some(Arc::new(SceneFunction::Properties((**group).clone()))),
+                );
+            }
+        }
         self.prepare_contribution_curves()?;
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes, &self.base);
-        self.content.sync_function_inputs(&self.base, &mut writes)?;
+        self.content
+            .sync_function_inputs(&self.base, &mut writes, &self.edited_tables)?;
         self.content.retain_unbound(&self.base, &writes);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,
@@ -360,7 +375,7 @@ impl FreezeImpact {
         base: &DocumentState,
         writes: &mut WriteSet,
         mode: FreezeMode<'_>,
-        edited_mesh_sources: &HashMap<String, Arc<PropertyFunction>>,
+        edited_tables: &HashMap<String, Arc<PropertyFunction>>,
     ) -> Result<(), Status> {
         let scoped_motion = self.functions == FunctionUpdate::ScopedMotion;
         // The first sample can introduce a track. Subsequent samples may use
@@ -403,7 +418,7 @@ impl FreezeImpact {
             // Loading restores the locks together with the graph. Edits and
             // their previews must respect locks at both endpoints.
             if !matches!(mode, FreezeMode::Load) {
-                state.check_mesh_writes(base, writes, edited_mesh_sources)?;
+                state.check_table_writes(base, writes, edited_tables)?;
                 state.check_function_writes(base)?;
             }
         }

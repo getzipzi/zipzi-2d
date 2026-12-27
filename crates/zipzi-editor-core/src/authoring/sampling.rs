@@ -3,6 +3,7 @@ use super::*;
 use crate::{OrdinaryGridSource, ParameterTimelineSource};
 use anyhow::{Result, ensure};
 use zipzi_contract::document::{AxisReduction, BindingGridEdit, GridOperation};
+use zipzi_core::{BindingAxisEditing, function::PropertyKey as Key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SamplingAction {
@@ -12,13 +13,16 @@ pub enum SamplingAction {
     KeepSlice,
     Resample,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SamplingTarget {
     pub target: ObjectRef,
     pub name: String,
     pub binding: Option<ObjectRef>,
     pub before: usize,
     pub samples: Vec<f32>,
+    /// One free property per picker row. Selected properties on the same
+    /// target are submitted as a single new group.
+    pub properties: Vec<Key>,
 }
 #[derive(Clone, Debug)]
 pub struct SamplingChange {
@@ -41,7 +45,55 @@ impl SamplingPlan {
     }
 }
 
+pub(super) fn create_property_group(
+    commands: &mut zipzi_sdk::Commands<'_>,
+    id: &str,
+    properties: Vec<zipzi_core::function::PropertyKey>,
+    axes: Vec<zipzi_core::BindingAxis>,
+) -> Result<(), zipzi_core::Status> {
+    commands.edit_binding_grid(
+        BindingGridEdit::CreateProperties {
+            id: id.into(),
+            properties,
+        },
+        Default::default(),
+        &Default::default(),
+    )?;
+    for axis in axes {
+        commands.edit_binding_grid(
+            BindingGridEdit::Edit {
+                owner: id.into(),
+                operation: GridOperation::AddAxis { axis },
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+    }
+    Ok(())
+}
+
 impl Document {
+    pub(crate) fn plan_property_group(
+        &self,
+        id: &str,
+        properties: Vec<zipzi_core::function::PropertyKey>,
+        axes: Vec<zipzi_core::BindingAxis>,
+    ) -> Result<EditPreview<FunctionTarget>> {
+        self.ensure_authoring_idle()?;
+        ensure!(
+            !self.has_pending_edit() && self.character_axis_active() && !self.linked_preview(),
+            "Choose an editable parameter slice"
+        );
+        Ok(EditPreview::prepare(
+            &self.session,
+            "Create property samples",
+            None,
+            |cmd| {
+                create_property_group(cmd, id, properties, axes)?;
+                Ok(self.parameter_function_target())
+            },
+        )?)
+    }
     pub fn sampling_targets(&self) -> Vec<SamplingTarget> {
         let Some(view) = self.parameter_timeline() else {
             return vec![];
@@ -57,41 +109,88 @@ impl Document {
             return vec![];
         }
         let index = self.object_index();
-        self.context()
-            .selections
-            .iter()
-            .filter(|t| {
-                matches!(
-                    t.kind,
-                    ObjectKind::Mesh
-                        | ObjectKind::Deformer
-                        | ObjectKind::Bone
-                        | ObjectKind::Part
-                        | ObjectKind::Glue
-                )
-            })
-            .map(|t| {
-                let binding = if t.kind == ObjectKind::Glue {
-                    index
-                        .bindings
-                        .iter()
-                        .find(|b| b.reference.kind == ObjectKind::GlueBinding && b.target == *t)
-                        .cloned()
-                } else {
-                    self.ordinary_binding(t)
-                };
-                SamplingTarget {
-                    target: t.clone(),
-                    name: index.name(t).to_owned(),
-                    before: binding.as_ref().map_or(0, |b| b.points.len()),
-                    samples: binding
-                        .as_ref()
-                        .and_then(|b| b.axes.iter().find(|a| a.parameter_id == *parameter))
-                        .map_or_else(Vec::new, |a| a.keys.clone()),
-                    binding: binding.map(|b| b.reference),
+        let mut rows = Vec::new();
+        for t in &self.context().selections {
+            if !matches!(
+                t.kind,
+                ObjectKind::Mesh
+                    | ObjectKind::Deformer
+                    | ObjectKind::Bone
+                    | ObjectKind::Part
+                    | ObjectKind::Glue
+            ) {
+                continue;
+            }
+            let name = index.name(t);
+            let mut existing = false;
+            for b in index.bindings.iter().filter(|b| {
+                !b.blend
+                    && b.target == *t
+                    && matches!(
+                        b.reference.kind,
+                        ObjectKind::MeshBinding
+                            | ObjectKind::SceneBinding
+                            | ObjectKind::GlueBinding
+                    )
+            }) {
+                existing = true;
+                let mut label = name.to_owned();
+                if let Some(group) = model.property_table(&b.reference.id) {
+                    let names = group
+                        .ports
+                        .group_edges(&group.application)
+                        .into_iter()
+                        .filter_map(|(_, a)| {
+                            crate::timeline::shape_member_label(a.target.table_property()?)
+                        })
+                        .collect::<Vec<_>>();
+                    if !names.is_empty() {
+                        label.push_str(&format!(" · {}", names.join(", ")));
+                    }
                 }
-            })
-            .collect()
+                rows.push(SamplingTarget {
+                    target: t.clone(),
+                    name: label,
+                    binding: Some(b.reference.clone()),
+                    before: OrdinaryGridSource::resolve(&model, &b.reference, None)
+                        .map_or(b.points.len(), |g| g.size),
+                    samples: b
+                        .axes
+                        .iter()
+                        .find(|a| a.parameter_id == *parameter)
+                        .map_or_else(Vec::new, |a| a.keys.clone()),
+                    properties: vec![],
+                });
+            }
+            if matches!(t.kind, ObjectKind::Bone | ObjectKind::Deformer) {
+                for key in model.scene_fields(&t.id) {
+                    if model.binding_for_property(&key).is_some() {
+                        continue;
+                    }
+                    let Some(label) = crate::timeline::shape_member_label(&key) else {
+                        continue;
+                    };
+                    rows.push(SamplingTarget {
+                        target: t.clone(),
+                        name: format!("{name} · {label}"),
+                        binding: None,
+                        before: 0,
+                        samples: vec![],
+                        properties: vec![key],
+                    });
+                }
+            } else if !existing {
+                rows.push(SamplingTarget {
+                    target: t.clone(),
+                    name: name.to_owned(),
+                    binding: None,
+                    before: 0,
+                    samples: vec![],
+                    properties: vec![],
+                });
+            }
+        }
+        rows
     }
 
     fn check_sampling(&self, source: ParameterTimelineSource, targets: &[ObjectRef]) -> Result<()> {
@@ -113,13 +212,6 @@ impl Document {
             "Select distinct ordinary shape targets"
         );
         self.ensure_editable(targets)?;
-        for target in targets {
-            if target.kind == ObjectKind::Glue && self.model().glue_grid(&target.id).is_some() {
-                self.ensure_editable(&[ObjectRef::new(ObjectKind::GlueBinding, &target.id)])?;
-            } else if let Some(binding) = self.ordinary_binding(target) {
-                self.ensure_editable(&[binding.reference])?;
-            }
-        }
         Ok(())
     }
 
@@ -130,17 +222,58 @@ impl Document {
         action: SamplingAction,
     ) -> Result<SamplingPlan> {
         self.check_sampling(source, targets)?;
+        let options = self.sampling_targets();
+        let mut rows = Vec::new();
+        for t in targets {
+            let mut found = options.iter().filter(|r| r.target == *t);
+            let first = found
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Select an ordinary shape target"))?;
+            ensure!(
+                found.all(|b| b.binding.is_none()),
+                "Choose a specific property group"
+            );
+            if first.binding.is_some() {
+                rows.push(first.clone());
+            } else {
+                rows.extend(options.iter().filter(|r| r.target == *t).cloned());
+            }
+        }
+        self.plan_sampling_rows(source, &rows, action)
+    }
+
+    pub fn plan_sampling_rows(
+        &self,
+        source: ParameterTimelineSource,
+        picked: &[SamplingTarget],
+        action: SamplingAction,
+    ) -> Result<SamplingPlan> {
+        let mut rows: Vec<SamplingTarget> = Vec::new();
+        let mut targets = vec![];
+        let choices = self.sampling_targets();
+        for (i, pick) in picked.iter().enumerate() {
+            ensure!(
+                choices.contains(pick) && !picked[..i].contains(pick),
+                "Sampling selection changed"
+            );
+            if !targets.contains(&pick.target) {
+                targets.push(pick.target.clone());
+            }
+            if let Some(binding) = &pick.binding {
+                self.ensure_editable(std::slice::from_ref(binding))?;
+            } else if !pick.properties.is_empty()
+                && let Some(group) = rows
+                    .iter_mut()
+                    .find(|r| r.target == pick.target && r.binding.is_none())
+            {
+                group.properties.extend_from_slice(&pick.properties);
+                continue;
+            }
+            rows.push(pick.clone());
+        }
+        self.check_sampling(source, &targets)?;
         let view = self.parameter_timeline().unwrap();
         let axis = &view.context.axis.id;
-        let rows: Vec<_> = self
-            .sampling_targets()
-            .into_iter()
-            .filter(|r| targets.contains(&r.target))
-            .collect();
-        ensure!(
-            rows.len() == targets.len(),
-            "Select ordinary shape targets on a normal parameter"
-        );
         let captured = self.session.capture_authoring();
         let model = captured.captured.snapshot.document();
         let parameter = model.parameter(axis).unwrap();
@@ -151,7 +284,9 @@ impl Document {
             let mut changes = vec![];
             for row in rows {
                 if let Some(binding) = &row.binding {
-                    if let Some(program) = model.function_program() {
+                    if !matches!(row.target.kind, ObjectKind::Bone | ObjectKind::Deformer)
+                        && let Some(program) = model.function_program()
+                    {
                         use zipzi_core::function::CHARACTER_INSTANCE;
                         let path = program.instances()[CHARACTER_INSTANCE]
                             .applications
@@ -170,7 +305,7 @@ impl Document {
                             || view
                                 .rows
                                 .iter()
-                                .any(|r| r.binding == binding.id && !r.extracted),
+                                .any(|r| r.binding == binding.id && r.editable_grid()),
                         "Open the source of the mapped axis"
                     );
                 }
@@ -198,7 +333,11 @@ impl Document {
                         } else {
                             AxisReduction::Resample(value)
                         };
-                        let binding = view.rows.iter().find(|r| r.target == row.target).unwrap();
+                        let binding = view
+                            .rows
+                            .iter()
+                            .find(|r| Some(&r.binding) == row.binding.as_ref().map(|b| &b.id))
+                            .unwrap();
                         let dim = &binding.axes[binding.horizontal];
                         commands.edit_binding_grid(
                             BindingGridEdit::Edit {
@@ -222,11 +361,22 @@ impl Document {
                     }
                 };
                 values.retain(|v| !row.samples.contains(v));
-                if action == SamplingAction::Current && !row.samples.is_empty() {
+                if !row.properties.is_empty() {
+                    let id = Uuid::new_v4().to_string();
+                    let mut keys = values.clone();
+                    keys.dedup();
+                    create_property_group(
+                        commands,
+                        &id,
+                        row.properties.clone(),
+                        vec![zipzi_core::BindingAxis::new(axis, keys)],
+                    )?;
+                    edits += 1;
+                } else if action == SamplingAction::Current && !row.samples.is_empty() {
                     let i = view
                         .rows
                         .iter()
-                        .position(|r| r.target == row.target)
+                        .position(|r| Some(&r.binding) == row.binding.as_ref().map(|b| &b.id))
                         .unwrap();
                     if !view.has_keyform(i) {
                         let cell = view
@@ -236,7 +386,14 @@ impl Document {
                         edits += 1;
                     }
                 } else {
-                    ids.push(row.target.id.clone());
+                    ids.push(
+                        row.binding
+                            .as_ref()
+                            .filter(|b| b.kind == ObjectKind::SceneBinding)
+                            .unwrap_or(&row.target)
+                            .id
+                            .clone(),
+                    );
                 }
                 changes.push(SamplingChange {
                     row,
@@ -276,6 +433,13 @@ impl Document {
                         .binding
                         .as_ref()
                         .and_then(|b| result.scene_binding(&b.id))
+                        .or_else(|| {
+                            change
+                                .row
+                                .properties
+                                .first()
+                                .and_then(|p| result.binding_for_property(p))
+                        })
                         .or_else(|| {
                             let [id] = result.scene_binding_ids(&t.id) else {
                                 return None;
@@ -319,11 +483,13 @@ impl crate::Editor {
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| {
-                let targets = plan
+                let mut targets = plan
                     .changes()
                     .iter()
                     .map(|c| c.row.target.clone())
                     .collect::<Vec<_>>();
+                targets.sort();
+                targets.dedup();
                 doc.check_sampling(plan.source, &targets)?;
                 let receipt = doc.publish_preview(&plan.draft)?;
                 Ok(doc.authoring_result(receipt).with_preview(&plan.draft))

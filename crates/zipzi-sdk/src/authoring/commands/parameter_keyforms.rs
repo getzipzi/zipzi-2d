@@ -43,6 +43,7 @@ impl Commands<'_> {
             };
             samples.dedup();
             let mut changes = 0;
+            let mut seen=HashSet::new();
             for id in targets {
                 control.check()?;
                 let (existing, target) = if doc.mesh(id).is_some() {
@@ -55,6 +56,8 @@ impl Commands<'_> {
                         glue.binding.as_ref().map(|b| (&glue.id, &b.axes)),
                         BindingGridTarget::Glue(id.clone()),
                     )
+                } else if let Some(b)=doc.scene_binding(id) {
+                    (Some((&b.id,&b.axes)),BindingGridTarget::Scene(b.target_id().to_owned()))
                 } else if doc.part(id).is_some()
                     || doc.bone(id).is_some()
                     || doc.transform(id).is_some()
@@ -76,10 +79,15 @@ impl Commands<'_> {
                 } else {
                     return Err(error("INVALID_BINDING_TARGET", id));
                 };
+                if let Some((owner,_))=existing {
+                    if !seen.insert(owner) {
+                        return Err(error("INVALID_SELECTION","Select each sampling table once"));
+                    }
+                }
                 let (owner, axis) = match existing {
                     Some((owner, axes))
                         if matches!(action, DeleteCurrent)
-                            && (doc.mesh(id).is_some() || doc.transform(id).is_some())
+                            && (doc.mesh(id).is_some() || matches!(&target,BindingGridTarget::Scene(t) if doc.transform(t).is_some()||doc.bone(t).is_some()))
                             && axes.iter().all(|a| a.samples.len() == 1)
                             && axes.iter().any(|a| {
                                 a.parameter_id == parameter && a.samples[0].value == value

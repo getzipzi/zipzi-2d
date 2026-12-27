@@ -87,3 +87,10 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - `zipzi-project --test function_bindings` 的 `bad_domains_and_dangling_connections_are_rejected_before_sampling` 对未使用曲线等时键的预期与现有稀疏键规则冲突。
 - `zipzi-project --test function_costs` 的 `joy`、`smile` 和 `grid_scalar_playback_reuses_the_workspace` 在播放回滚快照和物理状态复制时记录到分配。最后一项新旧均为 45 次、4,024 字节。
 - `zipzi-runtime --test attached_upload` 的最大网格测试传入非规范 UV。`--test collections` 的网格摘要响应超出用例设置的 360 字节上限。
+
+## 第 4 批 A · 属性采样与编辑
+
+- 添加联合采样时可直接选择 Bone 和 Warp 的列。属性、时间线和画布用应用、端口和轴样本定位写入。普通成组列可一起插点，画布预览列出受影响的列与格数变化。跨应用共享的布局需要确认，共用一个输出的等比缩放需要明确编辑全部使用者或先拆出一个轴。
+- [属性表回归](../../crates/zipzi-project/tests/function_native/shape_columns.rs)覆盖空白建表、独立扩轴、对齐后重组、移出最后一列、嵌套调用、复制和删除。重开保留晶格、控制器和样本引用。共享布局变更保留有效域，布局或映射不一致时拒绝重组。
+- 编辑器核心单元测试 131 项、集成测试 943 项通过，默认忽略 2 项。界面通过 1,106 项，默认忽略 5 项。真实输入覆盖拆列后连续拖动、预览、释放、取消和撤销。Core Function 单元测试 47 项、原生 Function 集成测试 80 项、SDK 单元测试 143 项与创作测试 578 项通过，SDK 默认忽略 24 项。独立 Rust 共享内核 43 项通过。
+- Python Local/Connected 313 项、附加检查 1 项、生成器 18 项通过。Python 从函数来源读取绑定标识，按属性写值、拆列、重组和断开均走同一份契约。

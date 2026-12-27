@@ -2949,7 +2949,7 @@ fn parameter_relations_follow_the_actual_input_of_an_extracted_grid() -> anyhow:
     let binding = &state.binding_order()[0];
     let mesh = ObjectRef::new(ObjectKind::Mesh, &state.binding(binding).unwrap().mesh_id);
     let visuals = |doc: &Document| doc.parameter_visuals_for_targets(std::slice::from_ref(&mesh));
-    let extract = doc.plan_function(FunctionEdit::ExtractMeshes {
+    let extract = doc.plan_function(FunctionEdit::ExtractShapes {
         definition: "face".into(),
         name: "Face".into(),
         call: "face-call".into(),
@@ -3480,6 +3480,185 @@ fn function_assets_preserve_parameter_physics_and_constraint_owners() -> anyhow:
                 .any(|d| assets.direct_count(d).is_some_and(|n| n > 0)
                     && !assets.paths(d, 0, 1).is_empty()),
             "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn warp_properties_key_the_selected_table_and_undo_in_one_step() -> anyhow::Result<()> {
+    use zipzi_core::function::FunctionEdit;
+    let (mut doc, _dir) = support::sample_document_with_scene_objects()?;
+    let mut create = |name: &str| {
+        doc.create_parameter(ParameterDraft {
+            name: name.into(),
+            runtime_id: name.into(),
+            minimum: -1.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+    };
+    let (x, y, z) = (create("Horizontal")?, create("Vertical")?, create("Tint")?);
+    let warp = support::object(ObjectKind::Deformer, 502);
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &x)?;
+    editor.execute(EditorCommand::SelectObject(warp.clone()))?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let doc = editor.document().unwrap();
+    let rows = doc.sampling_targets();
+    assert_eq!(rows.len(), 8);
+    let picked = rows
+        .into_iter()
+        .filter(|r| matches!(r.properties[0].shape_field(), Some("points" | "opacity")))
+        .collect::<Vec<_>>();
+    let plan = doc.plan_sampling_rows(view(&editor).source(), &picked, SamplingAction::Three)?;
+    assert_eq!(plan.changes().len(), 1);
+    editor.execute_parameter_sampling(id, &plan)?;
+    editor.open_character_axis(id, &y)?;
+    let doc = editor.document().unwrap();
+    let group = doc
+        .sampling_targets()
+        .into_iter()
+        .find(|t| t.binding.is_some())
+        .unwrap();
+    let plan = doc.plan_sampling_rows(view(&editor).source(), &[group], SamplingAction::Three)?;
+    assert_eq!(plan.changes()[0].after, 9);
+    editor.execute_parameter_sampling(id, &plan)?;
+    let first = view(&editor);
+    assert_eq!(first.rows.len(), 1);
+    let grid = &first.rows[0];
+    assert_eq!(grid.members.len(), 2);
+    let alpha = grid
+        .members
+        .iter()
+        .find(|m| m.property.shape_field() == Some("opacity"))
+        .unwrap();
+    let baseline = editor.document().unwrap().history_lengths().0;
+    let split = editor
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::IsolateColumn {
+            application: alpha.application.clone(),
+        })?;
+    editor.execute_function(id, &split)?;
+    let after = view(&editor);
+    assert_eq!(after.rows.len(), 2);
+    let separate = after
+        .rows
+        .iter()
+        .find(|r| r.binding != grid.binding)
+        .unwrap();
+    assert!(editor.document().unwrap().ordinary_binding(&warp).is_none());
+    assert_eq!(separate.members[0].application, alpha.application);
+    assert_eq!(separate.members[0].destinations[0].0, grid.binding);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(view(&editor).rows.len(), 1);
+    editor.execute(EditorCommand::Redo)?;
+    editor.open_character_axis(id, &z)?;
+    let doc = editor.document().unwrap();
+    let opacity = doc
+        .sampling_targets()
+        .into_iter()
+        .find(|t| t.binding.as_ref().is_some_and(|b| b.id == separate.binding))
+        .unwrap();
+    let plan = doc.plan_sampling_rows(
+        view(&editor).source(),
+        &[opacity],
+        SamplingAction::Endpoints,
+    )?;
+    editor.execute_parameter_sampling(id, &plan)?;
+    let read = editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        read.scene_binding(&separate.binding).unwrap().track.len(),
+        18
+    );
+    assert_eq!(read.warp_binding(&warp.id).unwrap().track.len(), 9);
+    assert_eq!(editor.document().unwrap().history_lengths().0, baseline + 2);
+    let scope = editor.document().unwrap().property_scope(&warp);
+    assert!(scope.member_editable("points"));
+    assert!(!scope.member_editable("opacity"));
+    editor.execute(EditorCommand::Undo)?;
+    editor.open_character_axis(id, &x)?;
+    let join = editor
+        .document()
+        .unwrap()
+        .plan_function(FunctionEdit::RejoinColumn {
+            application: alpha.application.clone(),
+            binding: Some(grid.binding.clone()),
+        })?;
+    editor.execute_function(id, &join)?;
+    assert_eq!(view(&editor).rows.len(), 1);
+    assert_eq!(view(&editor).rows[0].members.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn joint_bone_and_lattice_candidates_create_one_property_at_a_time() -> anyhow::Result<()> {
+    let (mut doc, _dir) = support::sample_document_with_scene_objects()?;
+    let mut create = |name: &str| {
+        doc.create_parameter(ParameterDraft {
+            name: name.into(),
+            runtime_id: name.into(),
+            minimum: -1.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+    };
+    let (x, y) = (create("A")?, create("B")?);
+    let warp = support::object(ObjectKind::Deformer, 502);
+    let mut editor = Editor::from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.enter_setup(id)?;
+    let add = editor.plan_scene_object_creation_in(
+        PaletteProjection::Organization,
+        SceneObjectType::Bone,
+        "Pivot".into(),
+        &[],
+    )?;
+    editor.execute_scene_object_creation(id, &add)?;
+    let bone = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
+    editor.open_character_axis(id, &x)?;
+    let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+    let fields = editor
+        .document()
+        .unwrap()
+        .parameter_property_candidates(&view(&editor))
+        .joint_shapes;
+    let mut choices = fields
+        .into_iter()
+        .filter_map(|(_, _, c)| {
+            let TimelineChannelId::Property(k) = &c else {
+                return None;
+            };
+            (k.object() == Some(bone.as_str()) || k.object() == Some(warp.id.as_str())).then_some(c)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(choices.len(), 24);
+    for c in choices.drain(..) {
+        let n = view(&editor).rows.len();
+        let before = editor.document().unwrap().history_lengths();
+        editor.add_joint_property(id, view(&editor).source(), &c, &y)?;
+        let after = view(&editor);
+        assert_eq!(after.rows.len(), n + 1);
+        let row = after
+            .rows
+            .iter()
+            .find(|r| {
+                r.members
+                    .iter()
+                    .any(|m| TimelineChannelId::Property(m.property.clone()) == c)
+            })
+            .unwrap();
+        assert_eq!(row.members.len(), 1);
+        assert_eq!(row.size, 9);
+        assert_eq!(editor.document().unwrap().history_lengths().0, before.0 + 1);
+        assert!(
+            editor
+                .add_joint_property(id, after.source(), &c, &y)
+                .is_err()
         );
     }
     Ok(())

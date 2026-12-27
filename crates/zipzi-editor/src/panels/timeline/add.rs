@@ -644,7 +644,7 @@ impl FunctionEditor {
                 }));
             }
             if !joint_axes.is_empty() {
-                let choices = groups[1]
+                let mut choices: Vec<_> = groups[1]
                     .choices
                     .iter()
                     .filter(|choice| match &choice.action {
@@ -658,6 +658,24 @@ impl FunctionEditor {
                     })
                     .cloned()
                     .collect();
+                choices.extend(candidates.joint_shapes.into_iter().map(
+                    |(name, detail, channel)| {
+                        let TimelineChannelId::Property(key) = &channel else {
+                            unreachable!()
+                        };
+                        Rc::new(Choice {
+                            id: SharedString::from(format!(
+                                "joint-shape-{}-{}",
+                                key.object().unwrap(),
+                                key.shape_field().unwrap()
+                            ))
+                            .into(),
+                            name,
+                            detail,
+                            action: Action::Property(channel),
+                        })
+                    },
+                ));
                 groups.push(Group {
                     id: "track-add-joint",
                     label: t!("timeline.joint_sampling").into(),

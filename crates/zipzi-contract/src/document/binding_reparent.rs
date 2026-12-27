@@ -11,9 +11,9 @@
 pub enum BindingGridTarget {
     /// Bind a mesh.
     Mesh(#[doc = "Stable ID of the target mesh whose ordinary grid is being created."] String),
-    /// Bind a scene transform or Part.
+    /// Bind a whole Bone, Warp or Part.
     Scene(
-        /// Stable ID of the target scene transform or Part whose ordinary grid is being created.
+        /// Stable ID of the target Bone, Warp or Part whose ordinary grid is being created.
         String,
     ),
     /// Bind Glue intensity.
@@ -41,6 +41,14 @@ pub enum BindingGridEdit {
         id: String,
         /// Mesh, scene transform/Part or Glue that the new ordinary grid drives.
         target: BindingGridTarget,
+    },
+    /// Create one ordinary table for the selected properties of one Bone or Warp.
+    /// Add axes with Edit. The group's first samples inherit the current setup.
+    CreateProperties {
+        /// New stable UUID for this property group.
+        id: String,
+        /// Distinct, unbound Bone channels or Warp lattice and appearance properties.
+        properties: Vec<crate::function::PropertyKey>,
     },
     /// Apply an axis or sample operation to an existing grid.
     Edit {

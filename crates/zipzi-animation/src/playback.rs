@@ -90,7 +90,7 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
     if let Some(program) = doc.function_program() {
         let mut apps = program.playback_controls().collect::<Vec<_>>();
         for app in doc.function_applications("character") {
-            if app.target.control_id().is_some() {
+            if app.target.control_id().is_some() || doc.is_ordinary_scene_application(app) {
                 continue;
             }
             if app.bone_channel().is_none()

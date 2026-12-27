@@ -64,6 +64,8 @@ pub struct ShapeMember {
     pub property: zipzi_core::function::PropertyKey,
     pub output: String,
     pub shared: bool,
+    /// Compatible destination binding IDs and labels on this object.
+    pub destinations: Vec<(String, String)>,
 }
 
 mod rows;
@@ -87,21 +89,42 @@ pub struct GridRow {
 }
 
 impl GridRow {
-    pub fn can_remove_sample(&self) -> bool {
+    pub fn editable_grid(&self) -> bool {
         !self.extracted
+            || self.kind == ParameterGridKind::Ordinary
+                && matches!(self.target.kind, ObjectKind::Bone | ObjectKind::Deformer)
+    }
+    pub fn can_remove_sample(&self) -> bool {
+        self.editable_grid()
             && (self.axes[self.horizontal].samples.len() > 1
                 || (self.kind == ParameterGridKind::Ordinary
                     && self.size == 1
-                    && !self.shared_layout()
+                    && !self.has_external_readers()
                     && matches!(
                         self.target.kind,
                         ObjectKind::Mesh | ObjectKind::Deformer | ObjectKind::Bone
                     )))
     }
 
+    /// An automatic canvas preview may insert a whole local slice. Other
+    /// objects or graph readers need the explicit shared-layout review.
+    pub fn has_external_readers(&self) -> bool {
+        self.layout_impact.is_some()
+            || self.target.kind == ObjectKind::Mesh && self.members.iter().any(|m| m.shared)
+    }
+
     pub fn shared_layout(&self) -> bool {
-        self.target.kind == ObjectKind::Mesh
-            && (self.layout_impact.is_some() || self.members.iter().any(|m| m.shared))
+        match self.target.kind {
+            ObjectKind::Mesh => {
+                self.layout_impact.is_some() || self.members.iter().any(|m| m.shared)
+            }
+            ObjectKind::Bone | ObjectKind::Deformer => {
+                self.members.len() > 1
+                    || self.layout_impact.is_some()
+                    || self.members.iter().any(|m| m.shared)
+            }
+            _ => false,
+        }
     }
     pub fn member_names(&self) -> String {
         self.members
@@ -175,16 +198,8 @@ impl<'a> OrdinaryGridSource<'a> {
         }
         match binding.kind {
             ObjectKind::MeshBinding | ObjectKind::SceneBinding
-                if model.mesh_shape(&binding.id).is_some()
-                    || matches!(
-                        model.scene_function(&binding.id),
-                        Some(SceneFunction::Properties(_))
-                    ) =>
+                if let Some(f) = model.property_table(&binding.id) =>
             {
-                let f = match model.scene_function(&binding.id) {
-                    Some(SceneFunction::Properties(f)) => f,
-                    _ => model.mesh_shape(&binding.id)?,
-                };
                 let layout = zipzi_core::function::GridLayout::new(&f.definition.axes);
                 let size = layout.row_count().ok()?;
                 let slot = samples
@@ -294,7 +309,7 @@ impl GridScalar {
             ScalarTarget::Column(application) => FunctionEdit::SetColumnScalar {
                 application: application.clone(),
                 samples,
-                value,
+                value: value.into(),
             },
             ScalarTarget::Appearance { function, output } => FunctionEdit::SetScalarCell {
                 function: function.clone(),

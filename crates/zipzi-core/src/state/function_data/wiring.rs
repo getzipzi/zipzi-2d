@@ -74,6 +74,66 @@ fn combine<T: Clone>(direct: &mut Vec<T>, extra: &BTreeMap<usize, T>) {
     direct.extend(native);
 }
 
+/// Split already replaced non-canonical routes with their authoring projection.
+/// Peel off only approved projections, leaving every unrelated record comparable.
+fn take_editable_tables(
+    graph: &mut FunctionGraph,
+    mut memberships: BTreeMap<String, PropertyPorts>,
+    allowed: &BTreeSet<String>,
+) -> Result<BTreeMap<String, PropertyFunction>, Status> {
+    if allowed.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let root = graph
+        .instances
+        .get_mut(CHARACTER_INSTANCE)
+        .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
+    let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(&root.function_id) else {
+        return Err(Status::error("MISSING_COMPOSITE", &root.function_id));
+    };
+    let admitted = |id: &String| allowed.contains(id) && memberships.contains_key(id);
+    let mut calls: HashMap<_, _> = extract(&mut c.calls, |c| admitted(&c.id))
+        .into_values()
+        .map(|c| (c.id.clone(), c))
+        .collect();
+    let mut exports: HashMap<_, _> = extract(&mut c.outputs, |e| admitted(&e.id))
+        .into_values()
+        .map(|e| (e.id.clone(), e))
+        .collect();
+    let apps = extract(&mut root.applications, |a| admitted(&a.id));
+    let mut tables = BTreeMap::new();
+    for application in apps.into_values() {
+        let id = &application.id;
+        let invalid = || Status::error("FUNCTION_SOURCE_REQUIRED", id);
+        let call = calls.remove(id).ok_or_else(invalid)?;
+        let export = exports.remove(&application.output_id).ok_or_else(invalid)?;
+        if export.call_id != *id || export.output_id != SampleTable::DOMAIN {
+            return Err(invalid());
+        }
+        let Some(FunctionDef::Table(definition)) = graph.functions.get(&call.function_id) else {
+            return Err(invalid());
+        };
+        let ports = memberships.remove(id).ok_or_else(invalid)?;
+        tables.insert(
+            id.clone(),
+            PropertyFunction {
+                call,
+                application,
+                definition: definition.clone(),
+                ports,
+            },
+        );
+    }
+    if !calls.is_empty() || !exports.is_empty() || memberships.keys().any(|id| allowed.contains(id))
+    {
+        return Err(Status::error(
+            "FUNCTION_SOURCE_REQUIRED",
+            "Incomplete property group",
+        ));
+    }
+    Ok(tables)
+}
+
 impl FunctionWiring {
     pub(super) fn split(
         data: &mut FunctionData,
@@ -160,10 +220,22 @@ impl FunctionWiring {
                         for arg in grid.arguments.values_mut() {
                             for parent in route.path.iter().rev().skip(1) {
                                 let Some(input) = arg.input() else { break };
-                                let Some(next) = parent.arguments.get(input) else {
-                                    break;
-                                };
+                                let next = parent
+                                    .arguments
+                                    .get(input)
+                                    .ok_or_else(|| Status::error("INVALID_GRID_INPUT", &grid.id))?;
                                 if next.input().is_none() {
+                                    // Mesh evaluates its forwarded inputs from the graph.
+                                    // A scene binding is evaluated from the resolved axes.
+                                    if matches!(app.target, Target::ShapeDomain { .. }) {
+                                        return Err(Status::error(
+                                            "INVALID_GRID_INPUT",
+                                            format!(
+                                                "{} / {input}: expected a parameter input",
+                                                app.id
+                                            ),
+                                        ));
+                                    }
                                     break;
                                 }
                                 *arg = next.clone();
@@ -328,6 +400,19 @@ impl DocumentState {
     pub fn function_definition(&self, id: &str) -> Option<&FunctionDef> {
         self.content.function_library.get(id).map(AsRef::as_ref)
     }
+    /// Some ordinary tables have explicit forwarding edges to keep the
+    /// application's ID and order stable after isolating or rejoining a
+    /// column. Its resolved input mapping already lives on the binding.
+    /// Consumers of that projection must not apply the output again.
+    pub fn is_ordinary_scene_application(&self, app: &Application) -> bool {
+        match &app.target {
+            Target::ShapeDomain { .. } => self.property_table(&app.id).is_some(),
+            target => target.table_property().is_some_and(|key| {
+                key.shape_field().is_some() && self.binding_for_property(key).is_some()
+            }),
+        }
+    }
+
     pub fn function_applications(&self, instance: &str) -> impl Iterator<Item = &Application> {
         self.content
             .function_wiring
@@ -567,7 +652,9 @@ impl DocumentState {
             && self
                 .binding_order()
                 .iter()
-                .all(|id| tables.insert(&self.mesh_shape(id).unwrap().call.function_id))
+                .chain(self.scene_binding_order())
+                .filter_map(|id| self.property_table(id))
+                .all(|group| tables.insert(&group.call.function_id))
             && self.content.function_wiring.catalog.is_empty()
             && !self.content.function_library.values().any(|d| {
                 matches!(
@@ -711,11 +798,9 @@ impl DocumentBuilder {
             data.check_ordinary_functions()?;
             let (wiring, memberships) = FunctionWiring::split(&mut data)?;
             let (_, old_memberships) = FunctionWiring::split(&mut before)?;
-            if memberships.keys().ne(old_memberships.keys())
-                || memberships.iter().any(|(id, ports)| {
-                    ports != &old_memberships[id] && !editable_groups.contains(id)
-                })
-            {
+            if memberships.keys().chain(old_memberships.keys()).any(|id| {
+                !editable_groups.contains(id) && memberships.get(id) != old_memberships.get(id)
+            }) {
                 return Err(Status::error(
                     "FUNCTION_SOURCE_REQUIRED",
                     "Use the owning group command",
@@ -726,54 +811,80 @@ impl DocumentBuilder {
                 .functions
                 .retain(|id, _| !doc.content.function_library.contains_key(id));
             let mut graph = data.function_graph;
+            // Only the declared table groups may be inserted, moved or removed.
+            // Compare all remaining native calls and applications verbatim.
+            let previous = take_editable_tables(&mut native, old_memberships, editable_groups)?;
+            let updates = take_editable_tables(&mut graph, memberships, editable_groups)?;
             if native.instances != graph.instances {
                 return Err(Status::error(
                     "FUNCTION_SOURCE_REQUIRED",
                     "Use the owning instance command",
                 ));
             }
-            for binding in editable_groups {
-                let Some(ports) = memberships.get(binding) else {
-                    return Err(Status::error("MISSING_BINDING", binding));
-                };
-                let old = doc.mesh_shape(binding).unwrap();
-                let id = &old.call.function_id;
-                let Some(FunctionDef::Table(definition)) = graph.functions.get(id) else {
-                    return Err(Status::error("MISSING_FUNCTION", id));
-                };
-                if old.definition == *definition && &old.ports == ports {
+            for (binding, old) in &previous {
+                let def = &old.call.function_id;
+                if !updates.contains_key(binding) {
+                    if !matches!(
+                        old.application.target,
+                        Target::ShapeDomain { enable: false, .. }
+                    ) {
+                        return Err(Status::error("FUNCTION_SOURCE_REQUIRED", binding));
+                    }
+                    this.remove_scene_binding(binding)?;
+                    this.edited_tables.remove(binding);
+                }
+                // A detached table can be retained as a reusable definition.
+                if !updates.values().any(|s| s.call.function_id == *def) {
+                    native.functions.remove(def);
+                }
+            }
+            for (binding, source) in updates {
+                let id = &source.call.function_id;
+                if previous.get(&binding) == Some(&source) {
                     continue;
                 }
-                let mut source = old.clone();
-                source.ports = ports.clone();
-                source.definition = definition.clone();
-                if let Target::MeshDomain { mesh_id } = &source.application.target {
-                    let mesh = doc.mesh(mesh_id).unwrap();
-                    validate_table(id, definition)?;
-                    for (e, a) in ports.edges(binding, mesh_id) {
-                        validate_mesh_column(
-                            definition,
-                            &e.output_id,
-                            &a.target.property_key().unwrap(),
-                            mesh,
-                        )?;
+                validate_table(id, &source.definition)?;
+                let domain = match &source.application.target {
+                    Target::MeshDomain { mesh_id } => {
+                        let mesh = doc
+                            .mesh(mesh_id)
+                            .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;
+                        for (e, a) in source.ports.edges(&binding, mesh_id) {
+                            validate_mesh_column(
+                                &source.definition,
+                                &e.output_id,
+                                &a.target.property_key().unwrap(),
+                                mesh,
+                            )?;
+                        }
+                        RecordDomain::Binding
                     }
-                }
-                let source = Arc::new(source);
-                this.edited_mesh_sources
-                    .insert(binding.clone(), source.clone());
-                let record = this.content.bindings.get_mut(binding).unwrap();
-                *record = FunctionRecord::Published {
-                    source,
-                    view: Default::default(),
+                    Target::ShapeDomain { .. } => RecordDomain::SceneBinding,
+                    _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", binding)),
                 };
-                this.touched
-                    .entry(RecordDomain::Binding)
-                    .or_default()
-                    .insert(binding.clone());
                 native
                     .functions
-                    .insert(id.clone(), FunctionDef::Table(definition.clone()));
+                    .insert(id.clone(), FunctionDef::Table(source.definition.clone()));
+                let source = Arc::new(source);
+                this.edited_tables.insert(binding.clone(), source.clone());
+                if domain == RecordDomain::Binding {
+                    this.content.bindings.insert(
+                        binding.clone(),
+                        FunctionRecord::Published {
+                            source,
+                            view: Default::default(),
+                        },
+                    );
+                } else {
+                    this.content.scene_bindings.insert(
+                        binding.clone(),
+                        FunctionRecord::Published {
+                            source: Arc::new(SceneFunction::Properties((*source).clone())),
+                            view: Default::default(),
+                        },
+                    );
+                }
+                this.touched.entry(domain).or_default().insert(binding);
             }
             for (id, expected) in native.functions {
                 if graph.functions.remove(&id).as_ref() != Some(&expected) {
@@ -1005,6 +1116,9 @@ impl DocumentState {
             };
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
+                if id == CHARACTER_INSTANCE && self.is_ordinary_scene_application(app) {
+                    continue;
+                }
                 if bake_motion_scalars
                     && self.motion(id).is_some()
                     && app.target.skeletal_channel().is_some()

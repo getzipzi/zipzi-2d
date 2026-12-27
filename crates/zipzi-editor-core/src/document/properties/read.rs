@@ -113,6 +113,18 @@ impl Document {
                     binding: binding.id.clone(),
                     samples,
                     fields: shape.ports.keys().cloned().collect(),
+                    shared: shape
+                        .ports
+                        .iter()
+                        .filter_map(|(field, port)| {
+                            let shared = if let Some(program) = model.function_program() {
+                                program.shared_columns().contains(&shape.property(field)?)
+                            } else {
+                                shape.ports.values().filter(|v| *v == port).count() > 1
+                            };
+                            shared.then(|| field.clone())
+                        })
+                        .collect(),
                 });
             }
         }

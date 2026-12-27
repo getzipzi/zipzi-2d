@@ -204,10 +204,21 @@ impl Editor {
             _ => "Locate or create a parameter keyform".into(),
         };
         let name = document.object_index().name(&bone.object).to_owned();
-        let text = match mode {
+        let mut text = match mode {
             Some(mode) => format!("{label} · {name} · {}", mode.values(bone)),
             None => format!("{label} · {name}"),
         };
+        if let Some(drag) = self
+            .pose_drag
+            .as_ref()
+            .filter(|d| d.owner.binding == frame.version.binding)
+            && let PoseTarget::Parameter { edit, .. } = &drag.target
+        {
+            for summary in edit.layout_previews() {
+                text.push_str(" · ");
+                text.push_str(&summary);
+            }
+        }
         out.feedback.pose_label = Some(text.clone());
         if let Some(drag) = self
             .pose_drag

@@ -370,6 +370,21 @@ impl DocumentState {
             _ => None,
         }
     }
+    pub fn property_group(&self, key: &crate::function::PropertyKey) -> Option<&PropertyFunction> {
+        if key.shape_field().is_some() {
+            return self.property_table(&self.binding_for_property(key)?.id);
+        }
+        self.mesh_shape_for_target(key.object()?)
+    }
+
+    pub fn property_table(&self, id: &str) -> Option<&PropertyFunction> {
+        self.mesh_shape(id)
+            .or_else(|| match self.scene_function(id)? {
+                SceneFunction::Properties(f) => Some(f),
+                SceneFunction::Part(_) => None,
+            })
+    }
+
     pub fn scene_function(&self, id: &str) -> Option<&SceneFunction> {
         self.content.scene_bindings.get(id)?.source()
     }

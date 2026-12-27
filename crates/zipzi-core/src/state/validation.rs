@@ -175,17 +175,28 @@ impl Content {
         // expose the same children through different binding projections.
         let mut tables = std::collections::HashMap::new();
         let mut repeated = HashSet::new();
-        for (id, record) in self.bindings.shared_map() {
-            if let Some(shape) = record.source() {
-                if let Some(def) = tables.insert(&shape.call.function_id, &shape.definition) {
-                    if def != &shape.definition {
-                        return Err(Status::error(
-                            "SHARED_FUNCTION_SOURCE",
-                            &shape.call.function_id,
-                        ));
-                    }
-                    repeated.insert(id);
+        let mesh = self
+            .bindings
+            .shared_map()
+            .iter()
+            .filter_map(|(id, record)| Some((id, record.source()?)));
+        let scene = self
+            .scene_bindings
+            .shared_map()
+            .iter()
+            .filter_map(|(id, record)| match record.source()? {
+                SceneFunction::Properties(s) => Some((id, s)),
+                _ => None,
+            });
+        for (id, shape) in mesh.chain(scene) {
+            if let Some(def) = tables.insert(&shape.call.function_id, &shape.definition) {
+                if def != &shape.definition {
+                    return Err(Status::error(
+                        "SHARED_FUNCTION_SOURCE",
+                        &shape.call.function_id,
+                    ));
                 }
+                repeated.insert(id);
             }
         }
         for identity in model.binding_identities() {

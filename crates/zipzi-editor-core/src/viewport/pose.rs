@@ -147,6 +147,7 @@ impl Editor {
                     .parameter_bone_sources(
                         object,
                         view.ok_or_else(|| anyhow!("Missing parameter axis"))?,
+                        scope,
                     )
                     .map(Some);
             }
@@ -255,7 +256,7 @@ impl Editor {
                 .parameter_timeline()
                 .ok_or_else(|| anyhow!("Missing parameter axis"))?;
             document
-                .parameter_bone_sources(object, &view)?
+                .parameter_bone_sources(object, &view, &scope)?
                 .into_edit(handle.channels(), &scope)?
         } else {
             None

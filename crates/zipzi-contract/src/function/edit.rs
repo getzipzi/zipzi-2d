@@ -105,13 +105,16 @@ pub struct ExpressionCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionEdit {
-    /// Move a single absolute mesh contribution to a private table, preserving its application.
+    /// Move one absolute mesh, bone or warp contribution to a private table, preserving its application.
     IsolateColumn {
         application: String,
     },
-    /// Return a column to its mesh group only when the layout and input mapping match.
+    /// Move a column into a group with an equivalent layout and input mapping.
     RejoinColumn {
         application: String,
+        /// Destination binding. Omit only when the destination is unambiguous.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        binding: Option<String>,
     },
     /// Remove one absolute application. Other readers and the group domain survive.
     DisconnectColumn {
@@ -128,7 +131,7 @@ pub enum FunctionEdit {
         output: String,
         applications: Vec<String>,
         samples: std::collections::BTreeMap<String, String>,
-        value: f32,
+        value: f64,
     },
     /// Resample an existing shared layout with an explicit set of readers.
     EditSharedLayout {
@@ -147,7 +150,7 @@ pub enum FunctionEdit {
     SetColumnScalar {
         application: String,
         samples: std::collections::BTreeMap<String, String>,
-        value: f32,
+        value: f64,
     },
     /// Create an independent neutral deformation table with one or more parameter axes.
     AddDeformGrid {
@@ -417,9 +420,9 @@ pub enum FunctionEdit {
         coordinate: f32,
         value: f32,
     },
-    /// Move the selected direct mesh uses into a named composite. Character
-    /// ports, mesh IDs, axis IDs and sample identities are preserved.
-    ExtractMeshes {
+    /// Move selected direct Mesh, Bone or Warp tables into a named composite. Character
+    /// ports, object IDs, axis IDs and sample identities are preserved.
+    ExtractShapes {
         definition: String,
         name: String,
         call: String,

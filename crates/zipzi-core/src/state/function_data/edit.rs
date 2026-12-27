@@ -17,6 +17,7 @@ use crate::skeleton::{BoneChannel, Channel};
 use crate::state::ConversionControl;
 use calls::apply_preset;
 use character::{apply_character, remove_character, set_setup_channel, CharacterTarget};
+use columns::AxisChange;
 use std::collections::HashSet;
 
 fn id() -> String {
@@ -676,12 +677,12 @@ impl GraphEditor<'_> {
                 coordinate,
                 value,
             )?,
-            ExtractMeshes {
+            ExtractShapes {
                 definition: id,
                 name,
                 call,
                 bindings,
-            } => extract::meshes(self.graph, self.catalog, id, name, call, bindings)?,
+            } => extract::shapes(self.graph, self.catalog, id, name, call, bindings)?,
             IndependentKey {
                 instance,
                 path,

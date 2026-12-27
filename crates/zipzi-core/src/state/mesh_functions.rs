@@ -282,12 +282,12 @@ impl DocumentBuilder {
             return Ok(());
         };
         if self.content.bindings.order().len() < 2
-            || (self.base.function_program().is_none() && self.edited_mesh_sources.is_empty())
+            || (self.base.function_program().is_none() && self.edited_tables.is_empty())
         {
             return Ok(());
         }
         let definition = |id: &str| {
-            self.edited_mesh_sources
+            self.edited_tables
                 .get(id)
                 .map(Arc::as_ref)
                 .or_else(|| self.base.mesh_shape(id))
@@ -362,7 +362,7 @@ impl DocumentBuilder {
             return Ok(());
         };
         let previous = self
-            .edited_mesh_sources
+            .edited_tables
             .get(id)
             .cloned()
             .or_else(|| self.base.content.bindings.source_at(id));

@@ -487,7 +487,9 @@ fn evaluate_into(
         use crate::function::CHARACTER_INSTANCE;
         let include = |app: &crate::function::Application| {
             exclusions.includes(app)
-                && matches!(&app.target,crate::function::Target::Property{key,..} if key.scene_scalar().is_some())
+                // A forwarded ordinary table is sampled by the local shape pass.
+                // Only offset contributions belong in the extra scene layer.
+                && matches!(&app.target,crate::function::Target::Property{key,contribution} if key.scene_scalar().is_some_and(|s|s.contribution==*contribution))
         };
         if model.function_applications(CHARACTER_INSTANCE).any(include) {
             let args = state

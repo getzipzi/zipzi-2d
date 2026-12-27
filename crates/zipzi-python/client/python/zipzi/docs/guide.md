@@ -595,16 +595,15 @@ Each record includes the property key, unit, contribution, neutral value,
 application IDs and any reason editing is unavailable. Use `resolved` for
 the real parameter behind a Part opacity alias.
 
-A mesh's `absolute_application` identifies its ordinary or detached column.
+For Mesh, Bone and Warp, `absolute_application` identifies the ordinary or detached column.
 `FunctionEditIsolateColumn(application=app_id)` keeps that ID and copies
 the selected column's sampling layout. Use `FunctionEditRejoinColumn`
-when its axes, samples, sampling rule and input mapping still match the
-group. A changed layout fails with `INCOMPATIBLE_COLUMN_LAYOUT`.
+with `binding=destination_id` when its axes, sample positions, sampling rule and input mapping still match the group. A changed layout fails with `INCOMPATIBLE_COLUMN_LAYOUT`.
 `FunctionEditDisconnectColumn` releases one absolute application while
 keeping the shape domain and other readers. `FunctionEditSetColumnScalar`
 takes a mapping from axis IDs to sample IDs. `FunctionEditSetShapeScalar`
 uses the same coordinates plus a binding ID and property key to edit an
-existing Part, Glue or deformer field. Neither value edit adds a sample.
+existing Part, Glue, Warp or Bone field. Neither value edit adds a sample.
 
 Before changing a shared table, query `v.QueryFunctionTableReaders(binding=binding_id)`
 for the whole layout or pass `output=port` for a single column. Use the
@@ -613,6 +612,50 @@ for confirmation and pass their application IDs as `applications` to
 `FunctionEditEditSharedLayout` or `FunctionEditSetSharedScalar` in the same
 draft. A changed reader set aborts the edit. An argument or weight consumer
 requires editing the owning function.
+
+### Share or separate Bone and Warp samples
+
+Use `BindingGridEditCreateProperties` to select columns on one object. Add
+each axis to that group. Here `bone_id` identifies an existing bone and
+`axis_id` an unbound parameter whose range includes 0 and 1.
+
+```python
+from uuid import uuid4
+from zipzi import values as v
+
+binding = str(uuid4())
+keys = tuple(v.PropertyKeyBone(bone=bone_id, channel=ch)
+             for ch in (v.BoneChannel.X, v.BoneChannel.Y))
+axis = v.BindingAxis(id=str(uuid4()), parameter_id=axis_id,
+    samples=tuple(v.BindingSample(id=str(uuid4()), value=p) for p in (0., 1.)))
+with session.draft('Sample the pivot') as draft:
+    draft.apply(
+        v.CommandBindingGrid(edit=v.BindingGridEditCreateProperties(id=binding, properties=keys)),
+        v.CommandBindingGrid(edit=v.BindingGridEditEdit(owner=binding,
+            operation=v.GridOperationAddAxis(axis=axis))))
+    draft.apply(v.CommandFunction(edits=(v.FunctionEditSetShapeScalar(
+        binding=binding, key=keys[0], samples={axis.id: axis.samples[1].id}, value=0.75),)))
+
+def x_source():
+    rows = session.query(v.QueryFunctionSources(
+        object=bone_id, channel=v.ChannelBone(value=v.BoneChannel.X))).value
+    return next(s for s in rows if s.get('binding') and s['target'] == bone_id)
+
+application = x_source()['record']
+with session.draft('Sample X independently') as draft:
+    draft.apply(v.CommandFunction(edits=(v.FunctionEditIsolateColumn(application=application),)))
+source = x_source()
+address = v.ObjectAddress(kind=v.ObjectKind.SCENE_BINDING, id=source['binding'])
+independent, = session.query(v.QueryObjects(addresses=(address,))).records(v.SceneBinding)
+```
+
+After splitting, use `independent.axes` for subsequent writes. The application
+keeps its `record` ID. The binding, axes and samples have their own IDs.
+`source['port']` identifies the local output. For a Warp, use
+`PropertyKeyWarpPoints(deformer=warp_id)` and `PropertyKeyWarpAppearance`
+to group the entire lattice with any appearance channels. Supply lattice
+values through `CommandSceneKeyform` and `ShapeValueLattice`, including any
+Bézier controls for that cell. Editing opacity leaves the lattice intact.
 
 For a motion, `MotionCurveEditWriteWarpKey` takes local displacements in
 row-major order. Omit offsets to sample the existing track at the new time.

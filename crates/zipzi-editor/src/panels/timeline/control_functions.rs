@@ -107,7 +107,8 @@ impl FunctionEditor {
             .rows
             .iter()
             .filter(|row| {
-                row.target.kind == zipzi_editor_core::ObjectKind::Mesh
+                row.kind == zipzi_editor_core::ParameterGridKind::Ordinary
+                    && model.property_table(&row.binding).is_some()
                     && !row.extracted
                     && selection.contains(&row.target)
             })
@@ -155,7 +156,7 @@ impl FunctionEditor {
                             description.clone(),
                             Field::Name(default_name.clone()),
                             move |name| {
-                                Ok(FunctionEdit::ExtractMeshes {
+                                Ok(FunctionEdit::ExtractShapes {
                                     definition: new_id(),
                                     name: name.into(),
                                     call: new_id(),

@@ -15,6 +15,17 @@ use zipzi_core::{
 };
 
 pub(crate) enum CanvasSample {
+    /// A bound column can be at a stored sample on a different parameter.
+    Stored {
+        binding: String,
+        samples: Vec<String>,
+    },
+    /// Initial gesture for unbound properties, limited to the moved channels.
+    Properties {
+        axis: String,
+        value: f32,
+        properties: Vec<PropertyKey>,
+    },
     Create {
         axis: String,
         value: f32,
@@ -24,9 +35,26 @@ pub(crate) enum CanvasSample {
 }
 
 impl CanvasSample {
+    /// Keep the affected members visible until the automatic slice
+    /// insertion is either committed on release or cancelled.
+    pub(crate) fn layout_preview(&self) -> Option<String> {
+        let Self::Cell(cell) = self else { return None };
+        let row = cell.row();
+        (self.missing() && row.shared_layout()).then(|| {
+            format!(
+                "{}  {} → {} · {}",
+                row.label,
+                row.size,
+                cell.new_size(),
+                row.member_names()
+            )
+        })
+    }
+
     pub fn missing(&self) -> bool {
         match self {
-            Self::Create { .. } => true,
+            Self::Stored { .. } => false,
+            Self::Properties { .. } | Self::Create { .. } => true,
             Self::Cell(cell) => cell.coordinates().iter().any(|c| c.insert),
         }
     }
@@ -47,7 +75,15 @@ impl CanvasSample {
                     .and_then(|a| a.keys.iter().position(|key| key == value))
                     .ok_or_else(|| anyhow!("Missing initial mesh keyform"));
             }
-            Self::Create { .. } => return Ok(0),
+            Self::Stored { binding, samples } => {
+                let grid = model
+                    .scene_binding(binding)
+                    .ok_or_else(|| anyhow!("Missing property group"))?;
+                return zipzi_core::function::GridLayout::new(&grid.axes)
+                    .scene_slot(samples, &grid.track)
+                    .ok_or_else(|| anyhow!("Missing property sample"));
+            }
+            Self::Properties { .. } | Self::Create { .. } => return Ok(0),
         };
         let address = cell
             .coordinates()
@@ -86,11 +122,111 @@ impl CanvasSample {
                 Ok(())
             }
             Self::Cell(cell) => cell.apply(commands, None),
+            Self::Stored { .. } => Ok(()),
+            Self::Properties {
+                axis,
+                value,
+                properties,
+            } => {
+                use zipzi_core::BindingAxisEditing;
+                super::sampling::create_property_group(
+                    commands,
+                    &Uuid::new_v4().to_string(),
+                    properties.clone(),
+                    vec![zipzi_core::BindingAxis::new(axis, vec![*value])],
+                )?;
+                Ok(())
+            }
         }
     }
 }
 
 impl Document {
+    fn canvas_cell(&self, view: &ParameterTimeline, index: usize) -> Result<CanvasSample> {
+        let row = &view.rows[index];
+        self.ensure_editable(&[row.binding_ref()])?;
+        ensure!(
+            row.editable_grid(),
+            "Open the shared source to edit this shape"
+        );
+        ensure!(
+            !row.has_external_readers() || view.has_keyform(index),
+            "Review shared samples in the Function Editor first"
+        );
+        ensure!(
+            !row.members.iter().any(|m| m.shared
+                && matches!(
+                    m.property,
+                    PropertyKey::MeshGeometry { .. } | PropertyKey::WarpPoints { .. }
+                )),
+            "Open the shared geometry source"
+        );
+        Ok(CanvasSample::Cell(Box::new(
+            view.cell(index)
+                .ok_or_else(|| anyhow!("Invalid shape coordinate"))?,
+        )))
+    }
+
+    fn canvas_group(
+        &self,
+        view: &ParameterTimeline,
+        group: &crate::property::ShapeGroup,
+    ) -> Result<CanvasSample> {
+        if let Some(index) = view.rows.iter().position(|r| r.binding == group.binding) {
+            return self.canvas_cell(view, index);
+        }
+        self.ensure_editable(&[ObjectRef::new(ObjectKind::SceneBinding, &group.binding)])?;
+        Ok(CanvasSample::Stored {
+            binding: group.binding.clone(),
+            samples: group
+                .samples
+                .clone()
+                .ok_or_else(|| anyhow!("Select a stored sample on this property's parameter"))?,
+        })
+    }
+
+    pub(crate) fn warp_canvas_sample(
+        &self,
+        view: &ParameterTimeline,
+        object: &ObjectRef,
+    ) -> Result<CanvasSample> {
+        ensure!(
+            self.character_axis_active() && !view.linked_preview,
+            "Switch to Edit Shape"
+        );
+        self.ensure_editable(std::slice::from_ref(object))?;
+        if let Some(group) = self
+            .property_scope(object)
+            .group(zipzi_core::function::WARP_POINTS)
+        {
+            ensure!(
+                !group
+                    .shared
+                    .iter()
+                    .any(|f| f == zipzi_core::function::WARP_POINTS),
+                "Review the shared lattice or isolate it in the parameter timeline"
+            );
+            return self.canvas_group(view, group);
+        }
+        let model = self.committed_model();
+        if let Some(binding) = model.warp_binding(&object.id) {
+            self.ensure_editable(&[ObjectRef::new(ObjectKind::SceneBinding, &binding.id)])?;
+            ensure!(
+                binding.axes.is_empty(),
+                "Select the lattice grid on its driving parameter"
+            );
+        } else if !model.scene_binding_ids(&object.id).is_empty() {
+            return Ok(CanvasSample::Properties {
+                axis: view.context.axis.id.clone(),
+                value: view.cursor,
+                properties: vec![PropertyKey::WarpPoints {
+                    deformer: object.id.clone(),
+                }],
+            });
+        }
+        self.canvas_sample(view, object)
+    }
+
     pub(crate) fn canvas_sample(
         &self,
         view: &ParameterTimeline,
@@ -116,23 +252,8 @@ impl Document {
             );
             row
         };
-        if let Some((index, row)) = choice {
-            self.ensure_editable(&[row.binding_ref()])?;
-            ensure!(!row.extracted, "Open the shared source to edit this shape");
-            ensure!(
-                !row.shared_layout() || view.has_keyform(index),
-                "Review shared samples in the Function Editor first"
-            );
-            ensure!(
-                !row.members
-                    .iter()
-                    .any(|m| m.shared && matches!(m.property, PropertyKey::MeshGeometry { .. })),
-                "Open the shared geometry source"
-            );
-            return Ok(CanvasSample::Cell(Box::new(
-                view.cell(index)
-                    .ok_or_else(|| anyhow!("Invalid shape coordinate"))?,
-            )));
+        if let Some((index, _)) = choice {
+            return self.canvas_cell(view, index);
         }
         let model = self.committed_model();
         ensure!(
@@ -140,6 +261,10 @@ impl Document {
                 .parameter(&view.context.axis.id)
                 .is_some_and(|p| p.kind == ParameterKind::Normal),
             "Choose a normal parameter"
+        );
+        ensure!(
+            model.scene_binding_ids(&object.id).len() <= 1,
+            "Select the property group on its parameter axis"
         );
         if let Some(binding) = self.ordinary_binding(object) {
             self.ensure_editable(&[binding.reference])?;
@@ -467,12 +592,24 @@ pub(crate) struct ParameterBoneEdit {
     cursor: f32,
     channels: &'static [BoneChannel],
     drivers: [Option<BoneDriver>; 2],
-    shape: Option<CanvasSample>,
+    shapes: Vec<(Vec<BoneChannel>, CanvasSample)>,
     pub serial: Option<Uuid>,
     mask: [bool; 2],
 }
 
 impl ParameterBoneEdit {
+    pub(crate) fn layout_previews(&self) -> impl Iterator<Item = String> + '_ {
+        self.shapes
+            .iter()
+            .filter(|(fields, _)| {
+                self.channels
+                    .iter()
+                    .enumerate()
+                    .any(|(i, c)| self.mask[i] && fields.contains(c))
+            })
+            .filter_map(|(_, sample)| sample.layout_preview())
+    }
+
     pub fn take_serial(&mut self) -> Option<Uuid> {
         self.mask = [false; 2];
         self.serial.take()
@@ -483,7 +620,9 @@ impl ParameterBoneEdit {
 pub(crate) struct ParameterBoneSources {
     axis: String,
     cursor: f32,
-    shape: Result<CanvasSample>,
+    shapes: Vec<(Vec<BoneChannel>, Result<CanvasSample>)>,
+    object: String,
+    shared: Vec<BoneChannel>,
     drivers: Vec<(BoneChannel, Result<BoneDriver>)>,
 }
 
@@ -503,7 +642,17 @@ impl ParameterBoneSources {
             {
                 continue;
             }
-            self.shape.as_ref().map_err(|e| anyhow!("{e}"))?;
+            ensure!(
+                !self.shared.contains(&channel),
+                "Review the shared output or sample the property separately"
+            );
+            if let Some((_, shape)) = self
+                .shapes
+                .iter()
+                .find(|(fields, _)| fields.contains(&channel))
+            {
+                shape.as_ref().map_err(|e| anyhow!("{e}"))?;
+            }
         }
         Ok(())
     }
@@ -516,24 +665,49 @@ impl ParameterBoneSources {
         self.check(channels)?;
         let drivers: [Option<BoneDriver>; 2] =
             std::array::from_fn(|i| self.driver(*channels.get(i)?)?.as_ref().ok().cloned());
-        let shape = if drivers[..channels.len()]
+        let mut needed = channels
             .iter()
-            .any(|d| d.as_ref().is_none_or(|d| d.curve.is_none()))
-        {
-            Some(self.shape?)
-        } else {
-            None
-        };
-        // The usual property preview is valid only for the same stored cell.
-        if drivers.iter().all(Option::is_none)
-            && let Some(CanvasSample::Cell(cell)) = &shape
-            && channels.iter().all(|channel| {
-                scope.group(channel.port()).is_some_and(|g| {
-                    g.binding == cell.row().binding
-                        && g.samples.as_ref().is_some_and(|samples| {
-                            cell.coordinates().iter().map(|c| &c.sample).eq(samples)
-                        })
+            .copied()
+            .zip(&drivers)
+            .filter(|(_, d)| d.as_ref().is_none_or(|d| d.curve.is_none()))
+            .map(|(c, _)| c)
+            .collect::<Vec<_>>();
+        let mut shapes = Vec::new();
+        for (fields, shape) in self.shapes {
+            if needed.iter().any(|c| fields.contains(c)) {
+                needed.retain(|c| !fields.contains(c));
+                shapes.push((fields, shape?));
+            }
+        }
+        if !needed.is_empty() {
+            let properties = needed
+                .iter()
+                .map(|&channel| PropertyKey::Bone {
+                    bone: self.object.clone(),
+                    channel,
                 })
+                .collect();
+            shapes.push((
+                needed,
+                CanvasSample::Properties {
+                    axis: self.axis.clone(),
+                    value: self.cursor,
+                    properties,
+                },
+            ));
+        }
+        // Reuse the ordinary property preview when every channel already
+        // addresses its own exact cell. X and Y may be in different tables.
+        if drivers.iter().all(Option::is_none)
+            && shapes.iter().all(|(_, shape)| match shape {
+                CanvasSample::Stored { .. } => true,
+                CanvasSample::Cell(cell) => scope.groups().iter().any(|g| {
+                    g.binding == cell.row().binding
+                        && g.samples
+                            .as_ref()
+                            .is_some_and(|s| cell.coordinates().iter().map(|c| &c.sample).eq(s))
+                }),
+                _ => false,
             })
         {
             return Ok(None);
@@ -543,7 +717,7 @@ impl ParameterBoneSources {
             cursor: self.cursor,
             channels,
             drivers,
-            shape,
+            shapes,
             serial: None,
             mask: [false; 2],
         }))
@@ -555,6 +729,7 @@ impl Document {
         &self,
         object: &ObjectRef,
         view: &ParameterTimeline,
+        scope: &crate::PropertyScope,
     ) -> Result<ParameterBoneSources> {
         ensure!(!view.linked_preview, "Switch to Edit Shape");
         self.ensure_editable(std::slice::from_ref(object))?;
@@ -599,10 +774,29 @@ impl Document {
                 drivers.push((channel, target));
             }
         }
+        let mut shared = vec![];
+        let mut shapes = vec![];
+        for group in scope.groups() {
+            let fields = BoneChannel::ALL
+                .into_iter()
+                .filter(|ch| {
+                    if !group.fields.iter().any(|f| f == ch.port()) {
+                        return false;
+                    }
+                    if group.shared.iter().any(|f| f == ch.port()) {
+                        shared.push(*ch);
+                    }
+                    true
+                })
+                .collect();
+            shapes.push((fields, self.canvas_group(view, group)));
+        }
         Ok(ParameterBoneSources {
             axis: view.context.axis.id.clone(),
             cursor: view.cursor,
-            shape: self.canvas_sample(view, object),
+            object: object.id.clone(),
+            shapes,
+            shared,
             drivers,
         })
     }
@@ -677,12 +871,30 @@ impl Document {
         let initialize = mask != target.mask;
         let write = |commands: &mut Commands<'_>| -> Result<()> {
             if !pose.is_empty() {
-                let shape = target
-                    .shape
-                    .as_ref()
-                    .ok_or_else(|| anyhow!("Missing pose target"))?;
-                if initialize && shape.missing() {
-                    shape.apply(commands)?;
+                if initialize {
+                    for (fields, shape) in &target.shapes {
+                        if !shape.missing()
+                            || !pose.iter().any(|(channel, _)| fields.contains(channel))
+                        {
+                            continue;
+                        }
+                        if let CanvasSample::Properties {
+                            axis,
+                            value,
+                            properties,
+                        } = shape
+                        {
+                            let properties=properties.iter().filter(|key|matches!(key,PropertyKey::Bone{channel,..} if pose.iter().any(|(c,_)|c==channel))).cloned().collect();
+                            CanvasSample::Properties {
+                                axis: axis.clone(),
+                                value: *value,
+                                properties,
+                            }
+                            .apply(commands)?;
+                        } else {
+                            shape.apply(commands)?;
+                        }
+                    }
                 }
                 let sampled;
                 let model = if initialize {
@@ -691,8 +903,13 @@ impl Document {
                 } else {
                     before.document()
                 };
-                let slot = shape.ordinary_slot(model)?;
                 for (channel, value) in pose {
+                    let (_, shape) = target
+                        .shapes
+                        .iter()
+                        .find(|(fields, _)| fields.contains(&channel))
+                        .ok_or_else(|| anyhow!("Missing pose target"))?;
+                    let slot = shape.ordinary_slot(model)?;
                     let key = PropertyKey::Bone {
                         bone: object.id.clone(),
                         channel,

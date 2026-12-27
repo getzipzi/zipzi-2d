@@ -7,6 +7,8 @@ mod controls;
 mod edits;
 #[path = "function_native/samples.rs"]
 mod samples;
+#[path = "function_native/shape_columns.rs"]
+mod shape_columns;
 #[path = "function_native/slider.rs"]
 mod slider;
 #[path = "function_native/stages.rs"]

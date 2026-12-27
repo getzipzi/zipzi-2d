@@ -349,7 +349,7 @@ fn plan(
     })
 }
 
-pub(super) fn meshes(
+pub(super) fn shapes(
     graph: &mut FunctionGraph,
     catalog: &mut FunctionCatalog,
     source: String,
@@ -361,7 +361,13 @@ pub(super) fn meshes(
     let outputs: HashSet<_> = graph.instances[CHARACTER_INSTANCE]
         .applications
         .iter()
-        .filter(|a| bindings.contains(&a.id) && matches!(a.target, Target::MeshDomain { .. }))
+        .filter(|a| {
+            bindings.contains(&a.id)
+                && matches!(
+                    a.target,
+                    Target::MeshDomain { .. } | Target::ShapeDomain { .. }
+                )
+        })
         .map(|a| &a.output_id)
         .collect();
     let selected: HashSet<_> = definition(graph, CHARACTER_INSTANCE)?

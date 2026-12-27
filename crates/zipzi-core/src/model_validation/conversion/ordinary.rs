@@ -89,9 +89,32 @@ impl Model<'_> {
                 cost,
             });
         }
+        let mut selected = None;
         let (id, target, op, create) = match edit {
             BindingGridEdit::Delete { .. } => unreachable!(),
             BindingGridEdit::Create { id, target } => (id, target, None, true),
+            BindingGridEdit::CreateProperties { id, properties } => {
+                let invalid = || Status::error("INVALID_BINDING_TARGET", &id);
+                let first = properties.first().ok_or_else(invalid)?;
+                let target = first.object().ok_or_else(invalid)?;
+                let kind = if self.get_transform(target).is_some() {
+                    SpaceParentId::Warp(target.into())
+                } else if self.content.bones.get(target).is_some() {
+                    SpaceParentId::Bone(target.into())
+                } else {
+                    return Err(invalid());
+                };
+                let schema = ShapeSamples::empty(kind, false);
+                let mut fields = HashSet::new();
+                for key in &properties {
+                    let field = key.shape_field().ok_or_else(invalid)?;
+                    if schema.property(field).as_ref() != Some(key) || !fields.insert(field) {
+                        return Err(invalid());
+                    }
+                }
+                selected = Some(fields);
+                (id, BindingGridTarget::Scene(target.into()), None, true)
+            }
             BindingGridEdit::Edit { owner, operation } => {
                 let target = if let Some(b) = self.get_binding(&owner) {
                     BindingGridTarget::Mesh(b.mesh_id.clone())
@@ -138,7 +161,18 @@ impl Model<'_> {
                         .len()
                         .checked_mul(16),
                     BindingGridTarget::Scene(t) => {
-                        if let Some(w) = self.get_transform(t).map(|t| &t.warp) {
+                        let lattice = if create {
+                            selected
+                                .as_ref()
+                                .is_none_or(|s| s.contains(crate::function::WARP_POINTS))
+                        } else {
+                            self.get_scene_binding(&id)
+                                .and_then(|b| b.track.properties())
+                                .is_some_and(|s| s.ports.contains_key(crate::function::WARP_POINTS))
+                        };
+                        if !lattice && self.get_transform(t).is_some() {
+                            Some(64)
+                        } else if let Some(w) = self.get_transform(t).map(|t| &t.warp) {
                             w.points.len().checked_mul(16).and_then(|n| {
                                 n.checked_add(
                                     w.bezier
@@ -244,7 +278,7 @@ impl Model<'_> {
                 }
             }
             BindingGridTarget::Scene(t) => {
-                if create && self.bindings_for_scene(&t).next().is_some() {
+                if create && selected.is_none() && self.bindings_for_scene(&t).next().is_some() {
                     return Err(Status::error("BINDING_CONFLICT", t));
                 }
                 let source = (!create).then(|| self.get_scene_binding(&id).unwrap());
@@ -256,28 +290,55 @@ impl Model<'_> {
                     let base_warp = self.get_transform(&t);
                     let base_bone = self.content.bones.get(&t).map(|r| &r.bone);
                     let setup = || {
+                        // Seed only the requested columns. An appearance-only
+                        // table need not materialize a potentially large lattice.
+                        let source_fields = source.and_then(|b| b.track.properties());
+                        let include = |field: &str| {
+                            selected.as_ref().is_none_or(|s| s.contains(field))
+                                && source_fields.is_none_or(|s| s.ports.contains_key(field))
+                        };
                         if let Some(b) = base_bone {
-                            ShapeSamples::bone(
-                                t.clone(),
-                                false,
-                                &crate::skeleton::BoneChannel::ALL,
-                                &[b.setup],
-                            )
+                            let channels = crate::skeleton::BoneChannel::ALL
+                                .into_iter()
+                                .filter(|c| include(c.port()))
+                                .collect::<Vec<_>>();
+                            ShapeSamples::bone(t.clone(), false, &channels, &[b.setup])
                         } else {
+                            use crate::function::{Column, Unit, APPEARANCE_PORTS, WARP_POINTS};
                             let base = base_warp.unwrap();
                             let w = &base.warp;
-                            ShapeSamples::warp(
-                                t.clone(),
-                                w.rows,
-                                w.columns,
-                                [(
-                                    WarpShape {
-                                        positions: w.points.clone(),
-                                        bezier: w.bezier.clone(),
+                            // Only a whole-object creation establishes a new range gate.
+                            let mut samples = ShapeSamples::empty(
+                                SpaceParentId::Warp(t.clone()),
+                                selected.is_none(),
+                            );
+                            if include(WARP_POINTS) {
+                                let shape = WarpShape {
+                                    positions: w.points.clone(),
+                                    bezier: w.bezier.clone(),
+                                };
+                                samples.insert(
+                                    WARP_POINTS,
+                                    Column::WarpPoints {
+                                        rows: w.rows,
+                                        columns: w.columns,
+                                        values: Arc::new(vec![Arc::new(shape)]),
                                     },
-                                    base.appearance,
-                                )],
-                            )
+                                );
+                            }
+                            for channel in crate::document::MeshAppearanceChannel::ALL {
+                                let field = APPEARANCE_PORTS[channel as usize];
+                                if include(field) {
+                                    samples.insert(
+                                        field,
+                                        Column::Scalar {
+                                            unit: Unit::Ratio,
+                                            values: Arc::new(vec![channel.get(base.appearance)]),
+                                        },
+                                    );
+                                }
+                            }
+                            samples
                         }
                     };
                     let mut group = source

@@ -15,6 +15,7 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BindingGridEdit](values-bindings.md#zipzi-values-bindinggridedit)
 - [zipzi.values.BindingGridEditDelete](values-bindings.md#zipzi-values-bindinggrideditdelete)
 - [zipzi.values.BindingGridEditCreate](values-bindings.md#zipzi-values-bindinggrideditcreate)
+- [zipzi.values.BindingGridEditCreateProperties](values-bindings.md#zipzi-values-bindinggrideditcreateproperties)
 - [zipzi.values.BindingGridEditEdit](values-bindings.md#zipzi-values-bindinggrideditedit)
 - [zipzi.values.BindingGridTarget](values-bindings.md#zipzi-values-bindinggridtarget)
 - [zipzi.values.BindingGridTargetMesh](values-bindings.md#zipzi-values-bindinggridtargetmesh)
@@ -155,7 +156,7 @@ class BindingGridEdit(Value)
 
 Create, edit or delete an ordinary binding grid on a selected owner.
 
-Variants: [BindingGridEditDelete](values-bindings.md#zipzi-values-bindinggrideditdelete), [BindingGridEditCreate](values-bindings.md#zipzi-values-bindinggrideditcreate), [BindingGridEditEdit](values-bindings.md#zipzi-values-bindinggrideditedit)
+Variants: [BindingGridEditDelete](values-bindings.md#zipzi-values-bindinggrideditdelete), [BindingGridEditCreate](values-bindings.md#zipzi-values-bindinggrideditcreate), [BindingGridEditCreateProperties](values-bindings.md#zipzi-values-bindinggrideditcreateproperties), [BindingGridEditEdit](values-bindings.md#zipzi-values-bindinggrideditedit)
 
 <a id="zipzi-values-bindinggrideditdelete"></a>
 
@@ -189,6 +190,24 @@ Create an ordinary grid on the selected target.
 | `target` | `BindingGridTarget` | Required | Mesh, scene transform/Part or Glue that the new ordinary grid drives. |
 
 Related: [zipzi.values.BindingGridEdit](values-bindings.md#zipzi-values-bindinggridedit), [zipzi.values.BindingGridTarget](values-bindings.md#zipzi-values-bindinggridtarget)
+
+<a id="zipzi-values-bindinggrideditcreateproperties"></a>
+
+## zipzi.values.BindingGridEditCreateProperties
+
+```python
+class BindingGridEditCreateProperties(BindingGridEdit)
+```
+
+Create one ordinary table for the selected properties of one Bone or Warp.
+Add axes with Edit. The group's first samples inherit the current setup.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required | New stable UUID for this property group. |
+| `properties` | `tuple[common.PropertyKey, ...]` | Required | Distinct, unbound Bone channels or Warp lattice and appearance properties. |
+
+Related: [zipzi.values.BindingGridEdit](values-bindings.md#zipzi-values-bindinggridedit), [zipzi.values.PropertyKey](values-common.md#zipzi-values-propertykey)
 
 <a id="zipzi-values-bindinggrideditedit"></a>
 
@@ -243,11 +262,11 @@ Related: [zipzi.values.BindingGridTarget](values-bindings.md#zipzi-values-bindin
 class BindingGridTargetScene(BindingGridTarget)
 ```
 
-Bind a scene transform or Part.
+Bind a whole Bone, Warp or Part.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `str` | Required | Stable ID of the target scene transform or Part whose ordinary grid is being created. |
+| `value` | `str` | Required | Stable ID of the target Bone, Warp or Part whose ordinary grid is being created. |
 
 Related: [zipzi.values.BindingGridTarget](values-bindings.md#zipzi-values-bindinggridtarget)
 

@@ -157,7 +157,28 @@ fn bone_fields_preserve_origin_precision_and_definition_scope() -> Result<()> {
     let x = 10_000_000.234_567_89;
     doc.set_object_property(&object, b::X.path, json!(x))?;
     doc.set_object_property(&object, b::ROTATION.path, json!(1080.))?;
-    doc.set_object_property(&object, b::SCALE_X.path, json!(-0.125))?;
+    let scope = doc.property_scope(&object);
+    assert!(scope.member_shared("scale_x") && scope.member_shared("scale_y"));
+    let history = doc.history_lengths();
+    assert!(
+        doc.set_object_property(&object, b::SCALE_X.path, json!(-0.125))
+            .is_err()
+    );
+    assert_eq!(doc.history_lengths(), history);
+    let id = &original_binding.id;
+    let output = original_binding.track.properties().unwrap().ports["scale_x"].clone();
+    let readers = doc.model().table_readers(id, Some(&output))?;
+    assert_eq!(readers.len(), 2);
+    let plan = doc.plan_function(zipzi_core::function::FunctionEdit::SetSharedScalar {
+        binding: id.clone(),
+        output,
+        applications: readers.into_iter().map(|a| a.id).collect(),
+        samples: zipzi_core::function::GridLayout::new(&original_binding.axes)
+            .address(0)
+            .unwrap(),
+        value: -0.125,
+    })?;
+    doc.execute_function(&plan)?;
     doc.set_object_property(&object, b::REFLECT_X.path, json!(true))?;
     let model = doc.model();
     assert_eq!(model.bone(&object.id), Some(&base));
@@ -258,7 +279,14 @@ fn deformer_rejects_interpolated_stale_and_wrong_type_fields_without_history() -
     );
     assert_eq!(doc.history_lengths(), history);
     doc.set_preview_parameter(&parameter, 0.)?;
+    let scale_y = doc.property_values(&object)?[&b::SCALE_Y.key].clone();
+    let application = format!("{}/scale_x", binding(&doc.model(), &object).unwrap().id);
+    let plan =
+        doc.plan_function(zipzi_core::function::FunctionEdit::IsolateColumn { application })?;
+    doc.execute_function(&plan)?;
+    assert!(doc.property_scope(&object).field_editable(b::SCALE_X.key));
     doc.set_object_property(&object, b::SCALE_X.path, json!(0.))?;
+    assert_eq!(doc.property_values(&object)?[&b::SCALE_Y.key], scale_y);
     assert_eq!(
         doc.property_values(&object)?[&b::SCALE_X.key],
         PropertyValue::Float(0.)

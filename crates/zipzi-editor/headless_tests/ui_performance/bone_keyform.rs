@@ -8,6 +8,7 @@ use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 #[derive(Clone, Copy)]
 enum BoneInput {
     Canvas,
+    Split,
     Keyboard,
     SetupKeyboard,
     Auto,
@@ -31,6 +32,11 @@ fn modeling_bone_keyform_moves_keep_owner_and_properties_retained_and_update_inp
     cx: &mut TestAppContext,
 ) {
     check_bone_drag(BoneInput::Canvas, cx);
+}
+
+#[gpui_kit::test]
+fn split_pivot_tables_drag_both_coordinates_with_one_preview(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::Split, cx);
 }
 
 #[gpui_kit::test]
@@ -152,6 +158,40 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 value: 0.0,
             })
             .unwrap();
+        if matches!(input, BoneInput::Split) {
+            use zipzi_core::function::FunctionEdit;
+            let doc = view.editor.document().unwrap();
+            let scope = doc.property_scope(&bone_obj);
+            let x = scope.group("x").unwrap().binding.clone();
+            let application = format!("{x}/y");
+            let plan = doc
+                .plan_function(FunctionEdit::IsolateColumn {
+                    application: application.clone(),
+                })
+                .unwrap();
+            view.editor.execute_function(doc_id, &plan).unwrap();
+            let doc = view.editor.document().unwrap();
+            let y = doc
+                .property_scope(&bone_obj)
+                .group("y")
+                .unwrap()
+                .binding
+                .clone();
+            assert_ne!(x, y);
+            let axis_id = doc.skeletal_document().scene_binding(&y).unwrap().axes[0]
+                .id
+                .clone();
+            let edit = FunctionEdit::EditColumnLayout {
+                application,
+                operation: zipzi_core::document::GridOperation::InsertSample {
+                    axis_id,
+                    id: uuid::Uuid::new_v4().to_string(),
+                    value: 0.25,
+                },
+            };
+            let add = doc.plan_function(edit).unwrap();
+            view.editor.execute_function(doc_id, &add).unwrap();
+        }
         let binding_id = view
             .editor
             .document()
@@ -201,6 +241,9 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             cx,
         );
     }
+    if matches!(input, BoneInput::Split) {
+        super::super::properties::show(&h, "property-input-y", cx);
+    }
     if matches!(input, BoneInput::Properties | BoneInput::SetupProperties) {
         super::super::properties::show(&h, "property-input-x", cx);
     }
@@ -216,6 +259,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             BoneInput::Keyboard
             | BoneInput::SetupKeyboard
             | BoneInput::Canvas
+            | BoneInput::Split
             | BoneInput::Auto
             | BoneInput::Scalar => {
                 let bone = h.editor(cx).overlay().bones[0].clone();
@@ -229,7 +273,40 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 .center(),
         }
     });
-    let position = |step: usize| origin + point(px(8. * step as f32), px(0.));
+    let position = |step: usize| {
+        origin
+            + point(
+                px(8. * step as f32),
+                px(if matches!(input, BoneInput::Split) {
+                    3. * step as f32
+                } else {
+                    0.
+                }),
+            )
+    };
+    let candidate_y = |view: &crate::EditorView| {
+        let model = view.editor.document().unwrap().skeletal_document();
+        let key = zipzi_core::function::PropertyKey::Bone {
+            bone: model.bone_order()[0].clone(),
+            channel: zipzi_core::skeleton::BoneChannel::Y,
+        };
+        let grid = model.binding_for_property(&key).unwrap();
+        assert_eq!(grid.axes[0].keys.len(), 4);
+        let slot = grid.axes[0]
+            .keys
+            .iter()
+            .position(|v| v.abs() < 1e-6)
+            .unwrap();
+        grid.track
+            .properties()
+            .unwrap()
+            .bone_local(slot, Default::default())
+            .unwrap()
+            .y
+    };
+    let original_y = matches!(input, BoneInput::Split)
+        .then(|| h.view.read_with(cx, |view, _| candidate_y(view)));
+    let mut last_y = original_y;
     let candidate_x = |view: &crate::EditorView| {
         let model = view.editor.document().unwrap().skeletal_document();
         if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
@@ -350,6 +427,15 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             window.draw(cx).clear(cx);
             let view = h.view.read(cx);
             let x = candidate_x(view);
+            if let Some(last) = last_y {
+                let y = candidate_y(view);
+                assert_ne!(last, y);
+                let input = properties
+                    .read(cx)
+                    .field_input(zipzi_editor_core::property::bone::Y.key);
+                assert!((input.read(cx).value().parse::<f64>().unwrap() - y).abs() < 1e-3);
+                last_y = Some(y);
+            }
             let visible_x = view.editor.overlay().bones[0].origin.x;
             if keyboard {
                 assert_eq!(x, last_x + 1.);
@@ -373,6 +459,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 BoneInput::Keyboard
                 | BoneInput::SetupKeyboard
                 | BoneInput::Canvas
+                | BoneInput::Split
                 | BoneInput::Auto
                 | BoneInput::Scalar => x,
                 BoneInput::Properties | BoneInput::SetupProperties => original_x,
@@ -451,6 +538,9 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         }
         view.editor.execute(EditorCommand::Undo).unwrap();
         assert_eq!(candidate_x(view), original_x);
+        if let Some(y) = original_y {
+            assert_eq!(candidate_y(view), y);
+        }
         assert_eq!(
             view.editor.document().unwrap().history_lengths().0,
             history.0
@@ -778,6 +868,9 @@ fn parameter_first_k_creates_bone_and_warp_keyforms(cx: &mut TestAppContext) {
         });
         w.render_frame(cx);
         w.press("k", cx);
+        w.render_frame(cx);
+        check(cx, 1);
+        w.click("grid-remove-confirm", cx);
         w.render_frame(cx);
         check(cx, 2);
         for n in [1, 0] {

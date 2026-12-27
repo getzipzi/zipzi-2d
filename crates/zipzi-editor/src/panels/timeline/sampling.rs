@@ -57,7 +57,15 @@ impl FunctionEditor {
                     return;
                 };
                 let rows = doc.sampling_targets();
-                let selected = vec![true; rows.len()];
+                let selected = rows
+                    .iter()
+                    .map(|r| {
+                        r.binding.is_some()
+                            || !rows
+                                .iter()
+                                .any(|other| other.target == r.target && other.binding.is_some())
+                    })
+                    .collect();
                 this.review_sampling(source, rows, selected, A::Current, cx);
             }))
     }
@@ -86,14 +94,14 @@ impl FunctionEditor {
             .iter()
             .zip(&selected)
             .filter(|(_, on)| **on)
-            .map(|(r, _)| r.target.clone())
+            .map(|(r, _)| r.clone())
             .collect::<Vec<_>>();
         let plan = if rows.is_empty() {
             Err(t!("timeline.sampling_select").into_owned())
         } else if targets.is_empty() {
             Err(t!("timeline.sampling_none").into_owned())
         } else {
-            doc.plan_parameter_sampling(source, &targets, action)
+            doc.plan_sampling_rows(source, &targets, action)
                 .map_err(|e| e.to_string())
                 .and_then(|p| {
                     if p.will_change() {
@@ -196,7 +204,11 @@ impl FunctionEditor {
             };
             let mut text = format!("{} · {kind}", row.name);
             if let Ok(plan) = &s.plan
-                && let Some(change) = plan.changes().iter().find(|c| c.row.target == row.target)
+                && let Some(change) = plan.changes().iter().find(|c| {
+                    c.row.target == row.target
+                        && c.row.binding == row.binding
+                        && row.properties.iter().all(|p| c.row.properties.contains(p))
+                })
             {
                 text.push_str(&format!("  {} → {}", row.before, change.after));
                 if !change.values.is_empty() {
@@ -216,7 +228,17 @@ impl FunctionEditor {
                 compact::header_button(compact::toggle(
                     Button::new(SharedString::from(format!(
                         "sampling-target-{}",
-                        row.target.id
+                        row.binding
+                            .as_ref()
+                            .map(|b| b.id.clone())
+                            .unwrap_or_else(|| row
+                                .properties
+                                .first()
+                                .and_then(|k| k.shape_field())
+                                .map_or_else(
+                                    || row.target.id.clone(),
+                                    |field| format!("{}-{field}", row.target.id)
+                                ))
                     ))),
                     s.selected[index],
                 ))

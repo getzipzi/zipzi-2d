@@ -371,6 +371,7 @@ fn face_isolate_absolute_opacity_edit_and_two_reopens() {
         })
     });
     let join = || Edit::RejoinColumn {
+        binding: None,
         application: application.clone(),
     };
     let rejoined = prepare(&split, |b| b.edit_function(join()));
@@ -647,7 +648,7 @@ fn ordinary_cell_writes_respect_readers_and_draft_membership() {
             .unwrap_err();
         assert_eq!(err.code, "SHARED_FUNCTION_SOURCE");
     }
-    let readers = doc.mesh_table_readers(id, Some("opacity")).unwrap();
+    let readers = doc.table_readers(id, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 2);
     let change = |applications| FunctionEdit::SetSharedScalar {
         binding: id.clone(),
@@ -1066,6 +1067,7 @@ fn face_paste_copies_detached_column_within_and_between_projects() {
         assert_eq!(t.outputs.len(), 1);
         let rejoined = prepare(&result, |b| {
             b.edit_function(FunctionEdit::RejoinColumn {
+                binding: None,
                 application: app.id.clone(),
             })
         });
@@ -1193,10 +1195,7 @@ fn ordinary_write_checks_readers_added_in_the_same_draft() {
     b.edit_function(add).unwrap();
     let wired = b.preview().unwrap();
     assert_eq!(
-        wired
-            .mesh_table_readers(binding, Some("opacity"))
-            .unwrap()
-            .len(),
+        wired.table_readers(binding, Some("opacity")).unwrap().len(),
         2
     );
     for mut draft in [wired.builder(), b] {
@@ -1222,7 +1221,7 @@ fn private_port_remains_writable_on_a_shared_layout() {
         })
     });
     let axes = &split.binding(second).unwrap().axes;
-    let readers = split.mesh_table_readers(second, Some("opacity")).unwrap();
+    let readers = split.table_readers(second, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 1);
     for ordinary in [false, true] {
         let changed = prepare(&split, |b| {
@@ -1279,7 +1278,7 @@ fn shared_insertions_through_two_bindings_use_the_original_four_corners() {
         .map(|(i, binding)| FunctionEdit::EditSharedLayout {
             binding: binding.clone(),
             applications: d
-                .mesh_table_readers(binding, None)
+                .table_readers(binding, None)
                 .unwrap()
                 .into_iter()
                 .map(|a| a.id)
@@ -1318,7 +1317,7 @@ fn shared_order_insertion_never_bakes_one_mesh_base_into_another() {
     let insert = |value| FunctionEdit::EditSharedLayout {
         binding: binding.clone(),
         applications: d
-            .mesh_table_readers(binding, None)
+            .table_readers(binding, None)
             .unwrap()
             .into_iter()
             .map(|a| a.id)
@@ -1349,7 +1348,7 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
     let shared = shared_face(|_, _| {});
     let d = &shared.document;
     let id = &d.binding_order()[0];
-    let readers = d.mesh_table_readers(id, Some("opacity")).unwrap();
+    let readers = d.table_readers(id, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 2);
     let address = GridLayout::new(&d.binding(id).unwrap().axes)
         .address(8)
@@ -1408,22 +1407,17 @@ fn face_paste_preserves_one_table_for_two_readers_and_updates_both() {
     let opened = load_native_with_resources(&upgrade(&copy, &shared.resources)).unwrap();
     let saved = opened.document;
     let copied = &map[id];
-    let readers = saved.mesh_table_readers(copied, Some("opacity")).unwrap();
+    let readers = saved.table_readers(copied, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 2);
     assert!(readers.iter().all(|a| d
         .mesh(a.target.property_key().unwrap().object().unwrap())
         .is_none()));
-    assert_eq!(
-        saved.mesh_table_readers(id, Some("opacity")).unwrap().len(),
-        2
-    );
+    assert_eq!(saved.table_readers(id, Some("opacity")).unwrap().len(), 2);
 
     let removed = delete_mesh(&saved, &map[&d.mesh_order()[0]]);
     let remaining = &map[&d.binding_order()[1]];
     let reopened = load_native(&upgrade(&removed, &opened.resources)).unwrap();
-    let readers = reopened
-        .mesh_table_readers(remaining, Some("opacity"))
-        .unwrap();
+    let readers = reopened.table_readers(remaining, Some("opacity")).unwrap();
     assert_eq!(readers.len(), 1);
     let changed = prepare(&reopened, |b| {
         b.edit_function(FunctionEdit::SetColumnScalar {

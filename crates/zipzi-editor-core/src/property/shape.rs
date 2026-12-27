@@ -13,6 +13,9 @@ pub struct ShapeGroup {
     pub binding: String,
     pub samples: Option<Vec<String>>,
     pub fields: Vec<String>,
+    /// Editing these fields requires reviewing every reader or isolating
+    /// the application in the parameter timeline first.
+    pub shared: Vec<String>,
 }
 
 impl PropertyScope {
@@ -27,9 +30,14 @@ impl PropertyScope {
             .iter()
             .find(|g| g.fields.iter().any(|s| s == field))
     }
+    pub fn member_shared(&self, field: &str) -> bool {
+        self.group(field)
+            .is_some_and(|g| g.shared.iter().any(|f| f == field))
+    }
     pub fn member_editable(&self, field: &str) -> bool {
         if matches!(self, Self::Shape { .. }) {
-            self.group(field).is_none_or(|g| g.samples.is_some())
+            self.group(field)
+                .is_none_or(|g| g.samples.is_some() && !g.shared.iter().any(|f| f == field))
         } else {
             self.shape_editable()
         }
@@ -76,6 +84,10 @@ impl PropertyScope {
         let field = key
             .shape_field()
             .ok_or_else(|| anyhow!("Missing property field"))?;
+        ensure!(
+            !self.member_shared(field),
+            "Review the shared output or isolate {field} in the parameter timeline"
+        );
         ensure!(
             self.member_editable(field),
             "Select a stored sample for {field}"

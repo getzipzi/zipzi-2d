@@ -376,7 +376,7 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     // Graph edits can change the ports before a later cell edit in the same draft.
-    edited_mesh_sources: HashMap<String, Arc<PropertyFunction>>,
+    edited_tables: HashMap<String, Arc<PropertyFunction>>,
     validation: CandidateValidation,
     failure: Option<Status>,
 }
@@ -435,7 +435,7 @@ impl DocumentBuilder {
             roots_touched: BTreeSet::new(),
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
-            edited_mesh_sources: HashMap::new(),
+            edited_tables: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
             failure: None,
         }

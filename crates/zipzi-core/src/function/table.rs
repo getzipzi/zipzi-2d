@@ -106,17 +106,26 @@ pub fn set_table_scalar(
     table: &mut SampleTable,
     port: &str,
     samples: &BTreeMap<String, String>,
-    value: f32,
+    value: f64,
 ) -> Result<(), Status> {
-    let Some(Column::Scalar { unit, values }) = table.outputs.get_mut(port) else {
-        return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", port));
+    let column = table
+        .outputs
+        .get_mut(port)
+        .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
+    let slot = GridLayout::new(&table.axes).resolve_address(samples, column.cells())?;
+    let next = match column {
+        Column::Coordinate { .. } => ShapeValue::Coordinate { value },
+        Column::Scalar { .. } => ShapeValue::Scalar {
+            value: value as f32,
+        },
+        Column::Reflection { .. } if matches!(value, 0. | 1.) => {
+            ShapeValue::Reflection { value: value == 1. }
+        }
+        Column::Reflection { .. } => return Err(Status::error("INVALID_GRID_VALUE", port)),
+        _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", port)),
     };
-    if !unit.accepts(value) {
-        return Err(Status::error("INVALID_GRID_VALUE", port));
-    }
-    let slot = GridLayout::new(&table.axes).resolve_address(samples, values.len())?;
-    if values[slot] != value {
-        Arc::make_mut(values)[slot] = value;
+    if column.shape_value(slot) != Some(next.clone()) {
+        column.set_shape_value(slot, next)?;
     }
     Ok(())
 }

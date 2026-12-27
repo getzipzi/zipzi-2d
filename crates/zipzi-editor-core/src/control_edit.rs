@@ -276,6 +276,7 @@ pub(crate) struct ControlEdit {
     pub space: ControlSpace,
     target: ControlTarget,
     pub(crate) kept_children: Option<EditOriginal>,
+    pub(crate) layout_preview: Option<String>,
 }
 #[derive(Clone)]
 enum ControlTarget {
@@ -444,7 +445,7 @@ fn resolve_target<'a>(
                 let view = document
                     .parameter_timeline()
                     .ok_or_else(|| anyhow::anyhow!("Open a character axis"))?;
-                let sample = document.canvas_sample(&view, object)?;
+                let sample = document.warp_canvas_sample(&view, object)?;
                 if sample.missing() {
                     return Ok(ResolvedControl::PendingDeformer(transform, sample));
                 }
@@ -674,6 +675,10 @@ impl ControlEdit {
         let staged = draft.as_ref().map(HostedDraft::candidate_document);
         let mut edits = Vec::with_capacity(targets.len());
         for (object, source) in targets.iter().zip(resolved) {
+            let layout_preview = match &source {
+                ResolvedControl::PendingDeformer(_, sample) => sample.layout_preview(),
+                _ => None,
+            };
             let source = match source {
                 ResolvedControl::Mesh(mesh, MeshSource::Sample(sample)) => {
                     let model = staged.as_deref().expect("staged missing coordinates");
@@ -688,6 +693,7 @@ impl ControlEdit {
                 source => source,
             };
             let mut edit = Self::from_resolved(document, scene, object, source)?;
+            edit.layout_preview = layout_preview;
             edit.set_original_points(original_points);
             edits.push(edit);
         }
@@ -920,6 +926,7 @@ impl ControlEdit {
             space: ControlSpace::new(document, scene, parent_id)?,
             target,
             kept_children: None,
+            layout_preview: None,
         })
     }
     pub(crate) fn mesh(&self) -> Option<&crate::mesh_edit::MeshEdit> {

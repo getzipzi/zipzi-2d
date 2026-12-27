@@ -1801,6 +1801,95 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 job.wait(timeout=15)
             self.assertAlmostEqual(lid(session), 9)
 
+    def test_bone_and_warp_columns_roundtrip_through_typed_commands(self):
+        import json
+        from zipzi.docs.recipes import read_all
+
+        bone, warp, parameter, pose, lattice = (str(uuid4()) for _ in range(5))
+        x = v.PropertyKeyBone(bone=bone, channel=v.BoneChannel.X)
+        y = v.PropertyKeyBone(bone=bone, channel=v.BoneChannel.Y)
+        points = v.PropertyKeyWarpPoints(deformer=warp)
+        opacity = v.PropertyKeyWarpAppearance(deformer=warp, channel=v.MeshAppearanceChannel.OPACITY)
+
+        def create(binding, *keys):
+            axis = v.BindingAxis(id=str(uuid4()), parameter_id=parameter,
+                samples=tuple(v.BindingSample(id=str(uuid4()), value=p) for p in (0., 1.)))
+            return (v.CommandBindingGrid(edit=v.BindingGridEditCreateProperties(id=binding, properties=keys)),
+                    v.CommandBindingGrid(edit=v.BindingGridEditEdit(owner=binding,
+                        operation=v.GridOperationAddAxis(axis=axis))))
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory:
+            session = runtime.sessions.create()
+
+            def group(binding):
+                address = v.ObjectAddress(kind=v.ObjectKind.SCENE_BINDING, id=binding)
+                return session.query(v.QueryObjects(addresses=(address,))).records(v.SceneBinding)[0]
+
+            def readers(binding, output=None):
+                return [a['id'] for a in session.query(v.QueryFunctionTableReaders(
+                    binding=binding, output=output)).value]
+
+            def edit(*edits):
+                with session.draft('Edit property columns') as draft:
+                    draft.apply(v.CommandFunction(edits=edits))
+
+            with session.draft('Create ordinary samples') as draft:
+                draft.apply(v.CommandCreateParameter(spec=v.ParameterCreateSpec(
+                        id=parameter, name='Move', minimum=0., maximum=1., default_value=0.)),
+                    v.CommandScene(edit=v.SceneEditCreate(id=warp, name='Warp',
+                        object=v.SceneCreateWarp(bounds=(0., 0., 100., 100.)))),
+                    v.CommandScene(edit=v.SceneEditCreate(id=bone, name='Pivot', parent_id=warp,
+                        object=v.SceneCreateBone(origin=v.PreciseVec2(x=0.25, y=0.5)))),
+                    *create(pose, x, y), *create(lattice, points, opacity))
+
+            def address(binding):
+                axis, = group(binding).axes
+                return {axis.id: axis.samples[1].id}
+
+            edit(v.FunctionEditSetShapeScalar(binding=pose, key=x, samples=address(pose), value=0.875),
+                 v.FunctionEditSetShapeScalar(binding=lattice, key=opacity, samples=address(lattice), value=0.5))
+            for binding, field in [(pose, 'x'), (lattice, 'opacity')]:
+                before = group(binding)
+                port = before.track.value.ports[field]
+                application, = readers(binding, port)
+                self.assertEqual(len(readers(binding)), 3)
+                edit(v.FunctionEditIsolateColumn(application=application))
+                self.assertNotIn(field, group(binding).track.value.ports)
+                self.assertNotIn(application, readers(binding))
+                query = (v.QueryFunctionSources(object=bone, channel=v.ChannelBone(value=v.BoneChannel.X))
+                         if binding == pose else v.QueryFunctionSources(object=warp))
+                writer, = (s for s in session.query(query).value if s['record'] == application)
+                isolated = writer['binding']
+                self.assertNotEqual(isolated, binding)
+                self.assertEqual(readers(isolated, writer['port']), [application])
+                self.assertEqual(group(isolated).track.value.outputs[writer['port']],
+                                 before.track.value.outputs[port])
+                self.assertNotEqual(address(binding), address(isolated))
+                edit(v.FunctionEditRejoinColumn(application=application, binding=binding))
+                after = group(binding).track.value
+                self.assertEqual(before.track.value.outputs[port], after.outputs[after.ports[field]])
+                self.assertEqual(readers(binding, after.ports[field]), [application])
+                edit(v.FunctionEditDisconnectColumn(application=application))
+                self.assertNotIn(field, group(binding).track.value.ports)
+                session.undo()
+                self.assertEqual(group(binding).track.value, after)
+            destination = Path(directory) / 'columns.zipzi'
+            with session.save(destination) as job:
+                job.wait(timeout=15)
+            with session.open(destination) as job:
+                job.wait(timeout=15)
+            request = v.SampleRequest(input=v.SampleInputParameters(values=({parameter: 1.},)),
+                                      bones=v.BoneSelection(ids=(bone,)))
+            with session.samples(request) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    observed, = json.loads(read_all(blob))['frames'][0]['bones']
+            self.assertEqual(observed['local_before_constraints']['x'], 0.875)
+            self.assertEqual(observed['capabilities']['nearest_warp'], warp)
+            self.assertFalse(observed['capabilities']['solver'])
+            self.assertFalse(observed['capabilities']['skinning'])
+            self.assertIn(warp, observed['capabilities']['restriction'])
+
     def test_function_sources_and_repeated_activation_trace(self):
         import json
         from zipzi.docs.recipes import read_all

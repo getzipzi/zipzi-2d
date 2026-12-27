@@ -592,7 +592,7 @@ fn extracting_eye_shapes_keeps_binding_and_sample_ids_and_accepts_a_constant() {
             .collect::<Vec<_>>()
     };
     let (_, p) = prepared(&s, |c| {
-        c.edit_function(FunctionEdit::ExtractMeshes {
+        c.edit_function(FunctionEdit::ExtractShapes {
             definition: "eyes".into(),
             name: "Eyes".into(),
             call: "both".into(),
@@ -706,7 +706,7 @@ fn grid_rebind_survives_save() {
     let mut session = source(&io, "face");
     let key = session.snapshot().document().binding_order()[0].clone();
     let (_, change) = prepared(&session, |c| {
-        c.edit_function(FunctionEdit::ExtractMeshes {
+        c.edit_function(FunctionEdit::ExtractShapes {
             definition: "face".into(),
             name: "Face".into(),
             call: "face-call".into(),

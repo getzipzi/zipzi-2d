@@ -21,11 +21,9 @@ fn check_group_writes(
     {
         return Err(shared());
     }
-    let Target::MeshDomain { mesh_id } = &old.application.target else {
-        unreachable!()
-    };
     let root = &program.instances()[CHARACTER_INSTANCE];
-    for (e, app) in old.ports.edges(&old.application.id, mesh_id) {
+    let edges = old.ports.group_edges(&old.application);
+    for (e, app) in &edges {
         let port = &e.output_id;
         let Some(next) = new.definition.outputs.get(port) else {
             continue;
@@ -34,6 +32,23 @@ fn check_group_writes(
             continue;
         }
         let uses = readers.consumers(id, Some(port));
+        // A layout edit on an ordinary group already includes every
+        // member, including both destinations of a uniform scale. A value
+        // edit still requires an explicit review for any shared output.
+        if layout && uses.len() > 1 {
+            let local = edges
+                .iter()
+                .filter(|(edge, _)| edge.output_id == *port)
+                .map(|(_, app)| &app.target)
+                .collect::<Vec<_>>();
+            if uses.len()==local.len() && uses.iter().all(|r| matches!(r,
+                Reader::Application { instance: CHARACTER_INSTANCE,application }
+                    if root.applications.iter().any(|a|a.id==*application && local.contains(&&a.target))
+            )) {
+                continue;
+            }
+            return Err(shared());
+        }
         let [Reader::Application {
             instance: CHARACTER_INSTANCE,
             application,
@@ -63,7 +78,7 @@ fn check_group_writes(
 impl DocumentState {
     // A draft can connect or disconnect a reader before an ordinary write.
     // Check the compiled candidate, including when the base had no program.
-    pub(in crate::state) fn check_mesh_writes(
+    pub(in crate::state) fn check_table_writes(
         &self,
         base: &DocumentState,
         writes: &WriteSet,
@@ -74,7 +89,10 @@ impl DocumentState {
         };
         let mut readers = None;
         for write in &writes.records {
-            if write.domain != RecordDomain::Binding {
+            if !matches!(
+                write.domain,
+                RecordDomain::Binding | RecordDomain::SceneBinding
+            ) {
                 continue;
             }
             let id = &write.id;
@@ -83,8 +101,8 @@ impl DocumentState {
             let old = admitted
                 .get(id)
                 .map(Arc::as_ref)
-                .or_else(|| base.mesh_shape(id));
-            if let (Some(old), Some(new)) = (old, self.mesh_shape(id)) {
+                .or_else(|| base.property_table(id));
+            if let (Some(old), Some(new)) = (old, self.property_table(id)) {
                 if old.definition != new.definition {
                     let index = readers.get_or_insert_with(|| program.output_readers());
                     check_group_writes(program, index, old, new)?;
@@ -100,18 +118,23 @@ impl Content {
         &mut self,
         base: &DocumentState,
         writes: &mut WriteSet,
+        admitted: &HashMap<String, Arc<PropertyFunction>>,
     ) -> Result<(), Status> {
         if self.function_wiring.roots.is_empty() && base.function_program().is_none() {
             return Ok(());
         }
         self.release_deleted_properties(base, writes)?;
         for write in &writes.records {
-            if write.change != RecordChange::Replaced {
+            if write.change != RecordChange::Replaced
+                && !(admitted.contains_key(&write.id) && write.change != RecordChange::Deleted)
+            {
                 continue;
             }
             let id = &write.id;
             let changed = match write.domain {
-                RecordDomain::Binding => self.sync_projected_grid(base, id)?,
+                RecordDomain::Binding | RecordDomain::SceneBinding => {
+                    self.sync_projected_grid(base, id, admitted.get(id).map(Arc::as_ref))?
+                }
                 RecordDomain::Motion => self.sync_motion_time(base, id),
                 _ => false,
             };
@@ -146,11 +169,13 @@ impl Content {
             match &a.target {
                 Target::MeshDomain { mesh_id }
                     if deleted.contains(mesh_id.as_str()) || deleted.contains(a.id.as_str()) => {}
+                Target::ShapeDomain { target, .. }
+                    if deleted.contains(target.as_str()) || deleted.contains(a.id.as_str()) => {}
                 Target::Property { key, .. }
                     if key.object().is_some_and(|id| deleted.contains(id)) => {}
-                _ if a.target.mesh_absolute().is_some() => {
-                    let mesh = a.target.mesh_absolute().unwrap().object().unwrap();
-                    let Some(group) = base.mesh_shape_for_target(mesh) else {
+                _ if a.target.table_property().is_some() => {
+                    let key = a.target.table_property().unwrap();
+                    let Some(group) = base.property_group(key) else {
                         continue;
                     };
                     let id = &group.application.id;
@@ -224,7 +249,12 @@ impl Content {
         Ok(())
     }
 
-    fn sync_projected_grid(&mut self, base: &DocumentState, id: &str) -> Result<bool, Status> {
+    fn sync_projected_grid(
+        &mut self,
+        base: &DocumentState,
+        id: &str,
+        admitted: Option<&PropertyFunction>,
+    ) -> Result<bool, Status> {
         let Some(root) = self
             .function_wiring
             .roots
@@ -234,11 +264,17 @@ impl Content {
             return Ok(false);
         };
         let invalid = || Status::error("FUNCTION_SOURCE_REQUIRED", id);
-        let before = base.mesh_shape(id).ok_or_else(invalid)?;
+        let before = admitted
+            .or_else(|| base.property_table(id))
+            .ok_or_else(invalid)?;
         let grid = self
             .bindings
             .get(id)
             .and_then(FunctionRecord::source)
+            .or_else(|| match self.scene_bindings.get(id)?.source()? {
+                SceneFunction::Properties(f) => Some(f),
+                _ => None,
+            })
             .ok_or_else(invalid)?;
         if grid.application != before.application {
             return Err(invalid());

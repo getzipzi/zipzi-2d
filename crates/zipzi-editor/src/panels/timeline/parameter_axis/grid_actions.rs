@@ -8,7 +8,7 @@ use zipzi_editor_core::{
 };
 
 impl EditorView {
-    pub(super) fn plan_grid_edit(
+    pub(in crate::panels::timeline) fn plan_grid_edit(
         &mut self,
         document: DocumentId,
         source: ParameterTimelineSource,

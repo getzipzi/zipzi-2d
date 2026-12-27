@@ -88,7 +88,7 @@ impl GraphEditor<'_> {
         if grid.sampling != Sampling::Exact {
             return Err(Status::error("INVALID_GRID_OPERATION", function));
         }
-        set_table_scalar(grid, &output, &samples, value)
+        set_table_scalar(grid, &output, &samples, value.into())
     }
 
     pub(super) fn set_arguments(

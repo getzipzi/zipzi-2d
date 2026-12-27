@@ -1044,6 +1044,36 @@
           "rust_name": "Create"
         },
         {
+          "doc": "Create one ordinary table for the selected properties of one Bone or Warp.\nAdd axes with Edit. The group's first samples inherit the current setup.",
+          "fields": [
+            {
+              "doc": "New stable UUID for this property group.",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Distinct, unbound Bone channels or Warp lattice and appearance properties.",
+              "name": "properties",
+              "rust_name": "properties",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "PropertyKey"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "CreateProperties",
+          "rust_name": "CreateProperties"
+        },
+        {
           "doc": "Apply an axis or sample operation to an existing grid.",
           "fields": [
             {
@@ -1097,10 +1127,10 @@
           "rust_name": "Mesh"
         },
         {
-          "doc": "Bind a scene transform or Part.",
+          "doc": "Bind a whole Bone, Warp or Part.",
           "fields": [
             {
-              "doc": "Stable ID of the target scene transform or Part whose ordinary grid is being created.",
+              "doc": "Stable ID of the target Bone, Warp or Part whose ordinary grid is being created.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -10469,7 +10499,7 @@
       "tag": "kind",
       "variants": [
         {
-          "doc": "Move a single absolute mesh contribution to a private table, preserving its application.",
+          "doc": "Move one absolute mesh, bone or warp contribution to a private table, preserving its application.",
           "fields": [
             {
               "doc": "",
@@ -10486,7 +10516,7 @@
           "rust_name": "IsolateColumn"
         },
         {
-          "doc": "Return a column to its mesh group only when the layout and input mapping match.",
+          "doc": "Move a column into a group with an equivalent layout and input mapping.",
           "fields": [
             {
               "doc": "",
@@ -10494,6 +10524,19 @@
               "rust_name": "application",
               "shape": {
                 "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Destination binding. Omit only when the destination is unambiguous.",
+              "name": "binding",
+              "rust_name": "binding",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
               },
               "skip": false
             }
@@ -10596,7 +10639,7 @@
               "name": "value",
               "rust_name": "value",
               "shape": {
-                "kind": "f32"
+                "kind": "f64"
               },
               "skip": false
             }
@@ -10721,7 +10764,7 @@
               "name": "value",
               "rust_name": "value",
               "shape": {
-                "kind": "f32"
+                "kind": "f64"
               },
               "skip": false
             }
@@ -12463,7 +12506,7 @@
           "rust_name": "MoveKey"
         },
         {
-          "doc": "Move the selected direct mesh uses into a named composite. Character\nports, mesh IDs, axis IDs and sample identities are preserved.",
+          "doc": "Move selected direct Mesh, Bone or Warp tables into a named composite. Character\nports, object IDs, axis IDs and sample identities are preserved.",
           "fields": [
             {
               "doc": "",
@@ -12506,8 +12549,8 @@
             }
           ],
           "form": "record",
-          "name": "extract_meshes",
-          "rust_name": "ExtractMeshes"
+          "name": "extract_shapes",
+          "rust_name": "ExtractShapes"
         },
         {
           "doc": "Detach a single occurrence and edit a source key as one publication.\nPath starts at the root instance and ends at the numeric leaf.",

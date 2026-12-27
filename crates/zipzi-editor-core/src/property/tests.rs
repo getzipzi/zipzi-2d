@@ -182,6 +182,7 @@ fn only_pose_fields_written_to_a_bone_keyform_use_the_keyform_preview() {
             binding: "binding".into(),
             samples: Some(vec!["sample".into()]),
             fields: vec!["x".into()],
+            shared: vec![],
         }],
     };
     assert_eq!(patch.preview_write(), Some(PropertyWrite::BoneKeyformPose));

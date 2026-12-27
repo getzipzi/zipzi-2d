@@ -176,7 +176,7 @@ impl DocumentBuilder {
             next.definition.outputs = old.definition.outputs.clone();
             next.ports = old.ports.clone();
             *view = Default::default();
-            self.edited_mesh_sources.insert(dest.clone(), shape.clone());
+            self.edited_tables.insert(dest.clone(), shape.clone());
         }
         for id in source.scene_binding_order() {
             let Some(dest) = objects.get(id) else {
@@ -211,21 +211,8 @@ impl DocumentBuilder {
             let Target::Property { key, .. } = &mut app.target else {
                 continue;
             };
-            if let Some(group) = source.binding_for_property(key) {
-                // Only skip connections supplied by the new domain. An
-                // independent scalar call may also write the same channel.
-                let domain = &program.instances()[CHARACTER_INSTANCE]
-                    .applications
-                    .iter()
-                    .find(|a| a.id == group.id)
-                    .ok_or_else(|| Status::error("MISSING_BINDING", &group.id))?
-                    .output_id;
-                if program
-                    .shared_output_ports(CHARACTER_INSTANCE, domain, &original.output_id)?
-                    .is_some()
-                {
-                    continue;
-                }
+            if source.is_ordinary_scene_application(original) {
+                continue;
             }
             let Some(id) = object(key) else { continue };
             let Some(dest) = objects.get(id) else {

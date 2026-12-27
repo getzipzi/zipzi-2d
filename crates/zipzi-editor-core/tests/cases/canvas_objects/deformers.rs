@@ -1348,6 +1348,13 @@ fn auto_keyform_cancel_drops_sample_and_last_removal_disconnects() -> anyhow::Re
                 },
             )?;
             assert!(e.document().unwrap().has_pending_edit());
+            let summary = e.overlay().feedback.interaction_label.unwrap();
+            assert!(
+                summary.contains("2 → 3")
+                    && summary.contains("Opacity")
+                    && summary.contains("Control points"),
+                "{summary}"
+            );
             e.dispatch(e.command(CommandId::CancelGesture))?;
             assert_eq!(view(&e).rows[0].size, 2);
             assert_eq!(e.document().unwrap().history_lengths(), (0, 0));

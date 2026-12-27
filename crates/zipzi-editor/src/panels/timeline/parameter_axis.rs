@@ -375,6 +375,7 @@ impl FunctionEditor {
                             .on_click(move |_, w, cx| {
                                 let _ = owner.update(cx, |o, cx| {
                                     let edit = zipzi_core::function::FunctionEdit::RejoinColumn {
+                                        binding: None,
                                         application: application.clone(),
                                     };
                                     let Some(plan) =

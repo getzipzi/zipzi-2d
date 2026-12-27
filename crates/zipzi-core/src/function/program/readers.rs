@@ -98,6 +98,26 @@ impl<'a> OutputReaders<'a> {
 }
 
 impl FunctionProgram {
+    /// Absolute property outputs with additional consumers, including
+    /// aliases across nested exports. This depends only on topology.
+    pub fn shared_columns(&self) -> &BTreeSet<PropertyKey> {
+        self.shared_columns.get_or_init(|| {
+            let readers = self.output_readers();
+            self.instances()
+                .get(CHARACTER_INSTANCE)
+                .into_iter()
+                .flat_map(|root| &root.applications)
+                .filter_map(|app| {
+                    let key = app.target.table_property()?;
+                    let (definition, port) =
+                        self.output_leaf(CHARACTER_INSTANCE, &app.output_id).ok()?;
+                    (!readers.private_to(definition, port, CHARACTER_INSTANCE, &app.id))
+                        .then(|| key.clone())
+                })
+                .collect()
+        })
+    }
+
     pub fn output_readers(&self) -> OutputReaders<'_> {
         let mut index = OutputReaders::default();
         for (owner, definition) in &self.graph.functions {

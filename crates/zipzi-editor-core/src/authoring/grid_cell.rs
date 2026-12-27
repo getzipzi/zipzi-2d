@@ -52,7 +52,7 @@ impl GridCellEdit {
                         .iter()
                         .map(|c| (c.axis.clone(), c.sample.clone()))
                         .collect(),
-                    value,
+                    value: value.into(),
                 });
             }
             if !edits.is_empty() {
@@ -161,7 +161,7 @@ impl GridCellEdit {
             commands.edit_function(zipzi_core::function::FunctionEdit::SetColumnScalar {
                 application: member.application.clone(),
                 samples,
-                value,
+                value: value.into(),
             })?;
         }
         Ok(())
@@ -285,7 +285,7 @@ impl Document {
                 if row.shared_layout {
                     let applications = commands
                         .read_document()?
-                        .mesh_table_readers(&row.binding.id, None)?
+                        .table_readers(&row.binding.id, None)?
                         .into_iter()
                         .map(|a| a.id)
                         .collect();
@@ -458,7 +458,7 @@ impl crate::Editor {
                 continue;
             }
             let group = model
-                .mesh_shape(&row.binding)
+                .property_table(&row.binding)
                 .ok_or_else(|| anyhow::anyhow!("Missing table"))?;
             let (_, samples) = layouts
                 .entry(&group.call.function_id)
@@ -481,8 +481,8 @@ impl crate::Editor {
         }
         let mut shared = vec![];
         for (row, samples) in layouts.into_values() {
-            let readers = model.mesh_table_readers(&row.binding, None)?;
-            let table = &model.mesh_shape(&row.binding).unwrap().definition;
+            let readers = model.table_readers(&row.binding, None)?;
+            let table = &model.property_table(&row.binding).unwrap().definition;
             let size = table
                 .axes
                 .iter()

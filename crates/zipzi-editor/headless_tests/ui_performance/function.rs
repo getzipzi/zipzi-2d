@@ -6878,3 +6878,89 @@ fn onion_parameter_toolbar_and_pins(cx: &mut TestAppContext) {
         assert_eq!(h.document(cx).history_lengths(), (0, 0));
     });
 }
+
+#[gpui_kit::test]
+fn joint_picker_creates_and_disconnects_an_independent_bone_component(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::BoneChannel;
+    use zipzi_editor_core::{ObjectKind, ObjectRef, ParameterDraft};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("axis.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let bone = doc.skeletal_document().bone_order()[0].clone();
+    let axis = doc.parameters()[0].id.clone();
+    let second = doc
+        .create_parameter(ParameterDraft {
+            minimum: -1.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+        .unwrap();
+    doc.set_preview_parameters(&[(axis.clone(), 0.5)]).unwrap();
+    doc.select_object(ObjectRef::new(ObjectKind::Bone, &bone))
+        .unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_parameter_axis(v.editor.active_id().unwrap(), &axis, w, cx)
+        });
+        w.render_frame(cx);
+        let view = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
+        let history = h.document(cx).history_lengths().0;
+        let before = view(cx).rows.len();
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click("track-add-joint", cx);
+        w.render_frame(cx);
+        w.click("track-search", cx);
+        w.input("Position X", cx);
+        w.render_frame(cx);
+        w.double_click(format!("joint-shape-{bone}-x"), cx);
+        w.render_frame(cx);
+        assert_eq!(h.document(cx).history_lengths().0, history);
+        w.double_click(format!("joint-axis-{second}"), cx);
+        w.render_frame(cx);
+        let created = view(cx);
+        assert_eq!(created.rows.len(), before + 1);
+        let column = StateProperty::Bone {
+            bone: bone.clone(),
+            channel: BoneChannel::X,
+        };
+        let index = created
+            .rows
+            .iter()
+            .position(|r| r.members.iter().any(|m| m.property == column))
+            .unwrap();
+        let row = &created.rows[index];
+        assert!(created.row_selected(index));
+        assert_eq!(row.members.len(), 1);
+        assert_eq!(row.size, 9);
+        assert_eq!(h.document(cx).history_lengths().0, history + 1);
+        w.click(format!("shape-expand-{}", row.binding), cx);
+        w.render_frame(cx);
+        let app = &row.members[0].application;
+        for button in ["grid-remove-cancel", "grid-remove-confirm"] {
+            w.click(format!("shape-disconnect-{app}"), cx);
+            w.render_frame(cx);
+            assert_eq!(h.document(cx).history_lengths().0, history + 1);
+            w.click(button, cx);
+            w.render_frame(cx);
+        }
+        assert_eq!(view(cx).rows.len(), before);
+        assert_eq!(h.document(cx).history_lengths().0, history + 2);
+        for n in [before + 1, before] {
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            assert_eq!(view(cx).rows.len(), n);
+        }
+    });
+}

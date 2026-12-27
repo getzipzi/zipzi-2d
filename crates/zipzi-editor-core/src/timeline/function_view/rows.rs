@@ -1,7 +1,9 @@
 //! Structural rows are cached per parameter and committed revision. Cursor
 //! values, selection and gesture state are resolved separately on each read.
 use super::*;
+use crate::timeline::shape_member_label;
 use crate::timeline::{ParameterSources, parameter_preview, parameter_sources, shared, steps};
+use zipzi_core::function::PropertyKey as K;
 use zipzi_core::function::{Application, FunctionDef, OutputReaders};
 use zipzi_core::state::DocumentState;
 
@@ -18,8 +20,8 @@ impl GridRows {
             .function_program()
             .map(|p| p.output_readers())
             .unwrap_or_default();
-        let mut columns = MeshColumns::collect(model, index, &readers)?;
-        let mut rows = columns.ordinary_rows(model, index, parameter);
+        let mut columns = PropertyColumns::collect(model, index, &readers)?;
+        let mut rows = columns.ordinary_rows(model, index, parameter, &readers);
         let sources = parameter_sources(model, Some(parameter), &readers);
         let independent = columns.independent_rows(model, index, parameter, &sources, &rows)?;
         rows.extend(independent);
@@ -40,14 +42,14 @@ impl GridRows {
 }
 
 #[derive(Default)]
-struct MeshColumns<'a> {
+struct PropertyColumns<'a> {
     applications: HashMap<&'a str, &'a Application>,
     members: HashMap<String, Vec<ShapeMember>>,
     layout_impact: HashMap<&'a str, Option<Arc<str>>>,
     rejoinable: HashSet<&'a str>,
 }
 
-impl<'a> MeshColumns<'a> {
+impl<'a> PropertyColumns<'a> {
     fn collect(
         model: &'a DocumentState,
         index: &crate::ObjectIndex,
@@ -62,8 +64,14 @@ impl<'a> MeshColumns<'a> {
                 .collect::<HashMap<_, _>>();
             // The domain and the group's members are local. Describe
             // additional readers once per layout, including hidden rows.
-            for id in model.binding_order() {
-                let group = model.mesh_shape(id)?;
+            for id in model
+                .binding_order()
+                .iter()
+                .chain(model.scene_binding_order())
+            {
+                let Some(group) = model.property_table(id) else {
+                    continue;
+                };
                 let def = &group.call.function_id;
                 columns.layout_impact.entry(def).or_insert_with(|| {
                     describe_shared_layout(
@@ -75,11 +83,10 @@ impl<'a> MeshColumns<'a> {
                 });
             }
             for app in apps {
-                let Some(key) = app.target.mesh_absolute() else {
+                let Some(key) = app.target.table_property() else {
                     continue;
                 };
-                let Some(mesh) = key.object() else { continue };
-                let Some(group) = model.mesh_shape_for_target(mesh) else {
+                let Some(group) = model.property_group(key) else {
                     continue;
                 };
                 let Some(domain) = columns.applications.get(group.application.id.as_str()) else {
@@ -94,7 +101,7 @@ impl<'a> MeshColumns<'a> {
                     }
                     continue;
                 };
-                let Some((_, label)) = mesh_field(key) else {
+                let Some(label) = shape_member_label(key) else {
                     continue;
                 };
                 columns
@@ -102,7 +109,8 @@ impl<'a> MeshColumns<'a> {
                     .entry(group.application.id.clone())
                     .or_default()
                     .push(ShapeMember {
-                        label: label.into(),
+                        label,
+                        destinations: vec![],
                         application: app.id.clone(),
                         property: key.clone(),
                         output: port.into(),
@@ -124,6 +132,7 @@ impl<'a> MeshColumns<'a> {
         model: &DocumentState,
         index: &crate::ObjectIndex,
         parameter: &str,
+        readers: &OutputReaders<'_>,
     ) -> Vec<GridRow> {
         index
             .bindings
@@ -152,7 +161,10 @@ impl<'a> MeshColumns<'a> {
                         Some(FunctionDef::Composite(_))
                     ) {
                         extracted = true;
-                        if source
+                        if !matches!(
+                            domain.target,
+                            zipzi_core::function::Target::ShapeDomain { .. }
+                        ) && source
                             .call
                             .arguments
                             .values()
@@ -172,16 +184,17 @@ impl<'a> MeshColumns<'a> {
                 let horizontal = axes.iter().position(|a| a.parameter_id == parameter)?;
                 let mut children = self.members.remove(id).unwrap_or_default();
                 if model.function_program().is_none()
-                    && let Some(shape) = model.mesh_shape(id)
+                    && let Some(shape) = model.property_table(id)
                 {
-                    for (e, a) in shape.ports.edges(id, &binding.target.id) {
+                    for (e, a) in shape.ports.group_edges(&shape.application) {
                         let key = a.target.property_key()?;
-                        let Some((_, label)) = mesh_field(&key) else {
+                        let Some(label) = shape_member_label(&key) else {
                             continue;
                         };
                         children.push(ShapeMember {
                             application: a.id,
-                            label: label.into(),
+                            label,
+                            destinations: vec![],
                             property: key,
                             shared: shape
                                 .ports
@@ -195,21 +208,57 @@ impl<'a> MeshColumns<'a> {
                     }
                 }
                 children.sort_by_key(|m| match &m.property {
-                    zipzi_core::function::PropertyKey::MeshAppearance { channel, .. } => {
-                        *channel as usize
-                    }
-                    zipzi_core::function::PropertyKey::MeshGeometry { .. } => 7,
+                    K::MeshAppearance { channel, .. } => *channel as usize,
+                    K::MeshGeometry { .. } => 7,
+                    K::Bone { channel, .. } => *channel as usize,
+                    K::WarpPoints { .. } => 0,
+                    K::WarpAppearance { channel, .. } => 1 + *channel as usize,
                     _ => 8,
                 });
-                if matches!(
-                    binding.target.kind,
-                    ObjectKind::Part | ObjectKind::Glue | ObjectKind::Deformer
-                ) {
+                if let Some(current) = model.property_table(id)
+                    && matches!(binding.target.kind, ObjectKind::Bone | ObjectKind::Deformer)
+                {
+                    for other in model
+                        .scene_binding_ids(&binding.target.id)
+                        .iter()
+                        .filter(|k| *k != id)
+                    {
+                        let Some(destination) = model.property_table(other) else {
+                            continue;
+                        };
+                        if !current.compatible_layout(destination) {
+                            continue;
+                        }
+                        let fields = destination
+                            .ports
+                            .group_edges(&destination.application)
+                            .into_iter()
+                            .filter_map(|(_, app)| shape_member_label(app.target.table_property()?))
+                            .collect::<Vec<_>>();
+                        let name = if fields.is_empty() {
+                            "Domain".to_owned()
+                        } else {
+                            fields.join(", ")
+                        };
+                        for m in children.iter_mut().filter(|m| !m.shared) {
+                            if let Some(p) = model.function_program() {
+                                let app = self.applications.get(m.application.as_str())?;
+                                let domain = self.applications.get(other.as_str())?;
+                                if !p.can_rejoin_column(readers, app, domain) {
+                                    continue;
+                                }
+                            }
+                            m.destinations.push((other.clone(), name.clone()));
+                        }
+                    }
+                }
+                if matches!(binding.target.kind, ObjectKind::Part | ObjectKind::Glue) {
                     for property in model.scene_fields(&binding.target.id) {
                         let label = property
                             .scene_scalar()
                             .map_or("Control points", |f| f.label);
                         children.push(ShapeMember {
+                            destinations: vec![],
                             property,
                             label: label.into(),
                             application: id.clone(),
@@ -225,13 +274,20 @@ impl<'a> MeshColumns<'a> {
                         .get(source.call.function_id.as_str())
                         .cloned()
                         .flatten(),
-                    members: children,
                     target: binding.target.clone(),
                     label: if binding.target.kind == ObjectKind::Glue {
                         format!("{} · Strength", index.name(&binding.target))
+                    } else if model.scene_binding_ids(&binding.target.id).len() > 1 {
+                        let label = match children.as_slice() {
+                            [] => "Domain".to_owned(),
+                            [member] => member.label.clone(),
+                            [first, rest @ ..] => format!("{} +{}", first.label, rest.len()),
+                        };
+                        format!("{} · {}", index.name(&binding.target), label)
                     } else {
                         index.name(&binding.target).to_owned()
                     },
+                    members: children,
                     binding: id.clone(),
                     kind: ParameterGridKind::Ordinary,
                     extracted,
@@ -310,7 +366,7 @@ impl<'a> MeshColumns<'a> {
                 continue;
             };
             let (kind, size, label) = if let Some(key) = column {
-                let Some((_, label)) = mesh_field(key) else {
+                let Some(label) = shape_member_label(key) else {
                     continue;
                 };
                 let channel = match key {
@@ -381,16 +437,6 @@ impl<'a> MeshColumns<'a> {
     }
 }
 
-fn mesh_field(key: &zipzi_core::function::PropertyKey) -> Option<(&str, &'static str)> {
-    use zipzi_core::function::PropertyKey as K;
-    Some(match key {
-        K::MeshAppearance { mesh, channel } => (mesh, channel.label()),
-        K::MeshGeometry { mesh } => (mesh, "Positions"),
-        K::MeshOrder { mesh } => (mesh, "Draw order"),
-        _ => return None,
-    })
-}
-
 fn describe_shared_layout(
     index: &crate::ObjectIndex,
     apps: &HashMap<&str, &zipzi_core::function::Application>,
@@ -401,7 +447,7 @@ fn describe_shared_layout(
     if uses.len() <= members + 1 {
         return None;
     }
-    let mut names = BTreeMap::<&str, Vec<_>>::new();
+    let mut names = BTreeMap::<ObjectRef, Vec<_>>::new();
     let mut labels = Vec::new();
     for reader in uses {
         let Reader::Application {
@@ -414,17 +460,24 @@ fn describe_shared_layout(
         };
         match &apps[application].target {
             Target::MeshDomain { mesh_id } => {
-                names.entry(mesh_id).or_default();
+                names
+                    .entry(ObjectRef::new(ObjectKind::Mesh, mesh_id))
+                    .or_default();
             }
-            Target::Property { key, .. } if let Some((mesh, field)) = mesh_field(key) => {
-                names.entry(mesh).or_default().push(field);
+            Target::ShapeDomain { target, .. } => {
+                names.entry(ObjectRef::from_parent(target)).or_default();
+            }
+            Target::Property { key, .. } if let Some(field) = shape_member_label(key) => {
+                let Some(target) = crate::TimelineChannelId::Property(key.clone()).object() else {
+                    continue;
+                };
+                names.entry(target).or_default().push(field);
             }
             target => labels.push(format!("{application} · {target:?}")),
         }
     }
-    for (mesh, mut fields) in names {
+    for (target, mut fields) in names {
         fields.sort();
-        let target = ObjectRef::new(ObjectKind::Mesh, mesh);
         let name = index.name(&target);
         labels.push(if fields.is_empty() {
             name.to_owned()

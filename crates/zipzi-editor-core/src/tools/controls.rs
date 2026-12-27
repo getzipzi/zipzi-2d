@@ -452,6 +452,16 @@ impl ControlGesture {
                     }
                 });
         if let Some(label) = &mut out.feedback.interaction_label {
+            if let Some(edit) = self.operation.edit() {
+                for summary in edit
+                    .edits
+                    .iter()
+                    .filter_map(|e| e.layout_preview.as_deref())
+                {
+                    label.push_str(" · ");
+                    label.push_str(summary);
+                }
+            }
             if self.press.original_points {
                 *label = format!("Original points · {label}");
             }

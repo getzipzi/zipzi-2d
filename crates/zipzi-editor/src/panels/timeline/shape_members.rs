@@ -45,6 +45,16 @@ impl FunctionEditor {
             return;
         }
         let source = view.source();
+        let grouped = row.members.len() > 1
+            || row.target.kind == zipzi_editor_core::ObjectKind::Mesh
+            || self.owner.upgrade().is_some_and(|owner| {
+                owner.read(cx).editor.document().is_some_and(|d| {
+                    d.skeletal_document()
+                        .scene_binding(&row.binding)
+                        .and_then(|b| b.track.properties())
+                        .is_some_and(|s| s.domain)
+                })
+            });
         for member in &row.members {
             channels.row(&format!("{} · {}", row.label, member.label), ROW, |_| {
                 let edit = (|| {
@@ -60,7 +70,8 @@ impl FunctionEditor {
                         .iter()
                         .map(|c| (c.axis.clone(), c.sample.clone()))
                         .collect();
-                    let scene = member.property.scene_scalar().is_some();
+                    let scene = member.property.shape_field().is_some()
+                        || member.property.scene_scalar().is_some();
                     let value = if scene {
                         model
                             .shape_scalar(&row.binding, &member.property, &samples)
@@ -117,10 +128,11 @@ impl FunctionEditor {
                         }
                         _ => Field::Number(value as f32, 0., 1.),
                     };
-                    let shared = member.shared && !scene;
+                    let shared =
+                        member.shared && (!scene || member.property.shape_field().is_some());
                     let output = member.output.clone();
                     let readers = if shared {
-                        model.mesh_table_readers(&binding, Some(&output)).ok()?
+                        model.table_readers(&binding, Some(&output)).ok()?
                     } else {
                         vec![]
                     };
@@ -151,7 +163,7 @@ impl FunctionEditor {
                             .xsmall()
                             .label(format!("{value:.3}"))
                             .tooltip(description.clone())
-                            .disabled(locked || (member.shared && scene) || view.linked_preview)
+                            .disabled(locked || (member.shared && !shared) || view.linked_preview)
                             .on_click(move |_, w, cx| {
                                 let application = application.clone();
                                 let samples = samples.clone();
@@ -198,6 +210,8 @@ impl FunctionEditor {
                 })();
                 let owner = self.owner.clone();
                 let application = member.application.clone();
+                let shape = member.property.shape_field().is_some();
+                let disabled = locked || view.linked_preview;
                 let focus = self.focus.clone();
                 let panel = cx.weak_entity();
                 let button =
@@ -229,12 +243,17 @@ impl FunctionEditor {
                                     o.editor.execute_function(document, &plan)?;
                                     if let Some(view) =
                                         o.editor.document().and_then(|d| d.parameter_timeline())
-                                        && view.rows.iter().any(|r| r.binding == application)
+                                        && let Some(next) = view.rows.iter().find(|r| {
+                                            r.binding == application
+                                                || r.members
+                                                    .iter()
+                                                    .any(|m| m.application == application)
+                                        })
                                     {
                                         o.editor.select_parameter_row(
                                             document,
                                             view.source(),
-                                            ParameterRowId::Grid(application.clone()),
+                                            ParameterRowId::Grid(next.binding.clone()),
                                             false,
                                         )?;
                                     }
@@ -250,6 +269,78 @@ impl FunctionEditor {
                                 o.complete_edit(result, cx);
                             });
                         });
+                let owner = self.owner.clone();
+                let application = member.application.clone();
+                let destinations = member.destinations.clone();
+                let rejoin = Button::new(SharedString::from(format!("shape-rejoin-{application}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Link)
+                    .tooltip(if destinations.is_empty() {
+                        t!("timeline.incompatible_layout")
+                    } else {
+                        t!("timeline.rejoin_column")
+                    })
+                    .disabled(disabled || destinations.is_empty())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (binding, label) in &destinations {
+                            let owner = owner.clone();
+                            let edit = FunctionEdit::RejoinColumn {
+                                application: application.clone(),
+                                binding: Some(binding.clone()),
+                            };
+                            menu = menu.item(PopupMenuItem::new(label.clone()).on_click(
+                                move |_, w, cx| {
+                                    let _ = owner.update(cx, |o, cx| {
+                                        let Some(plan) =
+                                            o.plan_grid_edit(document, source, edit.clone(), w, cx)
+                                        else {
+                                            return;
+                                        };
+                                        let result =
+                                            o.editor.execute_function(document, &plan).map(|_| ());
+                                        o.complete_edit(result, cx);
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    });
+                let panel = cx.weak_entity();
+                let owner = self.owner.clone();
+                let application = member.application.clone();
+                let label = format!("{} · {}", row.label, member.label);
+                let group = row.binding.clone();
+                let disconnect = Button::new(SharedString::from(format!(
+                    "shape-disconnect-{application}"
+                )))
+                .ghost()
+                .xsmall()
+                .icon(IconName::X)
+                .tooltip(t!("timeline.disconnect_application"))
+                .disabled(disabled)
+                .on_click(move |_, w, cx| {
+                    let edit = FunctionEdit::DisconnectColumn {
+                        application: application.clone(),
+                    };
+                    let Ok(Some(plan)) =
+                        owner.update(cx, |o, cx| o.plan_grid_edit(document, source, edit, w, cx))
+                    else {
+                        return;
+                    };
+                    let _ = panel.update(cx, |this, cx| {
+                        this.dismiss_add(w, cx);
+                        this.parameter_review = Some(Rc::new(
+                            super::parameter_axis::ParameterReview::Disconnect {
+                                source,
+                                row: ParameterRowId::Grid(group.clone()),
+                                label: label.clone(),
+                                plan,
+                            },
+                        ));
+                        cx.notify();
+                    });
+                });
                 div()
                     .flex()
                     .w_full()
@@ -275,10 +366,8 @@ impl FunctionEditor {
                             }),
                     )
                     .children(edit)
-                    .when(
-                        row.target.kind == zipzi_editor_core::ObjectKind::Mesh,
-                        |d| d.child(button),
-                    )
+                    .when(grouped || (shape && member.shared), |d| d.child(button))
+                    .when(shape, |d| d.child(rejoin).child(disconnect))
             });
         }
     }

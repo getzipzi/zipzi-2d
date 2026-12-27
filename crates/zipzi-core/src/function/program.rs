@@ -5,6 +5,7 @@ use super::*;
 use crate::curve::CompiledCurve;
 use crate::evaluation::function_grid::GridScratch;
 use crate::evaluation::table::{sample_port, TableAxes};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 mod connections;
 mod properties;
@@ -68,6 +69,7 @@ pub struct FunctionProgram {
     // leaves and their compiled samplers differ from the base snapshot.
     numeric: BTreeMap<String, Arc<FunctionDef>>,
     resolved: std::sync::OnceLock<FunctionGraph>,
+    shared_columns: Arc<std::sync::OnceLock<BTreeSet<PropertyKey>>>,
     schedules: Arc<HashMap<String, Schedule>>,
     uses: Arc<HashMap<String, FunctionUses>>,
     curves: Arc<HashMap<String, HashMap<u32, Arc<CompiledCurve>>>>,
@@ -225,6 +227,7 @@ impl FunctionProgram {
             uses: Arc::new(uses),
             numeric: Default::default(),
             resolved: Default::default(),
+            shared_columns: Default::default(),
             curves: Arc::new(curves),
             units: Arc::new(units),
         })
@@ -399,6 +402,7 @@ impl FunctionProgram {
             controls: Arc::new((*self.controls).clone()),
             numeric,
             resolved: Default::default(),
+            shared_columns: self.shared_columns.clone(),
             schedules: self.schedules.clone(),
             uses: self.uses.clone(),
             curves,

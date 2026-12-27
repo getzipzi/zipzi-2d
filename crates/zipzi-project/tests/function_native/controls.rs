@@ -780,7 +780,7 @@ fn a_local_mapping_only_changes_the_two_extracted_eyes() {
     assert_eq!(grids.len(), 6);
     let doc = prepare(&base, |b| {
         b.edit_function_batch(vec![
-            FunctionEdit::ExtractMeshes {
+            FunctionEdit::ExtractShapes {
                 definition: "eyes".into(),
                 name: "Eyes".into(),
                 call: "local".into(),

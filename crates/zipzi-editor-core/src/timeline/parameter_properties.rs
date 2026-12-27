@@ -90,6 +90,20 @@ pub(super) fn scene_property(
     ))
 }
 
+pub(crate) fn shape_member_label(key: &StateProperty) -> Option<String> {
+    Some(match key {
+        StateProperty::Bone { channel, .. } => {
+            super::projection::skeletal_channel_label(Channel::Bone(*channel))
+        }
+        StateProperty::WarpAppearance { channel, .. }
+        | StateProperty::MeshAppearance { channel, .. } => channel.label().into(),
+        StateProperty::WarpPoints { .. } => "Control points".into(),
+        StateProperty::MeshGeometry { .. } => "Positions".into(),
+        StateProperty::MeshOrder { .. } => "Draw order".into(),
+        _ => return None,
+    })
+}
+
 fn property(
     model: &DocumentState,
     channel: TimelineChannelId,
@@ -320,6 +334,7 @@ pub struct ParameterCandidates {
     pub scalars: Vec<ParameterProperty>,
     pub steps: Vec<(String, TimelineChannelId)>,
     pub geometry: Vec<(String, bool)>,
+    pub joint_shapes: Vec<(String, String, TimelineChannelId)>,
     /// Navigation only. Never mix these with writable choices or joint axes.
     pub locked: Vec<(String, ObjectRef)>,
 }
@@ -368,6 +383,26 @@ impl Document {
             {
                 continue;
             }
+            if let TimelineChannelId::Property(key) = &channel
+                && key.shape_field().is_some()
+                && d.absolute_application.is_none()
+                && let Some(field) = shape_member_label(key)
+                && let Some(target) = channel.object()
+            {
+                let (name, runtime) = if let Some(b) = model.bone(&target.id) {
+                    (&b.name, &b.runtime_id)
+                } else if let Some(w) = model.transform(&target.id) {
+                    (&w.name, &w.runtime_id)
+                } else {
+                    continue;
+                };
+                let name = if name.is_empty() { runtime } else { name };
+                candidates.joint_shapes.push((
+                    format!("{name} · {field}"),
+                    runtime.clone(),
+                    channel.clone(),
+                ));
+            }
             if let TimelineChannelId::Property(StateProperty::MeshGeometry { mesh }) = &channel {
                 if matches!(d.unavailable, None | Some("BINDING_CONFLICT")) {
                     candidates
@@ -396,6 +431,11 @@ impl Document {
                 }
             }
         }
+        candidates.joint_shapes.sort_by_key(|(_, _, channel)| {
+            !channel
+                .object()
+                .is_some_and(|o| self.context().selections.contains(&o))
+        });
         candidates.scalars.sort_by_key(|p| {
             !p.channel
                 .object()
@@ -465,15 +505,11 @@ impl Editor {
         let view = doc
             .parameter_timeline()
             .ok_or_else(|| anyhow!("Missing axis"))?;
-        let mesh_id = match channel {
-            TimelineChannelId::Property(StateProperty::MeshAppearance {
-                mesh: mesh_id, ..
-            })
-            | TimelineChannelId::Property(StateProperty::MeshGeometry { mesh: mesh_id }) => mesh_id,
-            _ => anyhow::bail!("Choose a mesh channel"),
-        };
         ensure!(source == view.source(), "The parameter selection changed");
-        doc.ensure_editable(&[ObjectRef::new(crate::ObjectKind::Mesh, mesh_id)])?;
+        let target = channel
+            .object()
+            .ok_or_else(|| anyhow!("Select an object property"))?;
+        doc.ensure_editable(std::slice::from_ref(&target))?;
         let model = doc.skeletal_document();
         ensure!(
             view.joint_axes(&model).iter().any(|(id, _)| id == second),
@@ -483,10 +519,11 @@ impl Editor {
             (view.context.axis.id.as_str(), view.cursor),
             (second, view.inputs[second]),
         ];
-        if matches!(
-            channel,
-            TimelineChannelId::Property(StateProperty::MeshGeometry { .. })
-        ) {
+        let TimelineChannelId::Property(key) = channel else {
+            anyhow::bail!("Choose a property")
+        };
+        let mesh_id = &target.id;
+        if matches!(key, StateProperty::MeshGeometry { .. }) || key.shape_field().is_some() {
             use zipzi_core::BindingAxisEditing;
             let id = uuid::Uuid::new_v4().to_string();
             let axes = inputs
@@ -498,11 +535,15 @@ impl Editor {
                     ))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let plan = doc.plan_function(FunctionEdit::AddDeformGrid {
-                id: id.clone(),
-                mesh: mesh_id.clone(),
-                axes,
-            })?;
+            let plan = if key.shape_field().is_some() {
+                doc.plan_property_group(&id, vec![key.clone()], axes)?
+            } else {
+                doc.plan_function(FunctionEdit::AddDeformGrid {
+                    id: id.clone(),
+                    mesh: mesh_id.clone(),
+                    axes,
+                })?
+            };
             self.execute_function(document, &plan)?;
             let next = self
                 .document()
@@ -511,6 +552,10 @@ impl Editor {
                 .ok_or_else(|| anyhow!("Missing axis"))?;
             return self.select_parameter_row(document, next, ParameterRowId::Grid(id), false);
         }
+        ensure!(
+            matches!(key, StateProperty::MeshAppearance { .. }),
+            "Choose a property supporting joint sampling"
+        );
         let property = property(&model, channel.clone(), None, Blend::Overwrite)
             .ok_or_else(|| anyhow!("Missing mesh"))?;
         let slot = model.property_slot(&property.address)?;

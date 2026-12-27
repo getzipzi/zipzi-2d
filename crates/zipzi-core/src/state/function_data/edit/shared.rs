@@ -5,13 +5,13 @@ use crate::document::GridOperation;
 use crate::state::ConversionLimits;
 
 impl DocumentState {
-    pub fn mesh_table_readers(
+    pub fn table_readers(
         &self,
         binding: &str,
         port: Option<&str>,
     ) -> Result<Vec<Application>, Status> {
         let group = self
-            .mesh_shape(binding)
+            .property_table(binding)
             .ok_or_else(|| Status::error("MISSING_BINDING", binding))?;
         let program = self.function_snapshot()?;
         TableReaders::new(&program).resolve(&group.call.function_id, port)
@@ -99,25 +99,39 @@ impl DocumentBuilder {
                 _ => unreachable!(),
             };
             let group = doc
-                .mesh_shape(binding)
+                .property_table(binding)
                 .ok_or_else(|| Status::error("MISSING_BINDING", binding))?;
             let def = &group.call.function_id;
             let readers = index.resolve(def, port)?;
+            let count = expected.len();
             let expected = expected.iter().collect::<BTreeSet<_>>();
             if readers.is_empty()
+                || count != expected.len()
                 || readers.len() != expected.len()
                 || readers.iter().any(|a| !expected.contains(&a.id))
             {
                 return Err(Status::error("SHARED_FUNCTION_SOURCE", binding));
             }
+            if let EditSharedLayout {
+                operation: GridOperation::AddAxis { axis },
+                ..
+            } = &edit
+            {
+                self.authoring_unlocked(&axis.parameter_id)?;
+            }
             let batch = tables.entry(def).or_default();
-            let Target::MeshDomain { mesh_id } = &group.application.target else {
-                unreachable!()
-            };
-            self.authoring_unlocked(mesh_id)?;
+            self.authoring_unlocked(binding)?;
+            match &group.application.target {
+                Target::MeshDomain { mesh_id } => self.authoring_unlocked(mesh_id)?,
+                Target::ShapeDomain { target, .. } => self.authoring_unlocked(target.as_str())?,
+                _ => unreachable!(),
+            }
             for app in &readers {
                 match &app.target {
                     Target::MeshDomain { mesh_id } => self.authoring_unlocked(mesh_id)?,
+                    Target::ShapeDomain { target, .. } => {
+                        self.authoring_unlocked(target.as_str())?
+                    }
                     Target::Property { key, .. } => {
                         self.authoring_unlocked(key.object().unwrap_or(doc.id()))?;
                     }
@@ -148,8 +162,10 @@ impl DocumentBuilder {
             }
             batch.edits.push(edit);
         }
-        for id in doc.binding_order() {
-            let other = doc.mesh_shape(id).unwrap();
+        for id in doc.binding_order().iter().chain(doc.scene_binding_order()) {
+            let Some(other) = doc.property_table(id) else {
+                continue;
+            };
             if !tables.contains_key(&other.call.function_id) {
                 continue;
             }
@@ -161,12 +177,12 @@ impl DocumentBuilder {
         }
         self.edit_graph(&groups, move |graph, _| {
             for (def, batch) in tables {
-                let Some(FunctionDef::Table(table)) = graph.functions.get_mut(def) else {
-                    return Err(Status::error("MISSING_FUNCTION", def));
-                };
                 let mut edits = batch.edits.into_iter().peekable();
                 while let Some(edit) = edits.next() {
                     control.check()?;
+                    let Some(FunctionDef::Table(table)) = graph.functions.get_mut(def) else {
+                        return Err(Status::error("MISSING_FUNCTION", def));
+                    };
                     let operation = match edit {
                         SetSharedScalar {
                             output,
@@ -187,12 +203,15 @@ impl DocumentBuilder {
                                 _ => None,
                             })
                         }
-                        GridOperation::InsertSamples { .. }
+                        GridOperation::AddAxis { .. }
+                        | GridOperation::RemoveAxis { .. }
+                        | GridOperation::InsertSamples { .. }
                         | GridOperation::ReorderAxes { .. }
                         | GridOperation::MoveSample { .. }
                         | GridOperation::DeleteSample { .. } => operation,
                         _ => return Err(Status::error("FUNCTION_SOURCE_REQUIRED", def)),
                     };
+                    let signature = AxisChange::from_operation(&operation);
                     *table = edit_table_with_orders(
                         table,
                         operation,
@@ -200,6 +219,9 @@ impl DocumentBuilder {
                         ConversionLimits::default(),
                         control,
                     )?;
+                    if let Some(change) = signature {
+                        change.apply(graph, def)?;
+                    }
                 }
             }
             control.check()

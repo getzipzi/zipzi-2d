@@ -80,6 +80,19 @@ class BindingGridEditCreate(BindingGridEdit):
     target: BindingGridTarget
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class BindingGridEditCreateProperties(BindingGridEdit):
+    """Create one ordinary table for the selected properties of one Bone or Warp.
+    Add axes with Edit. The group's first samples inherit the current setup.
+
+    Fields:
+    id: New stable UUID for this property group.
+    properties: Distinct, unbound Bone channels or Warp lattice and appearance properties.
+    """
+    _variant = 'CreateProperties'
+    id: str
+    properties: tuple[common.PropertyKey, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class BindingGridEditEdit(BindingGridEdit):
     """Apply an axis or sample operation to an existing grid.
 
@@ -108,10 +121,10 @@ class BindingGridTargetMesh(BindingGridTarget):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BindingGridTargetScene(BindingGridTarget):
-    """Bind a scene transform or Part.
+    """Bind a whole Bone, Warp or Part.
 
     Fields:
-    value: Stable ID of the target scene transform or Part whose ordinary grid is being created.
+    value: Stable ID of the target Bone, Warp or Part whose ordinary grid is being created.
     """
     _variant = 'Scene'
     value: str
@@ -768,22 +781,22 @@ class ShapeValueLattice(ShapeValue):
 
 __all__ = [
     'AxisReduction', 'AxisReductionSlice', 'AxisReductionResample', 'BindingAxis',
-    'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditEdit',
-    'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene', 'BindingGridTargetGlue',
-    'BindingSample', 'Column', 'ColumnCoordinate', 'ColumnReflection',
-    'ColumnWarpPoints', 'ColumnScalar', 'ColumnPositions', 'ColumnVertexOffsets',
-    'ColumnOptionalOrder', 'ConversionDomain', 'GridAxis', 'GridInsertion',
-    'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter',
-    'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples', 'GridOperationMoveSample',
-    'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec',
-    'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights',
-    'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate',
-    'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions', 'MeshCellValueScalar',
-    'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind', 'MeshSamples',
-    'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic',
-    'PartKeyformSlotSamples', 'SceneBinding', 'SceneKeyform', 'SceneKeyformProperty',
-    'SceneKeyformPart', 'SceneTrack', 'SceneTrackProperties', 'SceneTrackPart',
-    'ShapeSamples', 'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary',
-    'ShapeTargetBlend', 'ShapeValue', 'ShapeValueCoordinate', 'ShapeValueScalar',
-    'ShapeValueReflection', 'ShapeValueLattice',
+    'BindingGridEdit', 'BindingGridEditDelete', 'BindingGridEditCreate', 'BindingGridEditCreateProperties',
+    'BindingGridEditEdit', 'BindingGridTarget', 'BindingGridTargetMesh', 'BindingGridTargetScene',
+    'BindingGridTargetGlue', 'BindingSample', 'Column', 'ColumnCoordinate',
+    'ColumnReflection', 'ColumnWarpPoints', 'ColumnScalar', 'ColumnPositions',
+    'ColumnVertexOffsets', 'ColumnOptionalOrder', 'ConversionDomain', 'GridAxis',
+    'GridInsertion', 'GridOperation', 'GridOperationAddAxis', 'GridOperationRemapParameter',
+    'GridOperationSetParameter', 'GridOperationReorderAxes', 'GridOperationInsertSample', 'GridOperationInsertSamples',
+    'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis', 'MeshBindingAxisSpec',
+    'MeshBindingCreateSpec', 'MeshBindingEdit', 'MeshBindingEditBind', 'MeshBindingEditBindChain',
+    'MeshBindingEditTransferWeights', 'MeshBindingEditAuto', 'MeshBindingEditAutoIslands', 'MeshBindingEditPrune',
+    'MeshBindingEditUpdate', 'MeshCellEdit', 'MeshCellValue', 'MeshCellValuePositions',
+    'MeshCellValueScalar', 'MeshCellValueOrder', 'MeshConstraint', 'MeshConstraintKind',
+    'MeshSamples', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
+    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'SceneBinding', 'SceneKeyform',
+    'SceneKeyformProperty', 'SceneKeyformPart', 'SceneTrack', 'SceneTrackProperties',
+    'SceneTrackPart', 'ShapeSamples', 'ShapeTarget', 'ShapeTargetBase',
+    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'ShapeValue', 'ShapeValueCoordinate',
+    'ShapeValueScalar', 'ShapeValueReflection', 'ShapeValueLattice',
 ]

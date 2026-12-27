@@ -52,6 +52,10 @@ pub struct FunctionSource {
     pub instance: Option<String>,
     /// Application, expression entry, input/output, pose entry or link.
     pub record: String,
+    /// Owning ordinary scene binding, even when the application has
+    /// moved to a new table and retained its original record ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding: Option<String>,
     pub target: Option<String>,
     pub channel: Option<Channel>,
     pub property: Option<PropertyKey>,
@@ -73,6 +77,7 @@ impl FunctionSource {
             owner: owner.into(),
             instance: None,
             record: record.into(),
+            binding: None,
             target: target.map(str::to_owned),
             channel: None,
             property: None,
@@ -317,7 +322,10 @@ impl Index {
                     } => (Some(doc.id()), SourceStatus::Available),
                     other => (target_id(other), SourceStatus::Available),
                 };
-                let kind = if id == CHARACTER_INSTANCE {
+                let scene = id == CHARACTER_INSTANCE && doc.is_ordinary_scene_application(app);
+                let kind = if scene {
+                    SourceKind::Shape
+                } else if id == CHARACTER_INSTANCE {
                     match &app.target {
                         Target::Property {
                             key: PropertyKey::Selection { member: property },
@@ -384,6 +392,15 @@ impl Index {
                         .push(self.records.len());
                 }
                 row.channel = app.target.skeletal_channel().map(|(_, ch)| ch);
+                if scene {
+                    row.binding = match &row.property {
+                        Some(key) => doc.binding_for_property(key).map(|b| b.id.clone()),
+                        None => Some(app.id.clone()),
+                    };
+                    if let Some(PropertyKey::Bone { channel, .. }) = &row.property {
+                        row.channel = Some(Channel::Bone(*channel));
+                    }
+                }
                 if let Target::Property {
                     key: PropertyKey::PartOpacity { part: part_id },
                     ..

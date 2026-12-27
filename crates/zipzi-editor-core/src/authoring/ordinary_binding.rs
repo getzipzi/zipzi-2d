@@ -148,9 +148,7 @@ impl Document {
         ensure!(!targets.is_empty(), "Select an editable object first");
 
         let mut cells = Vec::new();
-        if action == ParameterKeyformAction::AddCurrent
-            && let Some(view) = self.keyform_grid_selection(parameter_id)
-        {
+        if let Some(view) = self.keyform_grid_selection(parameter_id) {
             // A selected grid owns the entire coordinate, including its fixed axes.
             // Only targets outside the grid need ordinary binding creation.
             let grids: std::collections::HashSet<_> = view
@@ -159,9 +157,25 @@ impl Document {
                 .map(|&index| view.rows[index].target.id.as_str())
                 .collect();
             targets.retain(|id| !grids.contains(id.as_str()));
-            cells = view.selected_cell_edits()?;
-            for cell in &cells {
-                self.ensure_editable(&[cell.row.binding_ref()])?;
+            if action == ParameterKeyformAction::AddCurrent {
+                cells = view.selected_cell_edits()?;
+                for cell in &cells {
+                    self.ensure_editable(&[cell.row.binding_ref()])?;
+                }
+            } else {
+                for &i in &view.selected_rows {
+                    let row = &view.rows[i];
+                    ensure!(
+                        row.kind == crate::ParameterGridKind::Ordinary && row.editable_grid(),
+                        "Select an editable ordinary sampling group"
+                    );
+                    self.ensure_editable(&[row.binding_ref()])?;
+                    targets.push(if row.binding_ref().kind == ObjectKind::SceneBinding {
+                        row.binding.clone()
+                    } else {
+                        row.target.id.clone()
+                    });
+                }
             }
         }
 
@@ -221,22 +235,20 @@ impl Document {
     }
     pub fn ordinary_binding(&self, object: &ObjectRef) -> Option<crate::BindingInfo> {
         let index = self.object_index();
-        index
-            .bindings
-            .iter()
-            .find(|b| {
-                !b.blend
-                    && matches!(
-                        b.reference.kind,
-                        ObjectKind::MeshBinding | ObjectKind::SceneBinding
-                    )
-                    && (&b.reference == object
-                        || &b.target == object
-                        || b.axes.iter().any(|a| {
-                            a.id == object.id || a.samples.iter().any(|s| s.id == object.id)
-                        }))
-            })
-            .cloned()
+        let mut matches = index.bindings.iter().filter(|b| {
+            !b.blend
+                && matches!(
+                    b.reference.kind,
+                    ObjectKind::MeshBinding | ObjectKind::SceneBinding
+                )
+                && (&b.reference == object
+                    || &b.target == object
+                    || b.axes
+                        .iter()
+                        .any(|a| a.id == object.id || a.samples.iter().any(|s| s.id == object.id)))
+        });
+        let first = matches.next()?;
+        matches.next().is_none().then(|| first.clone())
     }
     pub fn ordinary_binding_creation_capability(
         &self,

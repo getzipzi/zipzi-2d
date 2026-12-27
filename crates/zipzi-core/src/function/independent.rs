@@ -97,8 +97,18 @@ pub fn isolate_column(
         exclusive &= !other;
     }
     let uuid = || Uuid::new_v4().to_string();
-    let definition = uuid();
     let call = uuid();
+    // Scene groups own their private tables. Use the private namespace so
+    // the library releases an isolated table with its last reader.
+    let definition = if app
+        .target
+        .table_property()
+        .is_some_and(|k| k.shape_field().is_some())
+    {
+        format!("scene/{call}")
+    } else {
+        uuid()
+    };
     let port = port.clone();
     let original = producer.function_id.clone();
     let mut producer = producer.clone();

@@ -2576,3 +2576,107 @@ fn surface_example_physics_replay() {
         }
     }
 }
+
+#[test]
+fn isolated_pivot_and_lattice_use_their_own_samples_in_snapshot_and_package() {
+    use zipzi_core::{
+        function::{FunctionEdit, WARP_POINTS},
+        skeleton::{Bone, BoneLocal},
+        Appearance, BindingAxis, BindingAxisEditing, SceneBinding, SceneTrack, ShapeSamples,
+        SpaceParentId, Transform, WarpShape,
+    };
+    let mut b = document().builder();
+    let warp = Transform {
+        id: id(11),
+        runtime_id: "Lattice".into(),
+        ..Default::default()
+    };
+    let samples = ShapeSamples::warp(
+        id(11),
+        1,
+        1,
+        [0., 1.].map(|v| {
+            let mut positions = warp.warp.points.clone();
+            for p in &mut positions {
+                p.x += v * 3.;
+            }
+            (
+                WarpShape {
+                    positions,
+                    bezier: None,
+                },
+                Appearance {
+                    opacity: 1. - v * 0.5,
+                    ..Default::default()
+                },
+            )
+        }),
+    );
+    b.create_transform(warp).unwrap();
+    b.create_bone(
+        None,
+        Bone {
+            id: id(12),
+            runtime_id: "Pivot".into(),
+            parent_id: SpaceParentId::warp(id(11)),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let poses = [0., 1.].map(|v| BoneLocal {
+        x: v * 0.5,
+        y: 0.5,
+        rotation: 90. * v as f32,
+        ..Default::default()
+    });
+    for (n, values) in [
+        (13, samples),
+        (14, ShapeSamples::uniform_bone(id(12), &poses)),
+    ] {
+        b.create_scene_binding(SceneBinding {
+            id: id(n),
+            axes: vec![BindingAxis::new(id(2), vec![0., 1.])],
+            track: SceneTrack::Properties(values),
+        })
+        .unwrap();
+    }
+    let original = b.freeze().unwrap().state;
+    let mut split = original.builder();
+    split
+        .edit_function_batch(
+            [(13, WARP_POINTS), (13, "opacity"), (14, "x")]
+                .map(|(n, p)| FunctionEdit::IsolateColumn {
+                    application: format!("{}/{p}", id(n)),
+                })
+                .into(),
+        )
+        .unwrap();
+    let doc = split.freeze().unwrap().state;
+    assert_eq!(doc.scene_binding_ids(&id(11)).len(), 3);
+    doc.check_flat_export(Some("character")).unwrap();
+    let snapshot = Snapshot::new(doc.clone(), Default::default()).unwrap();
+    let baked = Model::from_snapshot(&snapshot)
+        .bake(&Default::default())
+        .unwrap();
+    let game = GameModel::from_bytes(&baked.bytes).unwrap();
+    for model in [snapshot.compile_playback().unwrap(), game.model] {
+        let mut actor = model.instance();
+        for v in [0., 0.25, 0.5, 1., 0.75, 0.] {
+            let params = [(id(2), v)].into();
+            let mut expected = zipzi_core::DrawableFrame::default();
+            zipzi_core::evaluate_frame(&original, &params, &mut expected)
+                .into_result()
+                .unwrap();
+            let mut actual = zipzi_core::DrawableFrame::default();
+            zipzi_core::evaluate_frame(&doc, &params, &mut actual)
+                .into_result()
+                .unwrap();
+            assert_eq!(actual.bones, expected.bones);
+            assert_eq!(actual.deformers, expected.deformers);
+            actor.set_parameter(&id(2), Some(v)).unwrap();
+            actor.seek(0.).unwrap();
+            assert_eq!(actor.worlds()[0].origin, expected.bones[0].origin);
+            assert_eq!(actor.worlds()[0].x_axis, expected.bones[0].x_axis);
+        }
+    }
+}
