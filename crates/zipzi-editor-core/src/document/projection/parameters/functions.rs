@@ -33,6 +33,7 @@ impl Builder {
         for app in model.function_applications(ROOT) {
             let target = match &app.target {
                 Target::MeshDomain { mesh_id } => Some(ObjectRef::new(K::Mesh, mesh_id)),
+                Target::ShapeDomain { target, .. } => Some(ObjectRef::from_parent(target)),
                 Target::Property {
                     key: P::PartOpacity { part },
                     ..
@@ -80,19 +81,20 @@ impl Builder {
             };
             // A column still owned by the ordinary layout inherits that
             // row identity. An isolated column has its own application ID.
-            let grouped = app.target.mesh_absolute().is_some()
-                && model
-                    .mesh_shape_for_target(&target.id)
-                    .is_some_and(|group| {
-                        let domain = wired
-                            .get(target.id.as_str())
-                            .copied()
-                            .unwrap_or(&group.application.output_id);
-                        matches!(
-                            program.shared_output_ports(ROOT, domain, &app.output_id),
-                            Ok(Some(_))
-                        )
-                    });
+            let grouped = app
+                .target
+                .table_property()
+                .and_then(|key| model.property_group(key))
+                .is_some_and(|group| {
+                    let domain = wired
+                        .get(group.application.id.as_str())
+                        .copied()
+                        .unwrap_or(&group.application.output_id);
+                    matches!(
+                        program.shared_output_ports(ROOT, domain, &app.output_id),
+                        Ok(Some(_))
+                    )
+                });
             let sequence = matches!(app.target.selection(), Some(StepTarget::Sequence { .. }));
             let mut project = |call, port, row, label: &str| {
                 let source = self.source(target.clone(), row);

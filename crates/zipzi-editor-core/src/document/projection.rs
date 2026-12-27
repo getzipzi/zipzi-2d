@@ -10,6 +10,140 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     #[test]
+    fn split_shape_tables_project_one_occurrence_per_call_and_follow_their_own_inputs() -> Result<()>
+    {
+        use crate::{
+            Editor, EditorCommand, PaletteProjection, ParameterDraft, ParameterRowId,
+            SamplingAction, SceneObjectType,
+        };
+        use zipzi_core::function::{
+            CHARACTER_INSTANCE, FunctionArgument, FunctionEdit, FunctionValue,
+        };
+        for kind in [SceneObjectType::Bone, SceneObjectType::Warp] {
+            let mut doc = Document::new_blank()?;
+            let mut axis = |name: &str| {
+                doc.create_parameter(ParameterDraft {
+                    runtime_id: name.into(),
+                    minimum: -1.,
+                    maximum: 1.,
+                    ..Default::default()
+                })
+            };
+            let (x, y) = (axis("Pose")?, axis("Tint")?);
+            let mut editor = Editor::from_document(doc);
+            let id = editor.active_id().unwrap();
+            editor.enter_setup(id)?;
+            let add = editor.plan_scene_object_creation_in(
+                PaletteProjection::Organization,
+                kind,
+                "Driver".into(),
+                &[],
+            )?;
+            let object = editor
+                .execute_scene_object_creation(id, &add)?
+                .suggested_selection[0]
+                .clone();
+            editor.open_character_axis(id, &x)?;
+            editor.execute(EditorCommand::SelectObject(object.clone()))?;
+            let view = |e: &Editor| e.document().unwrap().parameter_timeline().unwrap();
+            let d = editor.document().unwrap();
+            let rows = d
+                .sampling_targets()
+                .into_iter()
+                .filter(|t| {
+                    matches!(
+                        t.properties[0].shape_field(),
+                        Some("x" | "points" | "opacity")
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 2);
+            let plan =
+                d.plan_sampling_rows(view(&editor).source(), &rows, SamplingAction::Three)?;
+            editor.execute_parameter_sampling(id, &plan)?;
+            let group = &view(&editor).rows[0];
+            let alpha = group
+                .members
+                .iter()
+                .find(|m| m.property.shape_field() == Some("opacity"))
+                .unwrap();
+            let apply = |e: &mut Editor, edit| -> Result<()> {
+                let plan = e.document().unwrap().plan_function(edit)?;
+                e.execute_function(id, &plan)?;
+                Ok(())
+            };
+            let check = |e: &Editor, count| {
+                let visuals = e
+                    .document()
+                    .unwrap()
+                    .parameter_visuals_for_targets(std::slice::from_ref(&object));
+                assert_eq!(visuals[&x].keys.len(), 3);
+                for key in &visuals[&x].keys {
+                    assert!(key.selected && !key.partial);
+                    assert_eq!(key.samples.len(), count);
+                }
+            };
+            check(&editor, 1);
+            apply(
+                &mut editor,
+                FunctionEdit::IsolateColumn {
+                    application: alpha.application.clone(),
+                },
+            )?;
+            check(&editor, 2);
+            let split = view(&editor)
+                .rows
+                .iter()
+                .find(|r| r.binding != group.binding)
+                .unwrap()
+                .binding
+                .clone();
+            apply(
+                &mut editor,
+                FunctionEdit::ExtractShapes {
+                    definition: "tint".into(),
+                    name: "Tint".into(),
+                    call: "tint-call".into(),
+                    bindings: vec![split.clone()],
+                },
+            )?;
+            check(&editor, 2);
+            apply(
+                &mut editor,
+                FunctionEdit::SetArgument {
+                    owner: CHARACTER_INSTANCE.into(),
+                    call: "tint-call".into(),
+                    argument: FunctionArgument {
+                        port: x.clone(),
+                        value: FunctionValue::Input { input: y.clone() },
+                    },
+                },
+            )?;
+            check(&editor, 1);
+            for (axis, other, binding) in [(&x, &y, &group.binding), (&y, &x, &split)] {
+                editor.open_character_axis(id, axis)?;
+                editor.select_parameter_row(
+                    id,
+                    view(&editor).source(),
+                    ParameterRowId::Grid(binding.clone()),
+                    false,
+                )?;
+                let visuals = editor.workspace_parameter_visuals().unwrap();
+                assert!(visuals[axis].directly_related);
+                assert!(
+                    visuals[axis]
+                        .keys
+                        .iter()
+                        .all(|k| k.selected && k.samples.len() == 1)
+                );
+                assert!(!visuals[other].matches_filter());
+                assert!(visuals[axis].joint_keys(&visuals[other]).is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn parameter_visuals_keep_shared_base_across_preview_and_selection() -> Result<()> {
         let mut doc = Document::new_blank()?;
         let id = doc.create_parameter(crate::ParameterDraft {

@@ -358,10 +358,12 @@ impl FunctionEditor {
             let source = call.function_id.clone();
             let call_id = call.id.clone();
             if body.inputs.len() != 1
-                || template
-                    .applications
-                    .iter()
-                    .any(|a| matches!(a.target, Target::MeshDomain { .. }))
+                || template.applications.iter().any(|a| {
+                    matches!(
+                        a.target,
+                        Target::MeshDomain { .. } | Target::ShapeDomain { .. }
+                    )
+                })
             {
                 channels.properties(&call.id, &template.name, label, header);
                 add_mapping_rows(channels, cx);

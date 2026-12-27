@@ -182,13 +182,14 @@ impl SourceIndex {
                 );
             }
         }
-        // Extracted grids retain a native layout for their editing tools.
-        // Only the real call knows which inputs are fixed or remapped.
+        // One object can have several independently wired tables. Use the
+        // domain application's ID for both the binding and its forwarded columns.
+        use zipzi_core::function::{CHARACTER_INSTANCE, Target};
         let wired = model
-            .function_applications(zipzi_core::function::CHARACTER_INSTANCE)
+            .function_applications(CHARACTER_INSTANCE)
             .filter_map(|app| match &app.target {
-                zipzi_core::function::Target::MeshDomain { mesh_id } => {
-                    Some((mesh_id.as_str(), app.output_id.as_str()))
+                Target::MeshDomain { .. } | Target::ShapeDomain { .. } => {
+                    Some((app.id.as_str(), app.output_id.as_str()))
                 }
                 _ => None,
             })
@@ -465,7 +466,7 @@ impl Builder {
                 }
                 continue;
             }
-            if target.kind == K::Mesh && wired.contains_key(target.id.as_str()) {
+            if wired.contains_key(id.as_str()) {
                 continue;
             }
             let source = self.source(target.clone(), Some(ParameterRowId::Grid(id.clone())));

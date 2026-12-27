@@ -686,6 +686,76 @@ fn nested_groups_keep_their_input_mapping_and_application_identity() {
 }
 
 #[test]
+fn remapping_a_nested_input_updates_both_projections_without_replacing_samples() {
+    use zipzi_core::function::{FunctionArgument, FunctionValue};
+    let f = Fixture::new();
+    let x = &f.doc.parameter_order()[0];
+    let y = &f.doc.parameter_order()[1];
+    let z = uuid();
+    let base = prepare(&f.doc, |b| {
+        let mut p = f.doc.parameter(x).unwrap().clone();
+        p.id = z.clone();
+        p.runtime_id = "SecondaryDrive".into();
+        b.create_parameter(p)
+    });
+    let nested = edit(
+        &base,
+        vec![Edit::ExtractShapes {
+            definition: "poses".into(),
+            name: "Poses".into(),
+            call: "head".into(),
+            bindings: vec![f.bg.clone(), f.wg.clone()],
+        }],
+    );
+    let remap = Edit::SetArgument {
+        owner: CHARACTER_INSTANCE.into(),
+        call: "head".into(),
+        argument: FunctionArgument {
+            port: x.clone(),
+            value: FunctionValue::Input { input: z.clone() },
+        },
+    };
+    for locked in [&f.bone, &f.warp, &f.bg, &f.wg, x, &z] {
+        let mut editor = nested.editor_state().clone();
+        editor.objects.entry(locked.clone()).or_default().locked = true;
+        let guarded = prepare(&nested, |b| b.set_editor_state(editor));
+        let mut draft = guarded.builder();
+        assert_eq!(
+            draft.edit_function(remap.clone()).unwrap_err().code,
+            "OBJECT_LOCKED",
+            "{locked}"
+        );
+        assert!(draft.freeze().is_err());
+    }
+    let after = edit(&nested, vec![remap]);
+    for doc in [&after, &f.reopen(&after)] {
+        for id in [&f.bg, &f.wg] {
+            let old = nested.scene_binding(id).unwrap();
+            let changed = doc.scene_binding(id).unwrap();
+            assert_eq!(changed.axes[0].parameter_id, z);
+            assert_eq!(changed.axes[0].id, old.axes[0].id);
+            assert_eq!(changed.axes[0].samples, old.axes[0].samples);
+            assert_eq!(changed.axes[1], old.axes[1]);
+            assert_eq!(changed.track, old.track);
+        }
+        let frame = |d: &DocumentState, a, b| {
+            let mut output = DrawableFrame::default();
+            let inputs = PreviewValues::from([(x.clone(), a), (y.clone(), 7.), (z.clone(), b)]);
+            zipzi_core::evaluate_frame(d, &inputs, &mut output)
+                .into_result()
+                .unwrap();
+            output
+        };
+        for drive in [-30., -20., -9., 0., 12., 20., 30.] {
+            let expected = frame(&nested, drive, 0.);
+            let actual = frame(doc, 0., drive);
+            assert_eq!(actual.bones, expected.bones);
+            assert_eq!(actual.deformers, expected.deformers);
+        }
+    }
+}
+
+#[test]
 fn copy_mixed_groups_retains_connections_and_renews_every_owned_sample() {
     use zipzi_core::state::PasteDestination;
     let f = Fixture::new();

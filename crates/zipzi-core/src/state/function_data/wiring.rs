@@ -761,6 +761,71 @@ impl DocumentState {
 }
 
 impl DocumentBuilder {
+    /// A forwarded table still exposes its resolved parameter IDs to native
+    /// authoring and evaluation. Keep that projection in sync when a parent
+    /// call changes an input. The application, columns, formal axes and samples
+    /// remain subject to the ordinary graph comparison below.
+    fn remap_projected_inputs(
+        &self,
+        doc: &DocumentState,
+        wiring: &FunctionWiring,
+        native: &mut FunctionGraph,
+        graph: &FunctionGraph,
+        updates: &mut BTreeMap<String, PropertyFunction>,
+    ) -> Result<(), Status> {
+        let Some(root) = wiring.roots.get(CHARACTER_INSTANCE) else {
+            return Ok(());
+        };
+        if root.projected.is_empty() {
+            return Ok(());
+        }
+        let owner = &graph.instances[CHARACTER_INSTANCE].function_id;
+        let (Some(FunctionDef::Composite(old)), Some(FunctionDef::Composite(new))) =
+            (native.functions.get_mut(owner), graph.functions.get(owner))
+        else {
+            return Err(Status::error("MISSING_COMPOSITE", owner));
+        };
+        for (a, b) in old.calls.iter_mut().zip(&new.calls) {
+            if a.arguments == b.arguments
+                || a.id != b.id
+                || a.function_id != b.function_id
+                || root.projected.get(&b.id) != Some(&b.function_id)
+            {
+                continue;
+            }
+            if a.arguments.keys().ne(b.arguments.keys()) {
+                return Err(Status::error("INVALID_GRID_INPUT", &b.id));
+            }
+            let mut table = doc
+                .property_table(&b.id)
+                .cloned()
+                .ok_or_else(|| Status::error("MISSING_BINDING", &b.id))?;
+            let target = match &table.application.target {
+                Target::MeshDomain { mesh_id } => mesh_id.as_str(),
+                Target::ShapeDomain { target, .. } => target.as_str(),
+                _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &b.id)),
+            };
+            self.authoring_unlocked(&b.id)?;
+            self.authoring_unlocked(target)?;
+            for (formal, from) in &a.arguments {
+                let to = &b.arguments[formal];
+                if from != to {
+                    for input in [from, to] {
+                        self.authoring_unlocked(
+                            input
+                                .input()
+                                .ok_or_else(|| Status::error("INVALID_GRID_INPUT", &b.id))?,
+                        )?;
+                    }
+                }
+            }
+            a.arguments.clone_from(&b.arguments);
+            table.call.arguments.clone_from(&b.arguments);
+            updates.insert(b.id.clone(), table);
+        }
+        Ok(())
+    }
+
     /// Replace only free definitions, calls, and applications. A generic edit
     /// cannot bypass ordinary track/key alias, shape or parameter invariants.
     pub fn edit_functions(
@@ -823,13 +888,14 @@ impl DocumentBuilder {
             // Only the declared table groups may be inserted, moved or removed.
             // Compare all remaining native calls and applications verbatim.
             let previous = take_editable_tables(&mut native, old_memberships, editable_groups)?;
-            let updates = take_editable_tables(&mut graph, memberships, editable_groups)?;
+            let mut updates = take_editable_tables(&mut graph, memberships, editable_groups)?;
             if native.instances != graph.instances {
                 return Err(Status::error(
                     "FUNCTION_SOURCE_REQUIRED",
                     "Use the owning instance command",
                 ));
             }
+            this.remap_projected_inputs(&doc, &wiring, &mut native, &graph, &mut updates)?;
             for (binding, old) in &previous {
                 let def = &old.call.function_id;
                 if !updates.contains_key(binding) {
