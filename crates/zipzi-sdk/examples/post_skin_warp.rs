@@ -38,7 +38,7 @@ fn lattice(t: f32, mode: &str) -> Vec<Vec2> {
         })
         .collect()
 }
-fn strand(index: u32, rot: bool) -> Mesh {
+fn strand(index: u32, parent: SpaceParentId) -> Mesh {
     let mut points = vec![];
     let mut uvs = vec![];
     let mut triangles = vec![];
@@ -50,7 +50,7 @@ fn strand(index: u32, rot: bool) -> Mesh {
         let width = (3. + 10. * (std::f32::consts::PI * t).sin()) * (1. - 0.8 * t * t);
         for col in 0..3 {
             let x = cx + (col as f32 - 1.) * width;
-            points.push(if rot {
+            points.push(if parent.bone_id().is_some() {
                 Vec2::new(x, y - 175.)
             } else {
                 Vec2::new(0.5 + x / 100., y / 200.)
@@ -67,7 +67,7 @@ fn strand(index: u32, rot: bool) -> Mesh {
         name: ["Indigo", "Copper"][index as usize].into(),
         runtime_id: format!("Lock{index}"),
         part_id: id(2),
-        parent_id: SpaceParentId::warp(id(if rot { 4 } else { 3 })),
+        parent_id: Some(parent),
         texture_asset_id: SceneReference::Resolved {
             object_id: id(20 + index),
         },
@@ -95,7 +95,12 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
     };
     let dir = root.join(case);
     fs::create_dir_all(&dir).unwrap();
-    let rot = case == "M4" || case == "A2";
+    let clip_parent = matches!(case, "M4" | "A2");
+    let parent = if clip_parent {
+        SpaceParentId::Bone(id(4))
+    } else {
+        SpaceParentId::Warp(id(3))
+    };
     let mut transforms = vec![Transform {
         id: id(3),
         name: "Head Warp".into(),
@@ -110,7 +115,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
         },
         ..Default::default()
     }];
-    let clip = rot.then(|| zipzi_core::skeleton::Bone {
+    let clip = clip_parent.then(|| zipzi_core::skeleton::Bone {
         id: id(4),
         name: "Clip".into(),
         runtime_id: "Clip".into(),
@@ -195,7 +200,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 }),
             )),
         })?;
-        if rot {
+        if clip_parent {
             c.create_scene_binding(SceneBinding {
                 id: id(7),
                 axes: vec![BindingAxis::new(id(5), vec![-30., 0., 30.])],
@@ -203,8 +208,8 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                     id(4),
                     &[-30., 0., 30.].map(|v| zipzi_core::skeleton::BoneLocal {
                         reflect_x: case == "M4" && v < 0.,
-                        x: f64::from((PreciseVec2::new(0., 175.)).x),
-                        y: f64::from((PreciseVec2::new(0., 175.)).y),
+                        x: 0.,
+                        y: 175.,
                         rotation: v,
                         scale_x: 1. + v.abs() / 120.,
                         scale_y: 1. + v.abs() / 120.,
@@ -235,7 +240,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
             }
             c.create_empty_asset(id(20 + i), format!("Silk {i}"))?;
             c.replace_image(&id(20 + i), store.prepare_rgba(32, 128, Arc::from(pixels))?)?;
-            let mut lock = strand(i, rot);
+            let mut lock = strand(i, parent.clone());
             if grid {
                 lock.parent_id = SpaceParentId::warp(id(if shared { 40 } else { 40 + i }));
             }
@@ -303,12 +308,12 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         motion_space: None,
                         surface_anchor: (mode != "Static").then_some(
                             zipzi_core::skeleton::SurfaceAnchor {
-                                source: if rot {
-                                    SpaceParentId::Bone(id(4))
+                                source: parent.clone(),
+                                point: if clip_parent {
+                                    [x, 25.]
                                 } else {
-                                    SpaceParentId::Warp(id(3))
+                                    [0.5 + x / 100., 1.]
                                 },
-                                point: if rot { [x, 25.] } else { [0.5 + x / 100., 1.] },
                                 orient: mode == "Tangent",
                             },
                         ),
@@ -881,4 +886,11 @@ fn main() {
             build(Path::new(&root), case, mode, stage_two);
         }
     }
+}
+
+#[test]
+fn bone_parent_and_surface_source_survive_reopen_and_playback() {
+    let root = tempfile::tempdir().unwrap();
+    build(root.path(), "M4", "swing", false);
+    build(root.path(), "A2", "Tangent", false);
 }

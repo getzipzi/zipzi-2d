@@ -171,3 +171,8 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - [共享内核回归](../../crates/zipzi-rust/tests/shared_kernel/property_tables.rs)将普通骨 16 列、Warp 8 列、受限骨 16 列全部拆出，逐帧比较 Core、SDK 快照和解码后的独立包。覆盖双精度格点支点、键间插值、缩放过零、镜像、多圈角度、颜色和范围外禁用。
 - 分别替换骨支点和 Warp 透明度的输入轴，叠加位移、旋转、缩放和镜像动作。根据独立期望检查实际输出，防止属性列和骨轨重复应用。共享内核 45 项、独立游戏端 28 项、创作播放 36 项通过，默认忽略共 8 项。
 - 在同一台机器运行第 0 批探针时发现普通骨链 P50 上升到 19,375 ns，带权 Spine 为 1,167 ns，带权 Warp 为 21,584 ns。分配次数未增加。需要定位普通骨路径的额外开销并复测。
+
+## 第 4 批 O · 蒙皮与锚点样例
+
+- [样例生成器](../../crates/zipzi-sdk/examples/post_skin_warp.rs)复用同一个有类型的父级来创建网格与挂点。修复 M4 和 A2 中的骨骼被当成 Warp 查找的问题。新增的样例测试实际创建、保存、重开并播放两份工程。
+- 分别运行默认、`--grid`、`--combined` 和 `--anchors`，54 份工程均走通。设置 `ZIPZI_ANCHOR_EXAMPLES` 指向最后一组，运行忽略项 `surface_example_physics_replay`，验证两种父级下的支点和切线锚定。SDK、独立播放和编辑预览的顶点与骨姿势一致，回跳复播通过。
