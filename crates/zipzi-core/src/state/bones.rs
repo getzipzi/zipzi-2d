@@ -447,11 +447,12 @@ impl DocumentBuilder {
         })
     }
 
-    /// Preserve the bind and setup geometry when changing a native bone parent.
+    /// Preserve the edited shape for a mixed chain, or the bind pose of a native rig.
     pub fn reparent_bone(
         &mut self,
         id: &str,
         parent: Option<crate::SpaceParentId>,
+        parameter_values: crate::evaluation::PreviewValues,
     ) -> Result<(), Status> {
         self.write(|this| {
             let record = this
@@ -472,16 +473,17 @@ impl DocumentBuilder {
                 this.authoring_unlocked(parent.as_str())?;
             }
             let baseline = this.preview()?;
-            this.reparent_from_bind(&baseline, record, parent)
+            this.reparent_from_pose(&baseline, record, parent, parameter_values)
         })
     }
 
     /// The source pose stays frozen while a Part migration transfers related records.
-    pub(super) fn reparent_from_bind(
+    pub(super) fn reparent_from_pose(
         &mut self,
         baseline: &DocumentState,
         mut record: BoneRecord,
         parent: Option<crate::SpaceParentId>,
+        mut parameter_values: crate::evaluation::PreviewValues,
     ) -> Result<(), Status> {
         let original_id = record.bone.id.clone();
         let id = original_id.as_str();
@@ -491,7 +493,6 @@ impl DocumentBuilder {
             .map_err(Clone::clone)?
             .expect("bone rig");
         let tree = prepared.bone_tree();
-        let bind = tree.evaluate(tree.setup())?;
         let index = rig
             .bones
             .iter()
@@ -520,6 +521,74 @@ impl DocumentBuilder {
         if node.is_some_and(|p| subtree.contains(&p)) {
             return Err(Status::error("BONE_CYCLE", id));
         }
+        // The old sibling rank only applies under the previous parent.
+        for projection in [
+            crate::document::HierarchyProjection::Bone,
+            crate::document::HierarchyProjection::Deformer,
+        ] {
+            if self
+                .hierarchy_order()
+                .ranks(projection)
+                .iter()
+                .any(|row| row == id)
+            {
+                self.hierarchy_order_mut()
+                    .ranks_mut(projection)
+                    .retain(|row| row != id);
+            }
+        }
+
+        // Native skeletons can carry bind-space data and Spine motion-space
+        // corrections. Sampled columns and Warp ancestors need the actual
+        // captured edit pose instead, including the entire moved subtree.
+        let model = baseline.content.model();
+        let uses_shapes = |mut at: Option<GeometryNode<usize>>| {
+            while let Some(n) = at {
+                let GeometryNode::Bone(i) = n else {
+                    return true;
+                };
+                let b = &rig.bones[i];
+                if b.inherit == crate::skeleton::Inherit::Direction
+                    || model.bindings_for_scene(&b.id).next().is_some()
+                    || !model.blend_bindings_for_target(&b.id).is_empty()
+                {
+                    return true;
+                }
+                at = tree.geometry().parent(n);
+            }
+            false
+        };
+        if uses_shapes(Some(GeometryNode::Bone(index))) || uses_shapes(node) {
+            use crate::document::{
+                DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy,
+            };
+            for key in baseline.parameter_order() {
+                parameter_values
+                    .entry(key.clone())
+                    .or_insert_with(|| baseline.parameter(key).unwrap().default_value);
+            }
+            let tolerance = DeletionTolerance::default();
+            let edit = ReparentEdit {
+                sources: vec![id.to_owned()],
+                parent_id: parent
+                    .as_ref()
+                    .map_or_else(String::new, |p| p.as_str().to_owned()),
+                placement: None,
+                strategy: ReparentStrategy::PreserveEditState,
+                context: Some(ReparentContext {
+                    parameter_values,
+                    parameter_domain: Vec::new(),
+                    edit_time_seconds: 0.,
+                }),
+                tolerance: tolerance.absolute,
+                relative_tolerance: tolerance.relative,
+            };
+            let plan =
+                model.plan_reparent_with_control(edit, Default::default(), &Default::default())?;
+            self.install_scene_delta(plan.delta)?;
+            return self.preview().map(|_| ());
+        }
+        let bind = tree.evaluate(tree.setup())?;
         let new_parent = match node {
             Some(GeometryNode::Bone(i)) if tree.geometry().early_index(i).is_some() => {
                 Some(bind[i])
@@ -537,22 +606,6 @@ impl DocumentBuilder {
                 bind[tree.parent(index).ok_or_else(cannot_preserve)?],
                 new_parent.ok_or_else(cannot_preserve)?,
             )?;
-        }
-        // The old sibling rank only applies under the previous parent.
-        for projection in [
-            crate::document::HierarchyProjection::Bone,
-            crate::document::HierarchyProjection::Deformer,
-        ] {
-            if self
-                .hierarchy_order()
-                .ranks(projection)
-                .iter()
-                .any(|row| row == id)
-            {
-                self.hierarchy_order_mut()
-                    .ranks_mut(projection)
-                    .retain(|row| row != id);
-            }
         }
         record.bone.parent_id = parent;
         self.put_bone_record(record);

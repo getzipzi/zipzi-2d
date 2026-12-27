@@ -2536,7 +2536,7 @@
           "rust_name": "World"
         },
         {
-          "doc": "Coordinates in the updated parent's affine frame. A root uses model axes.",
+          "doc": "Coordinates in the updated parent. Warp parents use UV and the local tangent angle. Roots use model axes.",
           "fields": [],
           "form": "unit",
           "name": "parent",
@@ -5746,7 +5746,7 @@
           "rust_name": "ReorderSiblings"
         },
         {
-          "doc": "Change a bone's parent while preserving its Part and its bind and setup world transforms.",
+          "doc": "Preserve a bone’s Part and its edited geometry, or the bind and setup transforms of a native chain.",
           "fields": [
             {
               "doc": "Bone whose parent changes.",
@@ -5768,6 +5768,19 @@
                   "name": "SpaceParentId"
                 },
                 "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": {},
+              "doc": "Frozen parameter values for mixed and sampled chains. Missing values use the model defaults.",
+              "name": "parameter_values",
+              "rust_name": "parameter_values",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
               },
               "skip": false
             }

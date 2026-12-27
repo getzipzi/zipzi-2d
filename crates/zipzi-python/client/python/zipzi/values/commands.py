@@ -630,15 +630,17 @@ class CommandReorderSiblings(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandReparentBone(Command):
-    """Change a bone's parent while preserving its Part and its bind and setup world transforms.
+    """Preserve a bone’s Part and its edited geometry, or the bind and setup transforms of a native chain.
 
     Fields:
     id: Bone whose parent changes.
     parent: New Bone or Warp parent in any Part. Omit to make the bone a root.
+    parameter_values: Frozen parameter values for mixed and sampled chains. Missing values use the model defaults.
     """
     _variant = 'reparent_bone'
     id: str
     parent: scene.SpaceParentId | None = None
+    parameter_values: Mapping[str, float] = field(default_factory=lambda: _default(CommandReparentBone, 'parameter_values'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDuplicateBoneSubtree(Command):

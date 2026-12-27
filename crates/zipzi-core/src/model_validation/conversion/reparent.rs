@@ -1,5 +1,6 @@
 use super::*;
 use crate::deformers::{rotation_parent_angle, PsmVec2};
+use crate::PreciseVec2;
 use std::collections::HashSet;
 mod bake;
 mod bone;
@@ -23,7 +24,7 @@ pub struct ReparentChanges {
 // the signed scale of its nearest bone. Keep these two quantities separate.
 #[derive(Clone, Copy)]
 struct ParentMap {
-    origin: PsmVec2,
+    origin: PreciseVec2,
     basis: [Vec2; 2],
     scale: f32,
     warp: bool,
@@ -32,7 +33,7 @@ struct ParentMap {
 impl ParentMap {
     fn identity() -> Self {
         Self {
-            origin: PsmVec2::default(),
+            origin: PreciseVec2::default(),
             basis: [Vec2::new(1., 0.), Vec2::new(0., 1.)],
             scale: 1.,
             warp: false,
@@ -44,7 +45,7 @@ impl ParentMap {
             !self.warp,
             |p| {
                 let q = Self {
-                    origin: PsmVec2::default(),
+                    origin: PreciseVec2::default(),
                     ..self
                 }
                 .point(Vec2::new(p.x, p.y));
@@ -56,17 +57,15 @@ impl ParentMap {
     fn point(self, p: Vec2) -> Vec2 {
         let [x, y] = self.basis;
         Vec2::new(
-            (f64::from(self.origin.x)
-                + f64::from(x.x) * f64::from(p.x)
-                + f64::from(y.x) * f64::from(p.y)) as f32,
-            (f64::from(self.origin.y)
-                + f64::from(x.y) * f64::from(p.x)
-                + f64::from(y.y) * f64::from(p.y)) as f32,
+            (self.origin.x + f64::from(x.x) * f64::from(p.x) + f64::from(y.x) * f64::from(p.y))
+                as f32,
+            (self.origin.y + f64::from(x.y) * f64::from(p.x) + f64::from(y.y) * f64::from(p.y))
+                as f32,
         )
     }
     fn inverse(self, p: Vec2) -> Result<Vec2, Status> {
         let linear = Self {
-            origin: PsmVec2::default(),
+            origin: PreciseVec2::default(),
             ..self
         };
         let x = linear.point(Vec2::new(1.0, 0.0));
@@ -84,8 +83,8 @@ impl ParentMap {
                 "A unique inverse is required",
             ));
         }
-        let px = f64::from(p.x) - f64::from(self.origin.x);
-        let py = f64::from(p.y) - f64::from(self.origin.y);
+        let px = f64::from(p.x) - self.origin.x;
+        let py = f64::from(p.y) - self.origin.y;
         let result = Vec2::new(
             ((d * px - b * py) / det) as f32,
             ((a * py - c * px) / det) as f32,
@@ -247,7 +246,7 @@ impl Model<'_> {
                     return Err(Status::error("NONLINEAR_PARENT_UNPROVEN", id));
                 }
                 let [x, y, a, b, c, d] = space.skin_reference(id)?.map(|v| v as f32);
-                map.origin = PsmVec2::new(x, y);
+                map.origin = PreciseVec2::new(x.into(), y.into());
                 map.basis = [Vec2::new(a, b), Vec2::new(c, d)];
                 map.warp = true;
                 map.scale = space.inherited_scale();
@@ -292,7 +291,7 @@ impl Model<'_> {
                     let axis = |[x, y]: [f64; 2]| Vec2::new(x as f32, y as f32);
                     map.basis = [axis(w.x_axis), axis(w.y_axis)];
                     map.scale = w.uniform_scale();
-                    map.origin = PsmVec2::new(w.origin[0] as f32, w.origin[1] as f32);
+                    map.origin = PreciseVec2::new(w.origin[0], w.origin[1]);
                     map.inverse(Vec2::default())?;
                 }
                 break;
@@ -539,10 +538,12 @@ impl Model<'_> {
                     }
                 }
             }
-            let destination =
-                self.destination_map(&edit.parent_id, context, domain, false, &changing)?;
-            if self.content.bones.contains_key(&edit.parent_id) {
-                destination.inverse(Vec2::default())?;
+            match self.destination_map(&edit.parent_id, context, domain, false, &changing) {
+                Ok(destination) if self.content.bones.contains_key(&edit.parent_id) => {
+                    destination.inverse(Vec2::default())?;
+                }
+                Err(e) if !self.can_invert_destination(edit, &changing, &e) => return Err(e),
+                _ => {}
             }
         }
         Ok((sources, changing, context))
@@ -776,14 +777,24 @@ impl Model<'_> {
         affected.dedup();
         let cost = self.conversion_report_cost(&affected, cost, limits)?;
         control.checkpoint()?;
-        let new_map = if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {
-            Some(self.destination_map(
+        let mut per_bone = std::collections::HashMap::new();
+        let destination = if verify_geometry {
+            let ctx = context.as_ref().unwrap();
+            match self.destination_map(
                 &edit.parent_id,
-                context.as_ref().unwrap(),
+                ctx,
                 edit.strategy == ReparentStrategy::PreserveParameterDomain,
                 true,
                 &changing,
-            )?)
+            ) {
+                Ok(map) => Some(map),
+                Err(e) if self.can_invert_destination(&edit, &changing, &e) => {
+                    per_bone =
+                        self.bone_destination_maps(&edit.parent_id, &changing, ctx, control)?;
+                    None
+                }
+                Err(e) => return Err(e),
+            }
         } else {
             None
         };
@@ -799,6 +810,10 @@ impl Model<'_> {
         let mut max_axes = 0;
         for id in &changing {
             control.checkpoint()?;
+            let new_map = destination.or_else(|| per_bone.get(id).copied());
+            if per_bone.contains_key(id) {
+                baked_sources.push(id.clone());
+            }
             if let Some(m) = self.get_mesh(id) {
                 let mut mesh = m.clone();
                 if let Some(new_map) = new_map {
@@ -831,7 +846,7 @@ impl Model<'_> {
                             for point in chunk {
                                 let world = old_map.point(*point);
                                 let old_linear = ParentMap {
-                                    origin: PsmVec2::default(),
+                                    origin: PreciseVec2::default(),
                                     ..old_map
                                 }
                                 .point(*point);
@@ -849,7 +864,7 @@ impl Model<'_> {
                                 // Also bound intermediate products before translation,
                                 // so cancellation at a large origin cannot hide error.
                                 let linear = ParentMap {
-                                    origin: PsmVec2::default(),
+                                    origin: PreciseVec2::default(),
                                     ..new_map
                                 }
                                 .point(*point);
@@ -879,11 +894,11 @@ impl Model<'_> {
                         let mut next = b.clone();
                         if let crate::DeltaKeyforms::Mesh(forms) = &mut next.keyforms {
                             let old_linear = ParentMap {
-                                origin: PsmVec2::default(),
+                                origin: PreciseVec2::default(),
                                 ..old_map
                             };
                             let new_linear = ParentMap {
-                                origin: PsmVec2::default(),
+                                origin: PreciseVec2::default(),
                                 ..new_map
                             };
                             let mut delta_magnitude = 0.0f64;
@@ -1011,12 +1026,14 @@ impl Model<'_> {
         // float32 rounding for the converted inputs and multilinear accumulation;
         // charging for the affine operations again rejects exact translations.
         // Native verification below also checks the actual captured geometry.
-        let error_bound = if new_map.is_some() {
+        let error_bound = if verify_geometry {
             measured_error
                 + magnitude * f64::from(f32::EPSILON) * (2 + (1usize << max_axes) + max_axes) as f64
         } else {
             0.0
         };
+        baked_sources.sort();
+        baked_sources.dedup();
         let mut effects: Vec<String> = if changing.is_empty() {
             vec![]
         } else {
@@ -1061,7 +1078,7 @@ impl Model<'_> {
             strategy: edit.strategy,
             position_scope: if !baked_sources.is_empty() {
                 "Baked subtree geometry at captured native parameter values only; other poses are not preserved"
-            } else if new_map.is_some() {
+            } else if verify_geometry {
                 "Affine Mesh, Warp and Bone channel conversion; explicit native edit snapshot/domain"
             } else {
                 "Local data only"

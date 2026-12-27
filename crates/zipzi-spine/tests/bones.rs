@@ -2291,8 +2291,12 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     let before = sample(&doc);
     assert_eq!(before[0].x, 18.5);
     let mut edit = doc.builder();
-    edit.reparent_bone(&id, zipzi_core::SpaceParentId::bone(other.id))
-        .unwrap();
+    edit.reparent_bone(
+        &id,
+        zipzi_core::SpaceParentId::bone(other.id),
+        Default::default(),
+    )
+    .unwrap();
     let after = edit.freeze().unwrap().state;
     assert_eq!(sample(&after), before);
     assert_eq!(

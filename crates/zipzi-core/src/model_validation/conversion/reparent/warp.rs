@@ -26,7 +26,7 @@ impl Model<'_> {
         let mut convert = |points: &mut [Vec2], delta: bool| -> Result<(), Status> {
             let old = ParentMap {
                 origin: if delta {
-                    PsmVec2::default()
+                    PreciseVec2::default()
                 } else {
                     old.origin
                 },
@@ -34,7 +34,7 @@ impl Model<'_> {
             };
             let new = ParentMap {
                 origin: if delta {
-                    PsmVec2::default()
+                    PreciseVec2::default()
                 } else {
                     new.origin
                 },
@@ -44,14 +44,14 @@ impl Model<'_> {
                 control.checkpoint()?;
                 for point in chunk {
                     let before_linear = ParentMap {
-                        origin: PsmVec2::default(),
+                        origin: PreciseVec2::default(),
                         ..old
                     }
                     .point(*point);
                     let world = old.point(*point);
                     *point = new.inverse(world)?;
                     let after_linear = ParentMap {
-                        origin: PsmVec2::default(),
+                        origin: PreciseVec2::default(),
                         ..new
                     }
                     .point(*point);
@@ -63,7 +63,8 @@ impl Model<'_> {
             }
             Ok(())
         };
-        let mut change = self.convert_warp_channels(id, parent, &mut convert)?;
+        let mut change =
+            self.convert_warp_channels(id, parent, old.basis == new.basis, &mut convert)?;
         change.error = error;
         change.magnitude = magnitude;
         self.compensate_warp_bone_scale(id, old.scale, new.scale, &mut change, control)?;
@@ -74,8 +75,19 @@ impl Model<'_> {
         &self,
         id: &str,
         parent: &str,
+        same_basis: bool,
         convert: &mut impl FnMut(&mut [Vec2], bool) -> Result<(), Status>,
     ) -> Result<WarpChange, Status> {
+        if !same_basis {
+            for clip in self.motion_order() {
+                let Some(motion) = &self.get_motion(clip).unwrap().skeletal else {
+                    continue;
+                };
+                if let Some(t) = motion.channels.warps.get(id) {
+                    return Err(Status::error("REPARENT_MOTION_SPACE",format!("{id} · WarpPoints: motion {clip}, track {} uses offsets in the previous parent space. Move the track or choose Keep Local Data.",t.id)));
+                }
+            }
+        }
         let mut change = WarpChange {
             transforms: Vec::new(),
             bones: Vec::new(),

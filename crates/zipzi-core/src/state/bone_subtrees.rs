@@ -119,7 +119,7 @@ impl DocumentBuilder {
         self.write(|this| {
             let records = this.bone_subtree(id)?;
             if records[0].part_id.as_ref() == Some(&part) {
-                return this.reparent_bone(id, parent);
+                return this.reparent_bone(id, parent, Default::default());
             }
             let dest = part.as_str();
             if this.part(dest).is_none() {
@@ -241,7 +241,7 @@ impl DocumentBuilder {
             }
             let root = this.content.bones.get(id).expect("migrated bone").clone();
             if root.bone.parent_id != parent {
-                this.reparent_from_bind(&source, root, parent)
+                this.reparent_from_pose(&source, root, parent, Default::default())
             } else {
                 this.preview().map(|_| ())
             }
@@ -296,7 +296,7 @@ impl DocumentBuilder {
             }
             for child in children {
                 control.checkpoint()?;
-                this.reparent_bone(&child, parent.clone())?;
+                this.reparent_bone(&child, parent.clone(), Default::default())?;
             }
             this.edit_deletion(
                 &DeletionRequest {

@@ -3670,6 +3670,52 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 self.assertEqual(len(value['frames']), 2)
                 self.assertIsNotNone(value['frames'][1]['animation'])
 
+    def test_reparent_and_pose_in_animated_warp_space(self):
+        import json
+        from zipzi.docs.recipes import read_all
+
+        warp, bone, clip, parameter, entry = (str(uuid4()) for _ in range(5))
+        parent = v.SpaceParentIdWarp(value=warp)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.draft("Create pivot") as draft:
+                draft.apply(
+                    v.CommandCreateParameter(spec=v.ParameterCreateSpec(
+                        id=parameter, name="Move", minimum=0., maximum=1., default_value=0.)),
+                    v.CommandScene(edit=v.SceneEditCreate(id=warp, name="Lattice",
+                        object=v.SceneCreateWarp(bounds=(0., 0., 100., 100.)))),
+                    v.CommandScene(edit=v.SceneEditCreate(id=bone, name="Pivot",
+                        object=v.SceneCreateBone(origin=v.PreciseVec2(x=25., y=50.)))),
+                    v.CommandMotion(edit=v.MotionEditCreate(
+                        id=clip, name="Aim", registration_id=entry, destination=v.MotionContainerRoot())))
+            with session.draft("Change parent") as draft:
+                draft.apply(v.CommandReparentBone(id=bone, parent=parent, parameter_values={parameter: 0.25}))
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.BONE, id=bone),))
+            record, = session.query(query).records(v.BoneRecord)
+            self.assertEqual(record.bone.parent_id, parent)
+            self.assertAlmostEqual(record.bone.setup.x, 0.25)
+            self.assertAlmostEqual(record.bone.setup.y, 0.5)
+
+            target = v.BonePoseTarget(bone=bone, space=v.BonePoseSpace.WORLD, mode=v.BonePoseMode.SET,
+                                      x=40., y=20., rotation=30.)
+            with session.draft("Key a pivot") as draft:
+                draft.apply(v.CommandWriteBonePose(clip=clip, frame=0., targets=(target,)))
+            pose = v.SampleInputClip(clip=clip, unit=v.MotionTimeUnit.FRAMES, times=(0.,))
+            with session.samples(v.SampleRequest(input=pose, bones=v.BoneSelection(ids=(bone,)))) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    observed, = json.loads(read_all(blob))["frames"][0]["bones"]
+            world = observed["world"]
+            self.assertAlmostEqual(world["origin"][0], 40., places=4)
+            self.assertAlmostEqual(world["origin"][1], 20., places=4)
+            self.assertAlmostEqual(math.degrees(math.atan2(*reversed(world["x_axis"]))), 30., places=4)
+            self.assertEqual(observed["capabilities"]["nearest_warp"], warp)
+            session.undo()
+            session.undo()
+            record, = session.query(query).records(v.BoneRecord)
+            self.assertIsNone(record.bone.parent_id)
+            self.assertEqual((record.bone.setup.x, record.bone.setup.y), (25., 50.))
+
     def test_hierarchy_siblings_and_bone_parent(self):
         part, root, first, second = (str(uuid4()) for _ in range(4))
         setup = v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)

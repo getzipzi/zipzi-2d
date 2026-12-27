@@ -1,6 +1,6 @@
-//! Explicit edit-state baking through a nonlinear source parent. Destination
-//! inversion remains affine and unique; bindings retain their identities and
-//! scalar channels, with geometry guaranteed only at the captured inputs.
+//! Explicit edit-state conversion through a nonlinear parent. Inverting a
+//! destination lattice is confined to a proven pivot per moved bone. The
+//! captured inputs define the scope of the geometry guarantee.
 use super::*;
 use crate::model_validation::original_authoring::OriginalParentSpace;
 
@@ -55,7 +55,68 @@ impl Model<'_> {
             self.content.bones.get(id).unwrap().bone.parent(),
             values,
         )?;
-        let uv = Vec2::new(local.x as f32, local.y as f32);
+        Self::pivot_map(&space, [local.x, local.y])
+    }
+
+    pub(super) fn can_invert_destination(
+        &self,
+        edit: &ReparentEdit,
+        moving: &[String],
+        error: &Status,
+    ) -> bool {
+        edit.strategy == ReparentStrategy::PreserveEditState
+            && error.code == "NONLINEAR_PARENT_UNPROVEN"
+            && self.get_transform(&edit.parent_id).is_some()
+            && moving.iter().all(|id| self.content.bones.contains_key(id))
+    }
+
+    /// Evaluate the destination once, then recover each moved pivot separately.
+    /// Two siblings in a curved lattice generally have different tangents.
+    pub(super) fn bone_destination_maps(
+        &self,
+        parent: &str,
+        moving: &[String],
+        context: &ReparentContext,
+        control: &ConversionControl,
+    ) -> Result<std::collections::HashMap<String, ParentMap>, Status> {
+        let mut frame = crate::DrawableFrame::default();
+        crate::evaluation::evaluate_frame_including_hidden(
+            self,
+            &context.parameter_values,
+            &mut frame,
+        )
+        .into_result()?;
+        let deformer = frame
+            .deformers
+            .iter()
+            .find(|d| d.id == parent)
+            .ok_or_else(|| Status::error("MISSING_TRANSFORM", parent))?;
+        let space =
+            OriginalParentSpace::from_warp(&self.get_transform(parent).unwrap().warp, deformer)?;
+        let origins: std::collections::HashMap<_, _> = frame
+            .bones
+            .iter()
+            .map(|b| (b.id.as_str(), b.origin))
+            .collect();
+        moving
+            .iter()
+            .map(|id| {
+                control.checkpoint()?;
+                let origin = origins
+                    .get(id.as_str())
+                    .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+                let result = space
+                    .local_pivot(*origin, [0.5; 2])
+                    .and_then(|uv| Self::pivot_map(&space, uv));
+                result.map(|map| (id.clone(), map)).map_err(|mut e| {
+                    e.message = format!("{id} → {parent}: {}", e.message);
+                    e
+                })
+            })
+            .collect()
+    }
+    fn pivot_map(space: &OriginalParentSpace, [u, v]: [f64; 2]) -> Result<ParentMap, Status> {
+        let uv = Vec2::new(u as f32, v as f32);
         let pivot = space.point(uv);
         let axis = |p| {
             let q = space.point(p);
@@ -64,14 +125,14 @@ impl Model<'_> {
         let x = axis(Vec2::new(uv.x - 0.1, uv.y));
         let y = axis(Vec2::new(uv.x, uv.y - 0.1));
         let map = ParentMap {
-            origin: PsmVec2::new(
-                pivot.x - x.x * uv.x - y.x * uv.y,
-                pivot.y - x.y * uv.x - y.y * uv.y,
+            origin: PreciseVec2::new(
+                f64::from(pivot.x) - f64::from(x.x) * u - f64::from(y.x) * v,
+                f64::from(pivot.y) - f64::from(x.y) * u - f64::from(y.y) * v,
             ),
             basis: [x, y],
             scale: space.inherited_scale(),
             warp: true,
-            residual: Default::default(),
+            residual: ParentResidual::pivot(!space.affine()),
         };
         map.inverse(pivot)?;
         Ok(map)
@@ -111,7 +172,7 @@ impl Model<'_> {
             }
             Ok(())
         };
-        let mut change = self.convert_warp_channels(id, parent, &mut convert)?;
+        let mut change = self.convert_warp_channels(id, parent, false, &mut convert)?;
         let mut candidate = SceneWorkspace::new(self);
         for t in &change.transforms {
             candidate

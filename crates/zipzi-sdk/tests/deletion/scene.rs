@@ -384,7 +384,7 @@ fn deletion_preservation_honors_locked_deformer_ancestors() {
                 ..Default::default()
             },
         )?;
-        e.reparent_bone(&id(91), SpaceParentId::bone(id(92)))
+        e.reparent_bone(&id(91), SpaceParentId::bone(id(92)), Default::default())
     })
     .unwrap();
     lock(&mut s, &id(92));

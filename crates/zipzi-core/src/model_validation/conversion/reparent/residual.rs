@@ -40,6 +40,12 @@ pub(super) struct ParentResidual {
     pub(super) direction_unproven: bool,
 }
 impl ParentResidual {
+    pub(super) fn pivot(nonlinear: bool) -> Self {
+        Self {
+            direction_unproven: nonlinear,
+            ..Self::default()
+        }
+    }
     pub(super) fn is_zero(self) -> bool {
         self.inside == 0. && self.exterior == 0. && self.linear == 0.
     }
@@ -81,10 +87,8 @@ impl ParentResidual {
             let actual = parent.point(p);
             // Do not round the ideal affine lattice back to f32: that would
             // hide exactly the construction residual this bound must retain.
-            let dx = f64::from(actual.x)
-                - (f64::from(fit.origin.x) + f64::from(x.x) * u + f64::from(y.x) * v);
-            let dy = f64::from(actual.y)
-                - (f64::from(fit.origin.y) + f64::from(x.y) * u + f64::from(y.y) * v);
+            let dx = f64::from(actual.x) - (fit.origin.x + f64::from(x.x) * u + f64::from(y.x) * v);
+            let dy = f64::from(actual.y) - (fit.origin.y + f64::from(x.y) * u + f64::from(y.y) * v);
             let error = dx.hypot(dy);
             inside = inside.max(error);
             if (row == 0 || row == warp.rows as usize) && (col == 0 || col == warp.columns as usize)

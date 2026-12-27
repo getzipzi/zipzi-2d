@@ -80,12 +80,13 @@ impl Document {
         };
         let id = impact.bone.id.clone();
         let parent = impact.parent.as_ref().map(ObjectRef::space_parent);
+        let parameter_values = self.preservation_context().parameter_values;
         Ok(EditPreview::prepare(
             &self.session,
             "Change bone parent",
             None,
             move |commands| {
-                commands.reparent_bone(&id, parent)?;
+                commands.reparent_bone(&id, parent, parameter_values)?;
                 Ok(impact)
             },
         )?)

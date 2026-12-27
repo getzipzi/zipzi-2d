@@ -2,8 +2,11 @@ use super::*;
 use zipzi_animation::{CompiledCurve, MotionEditingPreview};
 use zipzi_contract::kernel_commands::{BonePoseMode, BonePoseSpace, BonePoseTarget};
 use zipzi_core::{
-    evaluation::sample_bone_base,
-    skeleton::{BoneChannel, BoneLocal, BoneRotationBasis, BoneWorld, Channel, Inherit},
+    evaluation::{sample_bone_base, MeshParentSpace},
+    skeleton::{
+        Bone, BoneChannel, BoneLocal, BoneRotationBasis, BoneTree, BoneWorld, Channel,
+        GeometryNode, Inherit,
+    },
 };
 
 const MODEL: BoneWorld = BoneWorld {
@@ -61,9 +64,6 @@ impl Commands<'_> {
                 .map_err(Clone::clone)?
                 .expect("validated targets")
                 .bone_tree();
-            for id in selected.keys() {
-                tree.geometry().require_early("FK pose", id)?;
-            }
             let mut locals = base.clone();
             if let Some(motion) = &clip.skeletal {
                 for track in &motion.channels.scalars {
@@ -82,63 +82,219 @@ impl Commands<'_> {
                 control.check()?;
                 let bone = &bones[i];
                 if let Some(target) = selected.get(bone.id.as_str()) {
-                    let parent = bone.parent_bone().map(|p| worlds[indices[p]]);
-                    let original = locals[i];
-                    let current = tree.world_for_local(i, original, &worlds);
-                    let axes = match target.space {
-                        BonePoseSpace::World => MODEL,
-                        BonePoseSpace::Parent => parent.unwrap_or(MODEL),
-                        BonePoseSpace::Local if target.mode == BonePoseMode::Offset => current,
-                        BonePoseSpace::Local => tree.world_for_local(i, base[i], &worlds),
-                    };
-                    let mut key = |channel: BoneChannel, value: f32| -> Result<(), Status> {
-                        let baseline = channel.value(base[i]);
-                        let contribution = channel
-                            .contribution(baseline, value)
-                            .ok_or_else(|| Status::error("INVALID_BONE_POSE", &bone.id))?;
-                        channel.set(&mut locals[i], channel.compose(baseline, contribution));
-                        edits.push(crate::MotionCurveEdit::WriteBoneKey {
-                            bone: bone.id.clone(),
-                            channel,
-                            track_id: uuid::Uuid::new_v4().to_string(),
-                            key_id: uuid::Uuid::new_v4().to_string(),
-                            time,
-                            value: Some(contribution),
-                        });
-                        Ok(())
-                    };
-                    if target.x.is_some() || target.y.is_some() {
-                        let [x, y] = position(
-                            target,
-                            parent,
-                            current,
-                            axes,
-                            [f64::from(original.x), f64::from(original.y)],
-                        )?;
-                        if target.x.is_some() || target.space != BonePoseSpace::Parent {
-                            key(BoneChannel::X, x as f32)?;
-                        }
-                        if target.y.is_some() || target.space != BonePoseSpace::Parent {
-                            key(BoneChannel::Y, y as f32)?;
-                        }
+                    locals[i] = FkFrame {
+                        tree,
+                        i,
+                        worlds: &worlds,
+                        warp: None,
                     }
-                    if let Some(degrees) = target.rotation {
-                        let angle = rotation(
-                            target,
-                            degrees,
-                            original,
-                            bone.inherit,
-                            parent,
-                            current,
-                            axes,
-                        )?;
-                        key(BoneChannel::Rotation, angle as f32)?;
-                    }
+                    .solve(target, bone, base[i], locals[i], time, &mut edits)?;
                 }
                 worlds[i] = tree.world_for_local(i, locals[i], &worlds);
             }
-            this.edit_motion_curves(clip_id, edits)
+            this.edit_motion_curves(clip_id, edits)?;
+            if selected
+                .keys()
+                .all(|&id| tree.geometry().early_index(indices[id]).is_some())
+            {
+                return Ok(());
+            }
+            // A Warp can also be skinned to early bones. Sample the authored
+            // candidate after the early writes, then after each changed
+            // ancestor. Siblings share a single solve and a single curve batch.
+            let graph = tree.geometry();
+            let mut depth = HashMap::new();
+            let mut batches = Vec::<Vec<usize>>::new();
+            for &node in graph.order() {
+                let mut level = graph.parent(node).map_or(0, |p| depth[&p]);
+                if let GeometryNode::Bone(i) = node {
+                    if graph.early_index(i).is_none() && selected.contains_key(bones[i].id.as_str())
+                    {
+                        if level == batches.len() {
+                            batches.push(Vec::new());
+                        }
+                        batches[level].push(i);
+                        level += 1;
+                    }
+                }
+                depth.insert(node, level);
+            }
+            let mut expected = Vec::new();
+            for batch in batches {
+                control.check()?;
+                let candidate = this.read_document()?;
+                let (frame, pose) = pose_at(&candidate, clip_id, time)?;
+                let mut spaces = HashMap::new();
+                let mut edits = Vec::new();
+                for i in batch {
+                    control.check()?;
+                    let bone = &bones[i];
+                    let warp = if let Some(zipzi_core::SpaceParentId::Warp(id)) = &bone.parent_id {
+                        if !spaces.contains_key(id) {
+                            let deformer = frame
+                                .deformers
+                                .iter()
+                                .find(|t| t.id == *id)
+                                .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
+                            let space = MeshParentSpace::from_warp(
+                                &candidate.transform(id).unwrap().warp,
+                                deformer,
+                            )?;
+                            spaces.insert(id, space);
+                        }
+                        spaces.get(id)
+                    } else {
+                        None
+                    };
+                    let parent = FkFrame {
+                        tree,
+                        i,
+                        worlds: &pose.worlds,
+                        warp,
+                    };
+                    // Account for any additive contribution that is already in
+                    // the presented pose but does not belong to the edited clip.
+                    let original = pose.locals[i];
+                    let neutral = BoneLocal {
+                        x: original.x - (locals[i].x - base[i].x),
+                        y: original.y - (locals[i].y - base[i].y),
+                        rotation: original.rotation - (locals[i].rotation - base[i].rotation),
+                        ..base[i]
+                    };
+                    let next = parent.solve(
+                        selected[bone.id.as_str()],
+                        bone,
+                        neutral,
+                        original,
+                        time,
+                        &mut edits,
+                    )?;
+                    expected.push((i, parent.frame(bone, next)?.0));
+                }
+                this.edit_motion_curves(clip_id, edits)?;
+            }
+            // A linked call or a clamp can supersede a direct write. Commit
+            // none of the batch unless all requested targets reproduce.
+            let candidate = this.read_document()?;
+            let (_, pose) = pose_at(&candidate, clip_id, time)?;
+            for (i, world) in expected {
+                control.check()?;
+                if !pose.worlds[i].matches_authoring_pose(world) {
+                    return Err(Status::error("BONE_POSE_NOT_PRESERVED", &bones[i].id));
+                }
+            }
+            Ok(())
         })
+    }
+}
+
+fn pose_at(
+    doc: &zipzi_core::state::DocumentState,
+    clip: &str,
+    time: f32,
+) -> Result<
+    (
+        zipzi_core::DrawableFrame,
+        zipzi_core::evaluation::EvaluatedRigPose,
+    ),
+    Status,
+> {
+    let mut preview = MotionEditingPreview::new(doc);
+    preview
+        .sample(Some(clip), time)
+        .map_err(|e| Status::error("ANIMATION_SAMPLE", e.to_string()))?;
+    let mut pose = Default::default();
+    let frame = preview
+        .evaluate_observation(Some(&mut pose), None)
+        .map_err(|e| Status::error("ANIMATION_SAMPLE", e.to_string()))?;
+    Ok((frame, pose))
+}
+
+struct FkFrame<'a> {
+    tree: &'a BoneTree,
+    i: usize,
+    worlds: &'a [BoneWorld],
+    warp: Option<&'a MeshParentSpace>,
+}
+impl FkFrame<'_> {
+    fn frame(
+        &self,
+        bone: &Bone,
+        pose: BoneLocal,
+    ) -> Result<(BoneWorld, Option<BoneWorld>), Status> {
+        if let Some(warp) = self.warp {
+            return warp.bone_frame(bone, pose);
+        }
+        Ok((
+            self.tree.world_for_local(self.i, pose, self.worlds),
+            self.tree.parent(self.i).map(|i| self.worlds[i]),
+        ))
+    }
+    fn solve(
+        &self,
+        target: &BonePoseTarget,
+        bone: &Bone,
+        base: BoneLocal,
+        original: BoneLocal,
+        time: f32,
+        edits: &mut Vec<crate::MotionCurveEdit>,
+    ) -> Result<BoneLocal, Status> {
+        let (current, parent) = self.frame(bone, original)?;
+        let axes = match target.space {
+            BonePoseSpace::World => MODEL,
+            BonePoseSpace::Parent => parent.unwrap_or(MODEL),
+            BonePoseSpace::Local if target.mode == BonePoseMode::Offset => current,
+            BonePoseSpace::Local => self.frame(bone, base)?.0,
+        };
+        let mut pose = original;
+        let mut write = |channel: BoneChannel, value: f32| -> Result<(), Status> {
+            if !value.is_finite() {
+                return Err(Status::error("INVALID_BONE_POSE", &bone.id));
+            }
+            edits.push(crate::MotionCurveEdit::WriteBoneKey {
+                bone: bone.id.clone(),
+                channel,
+                track_id: uuid::Uuid::new_v4().to_string(),
+                key_id: uuid::Uuid::new_v4().to_string(),
+                time,
+                value: Some(value),
+            });
+            Ok(())
+        };
+        if target.x.is_some() || target.y.is_some() {
+            let [x, y] = position(
+                target,
+                parent,
+                current,
+                axes,
+                [original.x, original.y],
+                self.warp,
+            )?;
+            if target.x.is_some() || target.space != BonePoseSpace::Parent {
+                let dx = (x - base.x) as f32;
+                write(BoneChannel::X, dx)?;
+                pose.x = base.x + f64::from(dx);
+            }
+            if target.y.is_some() || target.space != BonePoseSpace::Parent {
+                let dy = (y - base.y) as f32;
+                write(BoneChannel::Y, dy)?;
+                pose.y = base.y + f64::from(dy);
+            }
+        }
+        if let Some(degrees) = target.rotation {
+            // A moved pivot samples the new tangent before solving the angle.
+            let (displayed, at) = self.frame(bone, pose)?;
+            let axes = if target.space == BonePoseSpace::Parent {
+                at.unwrap_or(MODEL)
+            } else {
+                axes
+            };
+            let angle = rotation(target, degrees, pose, bone.inherit, at, displayed, axes)?;
+            let delta = (angle - f64::from(base.rotation)) as f32;
+            write(BoneChannel::Rotation, delta)?;
+            pose.rotation = base.rotation + delta;
+        }
+        Ok(pose)
     }
 }
 
@@ -152,6 +308,7 @@ fn position(
     current: BoneWorld,
     axes: BoneWorld,
     local: [f64; 2],
+    warp: Option<&MeshParentSpace>,
 ) -> Result<[f64; 2], Status> {
     let components = |[x, y]: [f64; 2]| match target.mode {
         BonePoseMode::Set => [target.x.unwrap_or(x), target.y.unwrap_or(y)],
@@ -164,6 +321,9 @@ fn position(
         .authoring_point(current.origin)
         .ok_or_else(|| singular(target))?;
     let point = axes.point(components(origin));
+    if let Some(warp) = warp {
+        return warp.local_pivot(point, local);
+    }
     parent
         .unwrap_or(MODEL)
         .authoring_point(point)

@@ -130,7 +130,7 @@ pub enum MeshBindTarget {
 pub enum BonePoseSpace {
     /// Model units and counterclockwise angles from model +X.
     World,
-    /// Coordinates in the updated parent's affine frame. A root uses model axes.
+    /// Coordinates in the updated parent. Warp parents use UV and the local tangent angle. Roots use model axes.
     Parent,
     /// Set uses the parameter-driven bone frame before its motion contribution.
     /// Offset uses the bone's current animated axes. Both use the updated parent.
@@ -867,12 +867,15 @@ pub enum Command {
         anchor: String,
         after: bool,
     },
-    /// Change a bone's parent while preserving its Part and its bind and setup world transforms.
+    /// Preserve a bone’s Part and its edited geometry, or the bind and setup transforms of a native chain.
     ReparentBone {
         /// Bone whose parent changes.
         id: String,
         /// New Bone or Warp parent in any Part. Omit to make the bone a root.
         parent: Option<SpaceParentId>,
+        /// Frozen parameter values for mixed and sampled chains. Missing values use the model defaults.
+        #[serde(default)]
+        parameter_values: crate::evaluation::PreviewValues,
     },
     /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
     DuplicateBoneSubtree {

@@ -1310,12 +1310,13 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandReparentBone(Command)
 ```
 
-Change a bone's parent while preserving its Part and its bind and setup world transforms.
+Preserve a bone’s Part and its edited geometry, or the bind and setup transforms of a native chain.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Bone whose parent changes. |
 | `parent` | `scene.SpaceParentId \| None` | `null` (`None`) | New Bone or Warp parent in any Part. Omit to make the bone a root. |
+| `parameter_values` | `Mapping[str, float]` | `{}` | Frozen parameter values for mixed and sampled chains. Missing values use the model defaults. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.SpaceParentId](values-scene.md#zipzi-values-spaceparentid)
 

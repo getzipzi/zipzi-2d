@@ -1,8 +1,16 @@
 # Bones, slots and skins
 
-A bone supplies a coordinate system. A child can inherit from a bone in another
-Part. `CommandReparentBone` preserves Part ownership and the bind and setup
-world transforms. A slot on that bone lists candidate meshes
+A bone supplies a coordinate system. A child can inherit from a Bone or Warp
+in another Part. Use `SpaceParentIdBone` or `SpaceParentIdWarp` for the parent.
+`CommandReparentBone` keeps the current Part. A native chain retains its bind
+and setup transforms. For a sampled chain or Warp parent, pass the edited
+`parameter_values` to preserve geometry at that pose. Omitted parameters use
+their defaults. A conflicting local motion track stops the operation and
+identifies the affected channel, clip and track.
+
+A bone below a Warp supports local editing and direct motion. Its sampled
+`capabilities` identify the nearest Warp and explain why it cannot serve as a
+skin influence or solver input. A slot on an eligible bone lists candidate meshes
 and controls. To select a member, Zipzi looks up the slot's current placeholder
 in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see
@@ -114,12 +122,15 @@ with session.draft("Key the arm pose") as draft:
 Frames start at zero, accept fractions and end at the authored duration times
 fps. The solver uses the clip's parameter tracks and existing bone keys at that
 frame. Its input and targets are FK transforms before constraints. IK, paths
-and physics can move the displayed result afterward.
+and physics can move the displayed result afterward. For a Warp child the
+command follows the sampled lattice, including its motion displacements.
+If the lattice folds, a world-space inverse can fail and the entire edit rolls
+back. Use `PARENT` to key the desired UV coordinates directly.
 
 | Space | Axes and origin |
 | --- | --- |
 | `WORLD` | Model origin and axes, independent of the camera. |
-| `PARENT` | Updated parent origin and axes. A root uses model coordinates. |
+| `PARENT` | Updated parent coordinates. A direct Warp child uses U and V for position and the tangent at that point for orientation. A root uses model coordinates. |
 | `LOCAL` with `SET` | Parameter-driven bone frame before its own motion contribution, under the updated parent. Zero position and angle reproduce that reference origin and X direction. |
 | `LOCAL` with `OFFSET` | Current animated origin and axes, under the updated parent. A positive X displacement follows the bone's X axis. |
 

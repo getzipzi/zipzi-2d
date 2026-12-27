@@ -40,12 +40,12 @@ impl ParentMap {
         }
         let origin = parent.point(o);
         let linear = Self {
-            origin: PsmVec2::default(),
+            origin: PreciseVec2::default(),
             ..parent
         };
         let mut result = Self {
             scale: parent.scale,
-            origin: PsmVec2::new(origin.x, origin.y),
+            origin: PreciseVec2::new(origin.x.into(), origin.y.into()),
             warp: true,
             basis: [linear.point(x), linear.point(y)],
             residual: ParentResidual::default(),
@@ -190,7 +190,7 @@ impl Model<'_> {
         let mut convert = |points: &mut [Vec2], delta: bool| -> Result<(), Status> {
             let old = ParentMap {
                 origin: if delta {
-                    PsmVec2::default()
+                    PreciseVec2::default()
                 } else {
                     old_map.origin
                 },
@@ -198,7 +198,7 @@ impl Model<'_> {
             };
             let new = ParentMap {
                 origin: if delta {
-                    PsmVec2::default()
+                    PreciseVec2::default()
                 } else {
                     new_map.origin
                 },
@@ -231,7 +231,12 @@ impl Model<'_> {
                     delta.bindings.push(binding);
                 }
             } else if self.get_transform(child).is_some() {
-                let mut change = self.convert_warp_channels(child, id, &mut convert)?;
+                let mut change = self.convert_warp_channels(
+                    child,
+                    id,
+                    old_map.basis == new_map.basis,
+                    &mut convert,
+                )?;
                 self.compensate_warp_bone_scale(
                     child,
                     old_map.scale,

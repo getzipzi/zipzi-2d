@@ -20,7 +20,7 @@ impl ParentMap {
         let (u, v) = if delta {
             (0., 0.)
         } else {
-            (self.origin.x.into(), self.origin.y.into())
+            (self.origin.x, self.origin.y)
         };
         [
             u + f64::from(a.x) * x + f64::from(b.x) * y,
@@ -136,6 +136,7 @@ impl Model<'_> {
             Ok(pose)
         };
         let setup = convert(initial)?;
+        self.check_bone_tracks(&bone, setup, old, new, control)?;
         let mut axes = 0;
         let mut bindings = Vec::new();
         for original in self.bindings_for_scene(id) {
@@ -218,6 +219,65 @@ impl Model<'_> {
             magnitude,
             axes,
         })
+    }
+
+    // Direct translation keys are displacements, not absolute poses. Applying
+    // a change of basis to stored poses alone cannot convert those keys. An
+    // angular offset also fails to commute with anisotropic axis inheritance.
+    fn check_bone_tracks(
+        &self,
+        bone: &Bone,
+        setup: BoneLocal,
+        old: ParentMap,
+        new: ParentMap,
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        use crate::skeleton::Channel;
+        let constant = !old.residual.direction_unproven && !new.residual.direction_unproven;
+        let angular = || {
+            if bone.inherit == Inherit::Direction {
+                return true;
+            }
+            let a = old.axes();
+            let b = new.axes();
+            if a.x_axis == b.x_axis && a.y_axis == b.y_axis {
+                return true;
+            }
+            let (Some([x, y]), Some([u, v])) =
+                (b.inverse_vector(a.x_axis), b.inverse_vector(a.y_axis))
+            else {
+                return false;
+            };
+            bone.inherit == Inherit::Normal && (x - v).hypot(y + u) <= 1e-6 * x.hypot(y)
+        };
+        for clip in self.motion_order() {
+            control.checkpoint()?;
+            let Some(motion) = &self.get_motion(clip).unwrap().skeletal else {
+                continue;
+            };
+            for track in motion
+                .channels
+                .scalars
+                .iter()
+                .filter(|t| t.target == bone.id)
+            {
+                let Channel::Bone(c) = track.channel else {
+                    continue;
+                };
+                let compatible = match c {
+                    C::X => constant && old.basis[0] == new.basis[0],
+                    C::Y => constant && old.basis[1] == new.basis[1],
+                    C::Rotation | C::ShearX | C::ShearY => angular(),
+                    C::ReflectX => bone.setup.reflect_x == setup.reflect_x,
+                    C::ReflectY => bone.setup.reflect_y == setup.reflect_y,
+                    _ => true,
+                };
+                if !compatible {
+                    return Err(Status::error("REPARENT_MOTION_SPACE",format!("{} · {}: motion {clip}, track {} uses the previous local axes. Move the track or choose Keep Local Data.", bone.id,c.port(), track.id)));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn scale_conversion_supported(&self, bone: &Bone, ratio: f64) -> Result<(), Status> {

@@ -59,8 +59,12 @@ impl Commands<'_> {
                     this.dissolve_bone(&id, limits, control)?;
                     None
                 }
-                Command::ReparentBone { id, parent } => {
-                    this.reparent_bone(&id, parent)?;
+                Command::ReparentBone {
+                    id,
+                    parent,
+                    parameter_values,
+                } => {
+                    this.reparent_bone(&id, parent, parameter_values)?;
                     None
                 }
                 Command::PutBone { bone, display } => {

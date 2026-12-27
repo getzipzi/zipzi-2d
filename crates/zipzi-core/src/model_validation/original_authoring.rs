@@ -200,6 +200,26 @@ impl OriginalParentSpace {
         }
         Ok([u + f64::from(q.x - p.x), v + f64::from(q.y - p.y)])
     }
+    /// Convert an absolute canvas pivot into the parent's typed coordinates.
+    /// On a lattice, use the prior UV as the inverse seed. The centre is the
+    /// seed only when a new edge has no authored UV yet.
+    pub fn local_pivot(&self, canvas: [f64; 2], initial: [f64; 2]) -> Result<[f64; 2], Status> {
+        if self.affine() {
+            let result = self.inverse(PreciseVec2::new(canvas[0], canvas[1]))?;
+            return Ok([result.x, result.y]);
+        }
+        let old = self.point(Vec2::new(initial[0] as f32, initial[1] as f32));
+        let uv = self.displaced_pivot(
+            initial,
+            [canvas[0] - f64::from(old.x), canvas[1] - f64::from(old.y)],
+        )?;
+        let point = self.point(Vec2::new(uv[0] as f32, uv[1] as f32));
+        let error = (f64::from(point.x) - canvas[0]).hypot(f64::from(point.y) - canvas[1]);
+        if !error.is_finite() || error > 0.001 {
+            return Err(Status::error("PARENT_INVERSE_FAILED","The recovered pivot does not reproduce the canvas point. Edit the local coordinates instead."));
+        }
+        Ok(uv)
+    }
     pub fn skin_reference(&self, id: &str) -> Result<[f64; 6], Status> {
         if let Some(b) = self.bone {
             let [x, y] = b.origin;
@@ -552,8 +572,29 @@ impl OriginalParentSpace {
         local.y = 0.;
         Some(frame)
     }
-    pub fn bone_to_canvas(&self, b: &Bone, mut pose: BoneLocal) -> Result<BoneLocal, Status> {
+    /// The final world pose and the affine frame at its pivot. A Warp's
+    /// tangent supplies the rotation basis, never the UV translation inverse.
+    pub fn bone_frame(
+        &self,
+        b: &Bone,
+        mut local: BoneLocal,
+    ) -> Result<(BoneWorld, Option<BoneWorld>), Status> {
         use zipzi_eval::transform::Space;
+        let pose = local;
+        let parent = self.matrix_parent(&mut local);
+        let world = if self.warp.is_some() && b.inherit == Inherit::Direction {
+            BoneWorld::under_warp(pose, b.base_angle, self.scale, |p| {
+                let q = self.point(Vec2::new(p.x, p.y));
+                PsmVec2::new(q.x, q.y)
+            })
+        } else {
+            parent
+                .map_or(Space::Model, |p| Space::Bone(p, Default::default()))
+                .child(b, local)?
+        };
+        Ok((world, parent))
+    }
+    pub fn bone_to_canvas(&self, b: &Bone, mut pose: BoneLocal) -> Result<BoneLocal, Status> {
         if self.identity {
             pose.rotation += b.base_angle;
             return Ok(pose);
@@ -570,10 +611,7 @@ impl OriginalParentSpace {
             pose.scale_y *= self.scale;
             return Ok(pose);
         }
-        let parent = self
-            .matrix_parent(&mut pose)
-            .map_or(Space::Model, |p| Space::Bone(p, Default::default()));
-        let world = parent.child(b, pose)?;
+        let (world, _) = self.bone_frame(b, pose)?;
         pose.rotation += b.base_angle;
         world
             .setup_under(None, Inherit::Normal, pose)
@@ -591,17 +629,8 @@ impl OriginalParentSpace {
             pose.rotation -= b.base_angle;
             return Ok(pose);
         }
-        let xy = if self.affine {
-            self.inverse(PreciseVec2::new(pose.x, pose.y))?
-        } else {
-            let p = crate::evaluation::pose_edit::invert_warp_point(
-                Vec2::new(pose.x as f32, pose.y as f32),
-                Vec2::new(old.x as f32, old.y as f32),
-                0.001,
-                |p| self.point(p),
-            )?;
-            PreciseVec2::new(f64::from(p.x), f64::from(p.y))
-        };
+        let [x, y] = self.local_pivot([pose.x, pose.y], [old.x, old.y])?;
+        let xy = PreciseVec2::new(x, y);
         let desired = pose;
         if b.inherit == Inherit::Direction {
             if self.scale == 0. {

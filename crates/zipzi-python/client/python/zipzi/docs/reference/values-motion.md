@@ -356,7 +356,7 @@ Axes used for pre-constraint FK pose targets.
 | Member | Value | Description |
 | --- | --- | --- |
 | `WORLD` | `'world'` | Model units and counterclockwise angles from model +X. |
-| `PARENT` | `'parent'` | Coordinates in the updated parent's affine frame. A root uses model axes. |
+| `PARENT` | `'parent'` | Coordinates in the updated parent. Warp parents use UV and the local tangent angle. Roots use model axes. |
 | `LOCAL` | `'local'` | Set uses the parameter-driven bone frame before its motion contribution.<br>Offset uses the bone's current animated axes. Both use the updated parent. |
 
 <a id="zipzi-values-boneposetarget"></a>

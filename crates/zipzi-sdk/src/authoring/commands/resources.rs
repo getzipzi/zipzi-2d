@@ -276,7 +276,7 @@ impl Commands<'_> {
         })
     }
 
-    /// Change a native bone's parent and preserve its setup-space geometry.
+    /// Copy a bone and its direct bone descendants into the same Part.
     pub fn duplicate_bone_subtree(&mut self, id: &str) -> Result<String, Status> {
         self.run(|this| this.builder.duplicate_bone_subtree(id))
     }
@@ -303,8 +303,9 @@ impl Commands<'_> {
         &mut self,
         id: &str,
         parent: Option<zipzi_core::SpaceParentId>,
+        parameter_values: zipzi_contract::evaluation::PreviewValues,
     ) -> Result<(), Status> {
-        self.run(|this| this.builder.reparent_bone(id, parent))
+        self.run(|this| this.builder.reparent_bone(id, parent, parameter_values))
     }
 
     pub fn set_setup_skins(&mut self, skins: Vec<String>) -> Result<(), Status> {

@@ -1505,3 +1505,6 @@ fn bone_group_rejects_static_and_keyframed_reflections_without_consuming_redo() 
         }
     }
 }
+
+#[path = "deformer_grouping/bone_parent.rs"]
+mod bone_parent;
