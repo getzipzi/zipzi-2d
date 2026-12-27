@@ -85,12 +85,12 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
     })
     .unwrap();
 
-    // Transform 1: Root Rotation
+    // Root bone
     let rot_root = make_id(0x0005, 1);
     let tfm_rot = zipzi_core::skeleton::Bone {
         id: rot_root.clone(),
         runtime_id: "RootRotation".to_string(),
-        name: "Root Rotation".to_string(),
+        name: "Root Bone".to_string(),
         base_angle: 0.0,
         setup: zipzi_core::skeleton::BoneLocal {
             x: f64::from(640.0f32),
@@ -112,7 +112,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
     )
     .unwrap();
 
-    // Transform 2: Child Warp (3x3 grid = 16 points)
+    // Child Warp (3x3 grid = 16 points)
     let warp_child = make_id(0x0005, 2);
     let mut tfm_warp = Transform {
         id: warp_child.clone(),
@@ -139,7 +139,7 @@ fn build_benchmark_document(out_params: &mut Vec<String>) -> DocumentState {
     }
     doc.create_transform(tfm_warp.clone()).unwrap();
 
-    // Bindings for transforms
+    // Bone and Warp bindings
     for t in 1..=2 {
         let tid = if t == 1 {
             rot_root.clone()

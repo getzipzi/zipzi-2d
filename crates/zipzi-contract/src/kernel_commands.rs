@@ -615,8 +615,9 @@ pub enum Command {
         /// Complete per-vertex binding. Omit to remove the mesh’s skinning.
         binding: Option<crate::skeleton::MeshSkinning>,
     },
-    /// Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,
-    /// Part, or Bone targets. Removing an entire axis resamples at the given value.
+    /// Atomically update ordinary parameter keyforms on Mesh, Warp, Bone, Part
+    /// or Glue targets. For a Bone or Warp with multiple tables, identify the
+    /// scene binding to edit. Removing an axis resamples at the given value.
     EditParameterKeyforms {
         targets: Vec<String>,
         parameter: String,

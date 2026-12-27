@@ -884,7 +884,17 @@ impl Document {
                             properties,
                         } = shape
                         {
-                            let properties=properties.iter().filter(|key|matches!(key,PropertyKey::Bone{channel,..} if pose.iter().any(|(c,_)|c==channel))).cloned().collect();
+                            let properties = properties
+                                .iter()
+                                .filter(|key| {
+                                    matches!(
+                                        key,
+                                        PropertyKey::Bone { channel, .. }
+                                            if pose.iter().any(|(c, _)| c == channel)
+                                    )
+                                })
+                                .cloned()
+                                .collect();
                             CanvasSample::Properties {
                                 axis: axis.clone(),
                                 value: *value,

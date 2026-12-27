@@ -328,8 +328,9 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandEditParameterKeyforms(Command)
 ```
 
-Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,
-Part, or Bone targets. Removing an entire axis resamples at the given value.
+Atomically update ordinary parameter keyforms on Mesh, Warp, Bone, Part
+or Glue targets. For a Bone or Warp with multiple tables, identify the
+scene binding to edit. Removing an axis resamples at the given value.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

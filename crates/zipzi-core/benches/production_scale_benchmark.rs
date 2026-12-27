@@ -7,7 +7,7 @@ use std::time::Instant;
 use support::image;
 use zipzi_core::document::{SceneContentEdit, ShapeTarget, VertexContentPatch};
 use zipzi_core::state::DocumentState;
-use zipzi_core::WarpTransform;
+use zipzi_core::{SpaceParentId, WarpTransform};
 
 use zipzi_core::{
     BindingAxis, Canvas, DrawableFrame, FrameEvaluator, Mesh, MeshBinding, Parameter, Part,
@@ -66,18 +66,18 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
     .unwrap();
 
     // 5 Levels of Nested Deformers:
-    // L1: Root Rotation
+    // L1: Root Bone
     // L2: Parent Warp (3x3 grid = 16 points)
-    // L3: Mid Rotation
+    // L3: Mid Bone
     // L4: Mid Warp (3x3 grid)
     // L5: Child Warp (3x3 grid)
-    let rot_l1 = make_id(0x0005, 1);
+    let bone_l1 = make_id(0x0005, 1);
     doc.create_bone(
         zipzi_core::PartId::optional(root_part.clone()),
         zipzi_core::skeleton::Bone {
-            id: rot_l1.clone(),
+            id: bone_l1.clone(),
             runtime_id: "Rot_L1".to_string(),
-            name: "L1 Root Rotation".to_string(),
+            name: "L1 Root Bone".to_string(),
             base_angle: 0.0,
             setup: zipzi_core::skeleton::BoneLocal {
                 x: f64::from(1920.0f32),
@@ -102,7 +102,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L2".to_string(),
         name: "L2 Parent Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::bone(rot_l1.clone()),
+        parent_id: SpaceParentId::bone(bone_l1.clone()),
         warp: WarpTransform {
             bezier: None,
             rows: 3,
@@ -122,14 +122,14 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
     }
     doc.create_transform(tfm_warp_l2).unwrap();
 
-    let rot_l3 = make_id(0x0005, 3);
+    let bone_l3 = make_id(0x0005, 3);
     doc.create_bone(
         zipzi_core::PartId::optional(root_part.clone()),
         zipzi_core::skeleton::Bone {
-            id: rot_l3.clone(),
+            id: bone_l3.clone(),
             runtime_id: "Rot_L3".to_string(),
-            name: "L3 Mid Rotation".to_string(),
-            parent_id: zipzi_core::SpaceParentId::warp(warp_l2.clone()),
+            name: "L3 Mid Bone".to_string(),
+            parent_id: SpaceParentId::warp(warp_l2.clone()),
             base_angle: 0.0,
             setup: zipzi_core::skeleton::BoneLocal {
                 x: f64::from(1920.0f32),
@@ -154,7 +154,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L4".to_string(),
         name: "L4 Mid Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::bone(rot_l3.clone()),
+        parent_id: SpaceParentId::bone(bone_l3.clone()),
         warp: WarpTransform {
             bezier: None,
             rows: 3,
@@ -180,7 +180,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
         runtime_id: "Warp_L5".to_string(),
         name: "L5 Child Warp".to_string(),
         part_id: zipzi_core::PartId::optional(root_part.clone()),
-        parent_id: zipzi_core::SpaceParentId::warp(warp_l4.clone()),
+        parent_id: SpaceParentId::warp(warp_l4.clone()),
         warp: WarpTransform {
             bezier: None,
             rows: 3,
@@ -202,11 +202,16 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
 
     // 80 Meshes: Each with a 10x10 vertex grid = 100 vertices, 162 triangles.
     // Total = 80 * 100 = 8,000 vertices, 12,960 triangles!
-    let deformers = [warp_l2, rot_l3, warp_l4, warp_l5];
+    let deformers = [
+        SpaceParentId::Warp(warp_l2),
+        SpaceParentId::Bone(bone_l3),
+        SpaceParentId::Warp(warp_l4),
+        SpaceParentId::Warp(warp_l5),
+    ];
 
     for m in 0..80 {
         let mesh_id = make_id(0x0006, m + 1);
-        let def_id = deformers[m as usize % deformers.len()].clone();
+        let parent = deformers[m as usize % deformers.len()].clone();
         let asset_id = asset_ids[m as usize % asset_ids.len()].clone();
 
         let mut mesh = Mesh {
@@ -215,7 +220,7 @@ fn build_production_model(out_params: &mut Vec<String>) -> DocumentState {
             name: format!("Mesh {m}"),
             texture_asset_id: asset_id.into(),
             part_id: root_part.clone(),
-            parent_id: zipzi_core::SpaceParentId::warp(def_id),
+            parent_id: Some(parent),
             draw_order: Some(m as f32 * 0.1),
             ..Default::default()
         };
@@ -312,7 +317,7 @@ fn main() {
 
     println!("Model Scale:");
     println!("  Meshes:          {}", doc.mesh_order().len());
-    println!("  Deformer Depth:  5 levels (nested Warps & Rotations)");
+    println!("  Deformer Depth:  5 levels (nested Warps & Bones)");
     println!("  Total Vertices:  {}", total_vertices);
     println!("  Total Triangles: {}", total_triangles);
     println!("  Parameters:      {}", param_ids.len());

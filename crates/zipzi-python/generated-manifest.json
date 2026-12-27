@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "29e2beb44e3cc0b48fa401eb025b2b7954d4e4a35ad1d39a7e36b49e04cce972"
+      "sha256": "6ffd3ddeb792c9af57083ae1841cf50965246ec9e02a1995a98aaaedd91d0969"
     },
     {
       "path": "client/python/zipzi/docs/reference/animation.md",
@@ -54,7 +54,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-commands.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "d3c7db8cba270798718c43c435fe9cc4db0024ff2d05d19f72382a6ef60f8bdb"
+      "sha256": "20b8e4feffd45077bf69ad28e247ecd65d6b24b959764cfacddffab3eeec03bf"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
@@ -159,7 +159,7 @@
     {
       "path": "client/python/zipzi/values/commands.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "33f753dcc1fb8ca359f24c6ed18d13420359caf6413cfb358b2fb223ccd473d8"
+      "sha256": "49ffe73dc30bb101b6001c422cf9f6d2c2f80f27040d32fdff2f936c696994f9"
     },
     {
       "path": "client/python/zipzi/values/common.py",

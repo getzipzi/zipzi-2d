@@ -704,7 +704,7 @@ fn animated_workspace_reuses_deformers_and_invalidates_compiled_blend_constraint
     });
     assert_eq!(
         count, 0,
-        "Warmed Warp/Rotation and constrained BlendShapes must reuse storage"
+        "Warmed Warp/Bone and constrained BlendShapes must reuse storage"
     );
     let mesh = doc.mesh(&id(3)).unwrap();
     for gate in [0., 0.5] {

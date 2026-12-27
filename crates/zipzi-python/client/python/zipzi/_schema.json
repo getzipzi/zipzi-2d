@@ -4199,7 +4199,7 @@
           "rust_name": "SetMeshSkinning"
         },
         {
-          "doc": "Atomically update ordinary parameter keyforms on Mesh, Warp, Rotation,\nPart, or Bone targets. Removing an entire axis resamples at the given value.",
+          "doc": "Atomically update ordinary parameter keyforms on Mesh, Warp, Bone, Part\nor Glue targets. For a Bone or Warp with multiple tables, identify the\nscene binding to edit. Removing an axis resamples at the given value.",
           "fields": [
             {
               "doc": "",

@@ -766,7 +766,7 @@ fn v53_dense_geometry_skinning_and_functions_fit_smaller_decode_budget() {
         }
     }
 
-    // Single giant WarpGrid + Delta::Warp and many WarpGrids + Deltas.
+    // One large Warp lattice column plus deltas, then multiple smaller columns.
     for (warps, points, forms) in [(1, 2048, 8), (32, 100, 8)] {
         let bytes = v53_warps_and_deltas(warps, points, forms);
         let name = format!("v53_warps_deltas_{warps}_{points}_{forms}");

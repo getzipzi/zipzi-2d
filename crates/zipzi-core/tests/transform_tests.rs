@@ -76,11 +76,11 @@ fn hierarchical_transforms_and_warp(flag: u8) {
         })
         .unwrap();
 
-    // Root Rotation Transform
+    // Root bone with direction inheritance
     let mut root = zipzi_core::skeleton::Bone {
         id: id(4),
         runtime_id: "RootRot".to_string(),
-        name: "Root Rotation".to_string(),
+        name: "Root Bone".to_string(),
         base_angle: 0.0,
         setup: zipzi_core::skeleton::BoneLocal {
             appearance: Appearance {

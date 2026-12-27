@@ -48,6 +48,19 @@ impl Rng {
             Some(&slice[self.next_range(0, slice.len() - 1)])
         }
     }
+
+    fn parent(&mut self, doc: &DocumentState) -> Option<SpaceParentId> {
+        if !self.next_bool() {
+            return None;
+        }
+        let candidates = doc.spatial_order().unwrap();
+        let id = self.choose(&candidates)?.clone();
+        Some(if doc.bone(&id).is_some() {
+            SpaceParentId::Bone(id)
+        } else {
+            SpaceParentId::Warp(id)
+        })
+    }
 }
 
 fn make_uuid(kind: u16, id: u32) -> String {
@@ -161,7 +174,45 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
                 .push(Vec2::new(c as f32 * 50.0 - 50.0, r as f32 * 50.0 - 50.0));
         }
     }
+    let points = warp.warp.points.clone();
     doc = prepare(&doc, |builder| builder.create_transform(warp));
+    // Seed both property sources so invalid writes and reference removals
+    // exercise real tables throughout the save/reopen sequences.
+    let setup = doc.bone(&rot_id).unwrap().setup;
+    let samples = [-1., 0., 1.];
+    let pose = zipzi_core::ShapeSamples::uniform_bone(
+        rot_id,
+        &samples.map(|v| zipzi_core::skeleton::BoneLocal {
+            rotation: v * 10.,
+            ..setup
+        }),
+    );
+    let grid = zipzi_core::ShapeSamples::warp(
+        warp_id.clone(),
+        2,
+        2,
+        samples.map(|v| {
+            let mut positions = points.clone();
+            positions[4].x += v;
+            (
+                zipzi_core::WarpShape {
+                    positions,
+                    bezier: None,
+                },
+                Default::default(),
+            )
+        }),
+    );
+    for (i, columns) in [pose, grid].into_iter().enumerate() {
+        use zipzi_core::BindingAxisEditing;
+        doc = prepare(&doc, |builder| {
+            builder.create_scene_binding(zipzi_core::SceneBinding {
+                id: make_uuid(0x0008, i as u32 + 1),
+                axes: vec![BindingAxis::new(param_ids[i].clone(), samples.to_vec())],
+                track: zipzi_core::SceneTrack::Properties(columns),
+            })
+        });
+    }
 
     let mesh_id = make_uuid(0x0006, 1);
     let mesh = Mesh {
@@ -501,15 +552,11 @@ fn test_random_operation_sequences_and_invariants() {
                     }
                 }
                 2 => {
-                    // Create Transform (Rotation)
+                    // Create a bone in model, Warp or bone space.
                     id_counter += 1;
                     let new_id = make_uuid(0x0005, id_counter);
                     let part_id = rng.choose(doc.part_order()).cloned().unwrap();
-                    let parent_id = if rng.next_bool() && !doc.transform_order().is_empty() {
-                        rng.choose(doc.transform_order()).cloned().unwrap()
-                    } else {
-                        String::new()
-                    };
+                    let parent_id = rng.parent(&doc);
                     let x = rng.next_f32(0., 600.).into();
                     let y = rng.next_f32(0., 400.).into();
                     let rotation = rng.next_f32(-45., 45.);
@@ -518,9 +565,9 @@ fn test_random_operation_sequences_and_invariants() {
                         zipzi_core::PartId::optional(part_id),
                         zipzi_core::skeleton::Bone {
                             id: new_id,
-                            runtime_id: format!("Rot_{id_counter}"),
-                            name: format!("Rot {id_counter}"),
-                            parent_id: SpaceParentId::warp(parent_id),
+                            runtime_id: format!("Bone_{id_counter}"),
+                            name: format!("Bone {id_counter}"),
+                            parent_id,
                             setup: zipzi_core::skeleton::BoneLocal {
                                 x,
                                 y,
@@ -537,23 +584,16 @@ fn test_random_operation_sequences_and_invariants() {
                     edit_result = Some(res);
                 }
                 3 => {
-                    // Reparent Transform (including cyclic check)
-                    if !doc.transform_order().is_empty() {
-                        let t_id = rng.choose(doc.transform_order()).cloned().unwrap();
-                        let mut t = doc.transform(&t_id).unwrap().clone();
-                        t.parent_id = if rng.next_bool() {
-                            let candidates = doc.spatial_order().unwrap();
-                            let id = rng.choose(&candidates).unwrap();
-                            if doc.bone(id).is_some() {
-                                SpaceParentId::bone(id)
-                            } else {
-                                SpaceParentId::warp(id)
-                            }
+                    // Exercise mixed reparenting, including cycles through a Warp.
+                    if let Some(id) = rng.choose(&doc.spatial_order().unwrap()).cloned() {
+                        let parent = rng.parent(&doc);
+                        edit_result = Some(if let Some(t) = doc.transform(&id) {
+                            let mut t = t.clone();
+                            t.parent_id = parent;
+                            builder.replace_transform(t)
                         } else {
-                            None
-                        };
-                        let res = builder.replace_transform(t);
-                        edit_result = Some(res);
+                            builder.reparent_bone(&id, parent, Default::default())
+                        });
                     }
                 }
                 4 => {
@@ -598,18 +638,14 @@ fn test_random_operation_sequences_and_invariants() {
                     let new_id = make_uuid(0x0006, id_counter);
                     let asset_id = rng.choose(doc.asset_order()).cloned().unwrap();
                     let part_id = rng.choose(doc.part_order()).cloned().unwrap();
-                    let deformer_id = if rng.next_bool() && !doc.transform_order().is_empty() {
-                        rng.choose(doc.transform_order()).cloned().unwrap()
-                    } else {
-                        String::new()
-                    };
+                    let parent_id = rng.parent(&doc);
                     let res = builder.create_mesh(Mesh {
                         id: new_id,
                         runtime_id: format!("Mesh_{id_counter}"),
                         name: format!("Mesh {id_counter}"),
                         texture_asset_id: (asset_id).into(),
                         part_id,
-                        parent_id: zipzi_core::SpaceParentId::warp(deformer_id),
+                        parent_id,
                         vertex_ids: vec![10, 20, 30],
                         base_positions: vec![
                             Vec2::new(0.0, 0.0),
@@ -633,13 +669,7 @@ fn test_random_operation_sequences_and_invariants() {
                         let m_id = rng.choose(doc.mesh_order()).cloned().unwrap();
                         let mut m = doc.mesh(&m_id).unwrap().clone();
                         m.part_id = rng.choose(doc.part_order()).cloned().unwrap();
-                        m.parent_id = zipzi_core::SpaceParentId::warp(
-                            if rng.next_bool() && !doc.transform_order().is_empty() {
-                                rng.choose(doc.transform_order()).cloned().unwrap()
-                            } else {
-                                String::new()
-                            },
-                        );
+                        m.parent_id = rng.parent(&doc);
                         let res = builder.replace_mesh(m);
                         edit_result = Some(res);
                     }
@@ -691,6 +721,7 @@ fn test_random_operation_sequences_and_invariants() {
                         3 if !doc.parameter_order().is_empty() => {
                             rng.choose(doc.parameter_order()).cloned()
                         }
+                        4 => rng.choose(doc.bone_order()).cloned(),
                         _ => None,
                     };
                     if let Some(id) = to_erase {
@@ -699,6 +730,9 @@ fn test_random_operation_sequences_and_invariants() {
                             1 => builder.remove_transform(&id),
                             2 => builder.remove_mesh(&id),
                             3 => builder.remove_parameter(&id),
+                            4 => {
+                                builder.dissolve_bone(&id, Default::default(), &Default::default())
+                            }
                             _ => unreachable!(),
                         };
                         edit_result = Some(res);

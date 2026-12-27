@@ -220,3 +220,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 
 - [两种父级顺序](../../crates/zipzi-moc3/tests/moc3_tests.rs)都将 Bone 的 X、X 镜像和 Warp 透明度独立出来，改接第二个参数，改写一个镜像样本，再保存重开原生工程。回导时每个目标合成 3 × 3 表，原文档仍保留各表。用 50 组格点与键间输入校验 Purism 和再导入结果。额外轴收窄有效域时拒绝导出。两个各 300 格的独立列与原始域合并将产生 90,000 格，预检在展开前拒绝。
 - [预检](../../crates/zipzi-core/src/cubism.rs)分别报告非等比、X 剪切与 Y 剪切。不同格点出错时，每种属性指出第一个冲突的参数及取值，避免只报告第一个失败格点。模型导出专项测试 12 项通过。
+
+## 第 4 批 V · 工具、脚本与随机编辑
+
+- [生产规模基准](../../crates/zipzi-core/benches/production_scale_benchmark.rs)按实际类型保存第 3 层 Bone 父级。实际执行 Core 两个、Project 和 MOC3 各一个 release 基准。五层模型包含 80 个 Mesh、8,000 个顶点和 12,960 个三角形。本轮同时有其他进程在编译，耗时仅作运行检查。
+- [随机序列](../../crates/zipzi-project/tests/sequence_tests.rs)从有普通属性表的 Bone → Warp 开始，父级从整条混合层级抽取。加入骨骼换父、提升子级和非有限属性写入，三个固定种子共 450 步通过。每步检查文件保存重开、引用、求值与回导。
+- 修正普通关键形命令的对象列表和多表寻址说明。重新生成 Python 契约与参考文档，生成检查通过。SDK 单元及创作测试 735 项、Editor Core 参数和函数集成 68 项通过。
