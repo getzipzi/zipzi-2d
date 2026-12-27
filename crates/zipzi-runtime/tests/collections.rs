@@ -86,27 +86,49 @@ fn mesh_pages_keep_order_and_one_frozen_publication_source() {
 
 #[test]
 fn mesh_summaries_fit_a_bound_that_rejects_full_records() {
-    let mut rt = Runtime::new(zipzi_runtime::RuntimeLimits {
-        result_bytes: 360,
-        ..Default::default()
-    });
-    let client = rt.register_client().unwrap();
-    let session = populated(&mut rt, client);
-    let source = rt.read_snapshot(client, session).unwrap().source;
+    let open = |result_bytes| {
+        let mut rt = Runtime::new(zipzi_runtime::RuntimeLimits {
+            result_bytes,
+            ..Default::default()
+        });
+        let client = rt.register_client().unwrap();
+        let session = populated(&mut rt, client);
+        let source = rt.read_snapshot(client, session).unwrap().source;
+        (rt, client, source)
+    };
+    let summaries = |limit| Query::MeshSummaries { offset: 0, limit };
+    // The old two-record budget still fits a single summary. Sequence
+    // metadata and typed texture references also count against the page.
+    let (small, reader, snapshot) = open(360);
+    for query in [page(0, 2), summaries(2)] {
+        assert_eq!(
+            small.query(reader, snapshot, query).unwrap_err().code,
+            "RESOURCE_LIMIT"
+        );
+    }
+    let first = small.query(reader, snapshot, summaries(1)).unwrap();
+    let value = &first["value"]["records"][0]["value"];
+    assert_eq!(value["sequence_frame_count"], 0);
+    assert_eq!(value.get("timeline_source"), Some(&serde_json::Value::Null));
+    assert_eq!(value["texture_asset_id"]["kind"], "unspecified");
+
+    // The first two records have identical encoded lengths. Fit both
+    // exactly, then reject the same page with one byte less.
+    let pair_bytes = 2 * serde_json::to_vec(value).unwrap().len();
+    let (tight, reader, snapshot) = open(pair_bytes - 1);
+    assert_eq!(
+        tight
+            .query(reader, snapshot, summaries(2))
+            .unwrap_err()
+            .code,
+        "RESOURCE_LIMIT"
+    );
+    let (rt, client, source) = open(pair_bytes);
     assert_eq!(
         rt.query(client, source, page(0, 2)).unwrap_err().code,
         "RESOURCE_LIMIT"
     );
-    let first = rt
-        .query(
-            client,
-            source,
-            Query::MeshSummaries {
-                offset: 0,
-                limit: 2,
-            },
-        )
-        .unwrap();
+    let first = rt.query(client, source, summaries(2)).unwrap();
     assert_eq!(first["value"]["next_offset"], 2);
     let record = &first["value"]["records"][0];
     assert_eq!(record["address"]["id"], id(2));

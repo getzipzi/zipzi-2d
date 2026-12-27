@@ -203,3 +203,10 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - [实际回放](../../crates/zipzi-rust/tests/shared_kernel/fish.rs)的 5 项忽略测试通过。每个工程覆盖转头、综合动作和耳朵三组 60 Hz 输入，合计 273 帧、128 个 Mesh、3,908,814 个顶点样本。SDK、编辑预览和独立包逐点一致，光标驱动、回跳和重放通过。
 - 单链对改造前单链的最大偏差为 0.00105009，位于 mix 第 33 帧 ArtMesh733 的 25 号顶点。修正驱动后对改造前修正版的最大偏差为 0.00122680，位于 mix 第 23 帧同网格的 102 号顶点。均低于 0.01。两处共同的父链从网格到根依次为 Warp698、Rotation88、Warp697、Rotation87、Warp694、Rotation86、Warp695、Rotation85、Warp696、Rotation84、Rotation89、Rotation90、Rotation22、Rotation92、Warp277、Warp622、Warp338、Warp286、Warp669。名称保留原文件的 runtime ID。
 - 当前单链与重建双链逐帧 CSV 完全相同，修正后的单链与双链也完全相同。两次生成的单链与独立从单链样本生成的当前工程逐点一致。复测时令 `ZIPZI_FISH_PROJECT` 指向上述重建双链，按历史记录的命令生成另三份工程，设置四个文件变量后运行 `cargo test --locked --release -p zipzi-rust --features sdk --test shared_kernel fish -- --ignored --test-threads=1`。
+
+## 第 4 批 S · 播放宿主与资源边界
+
+- 本机重新从三份源文件烘焙宿主包。Rin、Rin 立绘和 Bastion 立绘分别有 15、24、22 个动作，资源诊断均为零。[宿主测试](../../crates/zipzi-rust/tests/game.rs)采样 61 个动作，双轨播放、隐藏推进和恢复结果一致。[空间查询](../../crates/zipzi-rust/tests/playback.rs)从 Mao 两次导入后重新绑定参数，核对命中区，并验证 Spineboy 的挂件切换、六点命中多边形和事件。
+- 第 3 批六处已有失败中，三处播放分配问题在 M 解决。其余三处在本次更新测试输入与预期，生产校验和默认资源上限保持不变。
+- 最大矩形网格先检查错误 UV 会被拒绝，再用左上角为原点的贴图 UV 测试 65,536 个顶点的上传、回读和发布。摘要页在 360 字节下可读取一项，两项包含序列字段和有类型贴图引用后会超限。按实际序列化字节数验证双项恰好通过、减少 1 字节后拒绝、同限额完整记录超限。Runtime 两个目标共 9 项通过。
+- 函数绑定 17 项通过。补充未调用曲线的边界测试，验证允许同刻的稀疏线性键，拒绝倒序键和零间隔自动平滑键，继续核对共享域及悬空端口。

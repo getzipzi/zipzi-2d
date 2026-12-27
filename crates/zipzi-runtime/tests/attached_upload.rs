@@ -28,13 +28,23 @@ fn largest_grid_roundtrips_as_a_typed_command_and_publishes_once() {
         Vec2::new(1., 1.),
         Vec2::new(0., 1.),
     ];
-    let base = MeshGeometry {
+    let mut base = MeshGeometry {
         vertex_ids: vec![0, 1, 2, 3],
         positions: points.clone(),
         uvs: points,
         triangles: vec![[0, 1, 2], [0, 2, 3]],
         meshing: None,
     };
+    // Model positions use Y-up. Image UVs start in the top left.
+    assert_eq!(
+        zipzi_sdk::rectangle_grid_geometry(&base, 255, 255)
+            .unwrap_err()
+            .code,
+        "INVALID_RECTANGLE_GRID"
+    );
+    for uv in &mut base.uvs {
+        uv.y = 1. - uv.y;
+    }
     let geometry = zipzi_sdk::rectangle_grid_geometry(&base, 255, 255).unwrap();
     assert_eq!(geometry.vertex_ids.len(), 65536);
     assert!(zipzi_sdk::rectangle_grid_geometry(&base, 256, 255).is_err());

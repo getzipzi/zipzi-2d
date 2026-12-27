@@ -355,12 +355,29 @@ fn nested_calls_route_by_port_identity_and_keep_unused_controls() {
 #[test]
 fn bad_domains_and_dangling_connections_are_rejected_before_sampling() {
     let original = example();
-    let mut doc = original.clone();
-    let FunctionDef::Curve(curve) = doc.function_graph.functions.get_mut("unused").unwrap() else {
-        unreachable!()
+    use zipzi_core::document::MotionCurve;
+    let interval = |duration: f32, kind| {
+        let mut doc = original.clone();
+        let FunctionDef::Curve(curve) = doc.function_graph.functions.get_mut("unused").unwrap()
+        else {
+            unreachable!()
+        };
+        let segment = &mut Arc::make_mut(&mut curve.segments)[0];
+        segment.end.time = curve.initial.time + duration;
+        segment.curve = kind;
+        doc
     };
-    std::sync::Arc::make_mut(&mut curve.segments)[0].end.time = curve.initial.time;
-    assert_eq!(error(&doc), "INVALID_MOTION_POINT");
+    // Sparse motion intervals can share a timestamp. Automatic tangents
+    // require a strictly positive interval even on an unused curve.
+    interval(0., MotionCurve::Linear {}).plan().unwrap();
+    assert_eq!(
+        error(&interval(-1., MotionCurve::Linear {})),
+        "INVALID_MOTION_POINT"
+    );
+    assert_eq!(
+        error(&interval(0., MotionCurve::AutoSmooth {})),
+        "INVALID_MOTION_POINT"
+    );
     // Every user of a shared curve must admit its last key.
     let mut doc = original.clone();
     let Domain::Seconds { duration, .. } = &mut doc.composite("happy").inputs[0].domain else {
