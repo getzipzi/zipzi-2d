@@ -93,6 +93,18 @@ impl ParentMap {
         Ok(result)
     }
 }
+
+fn motion_space_error(id: &str, property: &str, clip: &str, track: &str) -> Status {
+    // Keep the reference path on its own line for localized editor messages.
+    Status::error(
+        "REPARENT_MOTION_SPACE",
+        format!(
+            "Motion {clip} -> Track {track} -> {id} · {property}\n\
+             A motion track uses the current local axes. Move the track or keep those axes unchanged."
+        ),
+    )
+}
+
 impl Model<'_> {
     /// Both reparent and keep-children write a new local basis. A frozen skin
     /// reference can only be introduced on the initial move from model space.
@@ -143,9 +155,7 @@ impl Model<'_> {
                     .map(|t| ("MeshGeometry", &t.id))
             };
             if let Some((property, track)) = track {
-                return Err(Status::error("REPARENT_MOTION_SPACE", format!(
-                    "{id} · {property}: motion {clip}, track {track} uses offsets in the previous parent space. Move the track or keep the original local axes."
-                )));
+                return Err(motion_space_error(id, property, clip, track));
             }
         }
         Ok(())

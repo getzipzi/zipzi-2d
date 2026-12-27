@@ -1547,6 +1547,7 @@ step_deformation_siblings = "上下移动请选择具有相同变形父级的对
 [reparent]
 unbind = "请先解除相关网格或弯曲变形器的蒙皮绑定，再更改父空间。"
 attachment_geometry = "序列帧或附件形变轨道依赖原坐标系，请保留当前父级。"
+blocked_by_warp = "Warp 下的骨骼不能参与骨架求解或蒙皮。请先移出 Warp 或解除以下依赖。"
 motion_axes = "动作轨道依赖当前局部坐标轴，请先移走轨道或保持坐标轴不变。"
 title = "保持形态并移动"
 domain = "整个参数范围"

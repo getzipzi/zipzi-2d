@@ -571,9 +571,17 @@ fn mesh_motion_keeps_translation_but_rejects_new_axes_on_bone_edits_and_reparent
         .err()
         .expect("the offsets would rotate");
         assert_eq!(error.code, "REPARENT_MOTION_SPACE", "{error:?}");
-        for n in [3, 10, 20] {
-            assert!(error.message.contains(&id(n)), "{error:?}");
-        }
+        let path = format!(
+            "Motion {} -> Track {} -> {} · MeshGeometry",
+            id(10),
+            id(20),
+            id(3)
+        );
+        assert_eq!(
+            error.message.lines().next(),
+            Some(path.as_str()),
+            "{error:?}"
+        );
         assert_eq!(s.snapshot().content_id(), before.content_id());
         assert_eq!(s.history_state(), history);
     }

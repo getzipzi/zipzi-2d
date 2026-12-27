@@ -347,6 +347,9 @@ impl AuthoringPlanningError {
     pub fn code(&self) -> &str {
         &self.code
     }
+    pub fn message(&self) -> &str {
+        &self.message
+    }
     pub fn from_status(status: zipzi_core::Status) -> Self {
         Self {
             code: status.code,

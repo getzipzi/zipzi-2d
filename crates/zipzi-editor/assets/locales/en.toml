@@ -1548,6 +1548,7 @@ step_deformation_siblings = "Choose objects with the same deformation parent for
 [reparent]
 unbind = "Unbind the affected mesh or warp before changing its parent space."
 attachment_geometry = "A sequence or attachment deform track needs the original coordinate space. Keep its current parent."
+blocked_by_warp = "A bone below a Warp cannot drive the skeleton or skinning. Move it out of the Warp or remove these dependencies first."
 motion_axes = "A motion track uses the current local axes. Move the track or keep those axes unchanged."
 title = "Move and Preserve Geometry"
 domain = "Entire parameter range"

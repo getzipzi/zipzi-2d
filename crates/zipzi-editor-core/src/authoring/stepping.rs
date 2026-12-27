@@ -14,6 +14,9 @@ impl PaletteMovePlanningError {
     pub fn code(&self) -> &str {
         &self.0.code
     }
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
 }
 impl std::fmt::Display for PaletteMovePlanningError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -257,3 +257,8 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 
 - [依赖校验](../../crates/zipzi-eval/src/hierarchy.rs)按拟议父级重算能力，汇总骨架、未启用的约束和皮肤、间接 Slider 输出、路径控制点、Warp 与 Mesh 蒙皮的受限引用。逐条列出用途、对象 ID、间接动作与输出、骨链和最近的 Warp。同一绑定多次引用一根骨只报一次。多条长链的公共尾部首次完整列出，后续标明汇合骨与阻塞 Warp。
 - [SDK 换父测试](../../crates/zipzi-sdk/tests/mesh_deform_motion/bone_parent.rs)移动共同祖先，两根后代骨分别影响目标 Warp 与下游 Mesh。面板预检和实际操作报告相同的两条路径，文档及历史不变。该组 10 项和 Eval 39 项通过，包含 2,000 根受限骨、未选皮肤和重复 Slider 输出。
+
+## 换父提示中的引用路径
+
+- 编辑器以前将动作坐标冲突替换为通用的翻译提示。现在 Bone、Warp、Mesh 共用从动作到轨道再到目标属性的路径。对受限骨和动作坐标冲突，界面用当前语言显示操作建议，再列出原始路径。直接报错和预检错误保留同样的定位信息。
+- [换父界面回归](../../crates/zipzi-editor/src/panels/sorting/reparent/tests.rs)在同一骨上创建两个插槽，验证两条引用及阻塞 Warp 均保留，失败不增加历史。另测直接和包装后的动作错误。三种语言的目录检查和界面专项共 7 项、SDK 换父与保持子级专项 16 项通过。

@@ -44,6 +44,7 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
         }
         "SKINNING_REQUIRES_REFERENCE" | "WARP_UNBIND_BEFORE_REPARENT" => "reparent.unbind",
         "ATTACHMENT_OWNS_GEOMETRY" => "reparent.attachment_geometry",
+        "BONE_UNDER_WARP" => "reparent.blocked_by_warp",
         "REPARENT_MOTION_SPACE" => "reparent.motion_axes",
         "SUBTREE_CONVERSION_UNPROVEN" => "reparent.subtree_unproven",
         "NONLINEAR_PARENT_UNPROVEN" => "reparent.nonlinear_unproven",
@@ -61,25 +62,40 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
     };
     Some(t!(key).into_owned())
 }
-pub(crate) fn error_code(error: &anyhow::Error) -> Option<&str> {
+fn failure(error: &anyhow::Error) -> Option<(&str, &str)> {
     error
         .downcast_ref::<zipzi_core::Status>()
-        .map(|e| e.code.as_ref())
+        .map(|e| (e.code.as_str(), e.message.as_str()))
         .or_else(|| {
             error
                 .downcast_ref::<zipzi_editor_core::PaletteMovePlanningError>()
-                .map(|e| e.code())
+                .map(|e| (e.code(), e.message()))
         })
         .or_else(|| {
             error
                 .downcast_ref::<zipzi_editor_core::AuthoringPlanningError>()
-                .map(|e| e.code())
+                .map(|e| (e.code(), e.message()))
         })
 }
+pub(crate) fn error_code(error: &anyhow::Error) -> Option<&str> {
+    failure(error).map(|(code, _)| code)
+}
 pub(crate) fn authoring_error(error: &anyhow::Error) -> String {
-    error_code(error)
-        .and_then(reason_message)
-        .unwrap_or_else(|| error.to_string())
+    let Some((code, message)) = failure(error) else {
+        return error.to_string();
+    };
+    let Some(mut reason) = reason_message(code) else {
+        return error.to_string();
+    };
+    // For these errors, only the final line is advice. Preserve all preceding
+    // object and property paths, including indirect animation outputs.
+    if matches!(code, "BONE_UNDER_WARP" | "REPARENT_MOTION_SPACE")
+        && let Some((paths, _)) = message.rsplit_once('\n')
+    {
+        reason.push('\n');
+        reason.push_str(paths);
+    }
+    reason
 }
 impl ActionAvailability {
     pub fn for_object(

@@ -664,6 +664,54 @@ fn mesh_drag_into_bone_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
     });
 }
 
+#[test]
+fn localized_move_error_preserves_the_blocked_slots_and_warp_path() -> anyhow::Result<()> {
+    use zipzi_editor_core::{Document, SceneObjectType as T};
+    let mut doc = Document::new_blank()?;
+    let mut create = |kind, name: &str, selection: &[ObjectRef]| -> anyhow::Result<ObjectRef> {
+        let plan = doc.plan_scene_object_creation(kind, name.into(), selection)?;
+        Ok(doc
+            .execute_scene_object_creation(&plan)?
+            .suggested_selection[0]
+            .clone())
+    };
+    let warp = create(T::Warp, "Face", &[])?;
+    let root = create(T::Bone, "Head", &[])?;
+    let a = create(T::Slot, "A", std::slice::from_ref(&root))?;
+    let b = create(T::Slot, "B", std::slice::from_ref(&root))?;
+    let history = doc.history_lengths();
+    let error = doc
+        .plan_bone_reparent(root.clone(), Some(warp.clone()))
+        .unwrap_err();
+    let message = super::move_error(&error);
+    let mut lines = message.lines();
+    assert_eq!(
+        lines.next(),
+        Some(crate::t!("reparent.blocked_by_warp").as_ref())
+    );
+    let paths = lines.collect::<Vec<_>>();
+    assert_eq!(paths.len(), 2, "{message}");
+    for slot in [a, b] {
+        let path = format!("slot {} -> {} -> {}", slot.id, root.id, warp.id);
+        assert!(paths.contains(&path.as_str()), "{message}");
+    }
+    assert_eq!(doc.history_lengths(), history);
+    Ok(())
+}
+
+#[test]
+fn localized_move_error_preserves_motion_target_in_a_planning_error() {
+    let path = "Motion jump -> Track turn -> hand · rotation";
+    let status = zipzi_core::Status::error(
+        "REPARENT_MOTION_SPACE",
+        format!("{path}\nKeep the local axes."),
+    );
+    let expected = format!("{}\n{path}", crate::t!("reparent.motion_axes"));
+    assert_eq!(super::move_error(&status.clone().into()), expected);
+    let wrapped = zipzi_editor_core::AuthoringPlanningError::from_status(status);
+    assert_eq!(super::move_error(&wrapped.into()), expected);
+}
+
 #[gpui_kit::test]
 fn whole_bone_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppContext) {
     let (h, _) = setup(cx, false);

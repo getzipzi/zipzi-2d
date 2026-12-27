@@ -308,10 +308,7 @@ impl Model<'_> {
                     _ => true,
                 };
                 if !compatible {
-                    return Err(Status::error("REPARENT_MOTION_SPACE",format!(
-                        "{} · {}: motion {clip}, track {output} uses the previous local axes. Move the track or choose Keep Local Data.",
-                        bone.id,c.port()
-                    )));
+                    return Err(motion_space_error(&bone.id, c.port(), clip, output));
                 }
             }
         }
