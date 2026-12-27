@@ -1153,10 +1153,9 @@ fn fengfan_attack_left_matches_converted_reference() {
                 );
             }
             if a.name() == "qz01" {
-                assert_eq!(
-                    d.uvs[0],
-                    zipzi_core::Vec2::new(454. / 512., 1. - 439. / 512.)
-                );
+                // The atlas is top-left based. The rotated region at (371, 87)
+                // has an 83 by 352 footprint, so BL maps to (454, 439).
+                assert_eq!(d.uvs[0], zipzi_core::Vec2::new(454. / 512., 439. / 512.));
             }
         }
         for (slot, a) in rig.slot_members() {

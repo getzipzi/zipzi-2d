@@ -401,16 +401,16 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires models/local/mao_pro.zipzi"]
+    #[ignore = "requires the local Mao Model3 sample"]
     fn mao_high_zoom_crops_masks_with_stable_pixels_after_panning() -> anyhow::Result<()> {
         objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
             use zipzi_editor_core::ViewportPoint;
             use zipzi_render_metal::read_rgba8;
 
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../models/local/mao_pro.zipzi")
+                .join("../../models/local/mao/runtime/mao_pro.model3.json")
                 .canonicalize()?;
-            let mut document = Document::open(&path)?;
+            let (mut document, _) = Document::import_model3(&path)?;
             let scene = document.snapshot()?;
             let frame = &scene.viewport_frame;
             let anchors: Vec<_> = frame
@@ -434,6 +434,13 @@ mod tests {
             let device = metal::Device::system_default().expect("Metal device");
             let queue = device.new_command_queue();
             let mut renderer = MetalSceneRenderer::new(device, MetalTargetConfig::default())?;
+            // Multiple imported assets can share one decoded image. Count
+            // immutable content and size independently of the GPU cache.
+            let unique_textures: HashSet<_> = scene
+                .textures
+                .iter()
+                .map(|texture| (&texture.cache_key, texture.width, texture.height))
+                .collect();
             let mut content_frames = 0;
             for (width, height) in [(1280, 800), (2560, 1600)] {
                 let config = MetalTargetConfig {
@@ -466,6 +473,11 @@ mod tests {
                                 .expect("native Metal submission")
                                 .status(),
                             metal::MTLCommandBufferStatus::Completed
+                        );
+                        assert_eq!(
+                            renderer.stats().1,
+                            unique_textures.len() as u64,
+                            "Each texture should upload once across all zoom and pan frames"
                         );
                         let stats = renderer.last_frame_stats();
                         assert!(
@@ -515,11 +527,6 @@ mod tests {
                 }
             }
             assert_eq!(content_frames, 10, "Every zoom must render actual artwork");
-            assert_eq!(
-                renderer.stats().1,
-                scene.textures.len() as u64,
-                "Zoom and pan must not re-upload textures"
-            );
             Ok(())
         })
     }

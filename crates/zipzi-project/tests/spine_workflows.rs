@@ -2111,10 +2111,14 @@ fn final_pose_bakes_holes_deforms_sequence_and_events_without_changing_strict_ex
 }
 
 #[test]
-#[ignore = "requires models/local/demon_slayer_2k/demon_slayer_2k.zipzi"]
+#[ignore = "requires a current demon_slayer_2k project, optionally set ZIPZI_DEMON_SLAYER_PROJECT"]
 fn demon_slayer_final_pose_publication_and_playback() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/local/demon_slayer_2k/demon_slayer_2k.zipzi");
+    let path = std::env::var_os("ZIPZI_DEMON_SLAYER_PROJECT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../models/local/demon_slayer_2k/demon_slayer_2k.zipzi")
+        });
     let dir = tempfile::tempdir().unwrap();
     let store = ResourceStore::default();
     let loaded = ProjectIo::new(dir.path(), store.clone())

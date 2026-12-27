@@ -244,3 +244,11 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - 官方 Framework 测试在改造前和第 4 批 X 都重现了同一问题。独立导入一个已有的 `motion3`，当 Part 与参数共用 runtime ID 且文件同时写入两者时，首次导入被创作侧的冲突检查拒绝。Model3 整包导入允许这种源文件。
 - [文件导入](../../crates/zipzi-project/src/motion.rs)保留原曲线顺序，替换时保留原注册 ID，执行与编辑相同的锁校验并清理被移除的编辑对象。交互新增冲突写入仍报 `BINDING_CONFLICT`。对照新建、重导入、锁定拒绝、原生往返和曲线顺序。
 - Core 单元 177 项、动作文件 24 项、Model3 和创作格式 20 项通过。另用 `cmake --build target/bone-unification/probes --target zipzi_framework_animation_cpu_probe` 构建本地官方探针，将可执行文件绝对路径传给 `ZIPZI_FRAMEWORK_ANIMATION_PROBE`，运行 `cargo test --locked -p zipzi-project --test motion_tests -- --ignored`。同名参数、重复曲线、真实与虚拟 Part 控制、动作过渡两项通过。
+
+## 第 4 批 Z · 本地模型和官方运行时
+
+- Spine 4.3 的 C# 加载、TypeScript 播放和角色蒙皮等 5 项通过。本机使用 .NET SDK 10.0.401、Node 24.12.0 和仓库配套的 Spine 运行时。SDK `spine_fk::` 的 22 项本地对照通过。风帆角色在旧代码和当前代码上都暴露了测试预期重复翻转 V 坐标的问题。按图集左上角原点和旋转后的矩形重新核算，`qz01` 左下顶点为 (454, 439) / 512。
+- [Spine 工程测试](../../crates/zipzi-project/tests/spine_workflows.rs)的 5 项本地对照包括角色合并顺序、星灯宝的多边界网格、约束和附件播放。另有一份含 436 根骨、230 个 Mesh、21 个约束和 12 段动作的开发工程。改造前版本用原件测试通过。当前用 `ZIPZI_DEMON_SLAYER_PROJECT` 指向按新布局准备的测试副本，核对烘焙、发布和再导入。原件为未发布的旧 v53，摘要 `c1ac6a39692af300a37014c687dc176354955384b1ff02d6da1357335e1c9c43`，不计作历史版本兼容。没有写入用户原件或添加过渡解码器。
+- [Mao 循环转换](../../crates/zipzi-editor-core/tests/cases/transfer_roundtrip/mod.rs)各跑 5 轮。仅原生工程 5 步、仅 Model3 回导 5 步、先 Model3 再原生 10 步。10 个原生步骤均精确重开，相邻步骤行为差异为零，三条路径相对原始输入的最大顶点距离均为 0 px。Model3 回导在资产、函数图、模型设置和场景数据上有字段差异，不能据此声称文档级无损。输入原有 16 项诊断，复验后源文件摘要不变。
+- [Metal 画布](../../crates/zipzi-editor-render/src/metal.rs)直接读取同一份 Mao Model3。两档分辨率分别测 1、16、20、24、32 倍缩放，50 次提交。每次平移返回后的像素完全一致，热帧复用遮罩。按纹理内容及尺寸去重后，260 个资产引用产生 171 次上传，全程没有重复上传。
+- 另测大肥鱼 Model3 以默认预算保存重开、角色约束旋转与拾取、黑角 PSD 的 176 个图层和 30 个剪贴层、Mao 属性回访、GPU 动画导出取消重试和分块边界，均通过。
