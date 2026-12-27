@@ -69,7 +69,7 @@ pub struct Particle {
     pub last_gravity: Vector,
 }
 
-#[derive(Clone)]
+#[derive(Default)]
 pub struct RigState {
     pub integrations: u64,
     pub stabilizations: u64,
@@ -80,6 +80,30 @@ pub struct RigState {
     pub previous: Vec<f32>,
     pub inputs: Vec<f32>,
     pub outputs: Vec<Option<PhysicsOutputSnapshot>>,
+}
+
+impl Clone for RigState {
+    fn clone(&self) -> Self {
+        let mut copy = Self::default();
+        copy.clone_from(self);
+        copy
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.integrations = source.integrations;
+        self.stabilizations = source.stabilizations;
+        self.last_substeps = source.last_substeps;
+        self.particles.clone_from(&source.particles);
+        self.input_angle = source.input_angle;
+        self.current.clone_from(&source.current);
+        self.previous.clone_from(&source.previous);
+        // The solver reserves these slots before the first integration.
+        // A checkpoint taken before that tick must retain the reservation.
+        self.inputs.clear();
+        self.inputs.reserve_exact(source.inputs.capacity());
+        self.inputs.extend_from_slice(&source.inputs);
+        self.outputs.clone_from(&source.outputs);
+    }
 }
 
 #[derive(Clone)]

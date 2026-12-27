@@ -473,7 +473,9 @@ fn grid_scalar_playback_reuses_the_workspace() {
         preview.advance(1. / 60.).unwrap();
     };
     advance();
-    assert_eq!(count(&mut advance), Cost::default());
+    for n in 1..121 {
+        assert_eq!(count(&mut advance), Cost::default(), "advance {n}");
+    }
     report("Grid steady playback", advance);
 }
 

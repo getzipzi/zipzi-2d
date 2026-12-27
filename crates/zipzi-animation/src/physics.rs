@@ -166,6 +166,17 @@ impl PhysicsPreview {
 }
 
 impl PhysicsRuntime {
+    pub(crate) fn capture(&mut self, live: &Self) {
+        self.projection.clone_from(&live.projection);
+        let (a, b) = (&mut self.solver, &live.solver);
+        a.solved = b.solved;
+        a.remaining = b.remaining;
+        a.initialized_inputs = b.initialized_inputs;
+        crate::parameter_values::copy_values(&mut a.parameter_cache, &b.parameter_cache);
+        crate::parameter_values::copy_values(&mut a.input_cache, &b.input_cache);
+        a.rigs.clone_from(&b.rigs);
+    }
+
     pub(crate) fn heap_bytes(&self) -> usize {
         use crate::seek_cache::{map_bytes, vec_bytes};
         self.projection.as_ref().map_or(0, |p| p.estimated_bytes())
@@ -191,16 +202,20 @@ impl PhysicsRuntime {
             .expect("validated physics topology")
             .filter(|projection| !projection.groups.is_empty())
             .map(Arc::new);
-        let parameter_cache = document
-            .parameter_order()
-            .iter()
-            .map(|id| {
-                (
-                    id.clone(),
-                    document.parameter(id).expect("parameter").default_value,
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
+        let parameter_cache = if projection.is_none() {
+            BTreeMap::new()
+        } else {
+            document
+                .parameter_order()
+                .iter()
+                .map(|id| {
+                    (
+                        id.clone(),
+                        document.parameter(id).expect("parameter").default_value,
+                    )
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
         let solver = System::new(projection.as_ref().map(|p| &p.executable), parameter_cache);
         Self { projection, solver }
     }

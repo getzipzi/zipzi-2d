@@ -33,6 +33,11 @@ pub(crate) struct PhysicsStage {
 }
 
 impl PhysicsStage {
+    pub(crate) fn capture(&mut self, live: &Self) {
+        self.steps = live.steps;
+        self.runtime.capture(&live.runtime);
+    }
+
     pub(crate) fn new(document: &DocumentState) -> Self {
         Self {
             runtime: PhysicsRuntime::new(document),

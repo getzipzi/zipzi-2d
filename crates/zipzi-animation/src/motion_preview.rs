@@ -111,7 +111,9 @@ pub struct MotionPreview {
     source_identity: Option<zipzi_contract::kernel::QuerySource>,
     base: BTreeMap<String, f32>,
     snapshot: MotionSnapshot,
-    spare: Option<Box<MotionSnapshot>>,
+    // Private storage for rollback. Published trace predecessors and seek
+    // cache entries are immutable until their last reader releases them.
+    spare: Option<Box<Checkpoint>>,
     controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     control_workspace: zipzi_core::function::ControlWorkspace,
     pose: PoseRuntime,
@@ -716,6 +718,29 @@ impl MotionPreview {
         Ok(&self.snapshot)
     }
 
+    fn capture_advance(&mut self, step: u32) -> Box<Checkpoint> {
+        let Some(mut before) = self.spare.take() else {
+            let saved = Box::new(self.checkpoint(step));
+            self.motion.spring_pose.clear();
+            return saved;
+        };
+        before.step = step;
+        // Only virtual Part inputs and time carry over. All other snapshot
+        // fields and the compact control output are rewritten by the pass.
+        before.snapshot.time = self.snapshot.time;
+        crate::parameter_values::copy_values(
+            &mut before.snapshot.part_opacity_channels,
+            &self.snapshot.part_opacity_channels,
+        );
+        std::mem::swap(&mut self.snapshot, &mut before.snapshot);
+        std::mem::swap(&mut self.controls, &mut before.controls);
+        before.motion.capture(&mut self.motion);
+        before.expressions.clone_from(&self.expressions);
+        before.physics.capture(&self.physics);
+        before.pose.capture(&self.pose);
+        before
+    }
+
     fn advance_checked(
         &mut self,
         dt: f32,
@@ -724,22 +749,8 @@ impl MotionPreview {
         if !dt.is_finite() || dt < 0. || !(self.snapshot.time + dt).is_finite() {
             return Err(AnimationError::InvalidTime);
         }
-        // Retain the published frame by swapping buffers. Only virtual Part
-        // inputs and time carry across updates. Other outputs are rewritten.
-        let mut old = self
-            .spare
-            .take()
-            .unwrap_or_else(|| Box::new(self.snapshot.clone()));
-        old.time = self.snapshot.time;
-        crate::parameter_values::copy_values(
-            &mut old.part_opacity_channels,
-            &self.snapshot.part_opacity_channels,
-        );
-        std::mem::swap(&mut self.snapshot, &mut *old);
         let canonical = self.canonical_step;
-        let offsets = std::mem::take(&mut self.motion.spring_pose);
-        let mut before = self.checkpoint_with(canonical.unwrap_or_default(), *old);
-        before.motion.spring_pose = offsets;
+        let mut before = self.capture_advance(canonical.unwrap_or_default());
         let result = if self.skeletal_physics && dt > 1. / 60. {
             crate::replay::steps(dt)
                 .and_then(|steps| self.advance_skeletal_steps(steps))
@@ -750,29 +761,35 @@ impl MotionPreview {
         .and_then(|last| finish(self).map(|_| last));
         match result {
             Ok(last) => {
-                // Reuse the transaction's rollback state for a single-step trace.
-                // Recycle the previous predecessor only if no cache retains it.
                 let delta = if let Some((predecessor, delta)) = last {
-                    *old = before.snapshot;
-                    self.spare = Some(old);
                     self.before_display = Some(predecessor);
                     delta
                 } else {
                     before.step = 0;
+                    // Realtime traces replay the whole final step, including
+                    // character controls. Keep the old output buffer for the
+                    // next transaction, priming it on the first publication.
+                    let controls = before
+                        .controls
+                        .take()
+                        .or_else(|| self.controls.as_deref().cloned().map(Arc::new));
                     if let Some(previous) = self.before_display.as_mut().and_then(Arc::get_mut) {
-                        *old = std::mem::replace(previous, before).snapshot;
-                        self.spare = Some(old);
+                        std::mem::swap(previous, &mut *before);
                     } else {
-                        self.before_display = Some(Arc::new(before));
+                        let spare = self.checkpoint(0);
+                        self.before_display =
+                            Some(Arc::new(std::mem::replace(&mut *before, spare)));
                     }
+                    before.controls = controls;
                     dt
                 };
+                self.spare = Some(before);
                 self.commit_operation(MotionOperationKind::Advance { dt });
                 self.realtime_delta = Some(delta);
                 Ok(())
             }
             Err(error) => {
-                self.restore_checkpoint(before);
+                self.restore_checkpoint(*before);
                 self.canonical_step = canonical;
                 Err(error)
             }
@@ -1502,13 +1519,9 @@ impl MotionPreview {
     }
 
     fn checkpoint(&self, step: u32) -> Checkpoint {
-        self.checkpoint_with(step, self.snapshot.clone())
-    }
-
-    fn checkpoint_with(&self, step: u32, snapshot: MotionSnapshot) -> Checkpoint {
         Checkpoint {
             step,
-            snapshot,
+            snapshot: self.snapshot.clone(),
             controls: self.controls.clone(),
             motion: self.motion.clone(),
             expressions: self.expressions.clone(),
@@ -1869,6 +1882,76 @@ impl Projection<'_> {
                 status.code, status.message
             )))
         }
+    }
+}
+
+#[test]
+fn warmed_advance_rolls_back_after_drawing_and_can_replay_the_last_step() {
+    for (fixture, drive, observed) in [
+        ("scalar/smile-v53.zipzi", "Joy", None),
+        (
+            "properties/turn-v53.zipzi",
+            "ParamY",
+            Some("59000000-0000-4000-8000-000000000002"),
+        ),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/function")
+            .join(fixture);
+        let loaded = zipzi_project::ProjectIo::new(std::env::temp_dir(), Default::default())
+            .load(&path, || true)
+            .unwrap();
+        let doc = &loaded.document;
+        let drive = &doc.parameter_by_runtime_id(drive).unwrap().id;
+        let object =
+            observed.unwrap_or_else(|| doc.parameter_by_runtime_id("EyeOpen").unwrap().id.as_str());
+        let make = || {
+            let mut p = MotionPreview::new(doc);
+            p.schedule_parameter_input(drive, 0.5, 0.8).unwrap();
+            p.schedule_parameter_input(drive, 1.2, 0.1).unwrap();
+            p.seek(1.).unwrap();
+            for delta in [0.011, 0.029, 0.05, 0.017] {
+                p.advance(delta).unwrap();
+            }
+            p
+        };
+        let mut actual = make();
+        let mut reference = make();
+        let before = actual.snapshot().clone();
+        let pose = actual.evaluate_drawables().unwrap();
+        let physics = actual.physics_snapshot();
+        let op = actual.operation().clone();
+        let cache = actual.seek_cache_stats();
+        let failed = actual.advance_checked(0.15, |p| {
+            assert_ne!(p.snapshot().parameters, before.parameters);
+            p.evaluate_drawables()?;
+            Err(AnimationError::Evaluation("discard this draw".into()))
+        });
+        assert!(
+            matches!(failed, Err(AnimationError::Evaluation(message)) if message=="discard this draw")
+        );
+        assert_eq!(actual.snapshot(), &before);
+        assert_eq!(actual.physics_snapshot(), physics);
+        assert_eq!(actual.operation(), &op);
+        assert_eq!(actual.seek_cache_stats(), cache);
+        for _ in 0..2 {
+            let (frame, trace) = actual
+                .observe_with_trace(before.time, object, |_, total| total == 1, None, None)
+                .unwrap();
+            assert_eq!(trace.operation, op);
+            assert_eq!(frame.parameters, pose.parameters);
+            assert_eq!(frame.bones, pose.bones);
+            assert_eq!(actual.physics_snapshot(), physics);
+        }
+        for dt in [0., 0.015, 0.15, 0.021, 0.013] {
+            assert_eq!(actual.advance(dt).unwrap(), reference.advance(dt).unwrap());
+            assert_eq!(actual.physics_snapshot(), reference.physics_snapshot());
+            assert_eq!(
+                actual.evaluate_drawables().unwrap().bones,
+                reference.evaluate_drawables().unwrap().bones
+            );
+        }
+        assert_eq!(actual.seek(1.).unwrap(), reference.seek(1.).unwrap());
     }
 }
 

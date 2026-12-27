@@ -12,6 +12,11 @@ pub(crate) struct PoseRuntime {
 }
 
 impl PoseRuntime {
+    pub(crate) fn capture(&mut self, live: &Self) {
+        crate::parameter_values::copy_values(&mut self.opacities, &live.opacities);
+        self.projection.clone_from(&live.projection);
+    }
+
     pub(crate) fn heap_bytes(&self) -> usize {
         use crate::seek_cache::map_bytes;
         map_bytes(&self.opacities)

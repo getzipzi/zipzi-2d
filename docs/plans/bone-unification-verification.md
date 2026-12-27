@@ -159,3 +159,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 
 - 画布使用建模预览或动画传入的同帧骨架。移除根据参数重新运行整帧求值的分支。仅供渲染的快照缺少相应姿势时不生成编辑手柄。
 - [拾取回归](../../crates/zipzi-editor-core/src/picking/tests.rs)核对 Warp 子骨的呈现支点、反解使用的父晶格和只读帧。拾取 6 项、编辑器核心单元 133 项和集成 949 项通过，默认忽略 2 项。
+
+## 第 4 批 M · 播放事务与热帧
+
+- 解决第 3 批记录的三项既有播放分配失败。复用回滚缓冲区、物理缓存和角色输出，保留被其它读者持有的检查点。预留物理输入数组的容量，覆盖第一个物理子步晚于第一次显示的情况。
+- [成本检查](../../crates/zipzi-project/tests/function_costs.rs)把标量表的零分配断言扩展到连续 120 帧。debug 和 release 均通过 12 项。release 下标量表播放推进的中位数 1.541 μs、P95 1.625 μs，排除绘制。Joy、Smile 连接前后的稳定帧开销一致，均为零次堆分配。
+- [回滚检查](../../crates/zipzi-animation/src/motion_preview.rs)在预热后注入绘制失败。对比参数、物理快照、操作、缓存及两次追踪，再验证继续播放和回跳到缓存的结果。Animation 89 项、Eval 37 项通过。
