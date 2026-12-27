@@ -165,3 +165,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - 解决第 3 批记录的三项既有播放分配失败。复用回滚缓冲区、物理缓存和角色输出，保留被其它读者持有的检查点。预留物理输入数组的容量，覆盖第一个物理子步晚于第一次显示的情况。
 - [成本检查](../../crates/zipzi-project/tests/function_costs.rs)把标量表的零分配断言扩展到连续 120 帧。debug 和 release 均通过 12 项。release 下标量表播放推进的中位数 1.541 μs、P95 1.625 μs，排除绘制。Joy、Smile 连接前后的稳定帧开销一致，均为零次堆分配。
 - [回滚检查](../../crates/zipzi-animation/src/motion_preview.rs)在预热后注入绘制失败。对比参数、物理快照、操作、缓存及两次追踪，再验证继续播放和回跳到缓存的结果。Animation 89 项、Eval 37 项通过。
+
+## 第 4 批 N · 跨宿主属性与动作
+
+- [共享内核回归](../../crates/zipzi-rust/tests/shared_kernel/property_tables.rs)将普通骨 16 列、Warp 8 列、受限骨 16 列全部拆出，逐帧比较 Core、SDK 快照和解码后的独立包。覆盖双精度格点支点、键间插值、缩放过零、镜像、多圈角度、颜色和范围外禁用。
+- 分别替换骨支点和 Warp 透明度的输入轴，叠加位移、旋转、缩放和镜像动作。根据独立期望检查实际输出，防止属性列和骨轨重复应用。共享内核 45 项、独立游戏端 28 项、创作播放 36 项通过，默认忽略共 8 项。
+- 在同一台机器运行第 0 批探针时发现普通骨链 P50 上升到 19,375 ns，带权 Spine 为 1,167 ns，带权 Warp 为 21,584 ns。分配次数未增加。需要定位普通骨路径的额外开销并复测。

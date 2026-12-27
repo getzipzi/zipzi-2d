@@ -2680,3 +2680,6 @@ fn isolated_pivot_and_lattice_use_their_own_samples_in_snapshot_and_package() {
         }
     }
 }
+
+#[path = "shared_kernel/property_tables.rs"]
+mod property_tables;
