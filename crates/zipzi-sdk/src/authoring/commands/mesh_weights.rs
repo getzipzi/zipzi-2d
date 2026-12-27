@@ -131,6 +131,7 @@ impl Commands<'_> {
 
             doc.bone(bone)
                 .ok_or_else(|| Status::error("INVALID_BIND_BONE", bone))?;
+            doc.require_solver_bone(mesh, bone)?;
             let original = doc
                 .geometry_skinning(mesh)
                 .ok_or_else(|| Status::error("MISSING_SKINNING", mesh))?;
@@ -301,6 +302,12 @@ impl Commands<'_> {
                     "Expected at least one bone, without duplicates",
                 ));
             }
+            for &bone in &ids {
+                if source.bone(bone).is_none() {
+                    return Err(Status::error("INVALID_BIND_BONE", bone));
+                }
+                source.require_solver_bone(id, bone)?;
+            }
             let auto = first
                 || matches!(
                     edit,
@@ -362,8 +369,9 @@ impl Commands<'_> {
                 .prepared_rig()
                 .map_err(Clone::clone)?
                 .ok_or_else(|| Status::error("MISSING_RIG", id))?;
-            let deformer = matches!(mesh.parent_id, Some(zipzi_core::SpaceParentId::Warp(_)));
-            let reference = if deformer && (first || update) {
+            // Freeze the same local-to-model reference for either parent kind.
+            // Binding never rewrites the spatial hierarchy or authored samples.
+            let reference = if mesh.parent_id.is_some() && (first || update) {
                 Some(
                     zipzi_core::evaluation::MeshParentSpace::new(&source, mesh.parent(), values)?
                         .skin_reference(id)?,
@@ -461,20 +469,7 @@ impl Commands<'_> {
                     Ok(WeightTransfer::new(other, skin, &points, authored))
                 })
                 .transpose()?;
-            if first && !deformer && mesh.parent_id.is_some() {
-                this.reparent_binding_geometry(
-                    vec![id.to_owned()],
-                    String::new(),
-                    values.clone(),
-                    limits,
-                    control,
-                )?;
-            }
-            let candidate = this.read_document()?;
-            let mesh = candidate
-                .mesh(id)
-                .ok_or_else(|| Status::error("MISSING_MESH", id))?;
-            let authored = authoring_mesh_positions(&candidate, id, values)?;
+            let authored = authoring_mesh_positions(&source, id, values)?;
             let mut skin = mesh
                 .skinning
                 .as_deref()

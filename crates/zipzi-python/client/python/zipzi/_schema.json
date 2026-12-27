@@ -15367,7 +15367,7 @@
       "fields": [
         {
           "default": null,
-          "doc": "Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).\nRequired for a Mesh under a deformer. Absent for model space and control shapes.",
+          "doc": "Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).\nRequired for Mesh and Warp geometry under a Bone or Warp. Absent for model space and control shapes.",
           "name": "reference",
           "rust_name": "reference",
           "shape": {

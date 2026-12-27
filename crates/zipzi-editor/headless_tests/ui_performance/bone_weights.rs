@@ -1351,6 +1351,7 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
         assert!(h.editor(cx).can_bind_selected_mesh());
         w.click("weight-bind", cx);
         w.render_frame(cx);
+        assert!(w.find("binding-overlap").visible());
         let overlay = h.editor(cx).overlay();
         assert_eq!(overlay.bones.len(), bones.len());
         let parent_origin = overlay.bones.iter().find(|b| b.selected).unwrap().origin;
@@ -1409,7 +1410,12 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
     });
     present_canvas(&h, cx);
     let converted = read_mesh(cx);
-    assert!(converted.parent_id.is_none());
+    assert_eq!(converted.parent_id, original.parent_id);
+    assert_eq!(converted.base_positions, original.base_positions);
+    let reference = converted.skinning.as_ref().unwrap().reference.unwrap();
+    for (value, expected) in reference.into_iter().zip([128., 128., 1., 0., 0., 1.]) {
+        assert!((value - expected).abs() < f64::EPSILON);
+    }
     h.view.read_with(cx, |v, _| {
         let model = v.editor.document().unwrap().skeletal_document();
         assert_eq!(model.slot_member(&mesh.id).unwrap().0.bone_id, bones[2]);
@@ -3284,5 +3290,109 @@ fn switching_tools_discards_the_binding_preview(cx: &mut TestAppContext) {
                 .is_none()
         );
         assert!(h.editor(cx).overlay().weight_pies.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn delayed_bone_can_follow_but_cannot_bind_until_it_leaves_the_warp(cx: &mut TestAppContext) {
+    use zipzi_core::{SpaceParentId, Transform, Vec2, WarpTransform};
+    let (mut doc, assets) = document_fixture::sample_document_with_parts().unwrap();
+    let path = doc
+        .save(&assets.path().join("restricted.zipzi"))
+        .unwrap()
+        .path;
+    let model = doc.skeletal_document();
+    let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
+    let object = ObjectRef::new(ObjectKind::Mesh, &mesh.id);
+    let mut session = document_fixture::open_fixture(&path).unwrap();
+    let warp = uuid::Uuid::new_v4().to_string();
+    let pivot = ObjectRef::new(ObjectKind::Bone, uuid::Uuid::new_v4().to_string());
+    document_fixture::publish_fixture(&mut session, "Delayed bone", |c| {
+        document_fixture::insert_transform(
+            c,
+            Transform {
+                id: warp.clone(),
+                part_id: Some(mesh.part_id.clone().into()),
+                name: "Head".into(),
+                warp: WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    bezier: None,
+                    points: vec![
+                        Vec2::new(0., 0.),
+                        Vec2::new(200., 0.),
+                        Vec2::new(0., 200.),
+                        Vec2::new(200., 200.),
+                    ],
+                },
+                ..Default::default()
+            },
+        )?;
+        c.create_bone(
+            None,
+            Bone {
+                id: pivot.id.clone(),
+                name: "Pivot".into(),
+                parent_id: SpaceParentId::warp(warp.clone()),
+                setup: BoneLocal {
+                    x: 0.5,
+                    y: 0.5,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    document_fixture::save_fixture(&mut session, &path).unwrap();
+    let mut doc = zipzi_editor_core::Document::open(&path).unwrap();
+    doc.navigate(object.clone()).unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.click("tool_bone_weights", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("weight-bind").disabled(), Some(true));
+        assert_ne!(w.find("binding-follow").disabled(), Some(true));
+        assert!(!h.editor(cx).can_bind_selected_mesh());
+        let model = h.document(cx).skeletal_document();
+        assert!(!model.is_solver_bone(&pivot.id));
+        assert!(
+            !h.document(cx)
+                .can_start_bone_follow(&ObjectRef::new(ObjectKind::Deformer, &warp))
+        );
+        w.click("binding-follow", cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).picking_bone_follow());
+        w.press("escape", cx);
+        w.click("tool_select", cx);
+    });
+    h.view.update(cx, |v, cx| {
+        let doc = v.editor.document().unwrap();
+        let plan = doc.plan_bone_reparent(pivot.clone(), None).unwrap();
+        v.editor
+            .execute_bone_reparent(v.editor.active_id().unwrap(), &plan)
+            .unwrap();
+        v.editor
+            .execute(EditorCommand::SelectObject(object.clone()))
+            .unwrap();
+        cx.notify();
+    });
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.click("tool_bone_weights", cx);
+        w.render_frame(cx);
+        assert!(h.editor(cx).can_bind_selected_mesh());
+        assert_ne!(w.find("weight-bind").disabled(), Some(true));
+        assert!(h.document(cx).skeletal_document().is_solver_bone(&pivot.id));
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            cx.notify();
+        });
+        w.render_frame(cx);
+        assert!(!h.document(cx).can_bind_skin(&object));
+        assert!(!h.document(cx).skeletal_document().is_solver_bone(&pivot.id));
     });
 }

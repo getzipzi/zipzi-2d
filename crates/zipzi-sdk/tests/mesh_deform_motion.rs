@@ -3012,3 +3012,6 @@ mod skinned_warp {
         }
     }
 }
+
+#[path = "mesh_deform_motion/bone_parent.rs"]
+mod bone_parent;

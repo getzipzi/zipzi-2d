@@ -914,7 +914,12 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
             exec(installed_example('skinning.md', 'bind-sword-and-hair'), scope)
             bound = meshes()
             self.assertEqual([m.part_id for m in bound], [part] * 3)
-            self.assertEqual([m.parent_id for m in bound], [v.SpaceParentIdBone(value=wrist)] * 2 + [None])
+            self.assertEqual([m.parent_id for m in bound],
+                             [v.SpaceParentIdBone(value=wrist)] * 2 + [v.SpaceParentIdBone(value=root)])
+            self.assertEqual(bound[2].parent_id, original[2].parent_id)
+            self.assertEqual(bound[2].base_positions, original[2].base_positions)
+            for actual, expected in zip(bound[2].skinning.reference, (2, 3, 1, 0, 0, 1), strict=True):
+                self.assertAlmostEqual(actual, expected, places=12)
             self.assertEqual(drawing(), relations)
             after = positions(frame(reference))
             for m in ids:
@@ -923,6 +928,19 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
             session.undo()
             self.assertEqual(meshes(), original)
             session.redo()
+            self.assertEqual(meshes(), bound)
+
+            # A weighted edit under a rigid parent preserves both sources.
+            with session.draft("Add weights to the blade") as draft:
+                draft.apply(v.CommandBindMeshes(meshes=(blade,),
+                    target=v.MeshBindTargetWeighted(bones=(root, tip)), parameter_values=reference))
+            weighted_blade = meshes()[0]
+            self.assertEqual(weighted_blade.parent_id, v.SpaceParentIdBone(value=wrist))
+            self.assertEqual(len(weighted_blade.skinning.reference), 6)
+            self.assertEqual(weighted_blade.base_positions, bound[0].base_positions)
+            for a, b in zip(before[blade], positions(frame(reference))[blade], strict=True):
+                close_point(a, b)
+            session.undo()
             self.assertEqual(meshes(), bound)
 
             raised = frame({bend: 1})

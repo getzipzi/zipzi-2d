@@ -385,7 +385,7 @@ pub struct BoneInfluence {
 )]
 pub struct MeshSkinning {
     /// Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
-    /// Required for a Mesh under a deformer. Absent for model space and control shapes.
+    /// Required for Mesh and Warp geometry under a Bone or Warp. Absent for model space and control shapes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<[f64; 6]>,
     /// One binding per geometry vertex, matched by vertex ID.

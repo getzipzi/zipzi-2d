@@ -16,6 +16,13 @@ supplied as this reference. The rigid conversion preserves this pose to the
 host's reparent tolerance. It rejects weighted geometry or a change of space
 that would invalidate authored Slot deforms or sequence positions.
 
+Adding weights preserves the current Bone or Warp parent. The host freezes the
+parent frame in `MeshSkinning.reference`. Each frame, the skinned point returns
+to that local space before the current parent transforms it. If an influence
+also drives the parent, both contributions affect the result. Bones below a
+Warp can be rigid parents. Choose influence bones with `capabilities.skinning`
+enabled in the sampled pose.
+
 The following binds a sword blade and hilt to the wrist and binds a hair mesh
 to two bones. Both changes publish together. A failure on any target ends the
 Draft and rolls back its earlier edits.
@@ -96,10 +103,11 @@ at model positions `(0, 0)`, `(10, 2)` and `(12, 0)`. Blend the elbow vertex
 equally between the bones. Its bind point is `(10, 2)` in upper-arm space and
 `(0, 2)` in forearm space. This keeps the vertex at `(10, 2)` in the setup pose.
 
-The slot mapping attached the initially unbound sleeve to the upper arm. Clear
-that geometry parent when applying weights. The upper arm has an identity setup
-transform here, so the existing base positions are already in model space.
-On a transformed parent, convert the geometry into model space before binding.
+The slot mapping attached the sleeve to the upper arm. This example clears
+that parent explicitly because the weights already account for the entire arm
+motion. The arm has an identity setup transform, so the base positions are
+already in model space. To keep an existing parent, use the binding command
+above or supply the six components of its reference frame.
 The Slot and its mesh share a Part. Influence bones can come from any Part.
 
 <!-- example: weight-sleeve -->

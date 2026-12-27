@@ -416,7 +416,7 @@ class MeshSkinning(Value):
 
     Fields:
     reference: Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).
-    Required for a Mesh under a deformer. Absent for model space and control shapes.
+    Required for Mesh and Warp geometry under a Bone or Warp. Absent for model space and control shapes.
     vertices: One binding per geometry vertex, matched by vertex ID.
     """
     _type = 'MeshSkinning'

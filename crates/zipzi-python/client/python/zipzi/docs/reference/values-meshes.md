@@ -571,7 +571,7 @@ One ordered set of bone influences for each vertex of a mesh or control shape.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `reference` | `tuple[float, ...] \| None` | `null` (`None`) | Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).<br>Required for a Mesh under a deformer. Absent for model space and control shapes. |
+| `reference` | `tuple[float, ...] \| None` | `null` (`None`) | Frozen parent-to-model affine frame (origin x/y, X axis x/y, Y axis x/y).<br>Required for Mesh and Warp geometry under a Bone or Warp. Absent for model space and control shapes. |
 | `vertices` | `tuple[MeshSkinVertex, ...]` | Required | One binding per geometry vertex, matched by vertex ID. |
 
 Related: [zipzi.values.MeshSkinVertex](values-meshes.md#zipzi-values-meshskinvertex)

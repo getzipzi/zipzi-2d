@@ -421,19 +421,18 @@ fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
     }
 }
 
-fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
-    let model = document.model();
-    !model.bone_order().is_empty()
-        && (model
-            .mesh(&object.id)
-            .is_some_and(|mesh| !mesh.vertex_ids.is_empty())
-            || model.transform(&object.id).is_some_and(|t| {
-                t.part_id.is_some()
-                    && !matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
-            }))
-}
-
 impl Document {
+    pub fn can_bind_skin(&self, object: &ObjectRef) -> bool {
+        let model = self.model();
+        model.solver_bone_ids().next().is_some()
+            && (model
+                .mesh(&object.id)
+                .is_some_and(|m| !m.vertex_ids.is_empty())
+                || model
+                    .transform(&object.id)
+                    .is_some_and(|t| t.part_id.is_some()))
+    }
+
     fn follow_bones<'a>(
         &self,
         model: &'a zipzi_core::state::DocumentState,
@@ -442,15 +441,24 @@ impl Document {
         let states = self.object_state_index();
         let warp = model.transform(&source.id);
         model.bone_order().iter().filter(move |id| {
-            !states
+            if states
                 .state(&ObjectRef::new(ObjectKind::Bone, *id))
                 .locked()
-                && warp.is_none_or(|warp| {
-                    model
-                        .rig()
-                        .and_then(|r| r.bone_parts.get(id.as_str()))
-                        .is_some_and(|part| part.as_str() == warp.part())
-                })
+            {
+                return false;
+            }
+            // Rigid children can follow any bone across Parts, including
+            // a delayed bone, provided this would not form a mixed cycle.
+            if let Some(source) = warp {
+                let mut parent = model.scene_deformer_parent(id);
+                while let Some(p) = parent.filter(|id| !id.is_empty()) {
+                    if p == source.id {
+                        return false;
+                    }
+                    parent = model.scene_deformer_parent(p);
+                }
+            }
+            true
         })
     }
 
@@ -525,6 +533,12 @@ impl crate::Editor {
         };
         for id in chosen {
             let bone = ObjectRef::new(ObjectKind::Bone, id);
+            if below(mesh, id) {
+                return Some((
+                    index.name(&bone).to_owned(),
+                    index.name(tools.weight_mesh(doc)?).to_owned(),
+                ));
+            }
             for other in index.skinning_targets(&bone) {
                 if &other.id != mesh && (below(&other.id, mesh) || below(mesh, &other.id)) {
                     return Some((index.name(&bone).to_owned(), index.name(other).to_owned()));
@@ -595,7 +609,7 @@ impl crate::Editor {
     pub fn can_bind_selected_mesh(&self) -> bool {
         self.document().is_some_and(|document| {
             selected_mesh(self.workspace_selection())
-                .is_some_and(|mesh| can_bind_mesh(document, mesh))
+                .is_some_and(|mesh| document.can_bind_skin(mesh))
         })
     }
 
@@ -653,10 +667,10 @@ impl ToolController {
             document.follow_bones(&model, object).cloned().collect()
         } else {
             ensure!(
-                can_bind_mesh(document, object),
+                document.can_bind_skin(object),
                 "Select a Mesh or a Warp in a Part"
             );
-            model.bone_order().iter().cloned().collect()
+            model.solver_bone_ids().cloned().collect()
         };
         let island_seeds = if islands {
             let ids: Vec<_> = self
@@ -679,8 +693,9 @@ impl ToolController {
         let chosen = model
             .mesh(&object.id)
             .and_then(|m| m.parent_id.as_ref())
+            .or_else(|| model.transform(&object.id)?.parent_id.as_ref())
             .into_iter()
-            .filter(|_| !islands && !follow)
+            .filter(|_| !islands && !follow && model.geometry_skinning(&object.id).is_none())
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
@@ -809,7 +824,7 @@ impl ToolController {
         let Some(skin) = model.geometry_skinning(&mesh.id) else {
             return false;
         };
-        if model.bone(id).is_none() {
+        if !model.is_solver_bone(id) {
             return false;
         }
         let bound = skin.references_bone(id);
@@ -907,7 +922,7 @@ impl ToolController {
             &[],
             &document.object_state_index(),
         )?;
-        (Some(&mesh) != self.weight_mesh(document) && can_bind_mesh(document, &mesh))
+        (Some(&mesh) != self.weight_mesh(document) && document.can_bind_skin(&mesh))
             .then_some(HitTarget::Object(mesh))
     }
 

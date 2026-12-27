@@ -97,13 +97,16 @@ impl BrushSelectionBar {
                 && let Some(p) = model.transform(id)
             {
                 row = row.child(t!("editor.bone_replace", name = p.name.clone()).into_owned());
-            } else if !follow && matches!(parent, Some(zipzi_core::SpaceParentId::Bone(_))) {
-                row = row.child(t!("editor.bone_replace_follow").into_owned());
-            } else if !follow
-                && let Some(zipzi_core::SpaceParentId::Warp(id)) = parent
-                && let Some(p) = model.transform(id)
-            {
-                row = row.child(t!("editor.bone_keep", name = p.name.clone()).into_owned());
+            } else if !follow && let Some(p) = parent {
+                let name = match p {
+                    zipzi_core::SpaceParentId::Bone(id) => model.bone(id).map(|b| b.name.clone()),
+                    zipzi_core::SpaceParentId::Warp(id) => {
+                        model.transform(id).map(|t| t.name.clone())
+                    }
+                };
+                if let Some(name) = name {
+                    row = row.child(t!("editor.bone_keep", name = name).into_owned());
+                }
             }
             let names = editor
                 .picked_binding_bones()

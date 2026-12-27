@@ -208,6 +208,30 @@ impl DocumentState {
         }
     }
 
+    /// Author order, restricted to influences and solver candidates.
+    /// Skip delayed bones without building a diagnostic for each filtered row.
+    pub fn solver_bone_ids(&self) -> impl Iterator<Item = &String> {
+        let geometry = self
+            .prepared_rig()
+            .ok()
+            .flatten()
+            .map(|r| r.bone_tree().geometry());
+        self.bone_order()
+            .iter()
+            .enumerate()
+            .filter_map(move |(slot, id)| geometry?.early_index(slot).map(|_| id))
+    }
+
+    pub fn is_solver_bone(&self, id: &str) -> bool {
+        self.prepared_rig().ok().flatten().is_some_and(|rig| {
+            let graph = rig.bone_tree().geometry();
+            graph
+                .bone_indices()
+                .get(id)
+                .is_some_and(|&slot| graph.early_index(slot).is_some())
+        })
+    }
+
     /// Query the same prepared topology used to admit constraints and weights.
     pub fn bone_capabilities(&self, id: &str) -> Result<crate::skeleton::BoneCapabilities, Status> {
         use crate::{skeleton::BoneCapabilities, SpaceParentId};

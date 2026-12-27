@@ -141,28 +141,21 @@ fn controls(e: &Editor, o: &ObjectRef) -> Option<Controls> {
             Intent::Follow,
             doc.can_start_bone_follow(o),
         );
-        if !mesh && follow {
-            parts.push(t!("editor.bone_follow_first").into_owned())
-        } else {
-            add(
-                o,
-                "weight-bind",
-                t!(if follow {
-                    "editor.bone_swap_skin"
-                } else if inherited {
-                    "editor.bone_independent"
-                } else {
-                    "editor.bone_skin"
-                })
-                .into_owned(),
-                Intent::Skin,
-                if mesh {
-                    !m.mesh(&o.id)?.vertex_ids.is_empty()
-                } else {
-                    m.transform(&o.id)?.part_id.is_some()
-                },
-            );
+        if m.solver_bone_ids().next().is_none() {
+            parts.push(t!("editor.bone_no_influences").into_owned());
         }
+        add(
+            o,
+            "weight-bind",
+            t!(if inherited || follow {
+                "editor.bone_independent"
+            } else {
+                "editor.bone_skin"
+            })
+            .into_owned(),
+            Intent::Skin,
+            doc.can_bind_skin(o),
+        );
     }
     Some(Controls {
         name: name.clone(),

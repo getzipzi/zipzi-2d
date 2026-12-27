@@ -68,12 +68,10 @@ impl Commands<'_> {
                 .cloned()
                 .ok_or_else(|| Status::error("MISSING_TRANSFORM", id))?;
             let w = &t.warp;
-            if t.part_id.is_none()
-                || matches!(t.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
-            {
+            if t.part_id.is_none() {
                 return Err(Status::error(
                     "INVALID_WARP_SKINNING",
-                    "Choose a Warp in a Part with a deformer or model parent",
+                    "Choose a Warp in a Part",
                 ));
             }
             let old = t.warp_skinning.as_deref();
@@ -127,6 +125,12 @@ impl Commands<'_> {
             };
             if names.is_empty() || names.iter().collect::<HashSet<_>>().len() != names.len() {
                 return Err(Status::error("INVALID_BIND_BONE", id));
+            }
+            for key in &names {
+                if doc.bone(key).is_none() {
+                    return Err(Status::error("INVALID_BIND_BONE", key));
+                }
+                doc.require_solver_bone(id, key)?;
             }
             charge_binding(
                 &mut budget,
