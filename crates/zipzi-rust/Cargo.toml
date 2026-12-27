@@ -92,3 +92,7 @@ objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, 
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
     "std", "NSString", "NSGeometry", "NSRunLoop", "NSDate", "objc2-core-foundation",
 ] }
+
+[[example]]
+name = "bone_cost"
+required-features = ["authoring"]

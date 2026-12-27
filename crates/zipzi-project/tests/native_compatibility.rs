@@ -170,6 +170,33 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
             assert_eq!(reopened.transform(id), loaded.document.transform(id));
         }
         assert_eq!(reopened.mesh(&mesh), loaded.document.mesh(&mesh));
+        let geometry = |state: &DocumentState| {
+            let mut frame = zipzi_core::DrawableFrame::default();
+            zipzi_core::evaluation::evaluate_frame_including_hidden(
+                state,
+                &Default::default(),
+                &mut frame,
+            )
+            .into_result()
+            .unwrap();
+            let points = frame
+                .deformers
+                .iter()
+                .find(|node| node.id == warp)
+                .unwrap()
+                .points
+                .clone();
+            let vertices = frame
+                .drawables
+                .iter()
+                .find(|item| item.id == mesh)
+                .unwrap()
+                .positions
+                .clone();
+            assert!(!points.is_empty() && !vertices.is_empty());
+            (points, vertices)
+        };
+        assert_eq!(geometry(&loaded.document), geometry(&reopened));
     }
 }
 

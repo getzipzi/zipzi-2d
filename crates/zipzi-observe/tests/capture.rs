@@ -495,3 +495,107 @@ fn static_project_preview_has_pixels_preserves_pose_and_observes_cancellation() 
         "CANCELLED"
     );
 }
+
+#[test]
+#[ignore = "local Cubism sample textures, native GPU and ZIPZI_BONE_REFERENCE"]
+fn mixed_hierarchy_pixels() {
+    use std::{fs, path::Path};
+    use zipzi_core::{DrawableFrame, DrawableFrameBounds};
+    let base = std::env::var_os("ZIPZI_BONE_REFERENCE").unwrap();
+    let base = Path::new(&base).join("pixels");
+    let record = std::env::var_os("ZIPZI_RECORD_BONE_REFERENCE").is_some();
+    if record {
+        fs::create_dir(&base).unwrap();
+    }
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../third_party/CubismSdkForNative-5-r.5/Samples/Resources");
+    let mut observer = Observer::new(ObserverConfig {
+        width: 512,
+        height: 512,
+    })
+    .unwrap();
+    for name in ["Haru", "Mao", "Ren"] {
+        let path = samples.join(name).join(format!("{name}.model3.json"));
+        let (result, project, _) = zipzi_project::ProjectImporter::default().import_model3(&path);
+        result.status.into_result().unwrap();
+        let project = project.unwrap();
+        let session =
+            AuthoringSession::new(Snapshot::new(project.document, project.resources).unwrap());
+        let source = session.read_snapshot();
+        let d = source.snapshot.document();
+        let camera = base.join(format!("{name}.json"));
+        if record {
+            let mut frame = DrawableFrame::default();
+            zipzi_core::evaluate_frame(d, &Default::default(), &mut frame)
+                .into_result()
+                .unwrap();
+            fs::write(
+                &camera,
+                serde_json::to_vec(&frame.model_bounds(false).unwrap()).unwrap(),
+            )
+            .unwrap();
+        }
+        let [x0, y0, x1, y1]: [f32; 4] =
+            serde_json::from_slice(&fs::read(camera).unwrap()).unwrap();
+        let side = (x1 - x0).max(y1 - y0) * 0.55;
+        let (x, y) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+        let roi = ModelRoi {
+            x0: x - side,
+            y0: y - side,
+            x1: x + side,
+            y1: y + side,
+        };
+        let mut shifted = PreviewValues::new();
+        for id in d.parameter_order() {
+            let p = d.parameter(id).unwrap();
+            shifted.insert(
+                id.clone(),
+                p.default_value + (p.maximum - p.default_value) * 0.375,
+            );
+        }
+        let inputs = [PreviewValues::new(), shifted]
+            .iter()
+            .map(|v| ObservationInput::capture_from_snapshot(&source, v).unwrap())
+            .collect();
+        let frames =
+            ResolvedObservation::capture_many_with_control(inputs, &Default::default()).unwrap();
+        for (i, f) in frames.iter().enumerate() {
+            let out = observer
+                .render(
+                    f,
+                    RenderRequest {
+                        width: 512,
+                        height: 512,
+                        roi,
+                        padding_model: 0.,
+                        topology: None,
+                        quality: false,
+                        skin_weights: None,
+                        bones: None,
+                        diagnostics: None,
+                    },
+                )
+                .unwrap();
+            let reference = base.join(format!("{name}-{i}.rgba"));
+            assert!(out.rgba.chunks_exact(4).any(|c| c[3] != 0));
+            if record {
+                fs::write(&reference, &out.rgba).unwrap();
+            }
+            let before = fs::read(reference).unwrap();
+            assert_eq!(before.len(), out.rgba.len());
+            let changed = before
+                .chunks_exact(4)
+                .zip(out.rgba.chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count();
+            let max = before
+                .iter()
+                .zip(&out.rgba)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            eprintln!("{name} {i} changed pixels={changed}, max channel error={max}");
+            assert_eq!(changed, 0);
+        }
+    }
+}

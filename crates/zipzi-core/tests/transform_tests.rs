@@ -272,3 +272,65 @@ fn rotation_display_axes_preserve_direction_for_tiny_nested_scales_and_large_ori
         assert_eq!(serde_json::from_str::<DrawableFrame>(&json).unwrap(), frame);
     }
 }
+
+#[test]
+fn direction_inheritance_keeps_reflection_and_signed_scale_separate() {
+    for (reflect_x, reflect_y, scale, origin_x, axis_x) in [
+        (false, false, 1., 1., 1.),
+        (true, false, 1., -1., 1.),
+        (false, true, 1., 1., -1.),
+        (false, false, -1., -1., 1.),
+        (false, false, 0., 0., 0.),
+    ] {
+        let mut doc = zipzi_core::state::OwnedDocument {
+            id: id(1),
+            ..Default::default()
+        };
+        for n in [10, 11] {
+            doc.parts.push(Part {
+                id: id(n),
+                runtime_id: format!("part{n}"),
+                enabled: true,
+                ..Default::default()
+            });
+        }
+        for n in [2, 3] {
+            doc.transforms.push(Transform {
+                id: id(n),
+                runtime_id: format!("node{n}"),
+                part_id: Some(id(n + 8).into()),
+                parent_id: (n == 3).then(|| id(2).into()),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 0.,
+                    pose: if n == 2 {
+                        RotationPose {
+                            reflect_x,
+                            reflect_y,
+                            scale,
+                            ..Default::default()
+                        }
+                    } else {
+                        RotationPose {
+                            origin: Vec2::new(1., 0.).into(),
+                            ..Default::default()
+                        }
+                    },
+                }),
+                ..Default::default()
+            });
+        }
+        let state = DocumentState::from_owned(doc).unwrap();
+        let mut frame = DrawableFrame::default();
+        evaluate_frame_including_hidden(&state, &HashMap::new(), &mut frame)
+            .into_result()
+            .unwrap();
+        let child = frame.deformers.iter().find(|t| t.id == id(3)).unwrap();
+        assert!(child.enabled);
+        assert_eq!(child.points[0], Vec2::new(origin_x, 0.));
+        let axis = child.rotation_basis.unwrap()[0];
+        assert!(
+            (axis.x - axis_x).abs() < 1e-6 && axis.y.abs() < 1e-6,
+            "{axis:?}"
+        );
+    }
+}
