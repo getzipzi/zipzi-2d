@@ -6,6 +6,7 @@ use super::{
 use anyhow::{Result, ensure};
 
 pub(super) struct Press {
+    pub rotation_snap: f32,
     pub version: FrameVersion,
     pub point: ViewportPoint,
     pub transform: ViewportTransform,

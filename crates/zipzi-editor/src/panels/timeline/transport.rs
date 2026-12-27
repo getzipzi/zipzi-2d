@@ -204,7 +204,7 @@ impl FunctionEditor {
                 )
                 .icon(icon)
                 .accessibility_label(hint.clone().into_owned())
-                .tooltip(hint)
+                .tooltip(crate::keybindings::with_shortcut(command, &hint, cx))
                 .disabled(
                     !allowed
                         || !owner

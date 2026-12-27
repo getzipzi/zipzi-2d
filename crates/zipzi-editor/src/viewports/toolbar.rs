@@ -180,9 +180,49 @@ impl RenderOnce for CanvasToolbar {
             owner,
             canvas,
             modal,
-            items,
+            mut items,
         } = self;
         let view = owner.read(cx);
+        if let Some(binding) = canvas.read(cx).binding(&view.editor)
+            && matches!(
+                view.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Setup
+                    | zipzi_editor_core::EditTarget::Character
+                    | zipzi_editor_core::EditTarget::Motion
+            )
+            && view.editor.active_tool() == zipzi_editor_core::ToolId::Select
+            && !view.editor.manual_active()
+            && !view.editor.bone_chain_active_for(binding)
+            && (view.editor.bone_transform(binding).is_some()
+                || view
+                    .editor
+                    .workspace_selection()
+                    .last()
+                    .is_some_and(|o| o.kind == zipzi_editor_core::ObjectKind::Bone))
+        {
+            items.extend([
+                ToolbarItemConfig {
+                    id: "bone-translate",
+                    command: CommandId::BoneTranslate,
+                    icon: IconName::Move.into(),
+                },
+                ToolbarItemConfig {
+                    id: "bone-rotate",
+                    command: CommandId::BoneRotate,
+                    icon: IconName::RotateCw.into(),
+                },
+                ToolbarItemConfig {
+                    id: "bone-scale",
+                    command: CommandId::BoneScale,
+                    icon: IconName::Maximize.into(),
+                },
+                ToolbarItemConfig {
+                    id: "bone-shear",
+                    command: CommandId::BoneShear,
+                    icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/track-shear.svg")),
+                },
+            ]);
+        }
         let mut tools = gpui_kit::component::toolbar::ToolbarGroup::new("canvas-tools")
             .label(t!("editor.panel_toolbar_actions"))
             .flex_col()
@@ -190,7 +230,12 @@ impl RenderOnce for CanvasToolbar {
         for (index, item) in items.into_iter().enumerate() {
             let command = item.command;
             // Mesh tools and bone tools each start a new section after selection.
-            if index > 0 && matches!(command, CommandId::ManualMesh | CommandId::BoneWeightsTool) {
+            if index > 0
+                && matches!(
+                    command,
+                    CommandId::ManualMesh | CommandId::BoneWeightsTool | CommandId::BoneTranslate
+                )
+            {
                 tools = tools.content(
                     Separator::horizontal()
                         .w(compact::rem(16.))
@@ -241,7 +286,14 @@ impl RenderOnce for CanvasToolbar {
                 CommandId::ManualMesh => "editor.manual_mesh_edit_hint",
                 _ => command.spec().label,
             });
-            let tooltip = if matches!(
+            let tooltip = if command.bone_transform().is_some() {
+                let arrows = if command == CommandId::BoneRotate {
+                    "←↑ +1°   →↓ −1°"
+                } else {
+                    "←→ X   ↑↓ Y"
+                };
+                format!("{label}\n{arrows}")
+            } else if matches!(
                 command,
                 CommandId::DrawBoneChain | CommandId::BoneWeightsTool
             ) {
@@ -258,7 +310,7 @@ impl RenderOnce for CanvasToolbar {
                     .map(|button| attached_button(button, PRIMARY, cx))
                     .icon(item.icon.render())
                     .accessibility_label(label)
-                    .tooltip(tooltip)
+                    .tooltip(crate::keybindings::with_shortcut(command, &tooltip, cx))
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
                         let id = canvas.entity_id();

@@ -122,6 +122,7 @@ pub(crate) struct WarpTool {
 
 #[derive(Default)]
 pub struct ToolController {
+    pub(crate) shortcut_preset: crate::ShortcutPreset,
     mesh_edit_colors: std::collections::HashMap<ObjectRef, usize>,
     pub(crate) hidden_deformer_viewports:
         std::collections::HashSet<(crate::ViewportId, crate::ControlKind)>,

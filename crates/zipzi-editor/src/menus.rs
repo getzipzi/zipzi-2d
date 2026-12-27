@@ -157,6 +157,11 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
         MenuItem::separator(),
         MenuItem::submenu(Menu::new(t!("menu.tools")).items([
             item(CommandId::SelectTool),
+            item(CommandId::BoneTranslate),
+            item(CommandId::BoneRotate),
+            item(CommandId::BoneScale),
+            item(CommandId::BoneShear),
+            item(CommandId::BoneKeyTransform),
             item(CommandId::LassoTool),
             item(CommandId::BrushSelectTool),
             item(CommandId::GlueTool),

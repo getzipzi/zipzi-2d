@@ -392,6 +392,7 @@ fn configurable_move_to_command_uses_the_focused_tree_row(cx: &mut TestAppContex
             .write(
                 "keybindings.json",
                 &zipzi_editor_core::ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![zipzi_editor_core::ShortcutOverride {
                         command: zipzi_editor_core::CommandId::PaletteMoveTo,
                         keys: vec!["alt-m".into()],

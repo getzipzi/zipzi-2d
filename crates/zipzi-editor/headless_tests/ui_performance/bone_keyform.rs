@@ -8,6 +8,8 @@ use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 #[derive(Clone, Copy)]
 enum BoneInput {
     Canvas,
+    Keyboard,
+    SetupKeyboard,
     Auto,
     Scalar,
     Properties,
@@ -43,8 +45,34 @@ fn modeling_bone_setup_properties_x_scrub_keeps_unrelated_views_retained(cx: &mu
     check_bone_drag(BoneInput::SetupProperties, cx);
 }
 
+#[gpui_kit::test]
+fn bone_transform_keyboard_parameter_preview(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::Keyboard, cx)
+}
+
+#[gpui_kit::test]
+fn bone_transform_keyboard_setup_preview(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::SetupKeyboard, cx)
+}
+
 fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
+    use gpui_kit::{Focusable, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke};
     use std::{cell::Cell, rc::Rc};
+    let keyboard = matches!(input, BoneInput::Keyboard | BoneInput::SetupKeyboard);
+    let arrow = |is_held| {
+        KeyDownEvent {
+            keystroke: Keystroke::parse("right").unwrap(),
+            is_held,
+            prefer_character_input: false,
+        }
+        .to_platform_input()
+    };
+    let key_up = || {
+        KeyUpEvent {
+            keystroke: Keystroke::parse("right").unwrap(),
+        }
+        .to_platform_input()
+    };
     use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, PropertyScope, SamplingAction};
 
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
@@ -77,7 +105,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         view.editor
             .execute(EditorCommand::SelectObjects(vec![bone_obj.clone()]))
             .unwrap();
-        if matches!(input, BoneInput::SetupProperties) {
+        if matches!(input, BoneInput::SetupProperties | BoneInput::SetupKeyboard) {
             view.redraw(cx);
             return None;
         }
@@ -160,7 +188,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
 
     if matches!(
         input,
-        BoneInput::SetupProperties | BoneInput::Scalar | BoneInput::Auto
+        BoneInput::SetupProperties | BoneInput::SetupKeyboard | BoneInput::Scalar | BoneInput::Auto
     ) {
         super::super::scene_creation_commands::expand_bone_section(
             &h,
@@ -180,7 +208,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         });
         window.render_frame(cx);
         match input {
-            BoneInput::Canvas | BoneInput::Auto | BoneInput::Scalar => {
+            BoneInput::Keyboard
+            | BoneInput::SetupKeyboard
+            | BoneInput::Canvas
+            | BoneInput::Auto
+            | BoneInput::Scalar => {
                 let bone = h.editor(cx).overlay().bones[0].clone();
                 window.find("canvas-body").bounds().origin
                     + point(px(bone.origin.x), px(bone.origin.y))
@@ -238,8 +270,30 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     });
     let start = |cx: &mut TestAppContext| {
         h.in_window(cx, |window, cx| {
-            press(window, origin, cx);
-            slide(window, position(2), false, cx);
+            if keyboard {
+                let view = h.view.read(cx);
+                let binding = view.editor.primary_viewport_binding().unwrap();
+                let focus = view
+                    .viewport_surface(binding.viewport, cx)
+                    .unwrap()
+                    .read(cx)
+                    .focus_handle(cx);
+                window.focus(&focus, cx);
+                window.press("t", cx);
+                assert_eq!(
+                    h.editor(cx).bone_transform(binding),
+                    Some(zipzi_editor_core::BoneTransform::Translate)
+                );
+                window.dispatch_event(arrow(false), cx);
+                assert_eq!(candidate_x(h.view.read(cx)), original_x + 1.);
+                window.press("c", cx);
+                window.press("k", cx);
+                window.press("up", cx);
+                assert!(h.editor(cx).current_viewport_interaction().is_some());
+            } else {
+                press(window, origin, cx);
+                slide(window, position(2), false, cx);
+            }
         });
         cx.run_until_parked();
     };
@@ -276,7 +330,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         .read_with(cx, |view, _| view.editor.overlay().bones[0].origin.x);
     for step in 3..=8 {
         h.in_window(cx, |window, cx| {
-            slide(window, position(step), false, cx);
+            if keyboard {
+                window.dispatch_event(arrow(true), cx);
+            } else {
+                slide(window, position(step), false, cx);
+            }
         });
         cx.run_until_parked();
         h.in_window(cx, |window, cx| {
@@ -286,6 +344,9 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             let view = h.view.read(cx);
             let x = candidate_x(view);
             let visible_x = view.editor.overlay().bones[0].origin.x;
+            if keyboard {
+                assert_eq!(x, last_x + 1.);
+            }
             assert_ne!(x, last_x, "bone keyform X did not advance at step {step}");
             assert_ne!(
                 visible_x, last_origin,
@@ -293,7 +354,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             if binding_id.is_some() {
                 assert_eq!(layout_ids(view), baseline_layout);
-            } else if matches!(input, BoneInput::SetupProperties) {
+            } else if matches!(input, BoneInput::SetupProperties | BoneInput::SetupKeyboard) {
                 assert_eq!(layout_ids(view).1, baseline_layout.1);
             }
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
@@ -302,7 +363,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 [&zipzi_editor_core::property::bone::X.key];
             assert!((field.parsed.as_ref().unwrap().number().unwrap() - f64::from(x)).abs() < 1e-3);
             let expected_baseline = match input {
-                BoneInput::Canvas | BoneInput::Auto | BoneInput::Scalar => x,
+                BoneInput::Keyboard
+                | BoneInput::SetupKeyboard
+                | BoneInput::Canvas
+                | BoneInput::Auto
+                | BoneInput::Scalar => x,
                 BoneInput::Properties | BoneInput::SetupProperties => original_x,
             };
             assert!((field.baseline.number().unwrap() - f64::from(expected_baseline)).abs() < 1e-3);
@@ -350,7 +415,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             assert!(model.binding_for_scene(&model.bone_order()[0]).is_some());
             slide(window, position(8), false, cx);
         }
-        release(window, position(8), cx);
+        if keyboard {
+            window.dispatch_event(key_up(), cx);
+        } else {
+            release(window, position(8), cx);
+        }
     });
     cx.run_until_parked();
     h.view.update(cx, |view, cx| {
@@ -391,7 +460,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     );
     h.in_window(cx, |window, cx| {
         window.press("escape", cx);
-        release(window, position(2), cx);
+        if keyboard {
+            window.dispatch_event(key_up(), cx);
+        } else {
+            release(window, position(2), cx);
+        }
     });
     cx.run_until_parked();
     h.in_window(cx, |window, cx| {
@@ -408,6 +481,28 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             .field_input(zipzi_editor_core::property::bone::X.key);
         assert!((field.read(cx).value().parse::<f32>().unwrap() - original_x).abs() < 1e-3);
     });
+    if keyboard {
+        h.in_window(cx, |window, cx| {
+            h.view.update(cx, |view, cx| {
+                view.request_preview_for_input(0);
+                deliver_modeling(view, Some(window), cx);
+            });
+            window.dispatch_event(arrow(false), cx);
+            assert!(h.editor(cx).current_viewport_interaction().is_some());
+            let focus = h.view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            window.dispatch_event(key_up(), cx);
+        });
+        cx.run_until_parked();
+        h.view.read_with(cx, |view, _| {
+            assert_eq!(candidate_x(view), original_x);
+            assert!(view.editor.current_viewport_interaction().is_none());
+            assert_eq!(
+                view.editor.document().unwrap().history_lengths(),
+                before_cancel
+            );
+        });
+    }
     if matches!(input, BoneInput::Auto | BoneInput::Scalar) {
         h.in_window(cx, |window, cx| {
             let doc = h.document(cx);

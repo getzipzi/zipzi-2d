@@ -825,7 +825,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
                         .is_some_and(|e| e.label() == Some(label))
                 })
                 .expect(label);
-            window.within("popup-menu").click(i, cx);
+            super::click_popup_item(window, i, cx);
         });
         cx.run_until_parked();
     };

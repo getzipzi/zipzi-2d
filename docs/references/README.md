@@ -5,6 +5,7 @@ the current Editor and developer tools. Consult the relevant guide when changing
 
 | Reference | Purpose | Implementation |
 | --- | --- | --- |
+| [编辑器快捷键清单](editor-shortcuts.md) | 默认键、局部按键、骨骼手势和可配置命令 | [命令表](../../crates/zipzi-editor-core/src/commands/catalog.rs)与[输入路由](../../crates/zipzi-editor/src/input_routing.rs) |
 | [UI performance](ui-performance.md) | Selecting focused checks for redraws, caching, lists and rendering | Headless UI work-count tests and native benchmark harnesses |
 | [dev-python (internal)](dev-python.md) | Developer/agent experiments against current SDK source | `tools/dev-python` |
 

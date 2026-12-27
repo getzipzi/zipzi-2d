@@ -53,7 +53,7 @@ impl RotationDrag {
         })
     }
 
-    fn value(&mut self, point: ViewportPoint) -> Result<f32> {
+    fn value(&mut self, point: ViewportPoint, snap: Option<f64>) -> Result<f32> {
         ensure!(
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
@@ -69,7 +69,8 @@ impl RotationDrag {
             let delta = angle - self.start_pointer;
             self.delta = delta + ((self.delta - delta) / 360.).round() * 360.;
         }
-        let value = (f64::from(self.start_value) + self.delta) as f32;
+        let delta = snap.map_or(self.delta, |step| (self.delta / step).round() * step);
+        let value = (f64::from(self.start_value) + delta) as f32;
         ensure!(value.is_finite(), "Invalid bone rotation");
         Ok(if self.delta.abs() < 1e-4 {
             self.start_value
@@ -168,6 +169,21 @@ impl CanvasBone {
             record.inherit,
             skeleton.worlds[&self.object.id],
         )
+    }
+
+    pub(super) fn scale_axis(
+        &self,
+        transform: ViewportTransform,
+        press: ViewportPoint,
+        point: ViewportPoint,
+    ) -> BoneHandle {
+        let frame = ScaleFrame::new(self, transform);
+        let project = |[x, y]: [f32; 2]| (point.x - press.x) * x + (point.y - press.y) * y;
+        if project(frame.x_direction).abs() >= project(frame.y_direction).abs() {
+            BoneHandle::ScaleX
+        } else {
+            BoneHandle::ScaleY(1)
+        }
     }
 
     pub(super) fn transform_hit(
@@ -288,6 +304,8 @@ pub(super) enum BoneHandle {
     Length,
     ScaleX,
     ScaleY(i8),
+    ShearX,
+    ShearY,
 }
 
 impl BoneHandle {
@@ -299,7 +317,8 @@ impl BoneHandle {
             Self::Joint => effect.drives(P::X) || effect.drives(P::Y),
             Self::ScaleX => effect.drives(P::ScaleX),
             Self::ScaleY(_) => effect.drives(P::ScaleY),
-            Self::Length => false,
+            Self::Length | Self::ShearX => false,
+            Self::ShearY => effect.drives(P::ShearY),
         };
         ensure!(
             !constrained,
@@ -338,6 +357,7 @@ impl BoneHandle {
             Self::Length => &restrictions.length,
             Self::ScaleX => &restrictions.scale_x,
             Self::ScaleY(_) => &restrictions.scale_y,
+            Self::ShearX | Self::ShearY => return,
         };
         out.feedback.point_unavailable = restriction.clone();
         out.feedback.bone_handle_hint = Some(if restriction.is_some() {
@@ -352,6 +372,7 @@ impl BoneHandle {
         match self {
             Self::Rotation => CanvasGestureKind::Rotate,
             Self::Joint => CanvasGestureKind::Move,
+            Self::ShearX | Self::ShearY => unreachable!("shear has no pointer gesture"),
             Self::Length => CanvasGestureKind::BoneLength,
             Self::ScaleX | Self::ScaleY(_) => CanvasGestureKind::Scale,
         }
@@ -364,6 +385,8 @@ impl BoneHandle {
             Self::Length => &[bone::LENGTH],
             Self::ScaleX => &[bone::SCALE_X],
             Self::ScaleY(_) => &[bone::SCALE_Y],
+            Self::ShearX => &[bone::SHEAR_X],
+            Self::ShearY => &[bone::SHEAR_Y],
         }
     }
 
@@ -374,6 +397,8 @@ impl BoneHandle {
             Self::Length => &[],
             Self::ScaleX => &[BoneChannel::ScaleX],
             Self::ScaleY(_) => &[BoneChannel::ScaleY],
+            Self::ShearX => &[BoneChannel::ShearX],
+            Self::ShearY => &[BoneChannel::ShearY],
         }
     }
 
@@ -384,6 +409,8 @@ impl BoneHandle {
             Self::Length => "Bone length",
             Self::ScaleX => "Scale X",
             Self::ScaleY(_) => "Scale Y",
+            Self::ShearX => "Shear X",
+            Self::ShearY => "Shear Y",
         }
     }
 
@@ -394,6 +421,8 @@ impl BoneHandle {
             Self::Length => [bone.length, 0.],
             Self::ScaleX => [bone.local.scale_x, 0.],
             Self::ScaleY(_) => [bone.local.scale_y, 0.],
+            Self::ShearX => [bone.local.shear_x, 0.],
+            Self::ShearY => [bone.local.shear_y, 0.],
         }
     }
 }
@@ -411,6 +440,7 @@ enum BonePointerMotion {
         transform: ViewportTransform,
         parent: Option<BoneWorld>,
         local_press: [f64; 2],
+        horizontal: Option<bool>,
     },
     Scale {
         delta_per_pixel: [f32; 2],
@@ -457,6 +487,7 @@ impl BoneDrag {
         let name = &record.name;
         handle.check_constraint(bone, name)?;
         let motion = match handle {
+            BoneHandle::ShearX | BoneHandle::ShearY => anyhow::bail!("Use arrow keys to shear"),
             BoneHandle::Rotation => BonePointerMotion::Rotate(RotationDrag::new(
                 point, transform, bone, skeleton, record,
             )?),
@@ -469,6 +500,7 @@ impl BoneDrag {
                     transform,
                     parent,
                     local_press,
+                    horizontal: None,
                 }
             }
             BoneHandle::ScaleX | BoneHandle::ScaleY(_) => {
@@ -512,7 +544,11 @@ impl BoneDrag {
         }
     }
 
-    pub(super) fn changes(&mut self, point: ViewportPoint) -> Result<[Option<f32>; 2]> {
+    pub(super) fn changes(
+        &mut self,
+        mut point: ViewportPoint,
+        snap: Option<f64>,
+    ) -> Result<[Option<f32>; 2]> {
         ensure!(
             point.x.is_finite() && point.y.is_finite(),
             "Invalid pointer position"
@@ -522,12 +558,24 @@ impl BoneDrag {
             return Ok([None, None]);
         }
         let values = match &mut self.motion {
-            BonePointerMotion::Rotate(rotation) => [rotation.value(point)?, 0.],
+            BonePointerMotion::Rotate(rotation) => [rotation.value(point, snap)?, 0.],
             BonePointerMotion::Translate {
                 transform,
                 parent,
                 local_press,
+                horizontal,
             } => {
+                if snap.is_some() {
+                    if *horizontal.get_or_insert_with(|| {
+                        (point.x - self.press.x).abs() >= (point.y - self.press.y).abs()
+                    }) {
+                        point.y = self.press.y;
+                    } else {
+                        point.x = self.press.x;
+                    }
+                } else {
+                    *horizontal = None;
+                }
                 let local = joint_point(*transform, *parent, point)
                     .ok_or_else(|| anyhow!("Cannot translate in the displayed parent space"))?;
                 std::array::from_fn(|axis| {

@@ -7,6 +7,7 @@
 
 ## 待评审与调研
 
+- [编辑器快捷键与骨骼 Transform](editor-shortcuts.md)（已接入预设切换、骨骼变换、父骨与 IK）。对照 [现有快捷键](../references/editor-shortcuts.md)，设计 Spine 与 Live2D 的变换、配权及打键操作，附[当前版试用配置](editor-shortcuts.md#可以立即试用的部分)。
 - [在父 Motion 中局部修正子函数输出的参数](motion-parameter-corrections.md)（实验完成，尚未实施）。[工程实测](motion-parameter-corrections.md#工程实测) · [实现顺序与验收](motion-parameter-corrections.md#实现顺序与验收)
 - [编辑器跨文档对象复制与粘贴](editor-cross-document-clipboard.md)（待评审，暂不实施）。记录依赖匹配、内存预算和粘贴范围。
 - [Spine 附件、动画与资源的导入保真度](spine-attachment-import.md)记录 2026-11-26 的导入与重开对照，处理范围待定。

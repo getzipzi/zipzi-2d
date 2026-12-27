@@ -85,6 +85,7 @@ pub struct MeshPreferences {
 pub struct Settings {
     pub store: ConfigStore,
     pub bindings: Vec<EffectiveBinding>,
+    pub shortcut_preset: zipzi_editor_core::ShortcutPreset,
     pub recent_files: RecentFiles,
     pub language: Option<String>,
     pub(crate) layouts: LayoutLibrary,
@@ -115,15 +116,17 @@ impl Settings {
             .read::<ShortcutOverrides>("keybindings.json")
             .and_then(|config| {
                 let config = config.unwrap_or_default();
-                let effective = config.resolve(&policy, normalize)?;
+                let mut conflicts = Vec::new();
+                let effective = config.resolve_with_notices(&policy, normalize, &mut conflicts)?;
+                notices.extend(conflicts.iter().map(crate::keybindings::conflict_label));
                 Ok((config, effective))
             });
-        let bindings = match requested {
+        let (bindings, shortcut_preset) = match requested {
             Ok((config, effective)) => {
                 if let Err(e) = store.write("keybindings.last-good.json", &config) {
                     notices.push(e.to_string());
                 }
-                effective
+                (effective, config.preset)
             }
             Err(e) => {
                 notices.push(e.to_string());
@@ -131,11 +134,14 @@ impl Settings {
                     .read::<ShortcutOverrides>("keybindings.last-good.json")
                     .ok()
                     .flatten()
-                    .and_then(|c| c.resolve(&policy, normalize).ok())
+                    .and_then(|c| Some((c.resolve(&policy, normalize).ok()?, c.preset)))
                     .unwrap_or_else(|| {
-                        ShortcutOverrides::default()
-                            .resolve(&policy, normalize)
-                            .expect("valid defaults")
+                        (
+                            ShortcutOverrides::default()
+                                .resolve(&policy, normalize)
+                                .expect("valid defaults"),
+                            Default::default(),
+                        )
                     })
             }
         };
@@ -220,6 +226,7 @@ impl Settings {
             import,
             store,
             bindings,
+            shortcut_preset,
             recent_files,
             language,
             layouts,
@@ -559,6 +566,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
         let valid = ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![
                 ShortcutOverride {
                     platform: None,
@@ -577,6 +585,7 @@ mod tests {
         assert!(first.notices.is_empty());
         assert!(!first.bindings.iter().any(|b| b.command == CommandId::Save));
         let conflict = ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![ShortcutOverride {
                 platform: None,
                 command: CommandId::Open,
@@ -624,6 +633,7 @@ mod tests {
         assert!(normalize_key("cmd-this-key-does-not-exist", &DummyKeyboardMapper).is_err());
         assert!(normalize_key("cmd-unicorn", &DummyKeyboardMapper).is_err());
         let config = ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![ShortcutOverride {
                 platform: None,
                 command: CommandId::Open,
@@ -640,6 +650,7 @@ mod tests {
         );
         for key in ["a", "cmd-c", "ctrl-a"] {
             let config = ShortcutOverrides {
+                preset: Default::default(),
                 bindings: vec![ShortcutOverride {
                     platform: None,
                     command: CommandId::CancelProperty,

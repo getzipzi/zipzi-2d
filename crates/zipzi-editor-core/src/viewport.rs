@@ -10,6 +10,7 @@ pub(crate) use selection::AnimationSelectionGesture;
 mod pose;
 pub use interaction::*;
 pub(crate) use pose::PoseDrag;
+pub use pose::{BoneNudge, BoneTransform, NudgeDirection};
 mod isolation;
 pub use isolation::IsolationDisplay;
 mod presentation;

@@ -4,6 +4,7 @@ use crate::theme::{self, ObjectColorKind};
 use crate::{EditorView, settings::Settings, t};
 use gpui_kit::component::{
     ActiveTheme, WindowExt,
+    button::Button,
     checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     radio::{Radio, RadioGroup},
@@ -27,6 +28,7 @@ const ATLAS_ALPHA_OPTIONS: [(UnmarkedAtlasAlpha, &str); 3] = [
 ];
 
 struct Preferences {
+    owner: WeakEntity<EditorView>,
     version: Entity<InputState>,
     _version_subscription: Subscription,
     error: Option<String>,
@@ -113,6 +115,7 @@ impl EditorView {
                 },
             );
             Preferences {
+                owner,
                 version,
                 _version_subscription: subscription,
                 error: None,
@@ -153,6 +156,19 @@ impl Render for Preferences {
             .flex_col()
             .gap_3()
             .text_size(compact::rem(compact::BODY))
+            .child(compact::inline_property_row(
+                t!("menu.shortcuts").into_owned(),
+                compact::button(Button::new("settings-shortcuts"))
+                    .label(format!(
+                        "{}…",
+                        cx.global::<Settings>().shortcut_preset.name()
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        window.close_dialog(cx);
+                        crate::keybindings::show(this.owner.clone(), window, cx);
+                    })),
+                cx,
+            ))
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)

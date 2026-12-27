@@ -197,6 +197,59 @@ impl Editor {
             _ => false,
         }
     }
+    fn can_start_bone_authoring(&self, command: Command) -> bool {
+        let selection = self.workspace_selection();
+        if !(1..=2).contains(&selection.len())
+            || !selection.iter().all(|o| o.kind == crate::ObjectKind::Bone)
+        {
+            return false;
+        }
+        match command.target {
+            CommandTarget::Viewport(binding)
+                if selection
+                    .iter()
+                    .all(|bone| self.viewport_contains(binding, bone)) => {}
+            CommandTarget::Hierarchy {
+                projection: crate::PaletteProjection::Skeleton,
+                ..
+            } => {}
+            _ => return false,
+        }
+        let Some(doc) = self.document() else {
+            return false;
+        };
+        if !command
+            .document()
+            .is_some_and(|id| self.ensure_setup_resource(id).is_ok())
+            || self.gesture_active()
+            || self.viewport_interaction_active()
+            || self.manual_active()
+            || self.picking_weight_bones()
+            || self.bone_chain.is_some()
+            || self.cursor_physics_active()
+            || doc.has_pending_edit()
+            || doc.linked_preview()
+            || !selection.iter().all(|bone| {
+                doc.object_state(bone).visible() && doc.skeletal_document().bone(&bone.id).is_some()
+            })
+            || doc.ensure_editable(selection).is_err()
+        {
+            return false;
+        }
+        match command.id {
+            CommandId::SetBoneParent => selection.len() == 1,
+            CommandId::StartIk => doc
+                .validate_ik_chain(
+                    &mut selection
+                        .iter()
+                        .map(|bone| bone.id.clone())
+                        .collect::<Vec<_>>(),
+                )
+                .is_ok(),
+            _ => false,
+        }
+    }
+
     /// Shared UI state. Dispatch always queries it again before executing.
     pub fn command_state(&self, command: Command) -> CommandState {
         self.command_state_with_availability(command, || {
@@ -227,7 +280,14 @@ impl Editor {
             CommandTarget::Viewport(binding) if binding.kind == crate::ViewportKind::Animation);
         let drawing_bones = matches!(command.target,
             CommandTarget::Viewport(binding) if self.bone_chain_active_for(binding));
+        let transform = match command.target {
+            CommandTarget::Viewport(binding) => self.bone_transform(binding),
+            _ => None,
+        };
         let checked = match command.id {
+            BoneTranslate | BoneRotate | BoneScale | BoneShear => {
+                command.id.bone_transform() == transform
+            }
             ModelingWorkspace => {
                 self.layout_id() == crate::LayoutId::BuiltIn(crate::LayoutTemplate::Modeling)
             }
@@ -239,6 +299,7 @@ impl Editor {
                 .is_some_and(|animation| animation.playing && !animation.physics_preview.manual),
             SelectTool => {
                 !drawing_bones
+                    && transform.is_none()
                     && !self.manual_active()
                     && self.active_tool() == crate::ToolId::Select
             }
@@ -515,6 +576,7 @@ impl Editor {
                         _ => true,
                     }))
             }
+            SetBoneParent | StartIk => modeling && self.can_start_bone_authoring(command),
             CopyObjects | PasteObjects | DuplicateObjects => {
                 !(matches!(command.target, CommandTarget::Viewport(_))
                     && !self.canvas_components().is_empty())
@@ -607,6 +669,12 @@ impl Editor {
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
+            BoneTranslate | BoneRotate | BoneScale | BoneShear => {
+                matches!(command.target, CommandTarget::Viewport(binding) if self.can_transform_bone(binding))
+            }
+            BoneKeyTransform => matches!(command.target, CommandTarget::Viewport(binding)
+                if self.can_transform_bone(binding) && self.motion_head_editable()
+                    && self.bone_transform(binding).is_some() && self.primary_pose_bone(binding).is_some()),
             SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | HandTool => {
                 (modeling || animation_canvas) && target && !self.is_busy()
             }
@@ -712,7 +780,19 @@ impl Editor {
             ResetView => self.reset_viewport(viewport.unwrap())?,
             FitView => self.fit_viewport(viewport.unwrap())?,
             ToggleViewportIsolation => self.toggle_viewport_isolation(viewport.unwrap())?,
+            BoneKeyTransform => self.key_bone_transform(viewport.unwrap())?,
+            BoneTranslate | BoneRotate | BoneScale | BoneShear => {
+                let binding = viewport.unwrap();
+                if self.active_tool() != crate::ToolId::Select {
+                    self.dispatch(Command {
+                        id: SelectTool,
+                        ..command
+                    })?;
+                }
+                self.set_bone_transform(binding, command.id.bone_transform());
+            }
             SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | GlueTool | HandTool => {
+                self.set_bone_transform(viewport.unwrap(), None);
                 let tool = match command.id {
                     SelectTool => crate::ToolId::Select,
                     LassoTool => crate::ToolId::Lasso,
@@ -725,6 +805,9 @@ impl Editor {
                     if let Some(token) = self.viewport_interaction {
                         self.cancel_viewport_interaction(token);
                     }
+                    if tool != crate::ToolId::Select {
+                        self.clear_bone_transforms();
+                    }
                     self.active_session_mut().unwrap().set_animation_tool(tool);
                 } else {
                     self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
@@ -732,6 +815,7 @@ impl Editor {
             }
             DrawBoneChain => {
                 let binding = viewport.unwrap();
+                self.set_bone_transform(binding, None);
                 self.set_bone_chain_tool(binding, !self.bone_chain_active_for(binding))?;
             }
             ManualMesh if self.manual_active() => self.exit_manual_mesh(),
@@ -855,6 +939,9 @@ impl Editor {
             CancelGesture => {
                 let exit_manual = self.manual_active() && !self.gesture_active();
                 let binding = viewport.unwrap();
+                if !self.viewport_interaction_active() && !self.gesture_active() {
+                    self.set_bone_transform(binding, None);
+                }
                 if !self.viewport_interaction.is_some_and(|token| {
                     token.binding == binding
                         && token.kind == crate::ViewportInteractionKind::CreateBone
@@ -897,6 +984,8 @@ impl Editor {
             | PaletteMoveUp
             | PaletteMoveDown
             | PaletteMoveTo
+            | SetBoneParent
+            | StartIk
             | CreatePart
             | CreatePhysicsGroup
             | CreatePoseGroup

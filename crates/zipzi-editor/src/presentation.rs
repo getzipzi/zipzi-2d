@@ -407,22 +407,21 @@ impl EditorView {
                 .document()
                 .is_some_and(|doc| doc.previews_bone_keyform_values());
             if dock.displayed(PanelKind::Properties, cx) {
-                let synced = keyform
-                    && window.is_some_and(|window| {
-                        dock.properties.update(cx, |panel, cx| {
-                            panel.sync_modeling_pose_in_place(
-                                &self.editor,
-                                &mut self.authoring.property_forms,
-                                window,
-                                cx,
-                            )
-                        })
-                    });
+                let synced = window.is_some_and(|window| {
+                    dock.properties.update(cx, |panel, cx| {
+                        panel.sync_modeling_pose_in_place(
+                            &self.editor,
+                            &mut self.authoring.property_forms,
+                            window,
+                            cx,
+                        )
+                    })
+                });
                 if !synced {
                     App::notify(cx, dock.properties.entity_id());
                 }
             }
-            if keyform {
+            if keyform || self.editor.edit_target() == zipzi_editor_core::EditTarget::Setup {
                 return;
             }
             for kind in [PanelKind::Keyforms, PanelKind::DrawOrder] {

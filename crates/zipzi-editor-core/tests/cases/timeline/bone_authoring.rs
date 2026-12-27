@@ -1399,6 +1399,16 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
 
 #[test]
 fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<()> {
+    joint_translation(false)
+}
+
+#[test]
+fn bone_transform_motion_inverts_mirrored_parent_and_only_fills_missing_keys() -> anyhow::Result<()>
+{
+    joint_translation(true)
+}
+
+fn joint_translation(keyboard: bool) -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("joint.zipzi");
     let mut sdk =
@@ -1492,6 +1502,71 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     editor.register_viewport(peer);
     editor.set_viewport_metrics(peer, editor.viewport_metrics(binding.viewport).unwrap());
     let peer = editor.viewport_binding(peer).unwrap();
+    if keyboard {
+        let child = ObjectRef::new(ObjectKind::Bone, id(4));
+        let parent = ObjectRef::new(ObjectKind::Bone, id(3));
+        editor.select_workspace_objects(document, vec![parent.clone(), child.clone()])?;
+        let origin = show(&mut editor)?;
+        let translate =
+            editor.command_for_viewport(CommandId::BoneTranslate, binding, CommandSource::Shortcut);
+        let group = editor.command_for_viewport(
+            CommandId::BoneKeyTransform,
+            binding,
+            CommandSource::Shortcut,
+        );
+        assert!(!editor.command_available(group));
+        editor.dispatch(translate)?;
+        assert!(editor.bone_transform(peer).is_none());
+        let history = editor.document().unwrap().history_lengths().0;
+        let nudge = editor.begin_bone_nudge(binding, NudgeDirection::Right, 1.)?;
+        assert!(!editor.command_available(group));
+        nudge.finish(&mut editor)?;
+        let result = show(&mut editor)?;
+        assert!((result.x - origin.x - 1.).abs() < 1e-4 && (result.y - origin.y).abs() < 1e-4);
+        let channel =
+            |bone, channel| TimelineChannelId::Property(StateProperty::Bone { bone, channel });
+        let x = channel(id(4), BoneChannel::X);
+        let y = channel(id(4), BoneChannel::Y);
+        let parent_x = channel(id(3), BoneChannel::X);
+        assert_ne!(editor.motion_field_key_at_head(&x), Some(true));
+        assert_eq!(editor.motion_field_key_at_head(&y), Some(true));
+        let value = editor.motion_field_value(&y).unwrap();
+        assert!((value + 1. / 3.).abs() < 1e-4);
+        editor.dispatch(group)?;
+        show(&mut editor)?;
+        assert_eq!(editor.motion_field_key_at_head(&x), Some(true));
+        assert_eq!(editor.motion_field_value(&y), Some(value));
+        assert_ne!(editor.motion_field_key_at_head(&parent_x), Some(true));
+        editor.dispatch(group)?;
+        assert_eq!(editor.document().unwrap().history_lengths().0, history + 2);
+        editor.execute(EditorCommand::Undo)?;
+        assert_ne!(editor.motion_field_key_at_head(&x), Some(true));
+        assert_eq!(editor.motion_field_key_at_head(&y), Some(true));
+        // A locked existing Y blocks adding even the missing X in the pair.
+        let track = editor
+            .timeline_projection()
+            .unwrap()
+            .channel(&y)
+            .unwrap()
+            .tracks[0]
+            .clone();
+        let host = editor.runtime_host();
+        let client = host.write().register_client()?;
+        let session = editor.document().unwrap().runtime_session_id();
+        crate::support::publish_host(&host, client, session, "Lock Y", |commands| {
+            let state = commands.read_document()?;
+            let mut flags = state.editor_state().clone();
+            flags.objects.entry(track.clone()).or_default().locked = true;
+            commands.replace_editor_state(flags)
+        })?;
+        editor.sync_runtime()?;
+        show(&mut editor)?;
+        let before = editor.document().unwrap().history_lengths();
+        assert!(editor.dispatch(group).is_err());
+        assert_ne!(editor.motion_field_key_at_head(&x), Some(true));
+        assert_eq!(editor.document().unwrap().history_lengths(), before);
+        return Ok(());
+    }
     let joint = show(&mut editor)?;
     let down = |editor: &mut Editor, point| {
         editor.begin_canvas_gesture(binding, point, false, false, false)

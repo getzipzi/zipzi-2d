@@ -20,6 +20,7 @@ enum Phase {
 pub(crate) struct FormDialogState {
     pub focus: FocusHandle,
     pub cancel_focus: FocusHandle,
+    pub return_focus: Option<FocusHandle>,
     pub error: Option<String>,
     phase: Phase,
     valid: bool,
@@ -31,6 +32,7 @@ impl FormDialogState {
         Self {
             focus: cx.focus_handle(),
             cancel_focus: cx.focus_handle(),
+            return_focus: None,
             error: None,
             phase: Phase::Editing,
             valid: false,
@@ -173,8 +175,15 @@ pub(crate) fn open<V: FormDialogView>(
             .footer(footer.clone())
             .on_ok(move |_, window, cx| confirm.update(cx, |v, cx| submit(v, window, cx)))
             .on_cancel(move |_, _, cx| cancel.read(cx).dialog().phase == Phase::Editing)
-            .on_close(move |_, _, cx| {
+            .on_close(move |_, window, cx| {
                 close.update(cx, |v, cx| {
+                    if let Some(focus) = v.dialog_mut().return_focus.take() {
+                        window.defer(cx, move |window, cx| {
+                            if !window.has_active_dialog(cx) && focus.is_rendered(window) {
+                                window.focus(&focus, cx);
+                            }
+                        });
+                    }
                     v.cancel_preview(cx);
                     v.closing();
                     v.dialog_mut().close();

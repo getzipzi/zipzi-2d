@@ -2400,3 +2400,200 @@ fn parameter_ik_and_bone_share_one_track_without_highlighting_the_read_only_goal
         });
     }
 }
+
+#[gpui_kit::test]
+fn bone_shortcuts_start_ik_from_tree_cancel_then_commit_from_canvas(cx: &mut TestAppContext) {
+    use gpui_kit::{Focusable, component::WindowExt};
+    let (h, bones, _) = arm(cx, false);
+    show(&h, PanelKind::BoneTree, cx);
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        w.click(format!("bone-label-{}", bones[1]), cx);
+        w.press("i", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view
+                .read(cx)
+                .constraint_draft()
+                .unwrap()
+                .hint()
+                .as_deref(),
+            Some(crate::t!("skeletal.pick_ik").as_ref())
+        );
+        w.press("p", cx);
+        assert!(!w.has_active_dialog(cx));
+        w.press("escape", cx);
+        assert!(h.view.read(cx).constraint_draft().is_none());
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+    h.update_view(cx, |view, w, cx| {
+        view.editor
+            .execute(EditorCommand::SelectObjects(
+                [1, 0]
+                    .map(|i| ObjectRef::new(ObjectKind::Bone, &bones[i]))
+                    .to_vec(),
+            ))
+            .unwrap();
+        let binding = view.editor.primary_viewport_binding().unwrap();
+        let surface = view.viewport_surface(binding.viewport, cx).unwrap();
+        w.focus(&surface.read(cx).focus_handle(cx), cx);
+        view.redraw(cx);
+    });
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.press("p", cx);
+        assert!(!w.has_active_dialog(cx));
+        w.press("i", cx);
+        w.render_frame(cx);
+        assert!(h.view.read(cx).constraint_draft().is_some());
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+        w.click(format!("bone-label-{}", bones[2]), cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(h.view.read(cx).constraint_draft().is_none());
+        let doc = h.document(cx);
+        let model = doc.skeletal_document();
+        let ik = model
+            .skeletal_constraint(&model.skeletal_constraint_order()[0])
+            .unwrap();
+        assert_eq!(ik.bones, bones[..2]);
+        assert_eq!(ik.target, bones[2]);
+        assert_eq!(doc.history_lengths(), (1, 0));
+        w.press("secondary-z", cx);
+        assert!(
+            h.document(cx)
+                .skeletal_document()
+                .skeletal_constraint_order()
+                .is_empty()
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn bone_shortcuts_parent_picker_requires_submit_and_undo_restores_parent(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt;
+    let (h, bones, _) = arm(cx, false);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    show(&h, PanelKind::BoneTree, cx);
+    let parent = |cx: &gpui_kit::App| {
+        h.document(cx)
+            .skeletal_document()
+            .bone(&bones[1])
+            .unwrap()
+            .parent_id
+            .clone()
+            .unwrap()
+    };
+    for submit in [false, true] {
+        h.in_window(cx, |w, cx| {
+            w.click(format!("bone-label-{}", bones[1]), cx);
+            w.press("p", cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            assert!(w.find("move-destination-picker").visible());
+            assert_eq!(parent(cx), bones[0]);
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            w.within("move-destination-select").click("input", cx);
+            w.press("secondary-a", cx);
+            w.input("control", cx);
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| w.press("enter", cx));
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(parent(cx), bones[0]);
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            w.click(
+                if submit {
+                    "move-destination-submit"
+                } else {
+                    "move-destination-cancel"
+                },
+                cx,
+            );
+            w.render_frame(cx);
+            assert!(!w.has_active_dialog(cx));
+            if submit {
+                assert_eq!(parent(cx), bones[2]);
+                assert_eq!(h.document(cx).history_lengths(), (1, 0));
+            } else {
+                assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            }
+        });
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            assert_eq!(
+                h.view.read(cx).focused_input_target(w, cx),
+                Some(crate::input_routing::LocalTarget::Panel(
+                    PanelKind::BoneTree
+                ))
+            );
+            if submit {
+                w.press("secondary-z", cx);
+            }
+            assert_eq!(parent(cx), bones[0]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn bone_shortcuts_live2d_leaves_p_free_and_personal_keys_replace_presets(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt;
+    use zipzi_editor_core::{CommandId, ShortcutOverride, ShortcutOverrides, ShortcutPreset};
+    let (h, bones, _) = arm(cx, false);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    show(&h, PanelKind::BoneTree, cx);
+    h.in_window(cx, |w, cx| {
+        w.click(format!("bone-label-{}", bones[1]), cx);
+        w.press("secondary-shift-k", cx);
+        w.render_frame(cx);
+        w.click("Live2D", cx);
+        w.render_frame(cx);
+        w.click("shortcut-apply", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).shortcut_preset, ShortcutPreset::Live2D);
+        w.press("p", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        assert!(!w.has_active_dialog(cx));
+        w.press("i", cx);
+        assert!(h.view.read(cx).constraint_draft().is_some());
+        w.press("escape", cx);
+        let config = ShortcutOverrides {
+            preset: ShortcutPreset::Live2D,
+            bindings: [(CommandId::SetBoneParent, "u"), (CommandId::StartIk, "p")]
+                .map(|(command, key)| ShortcutOverride {
+                    platform: None,
+                    command,
+                    keys: vec![key.into()],
+                })
+                .to_vec(),
+        };
+        cx.global::<crate::settings::Settings>()
+            .store
+            .write("keybindings.json", &config)
+            .unwrap();
+        crate::keybindings::reload(cx);
+        w.press("i", cx);
+        assert!(h.view.read(cx).constraint_draft().is_none());
+        w.press("p", cx);
+        assert!(h.view.read(cx).constraint_draft().is_some());
+        w.press("escape", cx);
+        w.press("u", cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        assert!(w.find("move-destination-picker").visible());
+        w.press("escape", cx);
+        assert!(!w.has_active_dialog(cx));
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
+}

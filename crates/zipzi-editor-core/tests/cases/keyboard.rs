@@ -4,7 +4,11 @@ fn resolve(
     platform: ShortcutPlatform,
     bindings: Vec<ShortcutOverride>,
 ) -> anyhow::Result<Vec<EffectiveBinding>> {
-    ShortcutOverrides { bindings }.resolve(&KeyboardPolicy::for_platform(platform), |key| {
+    ShortcutOverrides {
+        bindings,
+        ..Default::default()
+    }
+    .resolve(&KeyboardPolicy::for_platform(platform), |key| {
         Ok(key.to_lowercase())
     })
 }
@@ -256,6 +260,7 @@ fn duplicate_overrides_are_rejected_per_platform_and_config_keeps_semantic_keys(
         .is_err()
     );
     let config = ShortcutOverrides {
+        preset: Default::default(),
         bindings: vec![binding(Open, Some(Windows), &["secondary-alt-o"])],
     };
     let json = serde_json::to_string(&config)?;
@@ -318,6 +323,190 @@ fn rotation_creation_loads_saved_shortcut_preferences() -> anyhow::Result<()> {
     ]) {
         assert_eq!(binding.command, command);
         assert_eq!(binding.keys, [key]);
+    }
+    Ok(())
+}
+
+#[test]
+fn bone_transform_presets_resolve_on_both_platforms() -> anyhow::Result<()> {
+    use CommandId::*;
+    let store = ConfigStore::new(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plans/shortcuts"),
+    );
+    for platform in [ShortcutPlatform::Macos, ShortcutPlatform::Windows] {
+        for (file, direct, translate, key, fine, snap) in [
+            ("zipzi.json", "v", "t", "shift-k", false, 15.),
+            ("spine.json", "b", "v", "l", true, 15.),
+            ("live2d.json", "a", "v", "shift-k", false, 45.),
+        ] {
+            let overrides = store.read::<ShortcutOverrides>(file)?.unwrap();
+            let map = overrides.resolve(&KeyboardPolicy::for_platform(platform), |k| {
+                Ok(k.to_lowercase())
+            })?;
+            for (command, key) in [
+                (SelectTool, direct),
+                (BoneTranslate, translate),
+                (BoneScale, "x"),
+                (BoneRotate, "c"),
+                (BoneShear, "z"),
+                (BoneKeyTransform, key),
+            ] {
+                assert_eq!(keys(&map, command), [key]);
+                assert!(!command.spec().repeat);
+            }
+            let style = overrides.preset;
+            assert_eq!(style.nudge_step(fine, !fine), 0.1);
+            assert_eq!(style.nudge_step(!fine, fine), 10.);
+            assert_eq!(style.nudge_step(true, true), 0.1);
+            assert_eq!(style.rotation_snap(), snap);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn custom_shortcuts_preempt_only_unassigned_new_bone_defaults() -> anyhow::Result<()> {
+    let mut config = ShortcutOverrides {
+        bindings: vec![binding(CommandId::DrawBoneChain, None, &["c"])],
+        ..Default::default()
+    };
+    let policy = KeyboardPolicy::for_platform(ShortcutPlatform::Macos);
+    let mut notices = vec![];
+    let map = config.resolve_with_notices(&policy, |s| Ok(s.into()), &mut notices)?;
+    assert_eq!(keys(&map, CommandId::DrawBoneChain), ["c"]);
+    assert!(keys(&map, CommandId::BoneRotate).is_empty());
+    assert_eq!(keys(&map, CommandId::BoneTranslate), ["t"]);
+    assert_eq!(notices.len(), 1);
+    config
+        .bindings
+        .push(binding(CommandId::BoneRotate, None, &["c"]));
+    assert!(config.resolve(&policy, |s| Ok(s.into())).is_err());
+    Ok(())
+}
+
+#[test]
+fn presets_switch_complete_tool_and_timeline_groups_with_platform_primary_keys()
+-> anyhow::Result<()> {
+    use CommandId::*;
+    use ShortcutPreset::*;
+    for (platform, primary) in [
+        (ShortcutPlatform::Macos, "cmd"),
+        (ShortcutPlatform::Windows, "ctrl"),
+    ] {
+        for preset in ShortcutPreset::ALL {
+            let map = ShortcutOverrides {
+                preset,
+                bindings: vec![],
+            }
+            .resolve(&KeyboardPolicy::for_platform(platform), |key| {
+                Ok(key.to_owned())
+            })?;
+            let spine = preset == Spine;
+            let live = preset == Live2D;
+            for (command, key) in [
+                (DrawBoneChain, "n"),
+                (StartIk, "i"),
+                (BoneWeightsTool, if spine { "g" } else { "shift-b" }),
+                (GlueTool, if spine { "j" } else { "g" }),
+                (BrushSelectTool, if spine { "y" } else { "b" }),
+                (LassoTool, if spine { "shift-l" } else { "l" }),
+                (ToggleBones, "shift-h"),
+                (ToggleDeformers, "shift-w"),
+                (BoneTree, "f6"),
+                (Properties, "f7"),
+                (Constraints, "f8"),
+                (FunctionEditor, "f9"),
+            ] {
+                assert_eq!(keys(&map, command), [key], "{preset:?} {command:?}");
+            }
+            assert_eq!(
+                keys(&map, SetBoneParent),
+                if live { vec![] } else { vec!["p"] }
+            );
+            for (command, suffix) in [
+                (FitView, if live { "0" } else { "shift-0" }),
+                (ResetView, if live { "shift-0" } else { "0" }),
+                (SearchAssets, "k"),
+                (Settings, ","),
+                (ManualMesh, "e"),
+                (DuplicateObjects, "j"),
+                (PaletteMoveTo, "shift-j"),
+                (GlueBind, "g"),
+                (GlueUnbind, "shift-g"),
+            ] {
+                assert_eq!(
+                    keys(&map, command),
+                    [format!("{primary}-{suffix}")],
+                    "{preset:?} {command:?}"
+                );
+            }
+            assert_eq!(
+                keys(&map, ToggleViewportIsolation),
+                if live { vec!["s", "/"] } else { vec!["/"] }
+            );
+            assert_eq!(
+                keys(&map, PlayPause),
+                if spine {
+                    vec!["space", "d"]
+                } else {
+                    vec!["space"]
+                }
+            );
+            for (id, alias) in [
+                (TimelinePreviousFrame, "f"),
+                (TimelineNextFrame, "r"),
+                (TimelinePreviousKey, "s"),
+                (TimelineNextKey, "w"),
+                (TimelineStart, "q"),
+            ] {
+                assert_eq!(keys(&map, id).get(1).copied(), spine.then_some(alias));
+            }
+        }
+    }
+    assert_eq!(serde_json::to_value(SetBoneParent)?, "bone.set-parent");
+    assert_eq!(serde_json::to_value(StartIk)?, "constraint.start-ik");
+    Ok(())
+}
+
+#[test]
+fn presets_preserve_platform_overrides_unbindings_and_partial_conflicts() -> anyhow::Result<()> {
+    use CommandId::*;
+    use ShortcutPlatform::*;
+    let mut config = ShortcutOverrides {
+        preset: ShortcutPreset::Spine,
+        bindings: vec![
+            binding(CreateBone, None, &["p", "g", "d"]),
+            binding(CreateBone, Some(Windows), &["i"]),
+            binding(BoneScale, None, &[]),
+        ],
+    };
+    let mut conflicts = vec![];
+    let map = config.resolve_with_notices(
+        &KeyboardPolicy::for_platform(Macos),
+        |key| Ok(key.into()),
+        &mut conflicts,
+    )?;
+    assert_eq!(keys(&map, CreateBone), ["p", "g", "d"]);
+    assert_eq!(keys(&map, PlayPause), ["space"]);
+    assert!(keys(&map, BoneWeightsTool).is_empty());
+    assert!(keys(&map, BoneScale).is_empty());
+    assert!(keys(&map, SetBoneParent).is_empty());
+    assert_eq!(conflicts.len(), 3);
+    assert!(conflicts.iter().all(|c| c.kept == CreateBone));
+    for preset in ShortcutPreset::ALL {
+        config.preset = preset;
+        conflicts.clear();
+        let map = config.resolve_with_notices(
+            &KeyboardPolicy::for_platform(Windows),
+            |key| Ok(key.into()),
+            &mut conflicts,
+        )?;
+        assert_eq!(keys(&map, CreateBone), ["i"]);
+        assert!(keys(&map, StartIk).is_empty());
+        assert!(keys(&map, BoneScale).is_empty());
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].skipped, StartIk);
+        assert_eq!(conflicts[0].key, "i");
     }
     Ok(())
 }

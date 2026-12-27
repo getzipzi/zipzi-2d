@@ -80,6 +80,11 @@ pub(crate) fn constraint_menu(
             let owner = owner.clone();
             menu.item(
                 PopupMenuItem::new(crate::properties::constraint_kind_label(&solver.kind()))
+                    .when(solver == Solver::Ik, |item| {
+                        item.action(Box::new(crate::actions::RunCommand::new(
+                            zipzi_editor_core::CommandId::StartIk,
+                        )))
+                    })
                     .on_click(move |_, window, cx| {
                         _ = owner.update(cx, |view, cx| {
                             view.start_constraint(context, solver, &selection, window, cx)

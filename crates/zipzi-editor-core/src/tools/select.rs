@@ -139,6 +139,7 @@ impl ToolController {
             _ => {}
         }
         let press = Press {
+            rotation_snap: self.shortcut_preset.rotation_snap() as f32,
             version: frame.version,
             point,
             transform: t,

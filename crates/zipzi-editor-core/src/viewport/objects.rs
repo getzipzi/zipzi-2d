@@ -18,6 +18,7 @@ pub(super) struct AnimationHoverCache {
     states: Arc<ObjectStateIndex>,
     visibility: DeformerVisibility,
     shows_handles: bool,
+    mode: Option<BoneTransform>,
     shows_vertices: bool,
     hover: Option<AnimationHover>,
 }
@@ -147,7 +148,11 @@ impl Editor {
         })
     }
 
-    fn animation_select_hit(&self, frame: &CanvasFrame, point: ViewportPoint) -> Option<HitTarget> {
+    pub(super) fn animation_select_hit(
+        &self,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+    ) -> Option<HitTarget> {
         frame.geometry.hit_with_state(
             point,
             frame.transform,
@@ -168,6 +173,7 @@ impl Editor {
         let frame = self.animation_object_frame(id)?;
         let shows_handles =
             self.active_tool() == ToolId::Select && self.animation()?.shows_pose_handles();
+        let mode = self.bone_transform(id.binding);
         let shows_vertices =
             self.animation_region_scope() == crate::tools::selection::SelectionScope::Points;
         let selection = self.workspace_selection();
@@ -180,6 +186,7 @@ impl Editor {
             && cached.selection == selection
             && Arc::ptr_eq(&cached.states, &states)
             && cached.visibility == visibility
+            && cached.mode == mode
             && cached.shows_handles == shows_handles
             && cached.shows_vertices == shows_vertices
         {
@@ -210,6 +217,7 @@ impl Editor {
             states,
             visibility,
             shows_handles,
+            mode,
             shows_vertices,
             hover: hover.clone(),
         });

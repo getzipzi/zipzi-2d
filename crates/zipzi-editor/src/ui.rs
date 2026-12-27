@@ -103,6 +103,7 @@ impl Render for EditorView {
                 this.route_key(event, window, cx)
             }))
             .capture_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
+                this.release_bone_nudge(&event.keystroke.key, window, cx);
                 this.release_draw_order_key(&event.keystroke.key, window, cx);
                 this.input_router
                     .release_brush_size_key(&event.keystroke.key);

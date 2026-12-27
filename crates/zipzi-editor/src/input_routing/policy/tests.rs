@@ -334,3 +334,119 @@ fn clipboard_and_select_all_prefer_keyboard_focus_and_leave_text_alone() {
         }
     }
 }
+
+#[test]
+fn bone_transform_keys_follow_keyboard_focus_and_protect_text_and_capture() {
+    let [canvas, other, _] = targets();
+    let mut f = facts();
+    f.hovered = Some(other);
+    f.focused = Some(canvas);
+    let mode = bindings(&[CommandId::BoneTranslate]);
+    let group = bindings(&[CommandId::BoneKeyTransform]);
+    for (id, map) in [
+        (CommandId::BoneTranslate, &mode),
+        (CommandId::BoneKeyTransform, &group),
+    ] {
+        assert_eq!(
+            decide(&f, map, |_| true),
+            KeyDecision::Invoke {
+                id,
+                target: Some(canvas.local)
+            }
+        );
+        f.prefer_character_input = true;
+        assert_eq!(decide(&f, map, |_| true), KeyDecision::Ignore);
+        f.prefer_character_input = false;
+        set_keyboard(&mut f, KeyboardOwner::Text);
+        assert_eq!(decide(&f, map, |_| true), KeyDecision::Ignore);
+        set_keyboard(&mut f, KeyboardOwner::Editor);
+        f.capture = Some(CaptureFacts {
+            target: canvas.local,
+            cancel_key: CaptureCancelKey::Escape,
+        });
+        assert_eq!(decide(&f, map, |_| true), KeyDecision::Ignore);
+        f.capture = None;
+    }
+    f.hovered = Some(canvas);
+    let tree = LocalTarget::Panel(PanelKind::BoneTree);
+    f.focused = Some(InputTarget::new(tree));
+    assert_eq!(
+        decide(&f, &mode, |_| true),
+        KeyDecision::Invoke {
+            id: CommandId::BoneTranslate,
+            target: Some(tree)
+        }
+    );
+    assert_eq!(decide(&f, &group, |_| true), KeyDecision::Ignore);
+}
+
+#[test]
+fn bone_transform_exits_follow_the_canvas_after_a_tree_shortcut() {
+    let mut canvas = targets()[0];
+    canvas.bone_transform = true;
+    let mut f = facts();
+    f.focused = Some(canvas);
+    f.hovered = Some(InputTarget::new(LocalTarget::Panel(PanelKind::BoneTree)));
+    for id in [CommandId::SelectTool, CommandId::CancelGesture] {
+        f.escape = id == CommandId::CancelGesture;
+        let keys = bindings(&[id]);
+        assert_eq!(
+            decide(&f, &keys, |_| true),
+            KeyDecision::Invoke {
+                id,
+                target: Some(canvas.local)
+            }
+        );
+        f.held = true;
+        assert_eq!(decide(&f, &keys, |_| true), KeyDecision::Consume);
+        f.held = false;
+    }
+}
+
+#[test]
+fn bone_parent_and_ik_only_follow_editor_focus_on_canvas_or_bone_tree() {
+    let [canvas, timeline, properties] = targets();
+    let tree = InputTarget::new(LocalTarget::Panel(PanelKind::BoneTree));
+    for id in [CommandId::SetBoneParent, CommandId::StartIk] {
+        let bindings = bindings(&[id]);
+        let route = |snapshot: &KeyFacts| decide(snapshot, &bindings, |_| true);
+        let mut f = facts();
+        f.hovered = Some(canvas);
+        for other in [
+            timeline,
+            properties,
+            InputTarget::new(LocalTarget::Panel(PanelKind::PartsTree)),
+        ] {
+            f.focused = Some(other);
+            assert_eq!(route(&f), KeyDecision::Ignore);
+        }
+        for target in [tree, canvas] {
+            f.focused = Some(target);
+            f.hovered = Some(properties);
+            assert_eq!(
+                route(&f),
+                KeyDecision::Invoke {
+                    id,
+                    target: Some(target.local)
+                }
+            );
+            f.held = true;
+            assert_eq!(route(&f), KeyDecision::Consume);
+            f.held = false;
+            f.prefer_character_input = true;
+            assert_eq!(route(&f), KeyDecision::Ignore);
+            f.prefer_character_input = false;
+            f.capture = Some(CaptureFacts {
+                target: canvas.local,
+                cancel_key: CaptureCancelKey::Escape,
+            });
+            assert_eq!(route(&f), KeyDecision::Ignore);
+            f.capture = None;
+            for owner in [KeyboardOwner::Text, KeyboardOwner::Control] {
+                set_keyboard(&mut f, owner);
+                assert_eq!(route(&f), KeyDecision::Ignore);
+            }
+            set_keyboard(&mut f, KeyboardOwner::Editor);
+        }
+    }
+}

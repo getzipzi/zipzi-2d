@@ -4,11 +4,13 @@ mod animation;
 mod hit_test;
 mod mesh;
 mod overlay;
+mod transform;
 use super::bone_handles::{BoneDrag, BoneHandle};
 use super::*;
 use crate::picking::{CanvasBone, distance2};
 use crate::*;
 use anyhow::{Result, anyhow, ensure};
+pub use transform::{BoneNudge, BoneTransform, NudgeDirection};
 use zipzi_sdk::Version;
 
 pub(crate) struct PoseDrag {
@@ -18,6 +20,8 @@ pub(crate) struct PoseDrag {
     object: ObjectRef,
     control: PoseControl,
     press: ViewportPoint,
+    last_point: ViewportPoint,
+    shift: bool,
     target: PoseTarget,
     restore_result_preview: bool,
 }
@@ -27,6 +31,7 @@ enum PoseControl {
         handle: BoneHandle,
         drag: Option<BoneDrag>,
     },
+    Nudge(BoneHandle),
     Mesh(Box<mesh::MeshDrag>),
 }
 
@@ -39,6 +44,14 @@ struct DeferredPose {
 }
 
 enum PoseTarget {
+    // The click may still toggle selection, or the scale axis may be undecided.
+    Pending {
+        frame: CanvasFrame,
+        choose_scale_axis: bool,
+        click: Option<Vec<ObjectRef>>,
+        previous_selection: Option<Vec<ObjectRef>>,
+        time: Option<f32>,
+    },
     Parameter {
         edit: Box<crate::document::ParameterBoneEdit>,
         previous_selection: Option<Vec<ObjectRef>>,
@@ -211,7 +224,14 @@ impl Editor {
                 .bones
                 .iter()
                 .find(|b| &b.object == selected)?;
-            let handle = bone.modeling_handle_at(document, tools, frame, point, true)?;
+            let handle = bone.modeling_handle_at(
+                document,
+                tools,
+                frame,
+                point,
+                true,
+                self.bone_transform(binding),
+            )?;
             bone.handle_access(&frame.geometry.skeleton, document)(handle).and_then(|_| {
                 self.modeling_handle_access(
                     document,
@@ -223,6 +243,57 @@ impl Editor {
             })
         };
         Some(result)
+    }
+
+    fn modeling_bone_target(&self, bone: &CanvasBone, handle: BoneHandle) -> Result<PoseTarget> {
+        let document = self.document().unwrap();
+        let object = &bone.object;
+        let scope = document.property_scope(object);
+        let parameter = if self.edit_target() == EditTarget::Character {
+            ensure!(
+                !matches!(scope, PropertyScope::BlendShapeBaseRequired),
+                "Return BlendShapes to their base pose"
+            );
+            let view = document
+                .parameter_timeline()
+                .ok_or_else(|| anyhow!("Missing parameter axis"))?;
+            document
+                .parameter_bone_sources(object, &view)?
+                .into_edit(handle.channels(), &scope)?
+        } else {
+            None
+        };
+        if let Some(edit) = parameter {
+            return Ok(PoseTarget::Parameter {
+                edit: Box::new(edit),
+                previous_selection: None,
+            });
+        }
+        ensure!(
+            self.property_target_writable(&scope)
+                && matches!(
+                    scope,
+                    PropertyScope::Object | PropertyScope::BoneKeyform { .. }
+                ),
+            "Select the matching edit target"
+        );
+        let expected: PropertyValues = handle
+            .properties()
+            .iter()
+            .zip(handle.baseline(bone))
+            .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
+            .collect();
+        let patch = PropertyPatch {
+            scope,
+            changes: expected.clone(),
+            expected,
+        };
+        document.validate_property_preview(object, &patch)?;
+        Ok(PoseTarget::Modeling {
+            patch,
+            draft: None,
+            previous_selection: None,
+        })
     }
 
     pub(crate) fn begin_modeling_pose(
@@ -254,21 +325,7 @@ impl Editor {
             document.object_index().name(&object)
         );
         let prepared = (|| {
-            let scope = document.property_scope(&object);
-            let parameter = if self.edit_target() == EditTarget::Character {
-                ensure!(
-                    !matches!(scope, PropertyScope::BlendShapeBaseRequired),
-                    "Return BlendShapes to their base pose"
-                );
-                let view = document
-                    .parameter_timeline()
-                    .ok_or_else(|| anyhow!("Missing parameter axis"))?;
-                document
-                    .parameter_bone_sources(&object, &view)?
-                    .into_edit(handle.channels(), &scope)?
-            } else {
-                None
-            };
+            let target = self.modeling_bone_target(bone, handle)?;
             let drag = BoneDrag::new(
                 handle,
                 point,
@@ -277,43 +334,7 @@ impl Editor {
                 &scene.skeleton,
                 &document.model(),
             )?;
-            if let Some(edit) = parameter {
-                return Ok((
-                    PoseTarget::Parameter {
-                        edit: Box::new(edit),
-                        previous_selection: None,
-                    },
-                    drag,
-                ));
-            }
-            ensure!(
-                self.property_target_writable(&scope)
-                    && matches!(
-                        scope,
-                        PropertyScope::Object | PropertyScope::BoneKeyform { .. }
-                    ),
-                "Select the matching edit target"
-            );
-            let expected: PropertyValues = handle
-                .properties()
-                .iter()
-                .zip(handle.baseline(bone))
-                .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
-                .collect();
-            let patch = PropertyPatch {
-                scope,
-                changes: expected.clone(),
-                expected,
-            };
-            document.validate_property_preview(&object, &patch)?;
-            Ok::<_, anyhow::Error>((
-                PoseTarget::Modeling {
-                    patch,
-                    draft: None,
-                    previous_selection: None,
-                },
-                drag,
-            ))
+            Ok::<_, anyhow::Error>((target, drag))
         })();
         let previous_selection = if document.context().selection.as_ref() != Some(&object) {
             let (selection, original) =
@@ -371,6 +392,8 @@ impl Editor {
             preview_revision: self.document().unwrap().preview_revision(),
             object,
             press,
+            last_point: press,
+            shift: false,
             control,
             target,
             restore_result_preview: false,
@@ -384,10 +407,21 @@ impl Editor {
     pub(crate) fn pose_interaction_valid(&self, owner: ViewportInteractionToken) -> bool {
         self.pose_drag.as_ref().is_some_and(|drag| {
             drag.owner == owner
+                && (!matches!(drag.control, PoseControl::Nudge(_))
+                    || (self.bone_transform(owner.binding).is_some()
+                        && self.primary_pose_bone(owner.binding) == Some(&drag.object)))
                 && self
                     .document()
                     .is_some_and(|document| document.session.version() == drag.version)
                 && match &drag.target {
+                    PoseTarget::Pending { time, .. } => {
+                        self.bone_transform(owner.binding).is_some()
+                            && self.document().unwrap().preview_revision() == drag.preview_revision
+                            && time.is_none_or(|t| {
+                                self.motion_head_editable()
+                                    && self.animation().is_some_and(|a| a.edit_time == t)
+                            })
+                    }
                     PoseTarget::Parameter { edit, .. } => {
                         let doc = self.document().unwrap();
                         self.edit_target() == EditTarget::Character
@@ -412,7 +446,7 @@ impl Editor {
                     } => {
                         self.animation_pose_edit_available()
                             && match &drag.control {
-                                PoseControl::Bone { .. } => true,
+                                PoseControl::Bone { .. } | PoseControl::Nudge(_) => true,
                                 PoseControl::Mesh(mesh) => {
                                     matches!(self.active_tool(), ToolId::Select | ToolId::Lasso)
                                         && self.canvas_components() == mesh.vertices
@@ -467,6 +501,17 @@ impl Editor {
             });
         }
         let (point, finish) = match input {
+            CanvasInput::ModifiersChanged { shift, .. } => {
+                let drag = self.pose_drag.as_mut().unwrap();
+                if drag.shift == shift || !matches!(drag.control, PoseControl::Bone { .. }) {
+                    return Ok(ViewportInputUpdate {
+                        model_changed: false,
+                        capture: Some(owner),
+                    });
+                }
+                drag.shift = shift;
+                (drag.last_point, false)
+            }
             CanvasInput::Move {
                 point,
                 left_down: true,
@@ -523,6 +568,12 @@ impl PoseDrag {
     }
 
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
+        self.last_point = point;
+        if matches!(self.target, PoseTarget::Pending { .. })
+            && !self.resolve_transform_press(editor, point, finish)?
+        {
+            return Ok(false);
+        }
         if let PoseTarget::Animation {
             motion,
             time,
@@ -559,6 +610,7 @@ impl PoseDrag {
                         *handle, self.press, transform, bone, &skeleton, &model,
                     )?);
                 }
+                PoseControl::Nudge(_) => unreachable!("nudges require an editing frame"),
                 PoseControl::Mesh(mesh) => mesh.resample(editor, frame, skeleton),
             }
             if press.mode == AnimationPreviewMode::Result {
@@ -573,7 +625,8 @@ impl PoseDrag {
             }
             *deferred = None;
         }
-        let values = match &mut self.control {
+        let (handle, values) = match &mut self.control {
+            PoseControl::Nudge(_) => anyhow::bail!("Release the arrow key before dragging"),
             PoseControl::Mesh(mesh) => {
                 let PoseTarget::Animation { time, .. } = &self.target else {
                     unreachable!()
@@ -605,13 +658,30 @@ impl PoseDrag {
                         &geometry.model,
                     )?);
                 }
-                drag.as_mut().unwrap().changes(point)?
+                (
+                    *handle,
+                    drag.as_mut().unwrap().changes(
+                        point,
+                        self.shift.then(|| editor.shortcut_preset.rotation_snap()),
+                    )?,
+                )
             }
         };
+        self.write_bone(editor, handle, values, finish)
+    }
+
+    fn write_bone(
+        &mut self,
+        editor: &mut Editor,
+        handle: BoneHandle,
+        values: [Option<f32>; 2],
+        finish: bool,
+    ) -> Result<bool> {
         if values.iter().all(Option::is_none) {
             return Ok(self.discard_draft(editor));
         }
         match &mut self.target {
+            PoseTarget::Pending { .. } => unreachable!(),
             PoseTarget::Parameter { edit, .. } => {
                 let session = editor.active_session_mut().unwrap();
                 session
@@ -624,9 +694,6 @@ impl PoseDrag {
                 }
             }
             PoseTarget::Modeling { patch, draft, .. } => {
-                let PoseControl::Bone { handle, .. } = &self.control else {
-                    unreachable!()
-                };
                 patch.changes = handle
                     .properties()
                     .iter()
@@ -647,17 +714,13 @@ impl PoseDrag {
                 }
             }
             PoseTarget::Animation { keys, .. } => {
-                let command = match &self.control {
-                    PoseControl::Mesh(_) => unreachable!(),
-                    PoseControl::Bone {
-                        handle: BoneHandle::Joint,
-                        ..
-                    } => TimelineCommand::WriteBoneTranslation {
+                let command = match handle {
+                    BoneHandle::Joint => TimelineCommand::WriteBoneTranslation {
                         bone: self.object.id.clone(),
                         selected_keys: keys.clone(),
                         values,
                     },
-                    PoseControl::Bone { handle, .. } => TimelineCommand::WriteValue {
+                    _ => TimelineCommand::WriteValue {
                         channel: TimelineChannelId::Property(StateProperty::Bone {
                             bone: self.object.id.clone(),
                             channel: handle.channels()[0],
@@ -688,7 +751,7 @@ impl PoseDrag {
             None => {
                 let label = match self.control {
                     PoseControl::Mesh(_) => "Deform mesh",
-                    PoseControl::Bone { .. } => "Pose bone",
+                    PoseControl::Bone { .. } | PoseControl::Nudge(_) => "Pose bone",
                 };
                 let token = editor.begin_timeline_edit(document, label)?;
                 *draft = Some(token);
@@ -704,7 +767,11 @@ impl PoseDrag {
     }
     fn cancel(&mut self, editor: &mut Editor) {
         self.cancel_preview(editor);
-        if let PoseTarget::Animation {
+        if let PoseTarget::Pending {
+            previous_selection: Some(original),
+            ..
+        }
+        | PoseTarget::Animation {
             previous_selection: Some(original),
             ..
         } = &self.target
@@ -745,6 +812,7 @@ impl PoseDrag {
     // and capture until release or cancellation so the drag can reverse.
     fn discard_draft(&mut self, editor: &mut Editor) -> bool {
         match &mut self.target {
+            PoseTarget::Pending { .. } => false,
             PoseTarget::Parameter { edit, .. } => {
                 if let Some(serial) = edit.take_serial()
                     && editor

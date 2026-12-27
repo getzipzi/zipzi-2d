@@ -1,5 +1,17 @@
 use super::*;
 
+impl BoneTransform {
+    fn values(self, bone: &CanvasBone) -> String {
+        let p = bone.local;
+        match self {
+            Self::Translate => format!("X {:.2}  Y {:.2}", p.x, p.y),
+            Self::Rotate => format!("{:.2}°", p.rotation),
+            Self::Scale => format!("X {:.3}×  Y {:.3}×", p.scale_x, p.scale_y),
+            Self::Shear => format!("←→ X {:.2}°  ↑↓ Y {:.2}°", p.shear_x, p.shear_y),
+        }
+    }
+}
+
 impl PoseDrag {
     fn bone_cursor(
         &self,
@@ -10,6 +22,9 @@ impl PoseDrag {
         let PoseControl::Bone { handle, drag } = &self.control else {
             return None;
         };
+        if matches!(handle, BoneHandle::ShearX | BoneHandle::ShearY) {
+            return None;
+        }
         out.feedback.active_gesture = Some(handle.gesture());
         handle.hint(
             handle.cursor_angle(
@@ -41,7 +56,9 @@ impl Editor {
         let states = document.object_state_index();
         let selection = self.workspace_selection();
         let animation = self.animation().unwrap();
-        let show_handles = self.active_tool() == ToolId::Select && animation.shows_pose_handles();
+        let show_handles = self.active_tool() == ToolId::Select
+            && animation.shows_pose_handles()
+            && self.bone_transform(identity.binding) != Some(BoneTransform::Shear);
         let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
@@ -56,6 +73,16 @@ impl Editor {
             shape.display_color =
                 crate::property::display_color::read(&model, bone.object.kind, &bone.object.id);
             out.bones.push(shape);
+            if selection.last() == Some(&bone.object)
+                && let Some(mode) = self.bone_transform(identity.binding)
+            {
+                out.feedback.pose_label = Some(format!(
+                    "{} · {} · {:.3} s",
+                    document.object_index().name(&bone.object),
+                    mode.values(bone),
+                    animation.edit_time
+                ));
+            }
             if show_handles && selection.last() == Some(&bone.object) {
                 let time = animation.edit_time;
                 bone.transform_overlay(
@@ -102,6 +129,15 @@ impl Editor {
         }) else {
             return;
         };
+        let mode = self.bone_transform(frame.version.binding);
+        if let Some(mode @ BoneTransform::Shear) = mode {
+            out.feedback.pose_label = Some(format!(
+                "{} · {}",
+                document.object_index().name(&bone.object),
+                mode.values(bone)
+            ));
+            return;
+        }
         let scope = document.property_scope(&bone.object);
         let view = document.parameter_timeline();
         bone.transform_overlay(
@@ -160,21 +196,19 @@ impl Editor {
             }
             _ => "Locate or create a parameter keyform".into(),
         };
-        out.feedback.pose_label = Some(format!(
-            "{label} · {}",
-            document.object_index().name(&bone.object)
-        ));
+        let name = document.object_index().name(&bone.object).to_owned();
+        let text = match mode {
+            Some(mode) => format!("{label} · {name} · {}", mode.values(bone)),
+            None => format!("{label} · {name}"),
+        };
+        out.feedback.pose_label = Some(text.clone());
         if let Some(drag) = self
             .pose_drag
             .as_ref()
             .filter(|drag| drag.owner.binding == frame.version.binding)
             && let Some(handle) = drag.bone_cursor(bone, frame.transform, out)
         {
-            out.feedback.pose_label = Some(format!(
-                "{label} · {} · {}",
-                document.object_index().name(&bone.object),
-                handle.label()
-            ));
+            out.feedback.pose_label = Some(format!("{text} · {}", handle.label()));
         } else if let Some((binding, point)) = session.modeling.tools.pointer
             && binding == frame.version.binding
             && let Some(handle) = bone.modeling_handle_at(
@@ -183,6 +217,7 @@ impl Editor {
                 frame,
                 point,
                 out.bones.iter().any(|b| b.selected && b.hovered),
+                self.bone_transform(binding),
             )
         {
             handle.hint(handle.cursor_angle(bone, frame.transform, point), out);

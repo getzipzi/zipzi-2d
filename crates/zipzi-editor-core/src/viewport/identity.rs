@@ -35,6 +35,7 @@ pub struct ViewportBinding {
 
 struct Registration {
     binding: Option<ViewportBinding>,
+    transform: Option<(crate::EditTarget, crate::BoneTransform)>,
     enabled: bool,
     metrics: crate::ViewportMetrics,
     presentation: crate::ViewportPresentation,
@@ -64,6 +65,7 @@ impl ViewportRegistry {
                 continue;
             }
             entry.presentation.invalidate();
+            entry.transform = None;
             entry.binding = target.map(|(document, kind)| {
                 self.generation += 1;
                 entry.presentation.isolation.bind_document(document);
@@ -90,6 +92,7 @@ impl Editor {
             .entry(viewport)
             .or_insert_with(|| Registration {
                 binding: None,
+                transform: None,
                 enabled: true,
                 metrics: Default::default(),
                 presentation: Default::default(),
@@ -218,6 +221,33 @@ impl Editor {
     pub fn viewport_binding(&self, viewport: ViewportId) -> Option<ViewportBinding> {
         self.viewports.registrations.get(&viewport)?.binding
     }
+    pub fn bone_transform(&self, binding: ViewportBinding) -> Option<crate::BoneTransform> {
+        let entry = self.viewports.registrations.get(&binding.viewport)?;
+        let (target, transform) = entry.transform?;
+        (entry.binding == Some(binding)
+            && target == self.edit_target()
+            && self.active_tool() == crate::ToolId::Select
+            && !self.manual_active()
+            && !self.bone_chain_active_for(binding))
+        .then_some(transform)
+    }
+    pub(crate) fn set_bone_transform(
+        &mut self,
+        binding: ViewportBinding,
+        mode: Option<crate::BoneTransform>,
+    ) {
+        let target = self.edit_target();
+        if let Some(entry) = self.viewports.registrations.get_mut(&binding.viewport)
+            && entry.binding == Some(binding)
+        {
+            entry.transform = mode.map(|mode| (target, mode));
+        }
+    }
+    pub(crate) fn clear_bone_transforms(&mut self) {
+        for entry in self.viewports.registrations.values_mut() {
+            entry.transform = None;
+        }
+    }
     pub fn primary_viewport_binding(&self) -> Option<ViewportBinding> {
         self.viewport_binding(self.primary_viewport_id()?)
     }
@@ -254,6 +284,12 @@ impl Editor {
         });
         self.viewports
             .refresh(document, presentation, self.workspace());
+        let target = self.edit_target();
+        for entry in self.viewports.registrations.values_mut() {
+            if entry.transform.is_some_and(|(old, _)| old != target) {
+                entry.transform = None;
+            }
+        }
         if self.bone_chain.as_ref().is_some_and(|chain| {
             Some(chain.document) != document
                 || self

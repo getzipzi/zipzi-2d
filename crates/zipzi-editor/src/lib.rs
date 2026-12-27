@@ -98,6 +98,7 @@ impl EditorView {
             .map(|host| host.take_editor())
             .unwrap_or_else(|| (Editor::empty(), vec![]));
 
+        editor.shortcut_preset = cx.global::<settings::Settings>().shortcut_preset;
         editor
             .set_layout(cx.global::<settings::Settings>().layouts.active)
             .unwrap();
@@ -215,6 +216,7 @@ impl EditorView {
     }
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn replace_editor(&mut self, mut editor: Editor, cx: &mut Context<Self>) {
+        editor.shortcut_preset = cx.global::<settings::Settings>().shortcut_preset;
         if let Some(host) = &self.host {
             editor.rehost(host.runtime.clone()).expect("fixture host");
         }

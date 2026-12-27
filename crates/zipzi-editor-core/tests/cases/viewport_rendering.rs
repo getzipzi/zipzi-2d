@@ -792,6 +792,24 @@ fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::R
         assert_eq!(access.rotate.is_none(), can_rotate);
         assert_eq!(access.translate.is_some(), can_rotate);
         assert!(access.scale_x.is_none() && access.scale_y.is_none());
+        // The keyboard uses the same per-channel constraint checks as the grips.
+        let blocked = if can_rotate {
+            CommandId::BoneTranslate
+        } else {
+            CommandId::BoneRotate
+        };
+        editor.dispatch(editor.command_for_viewport(blocked, view, CommandSource::Shortcut))?;
+        let err = editor
+            .begin_bone_nudge(view, NudgeDirection::Up, 1.)
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("constraint"));
+        assert!(editor.current_viewport_interaction().is_none());
+        editor.dispatch(editor.command_for_viewport(
+            CommandId::SelectTool,
+            view,
+            CommandSource::Shortcut,
+        ))?;
         let origin = shown.origin;
         let press = ViewportPoint {
             x: origin.x + 24.,

@@ -209,6 +209,41 @@ impl Editor {
         .then_some(binding)
     }
 
+    pub(crate) fn key_motion_objects(
+        &mut self,
+        binding: ViewportBinding,
+        objects: Vec<ObjectRef>,
+        channels: &[BoneChannel],
+    ) -> Result<()> {
+        ensure!(self.motion_head_editable(), "Pause on an editable motion");
+        let mut writes = vec![];
+        let mut key = |property| -> Result<()> {
+            let channel = TimelineChannelId::Property(property);
+            if self.motion_field_key_at_head(&channel) != Some(true) {
+                writes.push(self.motion_field_command(&channel, None)?);
+            }
+            Ok(())
+        };
+        for object in &objects {
+            if object.kind == ObjectKind::Mesh {
+                key(PropertyKey::MeshGeometry {
+                    mesh: object.id.clone(),
+                })?;
+            } else {
+                for &channel in channels {
+                    key(PropertyKey::Bone {
+                        bone: object.id.clone(),
+                        channel,
+                    })?;
+                }
+            }
+        }
+        if writes.is_empty() {
+            return Ok(());
+        }
+        self.execute_timeline(binding.document, TimelineCommand::WriteSelection(writes))
+    }
+
     /// K with canvas focus keys the selected pose without toggling existing keys.
     pub fn key_viewport_selection(&mut self, binding: ViewportBinding) -> Result<()> {
         ensure!(
@@ -238,33 +273,7 @@ impl Editor {
         doc.ensure_editable(objects)?;
         match (self.edit_target(), binding.kind) {
             (EditTarget::Motion, ViewportKind::Animation) => {
-                ensure!(self.motion_head_editable(), "Pause on an editable motion");
-                let mut writes = vec![];
-                let mut key = |property| -> Result<()> {
-                    let channel = TimelineChannelId::Property(property);
-                    if self.motion_field_key_at_head(&channel) != Some(true) {
-                        writes.push(self.motion_field_command(&channel, None)?);
-                    }
-                    Ok(())
-                };
-                for object in objects {
-                    if object.kind == ObjectKind::Mesh {
-                        key(PropertyKey::MeshGeometry {
-                            mesh: object.id.clone(),
-                        })?;
-                    } else {
-                        for channel in BoneChannel::ALL {
-                            key(PropertyKey::Bone {
-                                bone: object.id.clone(),
-                                channel,
-                            })?;
-                        }
-                    }
-                }
-                if writes.is_empty() {
-                    return Ok(());
-                }
-                self.execute_timeline(binding.document, TimelineCommand::WriteSelection(writes))
+                self.key_motion_objects(binding, objects.to_vec(), &BoneChannel::ALL)
             }
             (EditTarget::Character, ViewportKind::Modeling) => {
                 let view = doc

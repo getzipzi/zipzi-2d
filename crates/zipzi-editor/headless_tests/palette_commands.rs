@@ -30,6 +30,7 @@ fn focused_tree_move_uses_full_order_under_filter_and_preserves_inspection(
             .write(
                 "keybindings.json",
                 &ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![ShortcutOverride {
                         command: CommandId::ZoomIn,
                         keys: vec!["alt-up".into()],
@@ -79,6 +80,7 @@ fn palette_move_remapping_replaces_default_and_never_reorders_from_text_focus(
             .write(
                 "keybindings.json",
                 &ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![ShortcutOverride {
                         command: CommandId::PaletteMoveUp,
                         keys: vec!["alt-k".into()],

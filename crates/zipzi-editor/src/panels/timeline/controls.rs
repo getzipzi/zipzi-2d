@@ -24,14 +24,22 @@ impl FunctionEditor {
             (
                 "timeline-previous-frame",
                 IconName::ChevronLeft,
-                t!("timeline.previous_frame").into_owned(),
+                crate::keybindings::with_shortcut(
+                    zipzi_editor_core::CommandId::TimelinePreviousFrame,
+                    &t!("timeline.previous_frame"),
+                    cx,
+                ),
                 false,
                 allowed,
             ),
             (
                 "timeline-next-frame",
                 IconName::ChevronRight,
-                t!("timeline.next_frame").into_owned(),
+                crate::keybindings::with_shortcut(
+                    zipzi_editor_core::CommandId::TimelineNextFrame,
+                    &t!("timeline.next_frame"),
+                    cx,
+                ),
                 false,
                 allowed,
             ),
@@ -260,7 +268,11 @@ impl FunctionEditor {
                                 continue;
                             }
                             let weak = weak.clone();
-                            let label = label.into_owned();
+                            let label = if let Some(id) = tool_command(command) {
+                                crate::keybindings::with_shortcut(id, &label, cx)
+                            } else {
+                                label.into_owned()
+                            };
                             menu = menu.item(
                                 PopupMenuItem::element(move |_, _| {
                                     div().id(id).test_support().child(label.clone())

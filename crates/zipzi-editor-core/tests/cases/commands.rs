@@ -179,6 +179,7 @@ fn shortcut_override_is_atomic_and_allows_disjoint_contexts() -> anyhow::Result<
         normalize,
     )?;
     let overrides = ShortcutOverrides {
+        preset: Default::default(),
         bindings: vec![
             ShortcutOverride {
                 platform: None,
@@ -207,6 +208,7 @@ fn shortcut_override_is_atomic_and_allows_disjoint_contexts() -> anyhow::Result<
     assert!(!resolved.iter().any(|b| b.command == CommandId::Save));
     assert_eq!(defaults.iter().filter(|b| b.key == "escape").count(), 2);
     let conflict = ShortcutOverrides {
+        preset: Default::default(),
         bindings: vec![ShortcutOverride {
             platform: None,
             command: CommandId::Open,
@@ -223,6 +225,7 @@ fn shortcut_override_is_atomic_and_allows_disjoint_contexts() -> anyhow::Result<
     );
     assert!(
         ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![ShortcutOverride {
                 platform: None,
                 command: CommandId::Open,
@@ -237,6 +240,7 @@ fn shortcut_override_is_atomic_and_allows_disjoint_contexts() -> anyhow::Result<
     );
     assert!(
         ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![ShortcutOverride {
                 platform: None,
                 command: CommandId::Open,
@@ -256,6 +260,7 @@ fn versioned_preferences_roundtrip_reject_corruption_and_unknown_commands() -> a
     let dir = tempfile::tempdir()?;
     let store = ConfigStore::new(dir.path());
     let config = ShortcutOverrides {
+        preset: Default::default(),
         bindings: vec![ShortcutOverride {
             platform: None,
             command: CommandId::Open,

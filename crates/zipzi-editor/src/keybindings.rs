@@ -5,7 +5,7 @@ use crate::actions::RunCommand;
 use crate::actions::{Hide, HideOthers, Minimize};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::kbd::Kbd;
-use zipzi_editor_core::{COMMANDS, CommandScope};
+use zipzi_editor_core::{CommandScope, EffectiveBinding, ShortcutOverrides};
 
 struct KitBindings(Vec<KeyBinding>);
 impl Global for KitBindings {}
@@ -55,26 +55,43 @@ pub(super) fn init(cx: &mut App) {
 }
 
 pub(super) fn reset(cx: &mut App) -> anyhow::Result<()> {
-    let store = cx.global::<settings::Settings>().store.clone();
-    store.write(
-        "keybindings.json",
-        &zipzi_editor_core::ShortcutOverrides::default(),
-    )?;
-    reload(cx);
+    save(&ShortcutOverrides::default(), cx)
+}
+
+fn save(config: &ShortcutOverrides, cx: &mut App) -> anyhow::Result<()> {
+    let bindings = config.resolve(&settings::keyboard_policy(), |key| {
+        settings::normalize_key(key, cx.keyboard_mapper().as_ref())
+    })?;
+    let store = &cx.global::<settings::Settings>().store;
+    store.write("keybindings.json", config)?;
+    if let Err(error) = store.write("keybindings.last-good.json", config) {
+        cx.global_mut::<settings::Settings>()
+            .notices
+            .push(error.to_string());
+    }
+    let settings = cx.global_mut::<settings::Settings>();
+    settings.shortcut_preset = config.preset;
+    settings.bindings = bindings;
+    reinstall(cx);
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn reload(cx: &mut App) {
     let store = cx.global::<settings::Settings>().store.clone();
     let settings = settings::Settings::from_store(store, cx.keyboard_mapper().as_ref());
     cx.set_global(settings);
+    reinstall(cx);
+}
+
+fn reinstall(cx: &mut App) {
     let base = cx.global::<KitBindings>().0.clone();
     cx.clear_key_bindings();
     cx.bind_keys(base);
     install(cx);
 }
 
-fn display_binding(key: &str) -> String {
+pub(crate) fn display_binding(key: &str) -> String {
     let keystroke = gpui_kit::Keystroke::parse_with_os(key, crate::settings::keyboard_os())
         .expect("validated binding");
     let mut label = Kbd::format(&keystroke);
@@ -86,34 +103,29 @@ fn display_binding(key: &str) -> String {
     label
 }
 
-pub(super) fn show(window: &mut Window, cx: &mut App) {
-    let settings = cx.global::<settings::Settings>();
-    let list = COMMANDS
+fn binding_label(bindings: &[EffectiveBinding], id: zipzi_editor_core::CommandId) -> String {
+    bindings
         .iter()
-        .map(|spec| {
-            format!(
-                "{}  {}",
-                t!(spec.label),
-                settings
-                    .bindings
-                    .iter()
-                    .filter(|b| b.command == spec.id)
-                    .map(|b| display_binding(&b.key))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        })
+        .filter(|b| b.command == id)
+        .map(|b| display_binding(&b.key))
         .collect::<Vec<_>>()
-        .join("\n");
-    let text = format!(
-        "{}\n\n{}",
-        settings.store.root().join("keybindings.json").display(),
-        list
-    );
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(t!("menu.shortcuts")).child(text.clone())
-    });
+        .join(" / ")
 }
+
+/// Always describe the active platform map, including personal unbindings.
+pub(crate) fn with_shortcut(id: zipzi_editor_core::CommandId, label: &str, cx: &App) -> String {
+    let keys = binding_label(&cx.global::<settings::Settings>().bindings, id);
+    if keys.is_empty() {
+        label.to_owned()
+    } else if let Some((title, detail)) = label.split_once('\n') {
+        format!("{title}  {keys}\n{detail}")
+    } else {
+        format!("{label}  {keys}")
+    }
+}
+
+mod picker;
+pub(super) use picker::{conflict_label, show};
 
 #[cfg(test)]
 mod tests {
@@ -137,6 +149,7 @@ mod tests {
         cx: &mut gpui_kit::TestAppContext,
     ) {
         let overrides = ShortcutOverrides {
+            preset: Default::default(),
             bindings: vec![ShortcutOverride {
                 platform: None,
                 command: CommandId::Open,

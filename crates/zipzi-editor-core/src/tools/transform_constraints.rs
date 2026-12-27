@@ -60,9 +60,9 @@ impl TransformConstraints {
         }
     }
 
-    fn angle(self, degrees: f32) -> f32 {
+    fn angle(self, degrees: f32, snap: f32) -> f32 {
         if self.shift {
-            let step = if self.alt { 1. } else { 15. };
+            let step = if self.alt { 1. } else { snap };
             (degrees / step).round() * step
         } else {
             degrees
@@ -79,7 +79,7 @@ impl TransformConstraints {
 
     /// Apply once, after the pointer geometry has produced a transform. Pivots,
     /// parent-space conversion and shape scope remain owned by the gesture.
-    pub fn apply(self, change: ControlChange) -> ControlChange {
+    pub fn apply(self, change: ControlChange, rotation_snap: f32) -> ControlChange {
         match change {
             ControlChange::Translate(delta) => ControlChange::Translate(self.translation(delta)),
             ControlChange::MoveAll(delta) => ControlChange::MoveAll(self.translation(delta)),
@@ -95,7 +95,7 @@ impl TransformConstraints {
                 pivot,
                 scale: scale.map(|ratio| self.scale(ratio)),
                 radians: if self.shift {
-                    self.angle(radians.to_degrees()).to_radians()
+                    self.angle(radians.to_degrees(), 15.).to_radians()
                 } else {
                     radians
                 },
@@ -108,7 +108,7 @@ impl TransformConstraints {
                 scale,
             } => ControlChange::Rotation {
                 translation: self.translation(translation),
-                angle: self.angle(angle),
+                angle: self.angle(angle, rotation_snap),
                 scale: self.scale(scale),
             },
         }

@@ -273,9 +273,26 @@ pub(in super::super) fn move_menu(
         );
         return menu.item(
             PopupMenuItem::new(crate::t!("authoring.bone_parent"))
+                .action(Box::new(crate::actions::RunCommand::new(
+                    zipzi_editor_core::CommandId::SetBoneParent,
+                )))
                 .disabled(context.is_none())
                 .on_click(move |_, window, cx| {
-                    open_bone_parent_picker(owner.clone(), object.clone(), window, cx);
+                    if let Some(context) = context {
+                        let owner = owner.clone();
+                        let bone = object.clone();
+                        window.defer(cx, move |window, cx| {
+                            destination::open(
+                                owner,
+                                document,
+                                context,
+                                PaletteProjection::Deformation,
+                                vec![bone],
+                                window,
+                                cx,
+                            );
+                        });
+                    }
                 }),
         );
     }
@@ -308,31 +325,43 @@ pub(in super::super) fn move_menu(
     )
 }
 
-fn open_bone_parent_picker(
-    owner: WeakEntity<EditorView>,
-    bone: ObjectRef,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(entity) = owner.upgrade() else {
-        return;
-    };
-    let state = entity.read(cx);
-    let Some(context) = AuthoringContext::capture(&state.editor) else {
-        return;
-    };
-    let Some(document) = state.editor.active_id() else {
-        return;
-    };
-    window.defer(cx, move |window, cx| {
-        destination::open(
-            owner,
-            document,
-            context,
-            PaletteProjection::Deformation,
-            vec![bone],
-            window,
-            cx,
-        );
-    });
+impl EditorView {
+    pub(crate) fn choose_bone_parent(
+        &self,
+        command: zipzi_editor_core::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let [bone] = self.editor.workspace_selection() else {
+            return;
+        };
+        let Some(context) = AuthoringContext::capture(&self.editor) else {
+            return;
+        };
+        let Some(document) = command.document() else {
+            return;
+        };
+        let owner = cx.entity().downgrade();
+        let bone = bone.clone();
+        window.defer(cx, move |window, cx| {
+            let Some(entity) = owner.upgrade() else {
+                return;
+            };
+            let view = entity.read(cx);
+            if view.editor.workspace_selection() == std::slice::from_ref(&bone)
+                && view.editor.command_available(command)
+                && view.constraint_draft().is_none()
+            {
+                destination::open(
+                    owner,
+                    document,
+                    context,
+                    PaletteProjection::Skeleton,
+                    vec![bone],
+                    window,
+                    cx,
+                );
+            }
+        });
+    }
 }

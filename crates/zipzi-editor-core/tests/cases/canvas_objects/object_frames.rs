@@ -935,7 +935,17 @@ fn part_frame_moves_its_contents_and_parent_child_selection_moves_only_once() ->
 }
 #[test]
 fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow::Result<()> {
+    rotation_snap(zipzi_editor_core::ShortcutPreset::Zipzi, 30.)
+}
+
+#[test]
+fn bone_transform_live2d_snap_is_shared_with_rotation() -> anyhow::Result<()> {
+    rotation_snap(zipzi_editor_core::ShortcutPreset::Live2D, 45.)
+}
+
+fn rotation_snap(style: zipzi_editor_core::ShortcutPreset, expected: f64) -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(true)?;
+    editor.shortcut_preset = style;
     let canvas = shown(&mut editor)?;
     let control = canvas
         .geometry
@@ -987,7 +997,7 @@ fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow
     let angle = index_view.object_details_json(&object).unwrap()["rotation"]["pose"]["angle"]
         .as_f64()
         .unwrap();
-    assert!((angle - 30.).abs() < 0.01, "{angle}");
+    assert!((angle - expected).abs() < 0.01, "{angle}");
     assert_eq!(control_points(&mut editor, &object)?[0], before[0]);
     assert!(editor.overlay().warp_frame_lines.is_empty());
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));

@@ -607,6 +607,20 @@ impl Render for ViewportSurface {
             .pose_label
             .clone()
             .or_else(|| overlay.feedback.hovered_object_label.clone());
+        let hover_name = if let Some(mode) = self
+            .binding(&state.editor)
+            .and_then(|b| state.editor.bone_transform(b))
+        {
+            let label = match mode {
+                zipzi_editor_core::BoneTransform::Translate => t!("editor.bone_translate"),
+                zipzi_editor_core::BoneTransform::Rotate => t!("editor.bone_rotate"),
+                zipzi_editor_core::BoneTransform::Scale => t!("editor.bone_scale"),
+                zipzi_editor_core::BoneTransform::Shear => t!("editor.bone_shear"),
+            };
+            Some(hover_name.map_or_else(|| label.to_string(), |text| format!("{label} · {text}")))
+        } else {
+            hover_name
+        };
         let pose_handle_label = overlay
             .feedback
             .pose_handle_label

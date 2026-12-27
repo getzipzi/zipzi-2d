@@ -37,6 +37,7 @@ mod runtime_host;
 mod scene_creation;
 mod scene_creation_commands;
 mod scrollbars;
+mod shortcuts;
 mod slide_number_input;
 mod sorting;
 mod status_feedback;

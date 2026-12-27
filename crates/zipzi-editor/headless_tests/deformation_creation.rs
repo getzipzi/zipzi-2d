@@ -456,6 +456,7 @@ fn configured_deformation_shortcut_uses_frozen_selection_and_ignores_search_focu
             .write(
                 "keybindings.json",
                 &zipzi_editor_core::ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![zipzi_editor_core::ShortcutOverride {
                         command: C::CreateDeformationMesh,
                         keys: vec!["ctrl-alt-d".into()],

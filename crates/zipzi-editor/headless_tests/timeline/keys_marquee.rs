@@ -373,6 +373,7 @@ fn rebound_timeline_commands_replace_defaults_and_ignore_repeated_writes(cx: &mu
             .write(
                 "keybindings.json",
                 &ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: [
                         (CommandId::TimelineCopy, "v"),
                         (CommandId::TimelinePaste, "p"),

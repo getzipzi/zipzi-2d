@@ -1,4 +1,5 @@
 //! Window input orchestration: collect facts, decide without mutation, then execute.
+mod bone;
 mod drawing;
 mod facts;
 mod pointer;
@@ -24,6 +25,7 @@ pub(crate) struct InputRouter {
     pub menu_target: Rc<Cell<Option<LocalTarget>>>,
     pub brush_size_key: Cell<Option<zipzi_editor_core::ViewportBinding>>,
     brush_size_trigger: RefCell<Option<String>>,
+    bone: Option<bone::HeldBone>,
     pub(crate) draw_order: Option<drawing::HeldDrawOrder>,
 }
 impl InputRouter {
@@ -76,6 +78,10 @@ impl EditorView {
             return;
         }
         let snapshot = self.collect_key_facts(event, window, cx);
+        if self.route_bone_nudge(event, &snapshot.facts, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.constraint_draft().is_some()
             && !snapshot.facts.focus.blocked
             && !snapshot.facts.focus.text_focused
@@ -130,6 +136,7 @@ impl EditorView {
                     return;
                 }
                 if binding.kind == zipzi_editor_core::ViewportKind::Modeling
+                    && self.editor.bone_transform(binding).is_none()
                     && !modifiers.control
                     && !modifiers.platform
                     && !self.editor.manual_for_viewport(binding.viewport)
@@ -193,7 +200,7 @@ impl EditorView {
         }
         // Holding the configured unmodified brush shortcut arms brush sizing.
         if let KeyDecision::Invoke {
-            id: id @ (CommandId::BrushSelectTool | CommandId::GlueTool),
+            id: id @ (CommandId::BrushSelectTool | CommandId::GlueTool | CommandId::BoneWeightsTool),
             target: Some(LocalTarget::Viewport(binding)),
         } = &decision
             && (binding.kind == zipzi_editor_core::ViewportKind::Modeling
@@ -211,6 +218,10 @@ impl EditorView {
                     CommandId::BrushSelectTool,
                     zipzi_editor_core::ToolId::BrushSelect | zipzi_editor_core::ToolId::BoneWeights
                 ) | (CommandId::GlueTool, zipzi_editor_core::ToolId::Glue)
+                    | (
+                        CommandId::BoneWeightsTool,
+                        zipzi_editor_core::ToolId::BoneWeights
+                    )
             ) {
                 cx.stop_propagation();
                 return;
@@ -237,6 +248,31 @@ impl EditorView {
                 cx.stop_propagation();
             }
             KeyDecision::Invoke { id, target: local } => {
+                let local = if id.bone_transform().is_some() || id == CommandId::BoneKeyTransform {
+                    if self.constraint_draft().is_some()
+                        || capture.is_some()
+                        || self.authoring.mesh_generation.is_some()
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if local == Some(LocalTarget::Panel(zipzi_editor_core::PanelKind::BoneTree)) {
+                        let bindings = self.editor.visible_viewport_bindings();
+                        let [binding] = bindings.as_slice() else {
+                            cx.stop_propagation();
+                            self.set_status_message(
+                                t!("editor.choose_transform_viewport").into_owned(),
+                                cx,
+                            );
+                            return;
+                        };
+                        Some(LocalTarget::Viewport(*binding))
+                    } else {
+                        local
+                    }
+                } else {
+                    local
+                };
                 let command = target::command_at(self, cx, id, local);
                 // Disabled local commands still consume their key.
                 cx.stop_propagation();
@@ -246,6 +282,7 @@ impl EditorView {
     }
     pub(crate) fn cancel_input_captures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_draw_order_key(false, cx);
+        self.end_bone_nudge(false, cx);
         // Include hidden instances during lifecycle cleanup; their core bindings
         // may already be invalid, but their local pointer state still needs release.
         let regions = self.all_input_regions(cx);

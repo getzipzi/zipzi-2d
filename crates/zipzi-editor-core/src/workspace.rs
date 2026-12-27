@@ -58,6 +58,7 @@ pub struct Editor {
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
     pub(crate) viewport_interaction: Option<crate::ViewportInteractionToken>,
     pub(crate) animation_selection: Option<crate::viewport::AnimationSelectionGesture>,
+    pub shortcut_preset: crate::ShortcutPreset,
     pub(crate) pose_drag: Option<crate::viewport::PoseDrag>,
     pub(crate) bone_chain: Option<crate::viewport::BoneChain>,
     pub(crate) next_viewport_interaction: u64,
@@ -140,6 +141,7 @@ impl Editor {
             timeline_scrub_owner: None,
             viewport_interaction: None,
             animation_selection: None,
+            shortcut_preset: Default::default(),
             pose_drag: None,
             bone_chain: None,
             next_viewport_interaction: 0,
@@ -565,6 +567,9 @@ impl Editor {
                 return Ok(());
             }
         }
+        if matches!(command, EditorCommand::SetTool(tool) if tool != crate::ToolId::Select) {
+            self.clear_bone_transforms();
+        }
         if policy.clears_bone_chain
             && self
                 .bone_chain
@@ -964,6 +969,7 @@ impl Editor {
             session.modeling.tools.bind_manual_viewport(viewport);
         }
         session.invalidate_scene();
+        self.clear_bone_transforms();
         Ok(())
     }
     pub fn exit_manual_mesh(&mut self) {

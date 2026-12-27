@@ -45,9 +45,13 @@ impl ViewportSurface {
         if !editor.gesture_active_for(binding)
             && editor.viewport_interaction_binding() != Some(binding)
         {
+            target.bone_transform = editor.bone_transform(binding).is_some();
             target.idle_escape = if editor.cursor_physics_active() {
                 None
-            } else if editor.bone_chain_active_for(binding) || editor.picking_weight_bones() {
+            } else if target.bone_transform
+                || editor.bone_chain_active_for(binding)
+                || editor.picking_weight_bones()
+            {
                 Some(CommandId::CancelGesture)
             } else {
                 editor.active_tool().idle_escape_command()

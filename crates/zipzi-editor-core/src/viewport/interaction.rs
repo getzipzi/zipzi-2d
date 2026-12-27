@@ -226,6 +226,10 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.sync_runtime()?;
+        ensure!(
+            !self.bone_nudge_active(),
+            "Release the arrow key before dragging"
+        );
         if binding.kind == ViewportKind::Animation
             && self.active_tool() == crate::ToolId::BoneWeights
         {
@@ -276,6 +280,13 @@ impl Editor {
                     return self
                         .begin_animation_selection(identity, point, None, shift, alt, false);
                 }
+                if !primary
+                    && !alt
+                    && self.bone_transform(binding).is_some()
+                    && let Some(update) = self.begin_transform_press(&frame, point, shift)?
+                {
+                    return Ok(update);
+                }
                 use super::objects::AnimationPick;
                 // Modifiers and Lasso pick through bone gizmos, but still hit vertices.
                 let pose_handles =
@@ -314,6 +325,19 @@ impl Editor {
             && self.bone_chain_active_for(binding)
         {
             return self.begin_bone_stroke(binding, point, shift, primary, alt);
+        }
+        if let CanvasInput::Down {
+            point,
+            shift,
+            alt: false,
+            primary: false,
+        } = input
+            && self.bone_transform(binding).is_some()
+        {
+            let frame = self.displayed_modeling_frame(binding).unwrap().clone();
+            if let Some(update) = self.begin_transform_press(&frame, point, shift)? {
+                return Ok(update);
+            }
         }
         if let CanvasInput::Down {
             point,
@@ -365,6 +389,9 @@ impl Editor {
     ) -> Result<ViewportInputUpdate> {
         if token.kind == ViewportInteractionKind::CreateBone {
             return self.update_bone_stroke(token, input, Some((shift, alt)));
+        }
+        if token.kind == ViewportInteractionKind::Pose {
+            self.pose_shift(token, shift);
         }
         if matches!(
             token.kind,

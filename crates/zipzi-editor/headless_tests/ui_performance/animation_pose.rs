@@ -739,6 +739,29 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn function_editor_bone_handles(cx: &mut TestAppContext) {
+    check_motion_pose(cx, false);
+}
+
+#[gpui_kit::test]
+fn bone_transform_keyboard_motion_preview_and_group_keys(cx: &mut TestAppContext) {
+    check_motion_pose(cx, true);
+}
+
+fn check_motion_pose(cx: &mut TestAppContext, keyboard: bool) {
+    let arrow = |is_held| {
+        KeyDownEvent {
+            keystroke: Keystroke::parse("up").unwrap(),
+            is_held,
+            prefer_character_input: false,
+        }
+        .to_platform_input()
+    };
+    let arrow_up = || {
+        gpui_kit::KeyUpEvent {
+            keystroke: Keystroke::parse("up").unwrap(),
+        }
+        .to_platform_input()
+    };
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = super::super::setup_function_document(cx, document, assets);
     h.view.update(cx, |view, _| {
@@ -833,12 +856,20 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
         window.render_frame(cx);
         super::super::properties::reveal(window, "property-input-rotation", cx);
         let from = origin + point(px(24.), px(0.));
-        window.dispatch_event(press(from), cx);
+        if keyboard {
+            window.press("c", cx);
+            assert_eq!(h.document(cx).history_lengths(), before);
+            window.dispatch_event(arrow(false), cx);
+        } else {
+            window.dispatch_event(press(from), cx);
+        }
         assert_eq!(
             h.editor(cx).current_viewport_interaction().unwrap().kind,
             ViewportInteractionKind::Pose
         );
-        window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
+        if !keyboard {
+            window.dispatch_event(move_to(origin + point(px(24.), px(-12.))), cx);
+        }
         assert!(
             h.editor(cx).timeline_edit().is_some(),
             "move: {:?}",
@@ -853,7 +884,7 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
         let rotation = properties[&zipzi_editor_core::property::bone::ROTATION.key]
             .number()
             .unwrap();
-        assert!((rotation - 26.565).abs() < 0.002);
+        assert!((rotation - if keyboard { 1. } else { 26.565 }).abs() < 0.002);
         let id = editor.document().unwrap().skeletal_document().bone_order()[0].clone();
         let row = zipzi_editor_core::TimelineRowId::Channel(
             zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
@@ -880,15 +911,33 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
     let mut candidate = h
         .view
         .read_with(cx, |view, _| view.editor.timeline_edit().unwrap().identity);
-    for (dx, dy) in [(24_f32, -24_f32), (12., -24.), (8., -24.)] {
+    let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+    let observed = notifications.clone();
+    let _observer =
+        cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+    for (i, (dx, dy)) in [(24_f32, -24_f32), (12., -24.), (8., -24.)]
+        .into_iter()
+        .enumerate()
+    {
         h.in_window(cx, |window, cx| {
-            window.dispatch_event(move_to(origin + point(px(dx), px(dy))), cx);
+            window.dispatch_event(
+                if keyboard {
+                    arrow(true)
+                } else {
+                    move_to(origin + point(px(dx), px(dy)))
+                },
+                cx,
+            );
             h.view.update(cx, &mut present);
         });
         h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
         h.view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
-            let expected = (-dy).atan2(dx).to_degrees();
+            let expected = if keyboard {
+                2. + i as f32
+            } else {
+                (-dy).atan2(dx).to_degrees()
+            };
             let next = view.editor.timeline_edit().unwrap().identity;
             assert_eq!(next.edit, candidate.edit);
             assert!(next.revision > candidate.revision);
@@ -926,18 +975,34 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         });
     }
+    if keyboard {
+        assert_eq!(notifications.get(), 0);
+    }
     h.in_window(cx, |window, cx| {
-        window.dispatch_event(release(origin + point(px(0.), px(-24.))), cx);
+        window.dispatch_event(
+            if keyboard {
+                arrow_up()
+            } else {
+                release(origin + point(px(0.), px(-24.)))
+            },
+            cx,
+        );
         assert!(h.editor(cx).timeline_edit().is_none());
         assert_eq!(h.document(cx).history_lengths().0, history.0 + 1);
         let history = h.document(cx).history_lengths();
         let updated = h.view.update(cx, &mut present);
-        assert!((updated.tip.x - updated.origin.x).abs() < 0.001);
+        if !keyboard {
+            assert!((updated.tip.x - updated.origin.x).abs() < 0.001);
+        }
         assert!(updated.tip.y < updated.origin.y);
         window.render_frame(cx);
 
-        window.dispatch_event(press(origin + point(px(0.), px(-24.))), cx);
-        window.dispatch_event(move_to(shaft), cx);
+        if keyboard {
+            window.dispatch_event(arrow(false), cx);
+        } else {
+            window.dispatch_event(press(origin + point(px(0.), px(-24.))), cx);
+            window.dispatch_event(move_to(shaft), cx);
+        }
         assert!(
             h.editor(cx).timeline_edit().is_some(),
             "move: {:?}",
@@ -952,7 +1017,7 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             .to_platform_input(),
             cx,
         );
-        window.dispatch_event(release(shaft), cx);
+        window.dispatch_event(if keyboard { arrow_up() } else { release(shaft) }, cx);
         let editor = &h.view.read(cx).editor;
         assert!(editor.timeline_edit().is_none());
         assert!(editor.current_viewport_interaction().is_none());
@@ -976,6 +1041,55 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             v.redraw(cx);
         });
         window.render_frame(cx);
+        if keyboard {
+            use zipzi_core::skeleton::BoneChannel::{self, *};
+            let id = h.document(cx).skeletal_document().bone_order()[0].clone();
+            let mut keyed = vec![];
+            for (letter, group) in [
+                ("x", vec![ScaleX, ScaleY]),
+                ("t", vec![X, Y]),
+                ("z", vec![ShearX, ShearY]),
+                ("c", vec![Rotation]),
+            ] {
+                h.view.update(cx, &mut present);
+                let before = h.document(cx).history_lengths().0;
+                window.press(letter, cx);
+                window.press("shift-k", cx);
+                keyed.extend(group);
+                for channel in BoneChannel::ALL {
+                    let field =
+                        zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                            bone: id.clone(),
+                            channel,
+                        });
+                    assert_eq!(
+                        h.editor(cx).motion_field_key_at_head(&field) == Some(true),
+                        keyed.contains(&channel),
+                        "{letter}: {channel:?}, {:?}",
+                        h.view.read(cx).feedback.error
+                    );
+                }
+                h.view.update(cx, &mut present);
+                window.press("shift-k", cx);
+                assert_eq!(h.document(cx).history_lengths().0, before + 1);
+            }
+            window.render_frame(cx);
+            window.press("escape", cx);
+            let editor = h.editor(cx);
+            assert!(
+                editor
+                    .bone_transform(editor.primary_viewport_binding().unwrap())
+                    .is_none()
+            );
+            assert_eq!(editor.workspace_selection().last().unwrap().id, id);
+            let binding = editor.primary_viewport_binding().unwrap();
+            window.press("z", cx);
+            assert!(h.editor(cx).bone_transform(binding).is_some());
+            window.press("v", cx);
+            assert!(h.editor(cx).bone_transform(binding).is_none());
+            assert_eq!(h.editor(cx).workspace_selection().last().unwrap().id, id);
+            return;
+        }
         window.press("k", cx);
         let view = h.view.read(cx);
         let bone = view

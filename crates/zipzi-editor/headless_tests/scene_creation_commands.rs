@@ -140,6 +140,7 @@ fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestApp
             .write(
                 "keybindings.json",
                 &ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![ShortcutOverride {
                         command,
                         keys: vec!["ctrl-alt-m".into()],
@@ -353,6 +354,7 @@ fn configured_creation_shortcut_ignores_text_and_repeat_but_creates_from_editor_
             .write(
                 "keybindings.json",
                 &ShortcutOverrides {
+                    preset: Default::default(),
                     bindings: vec![ShortcutOverride {
                         command: C::CreateMesh,
                         keys: vec!["ctrl-alt-m".into()],

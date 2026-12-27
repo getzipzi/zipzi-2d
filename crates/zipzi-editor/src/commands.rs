@@ -113,6 +113,16 @@ impl EditorView {
         {
             return;
         }
+        if matches!(id, CommandId::SetBoneParent | CommandId::StartIk)
+            && (self.constraint_draft().is_some()
+                || self.audition_active().is_some()
+                || self.authoring.path_position.is_some()
+                || self.authoring.mesh_generation.is_some()
+                || self.has_focused_input(window, cx)
+                || cx.has_active_drag())
+        {
+            return;
+        }
         if self.authoring.mesh_generation.is_some() && id == CommandId::CancelGesture {
             self.cancel_mesh_generation(cx);
             return;
@@ -194,6 +204,10 @@ impl EditorView {
                 if matches!(
                     id,
                     CommandId::SelectTool
+                        | CommandId::BoneTranslate
+                        | CommandId::BoneRotate
+                        | CommandId::BoneScale
+                        | CommandId::BoneShear
                         | CommandId::LassoTool
                         | CommandId::BrushSelectTool
                         | CommandId::DrawBoneChain
@@ -213,7 +227,9 @@ impl EditorView {
                             if let Some(token) = token {
                                 self.editor.cancel_viewport_interaction(token);
                             }
-                            if command.source != zipzi_editor_core::CommandSource::Shortcut {
+                            if command.source != zipzi_editor_core::CommandSource::Shortcut
+                                || id.bone_transform().is_some()
+                            {
                                 window.focus(&surface.read(cx).focus_handle(cx), cx);
                             }
                         }
@@ -331,6 +347,20 @@ impl EditorView {
                         cx,
                     );
                 }
+                CommandId::SetBoneParent => self.choose_bone_parent(command, window, cx),
+                CommandId::StartIk => {
+                    if let Some(context) = crate::authoring::AuthoringContext::capture(&self.editor)
+                    {
+                        let selection = self.editor.workspace_selection().to_vec();
+                        self.start_constraint(
+                            context,
+                            crate::authoring::constraints::Solver::Ik,
+                            &selection,
+                            window,
+                            cx,
+                        );
+                    }
+                }
                 CommandId::DeleteObject => self.handle_object_deletion_command(command, window, cx),
                 CommandId::CreatePart
                 | CommandId::CreateMesh
@@ -383,14 +413,10 @@ impl EditorView {
                     self.apply_layout_preset(crate::docking::LayoutPreset::Spine, window, cx)
                 }
                 CommandId::ResetShortcuts => match keybindings::reset(cx) {
-                    Ok(()) => {
-                        self.menus.state = Default::default();
-                        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
-                        cx.notify();
-                    }
+                    Ok(()) => self.shortcuts_changed(cx),
                     Err(e) => self.set_edit_error(e.to_string(), cx),
                 },
-                CommandId::ShowShortcuts => keybindings::show(window, cx),
+                CommandId::ShowShortcuts => keybindings::show(cx.entity().downgrade(), window, cx),
                 id @ (CommandId::PlayPause
                 | CommandId::RewindAnimation
                 | CommandId::ClearExpression
@@ -421,9 +447,14 @@ impl EditorView {
                 | CommandId::DecreaseDrawOrderLarge
                 | CommandId::ZoomOut
                 | CommandId::ResetView
+                | CommandId::BoneKeyTransform
                 | CommandId::FitView
                 | CommandId::ToggleViewportIsolation
                 | CommandId::SelectTool
+                | CommandId::BoneTranslate
+                | CommandId::BoneRotate
+                | CommandId::BoneScale
+                | CommandId::BoneShear
                 | CommandId::LassoTool
                 | CommandId::BrushSelectTool
                 | CommandId::DrawBoneChain

@@ -451,7 +451,7 @@ impl ControlGesture {
             }
             _ => ControlChange::Translate(delta),
         };
-        let change = constraints.apply(change);
+        let change = constraints.apply(change, press.rotation_snap);
         if edit.last == Some(change) {
             edit.constrained = None;
             return Ok(false);

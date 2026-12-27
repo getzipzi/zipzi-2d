@@ -14,12 +14,14 @@ pub(crate) enum LocalTarget {
 pub(crate) struct InputTarget {
     pub local: LocalTarget,
     pub idle_escape: Option<CommandId>,
+    pub bone_transform: bool,
 }
 impl InputTarget {
     pub fn new(local: LocalTarget) -> Self {
         Self {
             local,
             idle_escape: None,
+            bone_transform: false,
         }
     }
 }

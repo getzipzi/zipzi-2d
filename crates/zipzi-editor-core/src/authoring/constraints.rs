@@ -130,22 +130,31 @@ impl Document {
         }
         match record.kind {
             ConstraintKind::Physics(_) if bones.len() != 1 => return Err(PhysicsBoneCount),
-            ConstraintKind::Ik { .. } if bones.len() > 1 => {
-                let model = self.skeletal_document();
-                let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_id.as_deref());
-                if bones.len() != 2 {
-                    return Err(IkChain);
-                }
-                if parent(&bones[0]) == Some(&bones[1]) {
-                    bones.reverse();
-                }
-                if parent(&bones[1]) != Some(&bones[0]) {
-                    return Err(IkChain);
-                }
-            }
+            ConstraintKind::Ik { .. } => self.validate_ik_chain(bones)?,
             _ => {}
         }
         Ok(())
+    }
+
+    pub(crate) fn validate_ik_chain(
+        &self,
+        bones: &mut [String],
+    ) -> std::result::Result<(), ConstraintSelectionError> {
+        use ConstraintSelectionError::IkChain;
+        let model = self.skeletal_document();
+        match bones {
+            [id] if model.bone(id).is_some() => Ok(()),
+            [a, b] => {
+                let parent = |id: &str| model.bone(id).and_then(|bone| bone.parent_id.as_deref());
+                if parent(a) == Some(b) {
+                    bones.reverse();
+                } else if parent(b) != Some(a) {
+                    return Err(IkChain);
+                }
+                Ok(())
+            }
+            _ => Err(IkChain),
+        }
     }
 
     pub fn validate_ik_target(

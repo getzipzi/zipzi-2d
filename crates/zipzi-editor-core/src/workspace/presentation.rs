@@ -87,9 +87,10 @@ impl Editor {
         let frame = self
             .viewport_presentation(binding.viewport)
             .and_then(|state| state.modeling.clone());
-        self.active_session_mut()
-            .unwrap()
-            .input(binding.viewport, input, frame)
+        let shortcut_preset = self.shortcut_preset;
+        let session = self.active_session_mut().unwrap();
+        session.modeling.tools.shortcut_preset = shortcut_preset;
+        session.input(binding.viewport, input, frame)
     }
     pub fn displayed_modeling_frame(&self, binding: ViewportBinding) -> Option<&CanvasFrame> {
         self.viewport_binding_valid(binding).then_some(())?;

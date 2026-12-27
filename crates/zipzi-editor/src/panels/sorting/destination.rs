@@ -70,6 +70,14 @@ impl MoveDestinationPicker {
             )
         });
         let bone_parent = matches!(sources.as_slice(), [bone] if bone.kind == ObjectKind::Bone);
+        // The searchable select can retain focus on its closing popup. Restore
+        // the originating editor region so another bone shortcut or Undo works.
+        let return_focus =
+            if bone_parent && entity.read(cx).focused_input_target(window, cx).is_some() {
+                window.focused(cx)
+            } else {
+                None
+            };
         let context = entity.update(cx, |state, cx| {
             anyhow::ensure!(
                 !state.modal
@@ -155,6 +163,7 @@ impl MoveDestinationPicker {
             let observe = cx.observe(&entity, |_: &mut Self, _, cx| cx.notify());
             let mut dialog = FormDialogState::new(cx);
             dialog.set_validation(false, true);
+            dialog.return_focus = return_focus;
             Self {
                 owner,
                 document,
@@ -294,7 +303,7 @@ impl FormDialogView for MoveDestinationPicker {
                         &result,
                         crate::authoring::AuthoringPresentation::Moved {
                             object: plan.outcome.bone.clone(),
-                            projection: PaletteProjection::Deformation,
+                            projection: self.projection,
                         },
                         window,
                         cx,

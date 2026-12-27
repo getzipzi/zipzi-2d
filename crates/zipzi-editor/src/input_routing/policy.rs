@@ -113,6 +113,31 @@ pub(super) fn decide(
     {
         return KeyDecision::Ignore;
     }
+    // Entering a mode from the bone tree transfers focus, not the pointer.
+    // Both exits must return that viewport to direct manipulation.
+    if !text
+        && facts.capture.is_none()
+        && let Some(focused) = facts.focused.filter(|target| target.bone_transform)
+    {
+        let exit = if facts.escape && facts.unmodified {
+            Some(CommandId::CancelGesture)
+        } else {
+            bindings
+                .iter()
+                .find(|b| b.command == CommandId::SelectTool && matches(b))
+                .map(|b| b.command)
+        };
+        if let Some(id) = exit {
+            return if facts.held {
+                KeyDecision::Consume
+            } else {
+                KeyDecision::Invoke {
+                    id,
+                    target: Some(focused.local),
+                }
+            };
+        }
+    }
     let idle_escape = (facts.escape && facts.unmodified && !text)
         .then(|| target.and_then(|target| target.idle_escape))
         .flatten();
@@ -139,6 +164,23 @@ pub(super) fn decide(
                 // Select All follows keyboard focus across the canvas and timeline.
                 // A pointer parked over the other surface must not redirect it.
                 let applicable = match binding.command.spec().scope {
+                    CommandScope::Viewport
+                        if binding.command.bone_transform().is_some()
+                            || binding.command == CommandId::BoneKeyTransform =>
+                    {
+                        !text
+                            && facts.capture.is_none()
+                            && match object_target.map(|t| t.local) {
+                                Some(LocalTarget::Viewport(_)) => {
+                                    binding.command != CommandId::BoneKeyTransform
+                                        || facts.focused.is_some()
+                                }
+                                Some(LocalTarget::Panel(
+                                    zipzi_editor_core::PanelKind::BoneTree,
+                                )) => binding.command.bone_transform().is_some(),
+                                _ => false,
+                            }
+                    }
                     CommandScope::Viewport if binding.command == CommandId::SelectAll => {
                         !text
                             && matches!(
@@ -172,6 +214,24 @@ pub(super) fn decide(
                                 Some(LocalTarget::Timeline(_))
                             )
                     }
+                    CommandScope::Objects
+                        if matches!(
+                            binding.command,
+                            CommandId::SetBoneParent | CommandId::StartIk
+                        ) =>
+                    {
+                        !text
+                            && facts.capture.is_none()
+                            && matches!(
+                                object_target.map(|t| t.local),
+                                Some(
+                                    LocalTarget::Viewport(_)
+                                        | LocalTarget::Panel(
+                                            zipzi_editor_core::PanelKind::BoneTree
+                                        )
+                                )
+                            )
+                    }
                     CommandScope::Objects => {
                         !text
                             && object_target.is_some_and(|t| match t.local {
@@ -192,6 +252,8 @@ pub(super) fn decide(
         Some(id) => KeyDecision::Invoke {
             id,
             target: if id.spec().scope == CommandScope::Objects
+                || id.bone_transform().is_some()
+                || id == CommandId::BoneKeyTransform
                 || matches!(
                     id,
                     CommandId::TimelineCopy

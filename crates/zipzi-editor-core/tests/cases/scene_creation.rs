@@ -2189,3 +2189,290 @@ fn surface_and_motion_space_properties_round_trip_and_undo() -> anyhow::Result<(
     assert!(reopened.bone(&child.id).unwrap().motion_space.is_some());
     Ok(())
 }
+
+#[test]
+fn bone_transform_nudges_use_one_baseline_and_only_the_primary_bone() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        CommandId::*, CommandSource, EditorCommand, NudgeDirection::*, ViewportMetrics,
+    };
+    let mut doc = Document::new_blank()?;
+    let other = create(&mut doc, T::Bone, &[])?;
+    let object = create(&mut doc, T::Bone, &[])?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.execute(EditorCommand::SelectObjects(vec![
+        other.clone(),
+        object.clone(),
+    ]))?;
+    let present = |editor: &mut zipzi_editor_core::Editor| -> anyhow::Result<()> {
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        Ok(())
+    };
+    let setup = |editor: &zipzi_editor_core::Editor, object: &ObjectRef| {
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&object.id)
+            .unwrap()
+            .setup
+    };
+    let original = setup(&editor, &object);
+    let peer = setup(&editor, &other);
+    for (id, direction, field, change) in [
+        (BoneTranslate, Right, 0, 1.),
+        (BoneTranslate, Down, 1, -1.),
+        (BoneRotate, Left, 2, 1.),
+        (BoneRotate, Down, 2, -1.),
+        (BoneScale, Left, 3, -0.01),
+        (BoneScale, Up, 4, 0.01),
+        (BoneShear, Right, 5, 1.),
+        (BoneShear, Down, 6, -1.),
+    ] {
+        present(&mut editor)?;
+        let before = editor.document().unwrap().history_lengths();
+        let cmd = editor.command_for_viewport(id, view, CommandSource::Shortcut);
+        editor.dispatch(cmd)?;
+        assert!(editor.command_state(cmd).checked);
+        assert_eq!(
+            editor.workspace_selection(),
+            &[other.clone(), object.clone()]
+        );
+        assert!(!editor.command_available(editor.command_for_viewport(
+            BoneKeyTransform,
+            view,
+            CommandSource::Shortcut
+        )));
+        let mut nudge = editor.begin_bone_nudge(view, direction, 1.)?;
+        assert!(!editor.command_available(cmd));
+        nudge.advance(&mut editor, 0.1)?;
+        nudge.advance(&mut editor, 10.)?;
+        assert_eq!(editor.document().unwrap().history_lengths(), before);
+        nudge.finish(&mut editor)?;
+        let after = setup(&editor, &object);
+        let values = [
+            after.x,
+            after.y,
+            after.rotation,
+            after.scale_x,
+            after.scale_y,
+            after.shear_x,
+            after.shear_y,
+        ];
+        let mut expected = [
+            original.x,
+            original.y,
+            original.rotation,
+            original.scale_x,
+            original.scale_y,
+            original.shear_x,
+            original.shear_y,
+        ];
+        expected[field] += 11.1 * change;
+        assert!(
+            values
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| (a - b).abs() < 0.00001),
+            "{id:?}: {values:?}, expected {expected:?}"
+        );
+        assert_eq!(setup(&editor, &other), peer);
+        assert_eq!(editor.document().unwrap().history_lengths().0, before.0 + 1);
+        editor.execute(EditorCommand::Undo)?;
+        assert_eq!(setup(&editor, &object), original);
+    }
+    present(&mut editor)?;
+    let held = editor.begin_bone_nudge(view, Up, 1.)?;
+    editor.cancel_viewport_interaction(editor.current_viewport_interaction().unwrap());
+    assert!(held.finish(&mut editor).is_err());
+    assert_eq!(setup(&editor, &object), original);
+    editor.dispatch(editor.command_for_viewport(CancelGesture, view, CommandSource::Shortcut))?;
+    assert!(editor.bone_transform(view).is_none());
+    assert_eq!(editor.workspace_selection().last(), Some(&object));
+    Ok(())
+}
+
+#[test]
+fn bone_transform_body_empty_space_modifiers_and_precise_grips() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        CanvasInput, CommandId::*, CommandSource, EditorCommand, ShortcutPreset, ViewportMetrics,
+        ViewportPoint,
+    };
+    let mut doc = Document::new_blank()?;
+    let bone = create(&mut doc, T::Bone, &[])?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(view, 1., None)?;
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    let present = |editor: &mut zipzi_editor_core::Editor| -> anyhow::Result<_> {
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        Ok(editor.overlay_for_viewport(view))
+    };
+    let overlay = present(&mut editor)?;
+    let origin = overlay.bones[0].origin;
+    let at = |dx, dy| ViewportPoint {
+        x: origin.x + dx,
+        y: origin.y + dy,
+    };
+    let setup = |editor: &zipzi_editor_core::Editor| {
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&bone.id)
+            .unwrap()
+            .setup
+    };
+    let history = editor.document().unwrap().history_lengths().0;
+    for (mode, press, dx, dy, shift) in [
+        (BoneTranslate, at(60., 0.), 12., 6., true),
+        (BoneRotate, at(0., -100.), -52., 15., true),
+        (BoneScale, at(0., -100.), 1., 7., false),
+        (BoneRotate, origin, 4., 5., false),
+        (BoneShear, at(60., 0.), -6., 24., false),
+    ] {
+        let cmd = editor.command_for_viewport(mode, view, CommandSource::Shortcut);
+        editor.dispatch(cmd)?;
+        let overlay = present(&mut editor)?;
+        assert_eq!(overlay.bone_ring.is_none(), mode == BoneShear);
+        if mode == BoneRotate {
+            editor.shortcut_preset = ShortcutPreset::Live2D;
+        }
+        let token = editor
+            .begin_canvas_gesture(view, press, shift, false, false)?
+            .capture
+            .unwrap();
+        let point = ViewportPoint {
+            x: press.x + dx,
+            y: press.y + dy,
+        };
+        editor.update_canvas_gesture_with_modifiers(
+            token,
+            CanvasInput::Move {
+                point,
+                left_down: true,
+            },
+            shift,
+            false,
+        )?;
+        let _ = present(&mut editor)?;
+        let point = if mode == BoneScale {
+            at(22., -93.)
+        } else {
+            point
+        };
+        editor.update_canvas_gesture_with_modifiers(
+            token,
+            CanvasInput::Up { point },
+            shift,
+            false,
+        )?;
+        assert!(editor.command_state(cmd).checked);
+        let value = setup(&editor);
+        match mode {
+            BoneTranslate => assert_eq!((value.x, value.y, value.rotation), (12., 0., 0.)),
+            BoneRotate if press == origin => {
+                assert_eq!((value.x, value.y, value.rotation), (4., -5., 0.))
+            }
+            BoneRotate => assert_eq!(value.rotation, 45.),
+            BoneScale => assert_eq!((value.scale_x, value.scale_y), (1., 0.5)),
+            BoneShear => {
+                assert_eq!(editor.document().unwrap().history_lengths().0, history);
+                continue;
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
+        editor.execute(EditorCommand::Undo)?;
+    }
+    let empty = at(-130., -70.);
+    present(&mut editor)?;
+    let token = editor
+        .begin_canvas_gesture(view, empty, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(token, CanvasInput::Up { point: empty })?;
+    assert!(editor.workspace_selection().is_empty());
+    Ok(())
+}
+
+#[test]
+fn bone_authoring_shortcuts_validate_selection_scope_and_setup_at_dispatch() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        Command, CommandEffect, CommandId::*, CommandSource, CommandTarget, EditorCommand,
+        PaletteProjection,
+    };
+    let mut doc = Document::new_blank()?;
+    let parent = create(&mut doc, T::Bone, &[])?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&parent))?;
+    let sibling = create(&mut doc, T::Bone, std::slice::from_ref(&parent))?;
+    let mut editor = support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    let viewport = editor.primary_viewport_binding().unwrap();
+    let tree = |id, projection| Command {
+        id,
+        source: CommandSource::Shortcut,
+        target: CommandTarget::Hierarchy {
+            document,
+            projection,
+        },
+    };
+    let ik = tree(StartIk, PaletteProjection::Skeleton);
+    let reparent = tree(SetBoneParent, PaletteProjection::Skeleton);
+    editor.execute(EditorCommand::SelectObject(child.clone()))?;
+    let history = editor.document().unwrap().history_lengths();
+    for id in [StartIk, SetBoneParent] {
+        assert!(!editor.command_available(editor.command(id)));
+        assert!(!editor.command_available(tree(id, PaletteProjection::Deformation)));
+        assert!(!editor.command_available(tree(id, PaletteProjection::Organization)));
+        for cmd in [
+            tree(id, PaletteProjection::Skeleton),
+            editor.command_for_viewport(id, viewport, CommandSource::Shortcut),
+        ] {
+            assert!(matches!(editor.dispatch(cmd)?, CommandEffect::Host(_)));
+        }
+    }
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.execute(EditorCommand::SelectObjects(vec![
+        child.clone(),
+        parent.clone(),
+    ]))?;
+    assert!(editor.command_available(ik));
+    assert!(!editor.command_available(reparent));
+    for invalid in [
+        vec![child.clone(), sibling.clone()],
+        vec![parent, child.clone(), sibling],
+        vec![],
+    ] {
+        editor.execute(EditorCommand::SelectObjects(invalid))?;
+        assert!(!editor.command_available(ik));
+        assert!(!editor.command_available(reparent));
+    }
+    editor.execute(EditorCommand::SelectObject(child.clone()))?;
+    editor.execute(EditorCommand::SetObjectsLocked {
+        objects: vec![child],
+        locked: true,
+    })?;
+    for command in [ik, reparent] {
+        assert!(!editor.command_available(command));
+        assert!(editor.dispatch(command).is_err());
+    }
+    editor.execute(EditorCommand::Undo)?;
+    editor.resume_function(document)?;
+    for command in [ik, reparent] {
+        assert!(!editor.command_available(command));
+    }
+    Ok(())
+}
