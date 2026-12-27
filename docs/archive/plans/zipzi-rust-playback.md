@@ -1,8 +1,8 @@
 # zipzi-rust 求值与播放运行时开发计划
 
-**R0 至 R4 已实施，R5 已完成评估。** 参见[验收记录和性能数据](zipzi-rust-playback-validation.md)、[游戏接口](../../crates/zipzi-rust/README.md#discovering-a-model)和[跨引擎回放样例](../../fixtures/playback/replay.json)。本轮保留全量输出与示例 C 接口。
+**R0 至 R4 已实施，R5 已完成评估。** 参见[验收记录和性能数据](zipzi-rust-playback-validation.md)、[游戏接口](../../../crates/zipzi-rust/README.md#discovering-a-model)和[跨引擎回放样例](../../../fixtures/playback/replay.json)。本轮保留全量输出与示例 C 接口。
 
-原始核对基线为 `adb13f34f`。本计划承接[共享播放内核](../plans/shared-playback-kernel.md)和[统一播放执行器](../plans/unified-playback-executor.md)，沿用 [现有时间与事件规则](../plans/shared-playback-kernel/playback.md) 和 [模型包设计](../plans/shared-playback-kernel/model-package.md)。
+原始核对基线为 `adb13f34f`。本计划承接[共享播放内核](shared-playback-kernel.md)和[统一播放执行器](unified-playback-executor.md)，沿用 [现有时间与事件规则](shared-playback-kernel/playback.md) 和 [模型包设计](shared-playback-kernel/model-package.md)。
 
 **目标是让 Godot 和 Unity 在相同的模型包、输入、时钟模式和步进序列下得到一致的姿态、几何、事件与命中结果。** 核心各阶段均可在本仓库独立验收。Godot 是首个接入方，Unity 后续复用同一组输入和期望输出。
 
@@ -37,9 +37,9 @@
 
 ### 对应代码
 
-- [公开入口](../../crates/zipzi-rust/src/lib.rs)、[运行包记录](../../crates/zipzi-rust/src/wire.rs#L41)、[从工程构建播放输入](../../crates/zipzi-animation/src/playback.rs)、[模型查询](../../crates/zipzi-eval/src/model/catalog.rs)。
-- [实例采样](../../crates/zipzi-eval/src/model/instance.rs#L337)、[时间线和事件](../../crates/zipzi-eval/src/model/instance/timeline.rs#L187)、[区间规则](../../crates/zipzi-eval/src/time.rs#L257)、[渲染帧](../../crates/zipzi-eval/src/model/output.rs)。
-- [Spine 控制附件](../../crates/zipzi-spine/src/regions.rs#L532)、[Live2D 命中区导入](../../crates/zipzi-project/src/model3.rs#L105)、[创作 SDK 的空间查询](../../crates/zipzi-sdk/src/spatial.rs)。可提取后者的纯几何算法，游戏运行时保持独立于创作 SDK。
+- [公开入口](../../../crates/zipzi-rust/src/lib.rs)、[运行包记录](../../../crates/zipzi-rust/src/wire.rs#L41)、[从工程构建播放输入](../../../crates/zipzi-animation/src/playback.rs)、[模型查询](../../../crates/zipzi-eval/src/model/catalog.rs)。
+- [实例采样](../../../crates/zipzi-eval/src/model/instance.rs#L337)、[时间线和事件](../../../crates/zipzi-eval/src/model/instance/timeline.rs#L187)、[区间规则](../../../crates/zipzi-eval/src/time.rs#L257)、[渲染帧](../../../crates/zipzi-eval/src/model/output.rs)。
+- [Spine 控制附件](../../../crates/zipzi-spine/src/regions.rs#L532)、[Live2D 命中区导入](../../../crates/zipzi-project/src/model3.rs#L105)、[创作 SDK 的空间查询](../../../crates/zipzi-sdk/src/spatial.rs)。可提取后者的纯几何算法，游戏运行时保持独立于创作 SDK。
 
 ## 3. 实施顺序
 
@@ -56,8 +56,8 @@
 
 - 区分局部取样、实时推进和确定性推进。`sample` 用于定点显示，会清空派发结果和连续物理历史。`advance` 依赖实际步长序列。`advance_to` 与 `seek` 按同一时间网格比较。分别覆盖大步长、多圈、同刻输入、隐藏再显示、恢复和失败回滚。
 - 将已有零时刻规则写成断言。新启动的单动作原始推进包含零时刻事件，调度时间线首次激活跳过零时刻，后续跨圈包含它。沿用现有行为，禁止由 SDK 手工补发。区分动作时长与含末帧停留的循环周期。
-- 复验 [playback 测试](../../crates/zipzi-rust/tests/playback.rs#L191) 的功能开关。基线中仅启用 `authoring` 会编译到依赖 `zipzi_sdk` 的用例。拆分计划时已见该用例加上 `sdk` 条件，仍需验证纯游戏、仅创作、完整 SDK 三种构建，并确认完整构建执行了该用例。
-- 单列已有差异。对 [inventory](../../crates/zipzi-rust/examples/inventory.rs#L145) 报告的 `demon_slayer_2k` 两个 Idle 动作先核对参考路径、模式和采样时间。旧版源格式和非法权重归到导入诊断，未经复现的顶点差异保留为待查，不能用放宽误差掩盖。
+- 复验 [playback 测试](../../../crates/zipzi-rust/tests/playback.rs#L191) 的功能开关。基线中仅启用 `authoring` 会编译到依赖 `zipzi_sdk` 的用例。拆分计划时已见该用例加上 `sdk` 条件，仍需验证纯游戏、仅创作、完整 SDK 三种构建，并确认完整构建执行了该用例。
+- 单列已有差异。对 [inventory](../../../crates/zipzi-rust/examples/inventory.rs#L145) 报告的 `demon_slayer_2k` 两个 Idle 动作先核对参考路径、模式和采样时间。旧版源格式和非法权重归到导入诊断，未经复现的顶点差异保留为待查，不能用放宽误差掩盖。
 
 **通过条件**　同一模型、模式、输入、时间序列和随机种子能复现姿态与事件。离散值和事件顺序精确比较，矩阵与顶点记录最大误差和容差。只对相同语义的路径比较。每项遗留差异有最小复现或明确的待验证记录。
 
@@ -66,7 +66,7 @@
 1. 从已保留的数据公开只读描述。列出参数的内部 ID、外部 `runtime_id`、名称、范围、默认值、类型与重复规则，部件层级，表情注册与淡化，动作组和注册顺序，槽、皮肤、附件和网格之间的关系。保留同一动作或表情被多次注册的信息。
 2. 区分内部 ID、来源 ID 与显示名。按类型查找，名称仅在唯一时成功。绑定后用带模型身份的句柄。空名、重名、未解析引用、跨模型和过期句柄给出可区分诊断。重烘焙后允许按来源 ID 重新绑定，测试重复导入，不假设内部 UUID 永远不变。
 3. 补齐画布尺寸、原点、单位比例与命中区表。保存区域身份、原始名称、顺序、目标引用和未解析原因。明确区分来源未提供、导入未支持、引用损坏、数据有效但集合为空。模型没有画布时只报告可用边界。
-4. 沿 [ModelInput](../../crates/zipzi-eval/src/model.rs#L38) 统一工程快照与运行包。已有字段先开放查询，确需补字段时同步更新编译、编码、解码和固定样例。实验性 `.zzr` 发生不兼容变化时提升格式版本，报出重新烘焙要求，使用新目录回读验证后再切换配置。保留原始 `.zipzi` 工程与旧包。
+4. 沿 [ModelInput](../../../crates/zipzi-eval/src/model.rs#L38) 统一工程快照与运行包。已有字段先开放查询，确需补字段时同步更新编译、编码、解码和固定样例。实验性 `.zzr` 发生不兼容变化时提升格式版本，报出重新烘焙要求，使用新目录回读验证后再切换配置。保留原始 `.zipzi` 工程与旧包。
 
 **通过条件**　无创作依赖的程序能列出参数和表情、按外部 ID 驱动眼睛参数、区分同名表情注册，并读取两个空名称的命中区。零动作模型可载入并求得初始姿态。损坏引用有明确目标，游戏无需另读源 JSON。
 
@@ -102,7 +102,7 @@
 ### R5　根据实测决定增量输出和公共绑定
 
 - **P2 数据与性能**　先测单实例及多实例的求值、分配和跨语言复制。宿主另行采集纹理、绘制提交和显存数据。按结果增加顶点、可见性、颜色、顺序或遮罩变化标记，验证增量提交与全量输出一致。保留现有共享计划、批处理和隐藏推进。
-- **P2 公共绑定**　以 Godot 已验证的最小接口为基础，决定是否发布共用 C ABI。明确版本、能力、错误码、句柄所有权、线程限制和缓冲区寿命。现有 [host.h](../../crates/zipzi-rust/hosts/host.h) 是示例。Godot 的画布指令、视口和材质对象留在 Godot 适配层。
+- **P2 公共绑定**　以 Godot 已验证的最小接口为基础，决定是否发布共用 C ABI。明确版本、能力、错误码、句柄所有权、线程限制和缓冲区寿命。现有 [host.h](../../../crates/zipzi-rust/hosts/host.h) 是示例。Godot 的画布指令、视口和材质对象留在 Godot 适配层。
 
 **通过条件**　记录基准平台、模型、实例数与各项开销。若引入增量输出，以全量帧验证内容一致。若发布公共 ABI，用独立宿主验证版本不匹配、过期句柄、重复读取和资源释放。
 
@@ -112,9 +112,9 @@
 
 | 样例 | 预期结果 |
 | --- | --- |
-| [reach](../../fixtures/spine_compat/reach-4.2.json) | 按 [reach 测试](../../crates/zipzi-rust/tests/playback.rs#L9) 配齐图集和纹理。0 秒激活，推进到 0.6 秒，重复读取，跳回 0.2 秒，再推进到 0.6 秒。四步新增 `tap` 数依次为 1、0、0、1。事件时间为 0.5 秒，整数为 `-3`，字符串为 `override`。 |
-| [weighted](../../fixtures/playback/weighted.json) | 验证零时刻、同刻多事件顺序、循环和变形。分别覆盖单动作与调度时间线。 |
-| [catalog.zzr](../../crates/zipzi-rust/tests/data/catalog.zzr) 和 [spatial](../../fixtures/playback/spatial.json) | 覆盖空名命中区、同名表情、缺失引用、加权多边形、Point、透明目标网格、空附件与零动作初始姿态。 |
+| [reach](../../../fixtures/spine_compat/reach-4.2.json) | 按 [reach 测试](../../../crates/zipzi-rust/tests/playback.rs#L9) 配齐图集和纹理。0 秒激活，推进到 0.6 秒，重复读取，跳回 0.2 秒，再推进到 0.6 秒。四步新增 `tap` 数依次为 1、0、0、1。事件时间为 0.5 秒，整数为 `-3`，字符串为 `override`。 |
+| [weighted](../../../fixtures/playback/weighted.json) | 验证零时刻、同刻多事件顺序、循环和变形。分别覆盖单动作与调度时间线。 |
+| [catalog.zzr](../../../crates/zipzi-rust/tests/data/catalog.zzr) 和 [spatial](../../../fixtures/playback/spatial.json) | 覆盖空名命中区、同名表情、缺失引用、加权多边形、Point、透明目标网格、空附件与零动作初始姿态。 |
 | 本地 `spineboy-pro` 和 `mao_pro.model3.json` | 前者有头部六点包围盒和动作事件。后者的 `HitAreaHead`、`HitAreaBody` 名称都为空。分别验证多边形和变形网格外接矩形。 |
 | 首个宿主的三份模型 | 两份 Spine 和一份 Live2D 共 61 个动作，缺少事件和命中区正例。用于回归多轨、路径约束和参数控制。Live2D 样例有 14 条表情注册、7 个名称，用 `ParamEyeLOpen` 和重名的 `e_kaixin` 验证外部 ID 与注册身份。 |
 

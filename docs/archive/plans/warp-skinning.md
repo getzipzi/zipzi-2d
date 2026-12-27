@@ -41,17 +41,17 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 
 | 环节 | 当前实现 | 本期改动 |
 | --- | --- | --- |
-| 首次加权绑定 | [SDK](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights.rs) 取 Glue 前的模型点，把有父级的 Mesh 按 `PreserveEditState` 移到根空间 | 对 Transform 下的 Mesh 保留原父级、参数轴和关键形。绑定采样增加父级应用前的局部点 |
-| 关系校验 | [数据契约](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[骨架准备](../../crates/zipzi-core/src/skeleton/rig.rs)和[换父](../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)限制蒙皮 Mesh 的几何父级 | 允许具备有效绑定空间的 Transform 子级。保留跨 Part 影响骨支持，禁止同一对象既直接挂 Bone 又加权 |
-| Mesh 求值 | [Core](../../crates/zipzi-core/src/evaluation/meshes.rs) 与 [Eval 播放](../../crates/zipzi-eval/src/model/output.rs) 都先求蒙皮，再应用变形器 | 让蒙皮结果先回到父变形器的输入空间。两条路径共用实现 |
-| Warp 求值 | [Transform](../../crates/zipzi-eval/src/transform.rs) 先求局部晶格，再由单骨或父变形器变换格点 | 在局部晶格完成后增加多骨蒙皮。沿用既有父子组合、外观和插值 |
-| 反向编辑 | [姿势编辑](../../crates/zipzi-sdk/src/authoring/commands/mesh_pose.rs)和[手动拓扑](../../crates/zipzi-editor-core/src/tools/manual_mesh/mapping.rs)分别处理蒙皮与父空间 | 拾取用最终几何，拖动按正向求值的相反顺序还原到被编辑的通道 |
+| 首次加权绑定 | [SDK](../../../crates/zipzi-sdk/src/authoring/commands/mesh_weights.rs) 取 Glue 前的模型点，把有父级的 Mesh 按 `PreserveEditState` 移到根空间 | 对 Transform 下的 Mesh 保留原父级、参数轴和关键形。绑定采样增加父级应用前的局部点 |
+| 关系校验 | [数据契约](../../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs)、[骨架准备](../../../crates/zipzi-core/src/skeleton/rig.rs)和[换父](../../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)限制蒙皮 Mesh 的几何父级 | 允许具备有效绑定空间的 Transform 子级。保留跨 Part 影响骨支持，禁止同一对象既直接挂 Bone 又加权 |
+| Mesh 求值 | [Core](../../../crates/zipzi-core/src/evaluation/meshes.rs) 与 [Eval 播放](../../../crates/zipzi-eval/src/model/output.rs) 都先求蒙皮，再应用变形器 | 让蒙皮结果先回到父变形器的输入空间。两条路径共用实现 |
+| Warp 求值 | [Transform](../../../crates/zipzi-eval/src/transform.rs) 先求局部晶格，再由单骨或父变形器变换格点 | 在局部晶格完成后增加多骨蒙皮。沿用既有父子组合、外观和插值 |
+| 反向编辑 | [姿势编辑](../../../crates/zipzi-sdk/src/authoring/commands/mesh_pose.rs)和[手动拓扑](../../../crates/zipzi-editor-core/src/tools/manual_mesh/mapping.rs)分别处理蒙皮与父空间 | 拾取用最终几何，拖动按正向求值的相反顺序还原到被编辑的通道 |
 
 ## 两种绑定共用的空间规则
 
 ### 固定绑定时的坐标换算
 
-骨骼位置和长度使用模型单位。Warp 的输入是晶格参数坐标，通常在 `[0, 1]²` 内，格外由[现有外推规则](../../crates/zipzi-eval/src/deformers.rs)处理。它与贴图 UV 无关。若把模型点 `(15, 25)` 直接交给 Warp，求值器会把它当成远离晶格的点。
+骨骼位置和长度使用模型单位。Warp 的输入是晶格参数坐标，通常在 `[0, 1]²` 内，格外由[现有外推规则](../../../crates/zipzi-eval/src/deformers.rs)处理。它与贴图 UV 无关。若把模型点 `(15, 25)` 直接交给 Warp，求值器会把它当成远离晶格的点。
 
 **建议为每个新绑定保存一个固定、可逆的二维仿射变换 `F`。** 它把目标的局部点换算到骨架使用的模型单位。当前帧真实的父变形记作 `P(t)`。绑定时确定 `F`，拖动 AngleX、播放、换肤和重开工程都不重算它。只有显式更新绑定或换父才改变这份参考。
 
@@ -77,8 +77,8 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 显示位置  = P(t)(局部结果)
 ```
 
-- 绑定命令取当前建模姿势的 `F(q)` 和形状位移，复用 [bind_local](../../crates/zipzi-core/src/skeleton/weights.rs) 记录骨局部绑定点。先把 `F(q)` 反解到该骨的当前局部坐标，再扣除已激活的形状位移在该骨参考基中的分量。新权重非负、有限，每点合计 1。计算向量时不带平移。首次绑定在当前姿势逐点对照，禁止把父形变写入基础点后再套一次父级。
-- 沿用 [SkinPose](../../crates/zipzi-eval/src/skinning.rs) 的参考骨基、影响顺序和已有绑定点。普通关键形与 BlendShape 的位移先转入骨局部，已有逐影响项的 Deform 偏移直接叠加一次。显式零权重、重复骨影响和旧附件的偏移顺序须保留。
+- 绑定命令取当前建模姿势的 `F(q)` 和形状位移，复用 [bind_local](../../../crates/zipzi-core/src/skeleton/weights.rs) 记录骨局部绑定点。先把 `F(q)` 反解到该骨的当前局部坐标，再扣除已激活的形状位移在该骨参考基中的分量。新权重非负、有限，每点合计 1。计算向量时不带平移。首次绑定在当前姿势逐点对照，禁止把父形变写入基础点后再套一次父级。
+- 沿用 [SkinPose](../../../crates/zipzi-eval/src/skinning.rs) 的参考骨基、影响顺序和已有绑定点。普通关键形与 BlendShape 的位移先转入骨局部，已有逐影响项的 Deform 偏移直接叠加一次。显式零权重、重复骨影响和旧附件的偏移顺序须保留。
 - Mesh 的显示位置继续进入现有可见性、外观、Glue、裁剪与绘制流程。Warp 的显示位置构成当帧晶格，供下游采样。父 Warp 先变换子 Warp **格点**，再由子 Warp 插值。非线性场景下这与逐顶点串联两个 Warp 的结果可能不同。
 - 只在选中某一目标时，按该目标的 `P(t) ∘ F⁻¹` 投影骨骼参考线，帮助对齐权重。全局骨架视图、约束输入、物理历史依旧使用真实骨矩阵。投影线不参与求解。同一骨驱动多个目标时标明当前参考对象。
 
@@ -103,26 +103,26 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 ### B · 直接给 Warp 配权
 
 1. 选中 Hair Warp 进入同一权重工具。显示晶格密度、点数、影响骨和受影响的子 Mesh 列表。允许绑定连续骨链、自动分配、选点改权重、刷权重、锁定发根、更新绑定和解除绑定。预览时可切换晶格、权重颜色和干净成片。
-2. `rows × columns` 表示单元数，配权对象为 `(rows + 1) × (columns + 1)` 个实际晶格点。按行列选点，沿用[链式配权](../../crates/zipzi-sdk/src/authoring/commands/mesh_weights/spatial.rs)的骨段距离与根部固定半径。规则网格用相邻行列做平滑，不生成供绘制的 Mesh。子 Mesh 的顶点、贴图和关键形保持独立。
+2. `rows × columns` 表示单元数，配权对象为 `(rows + 1) × (columns + 1)` 个实际晶格点。按行列选点，沿用[链式配权](../../../crates/zipzi-sdk/src/authoring/commands/mesh_weights/spatial.rs)的骨段距离与根部固定半径。规则网格用相邻行列做平滑，不生成供绘制的 Mesh。子 Mesh 的顶点、贴图和关键形保持独立。
 3. 贝塞尔控制器继续编辑蒙皮前的局部晶格。调整手柄密度且实际晶格拓扑未变时，权重保持原样。用实际晶格显示蒙皮后结果，不把弯曲结果回拟合进贝塞尔手柄。只改权重不生成形状键。
-4. 改变实际晶格密度时扩展[现有重采样](../../crates/zipzi-core/src/model_validation/scene_content/warp.rs)。按新格点的参数坐标在旧晶格取样，用原三角形或四边形插值系数混合各骨权重。原位置重合点保留绑定，新点按每项的权重贡献合成骨局部绑定点，零权重项不参与除法。同步处理基础形、关键形、BlendShape 和受影响的 Warp 动作键。预览列出点数、权重与[采样误差](../../crates/zipzi-sdk/src/warp_metrics.rs)，另对弯曲姿势测量子 Mesh 的最终偏差。任一依赖不能转换时，保留旧网格并定位冲突。
+4. 改变实际晶格密度时扩展[现有重采样](../../../crates/zipzi-core/src/model_validation/scene_content/warp.rs)。按新格点的参数坐标在旧晶格取样，用原三角形或四边形插值系数混合各骨权重。原位置重合点保留绑定，新点按每项的权重贡献合成骨局部绑定点，零权重项不参与除法。同步处理基础形、关键形、BlendShape 和受影响的 Warp 动作键。预览列出点数、权重与[采样误差](../../../crates/zipzi-sdk/src/warp_metrics.rs)，另对弯曲姿势测量子 Mesh 的最终偏差。任一依赖不能转换时，保留旧网格并定位冲突。
 
 ### 两种绑定共用的编辑保证
 
 | 操作 | 行为 |
 | --- | --- |
-| 画布拖点 | 从显示姿势拾取。对受 Glue 影响的顶点先解接缝，再从手势起点沿原分支反解当前父级，换算到参考平面，用[蒙皮编辑基](../../crates/zipzi-core/src/evaluation/pose_edit.rs)还原位移，回到局部形状。提交前做正向复核。折叠、奇异或分支不确定时保留上次有效预览，提供局部编辑入口 |
+| 画布拖点 | 从显示姿势拾取。对受 Glue 影响的顶点先解接缝，再从手势起点沿原分支反解当前父级，换算到参考平面，用[蒙皮编辑基](../../../crates/zipzi-core/src/evaluation/pose_edit.rs)还原位移，回到局部形状。提交前做正向复核。折叠、奇异或分支不确定时保留上次有效预览，提供局部编辑入口 |
 | 连续笔刷与拖动 | 共用当前 Draft 和预览。连续移动更新候选、成片、受影响的权重控件与轮廓。松开只提交一次，Esc 不留写入，Undo/Redo 覆盖整笔。不重建无关投影或通知整个编辑器 |
 | 更新和解除绑定 | 更新前后比较当前姿势。解除恢复局部形状驱动和原变形器关系，预览会失去的骨骼贡献。逐影响项动作、锁定对象或无法转移的引用需要明确处理。解绑不连带删除骨链 |
 | 删除、换父和复制 | 先检查所有受影响的目标及后代。重映射父级、骨、点与影响项引用。删除正在使用的骨或改变所属 Part 时列明依赖。无合法结果就保留原稿。复制独立子树后改副本不影响原件 |
 
 ## 数据和播放边界
 
-- **共享契约。** 在 [Mesh](../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs) 和 [Warp](../../crates/zipzi-contract/src/model/parameters_transforms.rs) 上表达各自的绑定。沿用[骨影响记录](../../crates/zipzi-contract/src/skeleton.rs)的骨 ID、权重、骨局部点和影响 ID。Mesh 沿用顶点 ID，Warp 用所属对象、晶格尺寸与行列定位，改密后旧选点请求失效。每个目标只存一份参考变换，不保存逐帧派生位置。根空间既有 Mesh 保持原义。
+- **共享契约。** 在 [Mesh](../../../crates/zipzi-contract/src/model/scene_keyforms_meshes.rs) 和 [Warp](../../../crates/zipzi-contract/src/model/parameters_transforms.rs) 上表达各自的绑定。沿用[骨影响记录](../../../crates/zipzi-contract/src/skeleton.rs)的骨 ID、权重、骨局部点和影响 ID。Mesh 沿用顶点 ID，Warp 用所属对象、晶格尺寸与行列定位，改密后旧选点请求失效。每个目标只存一份参考变换，不保存逐帧派生位置。根空间既有 Mesh 保持原义。
 - **校验和命令。** Transform 父级的蒙皮目标必须具备有效参考变换。允许没有父级的晶格蒙皮。Warp 配权需要明确所属 Part，沿用现有跨 Part 影响骨规则。保留已有变形器跨 Part 规则。无骨架、错误目标类型、无效格点数、非有限值、非法权重、重复点或悬空引用在读取和提交时一致拒绝。绑定、改权、采样与观察同步更新 Contract、Core、SDK、Runtime、Python 生成接口及 Editor 调用方。
-- **求值和缓存。** 在 [Eval](../../crates/zipzi-eval/src/skinning.rs) 共享绑定准备和求值，接入 [Core](../../crates/zipzi-core/src/evaluation/transforms.rs)、[播放适配](../../crates/zipzi-animation/src/playback.rs)和[独立运行时](../../crates/zipzi-eval/src/model/controls/scene.rs)。将晶格蒙皮纳入骨骼引用查询、复制删除、增量校验、内存预算和脏标记。点序、参考变换、权重或拓扑变化须使对应缓存失效。仅姿势变化复用绑定表。零动作或只有骨骼驱动的 Warp 也要进入播放计划。
-- **原生工程。** 本分支[当前写盘版本](../../crates/zipzi-project/src/codec/mod.rs)为 v53。两个功能共用一种当前格式，按[工程格式](../../crates/zipzi-project/FORMAT.md)扩展读写和预算校验，不为中间实现加版本或迁移。已发行 v22、v23、v24、v47、v48 及当前工程均需打开、另存为当前格式、重开比对。没有新绑定的旧工程不自动创建绑定或改变父级。
-- **播放包和外部格式。** [model.zzr](../../crates/zipzi-rust/src/wire.rs) 完整携带绑定和必要的骨引用，同步校验格式签名和解码上限。保留普通 Cubism 与 Spine 导入导出行为。对目标格式无法表达的组合，导出前列出对象路径、影响骨与缺失能力。不得丢权重、清空父级或隐式烘焙。[混合模型烘焙](mixed-model-export-baking.md)另案处理。
+- **求值和缓存。** 在 [Eval](../../../crates/zipzi-eval/src/skinning.rs) 共享绑定准备和求值，接入 [Core](../../../crates/zipzi-core/src/evaluation/transforms.rs)、[播放适配](../../../crates/zipzi-animation/src/playback.rs)和[独立运行时](../../../crates/zipzi-eval/src/model/controls/scene.rs)。将晶格蒙皮纳入骨骼引用查询、复制删除、增量校验、内存预算和脏标记。点序、参考变换、权重或拓扑变化须使对应缓存失效。仅姿势变化复用绑定表。零动作或只有骨骼驱动的 Warp 也要进入播放计划。
+- **原生工程。** 本分支[当前写盘版本](../../../crates/zipzi-project/src/codec/mod.rs)为 v53。两个功能共用一种当前格式，按[工程格式](../../../crates/zipzi-project/FORMAT.md)扩展读写和预算校验，不为中间实现加版本或迁移。已发行 v22、v23、v24、v47、v48 及当前工程均需打开、另存为当前格式、重开比对。没有新绑定的旧工程不自动创建绑定或改变父级。
+- **播放包和外部格式。** [model.zzr](../../../crates/zipzi-rust/src/wire.rs) 完整携带绑定和必要的骨引用，同步校验格式签名和解码上限。保留普通 Cubism 与 Spine 导入导出行为。对目标格式无法表达的组合，导出前列出对象路径、影响骨与缺失能力。不得丢权重、清空父级或隐式烘焙。[混合模型烘焙](../../plans/mixed-model-export-baking.md)另案处理。
 
 ## 实施顺序和完成条件
 
@@ -153,8 +153,8 @@ A + B  Body Warp → Head Warp → Hair Warp  ← 主链
 
 | 范围 | 验证要求 |
 | --- | --- |
-| 计算与工程 | Eval 单测覆盖两种晶格插值、边界和外推。扩展 [SDK 蒙皮与动作](../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)、[Core 骨架](../../crates/zipzi-core/tests/skeletal_rig.rs)及[原生兼容](../../crates/zipzi-project/tests/native_compatibility.rs)。用独立期望和完整重算对照增量路径 |
-| 编辑和 SDK | 扩展[真实权重工具入口](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)，运行 `./tools/test-editor.sh ui headless_tests::ui_performance::bone_weights`。分测起笔、连续移动、松开、取消、撤销和重做。按 [UI 性能要求](../references/ui-performance.md)记录重绘范围。验证 Python Local、Connected 及生成契约 |
-| 播放与性能 | 对照完整预览、SDK 播放与 [Rust 播放包](../../crates/zipzi-rust/tests/playback.rs)，检查连续播放、重置、跳转和重放。用同一批子 Mesh 比较逐网格和晶格配权时的绑定点数、影响项数、准备内存、帧耗时与拖动耗时，报告测试机器和采样条件 |
+| 计算与工程 | Eval 单测覆盖两种晶格插值、边界和外推。扩展 [SDK 蒙皮与动作](../../../crates/zipzi-sdk/tests/mesh_deform_motion.rs)、[Core 骨架](../../../crates/zipzi-core/tests/skeletal_rig.rs)及[原生兼容](../../../crates/zipzi-project/tests/native_compatibility.rs)。用独立期望和完整重算对照增量路径 |
+| 编辑和 SDK | 扩展[真实权重工具入口](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)，运行 `./tools/test-editor.sh ui headless_tests::ui_performance::bone_weights`。分测起笔、连续移动、松开、取消、撤销和重做。按 [UI 性能要求](../../references/ui-performance.md)记录重绘范围。验证 Python Local、Connected 及生成契约 |
+| 播放与性能 | 对照完整预览、SDK 播放与 [Rust 播放包](../../../crates/zipzi-rust/tests/playback.rs)，检查连续播放、重置、跳转和重放。用同一批子 Mesh 比较逐网格和晶格配权时的绑定点数、影响项数、准备内存、帧耗时与拖动耗时，报告测试机器和采样条件 |
 
 **每项效果须有独立审阅入口。** 完成代码和自动化测试后，仍要逐项提交可编辑工程、操作步骤、对照画面、实测数据和已知偏差。缺件或仅有演示视频的条目标记为待补。审阅意见按样例编号和帧号记录。

@@ -10,12 +10,12 @@
 
 | 现有路径 | 已经解决的问题 | 下一步 |
 | --- | --- | --- |
-| Core 的 [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [FrameEvaluator](../../../crates/zipzi-core/src/evaluation/evaluator.rs) | 缓存不可变布局、拓扑和选择表，复用工作区，输出带对象身份的完整帧 | 沿用已有准备与失效逻辑。把逐帧所需的索引、数值和求解步骤提取到共享执行层 |
-| Animation 的 [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs)、[MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../crates/zipzi-animation/src/motion_editing_preview.rs) | 绑定轨道，处理混合、事件、表情、物理、原始动作编辑和回拖 | 保留宿主操作和观察接口。下移时间、采样、混合、状态步进规则 |
-| [zipzi-eval](../../../crates/zipzi-eval/src/lib.rs) | 两条路径已经共用骨骼变换、IK、Transform、Path 的数学计算、部分曲线及蒙皮运算 | 在这里逐步统一执行数据与算法，保持无工程、文档和会话依赖 |
-| [zipzi-rust](../../../crates/zipzi-rust/README.md) | 原单动作代码已迁至 Eval 的 [CompiledModel](../../../crates/zipzi-eval/src/model.rs)、[绑定](../../../crates/zipzi-eval/src/model/prepare.rs)、[实例](../../../crates/zipzi-eval/src/model/instance.rs) 和 [输出](../../../crates/zipzi-eval/src/model/output.rs) | 保持游戏入口独立，在 Core、Animation 与 Eval 之间消除剩余重复逻辑 |
+| Core 的 [PreparedEvaluation](../../../../crates/zipzi-core/src/evaluation/prepared.rs)、[PreparedRig](../../../../crates/zipzi-core/src/skeleton/rig.rs) 和 [FrameEvaluator](../../../../crates/zipzi-core/src/evaluation/evaluator.rs) | 缓存不可变布局、拓扑和选择表，复用工作区，输出带对象身份的完整帧 | 沿用已有准备与失效逻辑。把逐帧所需的索引、数值和求解步骤提取到共享执行层 |
+| Animation 的 [SkeletalClip](../../../../crates/zipzi-animation/src/skeletal.rs)、[MotionPreview](../../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../../crates/zipzi-animation/src/motion_editing_preview.rs) | 绑定轨道，处理混合、事件、表情、物理、原始动作编辑和回拖 | 保留宿主操作和观察接口。下移时间、采样、混合、状态步进规则 |
+| [zipzi-eval](../../../../crates/zipzi-eval/src/lib.rs) | 两条路径已经共用骨骼变换、IK、Transform、Path 的数学计算、部分曲线及蒙皮运算 | 在这里逐步统一执行数据与算法，保持无工程、文档和会话依赖 |
+| [zipzi-rust](../../../../crates/zipzi-rust/README.md) | 原单动作代码已迁至 Eval 的 [CompiledModel](../../../../crates/zipzi-eval/src/model.rs)、[绑定](../../../../crates/zipzi-eval/src/model/prepare.rs)、[实例](../../../../crates/zipzi-eval/src/model/instance.rs) 和 [输出](../../../../crates/zipzi-eval/src/model/output.rs) | 保持游戏入口独立，在 Core、Animation 与 Eval 之间消除剩余重复逻辑 |
 
-`Model::player()` 通过 `authoring` 调用完整预览。[SDK 示例](../../../crates/zipzi-rust/examples/sdk_playback.rs) 从冻结快照直接取得 `CompiledModel`。独立游戏从整模包取得同类型计划。`instance()` 提供局部采样和单动作时钟，`timeline()` 管理激活、混合、回拖与事件。
+`Model::player()` 通过 `authoring` 调用完整预览。[SDK 示例](../../../../crates/zipzi-rust/examples/sdk_playback.rs) 从冻结快照直接取得 `CompiledModel`。独立游戏从整模包取得同类型计划。`instance()` 提供局部采样和单动作时钟，`timeline()` 管理激活、混合、回拖与事件。
 
 ## 共享执行与按需观察
 
@@ -44,11 +44,11 @@ SDK / Editor 直接准备 ─────────→ Eval.prepare ←── 
 
 | 层 | 拥有的逻辑 | 依赖约束 |
 | --- | --- | --- |
-| Core | 从 [EvaluationModel](../../../crates/zipzi-core/src/evaluation/model.rs) 提取源表，检查编辑合法性，维护版本、来源和共享块 | 只向下依赖 Eval 与公共类型。不接触动作调度或包格式 |
+| Core | 从 [EvaluationModel](../../../../crates/zipzi-core/src/evaluation/model.rs) 提取源表，检查编辑合法性，维护版本、来源和共享块 | 只向下依赖 Eval 与公共类型。不接触动作调度或包格式 |
 | Animation | 提取动作、登记和调用语义，组织预览操作、历史与检查点。组合 Core 提供的表和动作输入 | 依赖 Core 和 Eval。SDK 和离线导出器调用同一个整模输入构造函数 |
 | Eval | 定义 `ModelInput`，集中校验、绑定、编排与逐帧执行 | 只使用通用值和数值算法。禁止依赖文档、包编解码、会话、Render 或设备 |
 | zipzi-rust | 游戏 API、文件记录、加载和宿主资源映射 | 默认构建依赖 Eval、公共类型和派生宏。工具通过 `authoring` 使用 Core、Animation 和 Project，`sdk` 特性只用于适配。SDK 不反向依赖游戏库 |
-| SDK 与 Editor | 选择快照、资源租约、缓存和展示策略 | SDK 走内存路径。托管会话、任务和事件继续由 [zipzi-runtime](../../../crates/zipzi-runtime/README.md) 管理 |
+| SDK 与 Editor | 选择快照、资源租约、缓存和展示策略 | SDK 走内存路径。托管会话、任务和事件继续由 [zipzi-runtime](../../../../crates/zipzi-runtime/README.md) 管理 |
 | Render | 从帧视图生成场景与颜色计划，向具体后端提供执行计划 | Render 消费下层接口。默认游戏构建无需 Render、Core 或具体后端 |
 
 ## 旧结构如何退出
@@ -57,9 +57,9 @@ SDK / Editor 直接准备 ─────────→ Eval.prepare ←── 
 
 | 起点 | 迁入 Eval 的部分 | 留在原层的部分 | 验收阶段 |
 | --- | --- | --- | --- |
-| [PreparedEvaluation](../../../crates/zipzi-core/src/evaluation/prepared.rs) | 拓扑、网格布局、选择表和绘制依赖 | 持有共享布局与编辑器信息，复用未失效块 | 2、6、7 |
-| [PreparedRig](../../../crates/zipzi-core/src/skeleton/rig.rs) 与 Rust `Rig` | 同一骨骼、槽、皮肤、求解和蒙皮计划 | Core 暴露观察与编辑查询，游戏直接使用 Eval 的求解器 | 2、3、5 |
-| [SkeletalClip](../../../crates/zipzi-animation/src/skeletal.rs) 与 Rust `Tracks` | `MotionPlan` 的目标绑定、曲线、稀疏区间、时间和采样 | Animation 管理操作、预览策略及来源，移除独立目标表 | 1、2、5 |
+| [PreparedEvaluation](../../../../crates/zipzi-core/src/evaluation/prepared.rs) | 拓扑、网格布局、选择表和绘制依赖 | 持有共享布局与编辑器信息，复用未失效块 | 2、6、7 |
+| [PreparedRig](../../../../crates/zipzi-core/src/skeleton/rig.rs) 与 Rust `Rig` | 同一骨骼、槽、皮肤、求解和蒙皮计划 | Core 暴露观察与编辑查询，游戏直接使用 Eval 的求解器 | 2、3、5 |
+| [SkeletalClip](../../../../crates/zipzi-animation/src/skeletal.rs) 与 Rust `Tracks` | `MotionPlan` 的目标绑定、曲线、稀疏区间、时间和采样 | Animation 管理操作、预览策略及来源，移除独立目标表 | 1、2、5 |
 | `FrameEvaluator` 与 Rust `Geometry` | 按请求计算姿态、几何、裁剪与合成输入 | Core 按需补齐完整帧和追踪，游戏借用紧凑输出 | 3、6、7 |
 | `RigClip`、`RigPlayer` | 模型、动作目录、实例和工作区 | 游戏 API、工具与调用方已切换，后续复验整模交付 | 4 |
 

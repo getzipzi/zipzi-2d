@@ -5,7 +5,7 @@ import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path("target")
-PLANS = Path("docs/plans")
+PLANS = Path("docs/archive/plans")
 GROUPS = {
     "post-review": ("Mesh", "M1 M2 M3 M4 P1 P2"),
     "warp-review": ("Warp", "W1 W2 W3 W4 P1 P2"),
@@ -75,7 +75,8 @@ def main():
                 if path.is_file() and "cache" not in path.parts and not path.name.startswith("."):
                     archive.write(path, path.relative_to(ROOT))
         for guide in GUIDES:
-            archive.write(PLANS / (guide + ".md"))
+            # Keep the review bundle's public paths independent of the repository archive.
+            archive.write(PLANS / (guide + ".md"), f"docs/plans/{guide}.md")
         for name in ("大肥鱼-单链.zipzi", "peaks.csv"):
             path = ROOT / "fish-regression" / name
             archive.write(path, path.relative_to(ROOT))

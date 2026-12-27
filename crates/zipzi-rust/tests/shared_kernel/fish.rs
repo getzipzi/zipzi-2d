@@ -1,4 +1,4 @@
-//! Real-model gate. See docs/plans/fish-rig-regression.md for the fixture and stimulus.
+//! Real-model gate. See docs/archive/plans/fish-rig-regression.md for the fixture and stimulus.
 use std::{
     collections::{HashMap, HashSet},
     io::{BufWriter, Write},

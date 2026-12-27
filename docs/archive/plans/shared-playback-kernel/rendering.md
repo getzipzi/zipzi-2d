@@ -4,7 +4,7 @@
 
 ## 先确定帧接口
 
-[zipzi-render](../../../crates/zipzi-render/Cargo.toml) 的正常依赖已移除 Core。[ScenePlan](../../../crates/zipzi-render/src/scene.rs) 分别读取完整帧和紧凑帧，共用遮罩、边界与颜色规划。[多边形裁剪](../../../crates/zipzi-eval/src/polygon_clip.rs) 在 Eval 内复用。[wgpu](../../../crates/zipzi-render-wgpu/src/geometry.rs) 与 [Metal](../../../crates/zipzi-render-metal/src/native/renderer.rs) 使用 `sync_playback`，而 [D3D11](../../../crates/zipzi-render-d3d11/src/renderer.rs) 使用 `record_playback`。后端在调用期间上传借用切片，并保留材质和 GPU 缓冲。
+[zipzi-render](../../../../crates/zipzi-render/Cargo.toml) 的正常依赖已移除 Core。[ScenePlan](../../../../crates/zipzi-render/src/scene.rs) 分别读取完整帧和紧凑帧，共用遮罩、边界与颜色规划。[多边形裁剪](../../../../crates/zipzi-eval/src/polygon_clip.rs) 在 Eval 内复用。[wgpu](../../../../crates/zipzi-render-wgpu/src/geometry.rs) 与 [Metal](../../../../crates/zipzi-render-metal/src/native/renderer.rs) 使用 `sync_playback`，而 [D3D11](../../../../crates/zipzi-render-d3d11/src/renderer.rs) 使用 `record_playback`。后端在调用期间上传借用切片，并保留材质和 GPU 缓冲。
 
 由 Eval 的 `output` 模块定义 `RenderFrameView`。以借用切片、索引访问和迭代器表达帧内容。Core 和 Eval 分别为自己的输出提供视图。宿主可以直接消费紧凑视图，也可以选择使用 Render。
 
@@ -27,7 +27,7 @@ Eval 紧凑帧 ──→ 借用视图 ──┘
 
 1. **阶段 1**　在 Eval 定义接口和最小模拟消费者。Core 提供完整帧适配，Rust 提供紧凑帧适配。检查同一帧的顺序、材质和借用有效期。默认游戏依赖树仍排除 Core、Render 和所有后端。
 2. **阶段 3**　在 Eval 的 `scene` 中计算 Spine 裁剪轮廓和范围，保留空结束槽、含结束槽、变形、换序和反向裁剪。将现有 CPU 裁切的通用几何步骤改为消费视图和调用方缓冲，供 Render 与游戏复用。裁切只更改渲染输出，SDK 观察保留源顶点身份。自有引擎若消费原始轮廓必须声明支持，已裁切输出不能再裁一次。
-3. **阶段 6D**　改造 Render 的校验、`ScenePlan`、`ColorPlan`、资源查找及后端提交，使之消费同一视图。逐项下移对 Core 的公共值类型和预算依赖，编辑器适配留在 Core 或调用侧。将 Core 专用测试辅助留在测试依赖。检查共享规划路径的正常依赖不再引入 Core。按 [Spine 裁剪与 Cubism 蒙版](../spine-cubism-clipping.md) 分开验证几何裁切、Alpha 蒙版和嵌套合成。
+3. **阶段 6D**　改造 Render 的校验、`ScenePlan`、`ColorPlan`、资源查找及后端提交，使之消费同一视图。逐项下移对 Core 的公共值类型和预算依赖，编辑器适配留在 Core 或调用侧。将 Core 专用测试辅助留在测试依赖。检查共享规划路径的正常依赖不再引入 Core。按 [Spine 裁剪与 Cubism 蒙版](../../../plans/spine-cubism-clipping.md) 分开验证几何裁切、Alpha 蒙版和嵌套合成。
 4. **阶段 8**　基于真实窗口数据验证批量写入、上传与合批。相邻且状态兼容才允许合批，不穿过遮罩、混合或离屏边界。先测 CPU 蒙皮到呈现的完整链路，GPU 蒙皮和具体引擎插件另行决定。
 
 阶段 3 以前由原有渲染器提供参考。后续每迁移一项同步切换调用方，删除该项旧执行代码。禁止在紧凑输出上构造临时完整 `DrawableFrame`。对照时单独计数全帧构造、顶点复制和缓冲增长。GPU 不可用时只报告 CPU 与命令对照结果，像素和呈现列为缺测。

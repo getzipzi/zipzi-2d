@@ -12,30 +12,30 @@
 
 | 阶段 | 当前调用与删除的旧职责 | 本次核对 |
 | --- | --- | --- |
-| 0 | [清单探针](../../../crates/zipzi-rust/examples/inventory.rs)按源摘要、贴图内容与动作核对历史输出 | 附件互换、删事件、空顶点和提前 1 毫秒移除附件均触发差异。最后一例在 61 个等分时刻都相同，逆序访问 1 秒的前一个浮点值时检出 |
-| 1 | [游戏时钟](../../../crates/zipzi-rust/tests/game.rs)与预览共用时间、事件区间和曲线求值，入口决定编辑或正式播放 | 无默认特性 8 项通过，验证零时刻、同刻排队、多次激活、回滚和拒绝损坏包。正常依赖检查确认游戏与 Render 均无需 Core |
+| 0 | [清单探针](../../../../crates/zipzi-rust/examples/inventory.rs)按源摘要、贴图内容与动作核对历史输出 | 附件互换、删事件、空顶点和提前 1 毫秒移除附件均触发差异。最后一例在 61 个等分时刻都相同，逆序访问 1 秒的前一个浮点值时检出 |
+| 1 | [游戏时钟](../../../../crates/zipzi-rust/tests/game.rs)与预览共用时间、事件区间和曲线求值，入口决定编辑或正式播放 | 无默认特性 8 项通过，验证零时刻、同刻排队、多次激活、回滚和拒绝损坏包。正常依赖检查确认游戏与 Render 均无需 Core |
 | 2A | [静态布局](results.md#阶段-2a-复验)由 PreparedSkeleton 共享，Core 不再另建同一拓扑 | 两种准备顺序均只绑定一次。改父链及顶点身份拒绝旧索引，手动 Slider 保留首骨骼语义 |
 | 2B | [标量](results.md#阶段-2b-标量复验)、[几何与调用目标](results.md#阶段-2b-几何和调用输出复验)复用预绑定索引，完整预览保留源对象观察 | 稀疏偏移、影响点次序、首键前、端点及编辑后旧读者。对照 Weighted 和 char000202 的 idle 与 motion |
 | 2C | [离散选择](results.md#阶段-2c-离散通道复验)统一附件、显示、序列、排序及优先级 | 首键、空键、同帧覆盖、层权重 0.5、换装及逆序访问 |
 | 2D | [约束调度](results.md#阶段-2d-约束调度复验)替换按入口各自分派的约束循环 | 连续 Slider、双骨 IK、Path 链和后代局部读取，物理重置与换皮 |
 | 2E | [变形与颜色](results.md#阶段-2e-变形与颜色复验)统一控制点、刚性与加权蒙皮，保留完整帧编辑替换 | 链接网格、序列切换、绑定空间、源与原生变形，按实际输出核对预热分配 |
-| 3 | [实例](../../../crates/zipzi-eval/src/model/instance.rs)保留独立状态，[输出](../../../crates/zipzi-eval/src/model/output.rs)提供源几何和裁切结果 | mix-and-match-pro 共 34 个皮肤，初态零绘制，实例 A 穿 skin-base 后 8 项，B 仍为空，B 换装并销毁 A 后仍有 8 项。验证 Glue 位于裁剪前、空结束槽、隐藏路径及下一槽不受裁切 |
-| 4 | [整模文件](../../../crates/zipzi-rust/src/wire.rs)只保存逻辑记录，去掉按动作加载独立骨架及资源的要求 | 两次独立导入 Reach 与 Weighted，目录逐字节一致，固定 reach.zzr 匹配。空工作目录启动无默认特性游戏，两个实例互换动作，120 帧 Weighted 240 个三角形，char000202 为 708,776 个。校验过期句柄、映射冲突、错误资源和预算拒绝 |
+| 3 | [实例](../../../../crates/zipzi-eval/src/model/instance.rs)保留独立状态，[输出](../../../../crates/zipzi-eval/src/model/output.rs)提供源几何和裁切结果 | mix-and-match-pro 共 34 个皮肤，初态零绘制，实例 A 穿 skin-base 后 8 项，B 仍为空，B 换装并销毁 A 后仍有 8 项。验证 Glue 位于裁剪前、空结束槽、隐藏路径及下一槽不受裁切 |
+| 4 | [整模文件](../../../../crates/zipzi-rust/src/wire.rs)只保存逻辑记录，去掉按动作加载独立骨架及资源的要求 | 两次独立导入 Reach 与 Weighted，目录逐字节一致，固定 reach.zzr 匹配。空工作目录启动无默认特性游戏，两个实例互换动作，120 帧 Weighted 240 个三角形，char000202 为 708,776 个。校验过期句柄、映射冲突、错误资源和预算拒绝 |
 | 5 | [调度、淡化和打断](results.md#阶段-5-混合打断与物理复验)按同一时间区间处理事件与重置 | 实时与规范操作分别测，复制后独立输入、取消后恢复、双层跳转 600 步及逆序回拖 |
 | 6A | [控制轨道](results.md#阶段-6a-共享控制轨道)合并直接和链接写入，移除 MotionMix 和重复应用循环 | 已打键与未打键参数、覆盖释放、淡化、部件与效果的持久写入、虚拟目标诊断 |
 | 6B | [角色](results.md#阶段-6b-角色数值输出)、[阶梯与子动作](results.md#阶段-6b-阶梯键序列与子动作)、[端口](results.md#阶段-6b-端口观察与依赖)共用绑定和有序执行 | 两个独立时钟、观察实际写入值、未消费分支、重映射时间与反射、序列和变形。观察不会重复派发子事件 |
-| 6C | [共享内核用例](../../../crates/zipzi-rust/tests/shared_kernel.rs)核对参数形状、Warp 与混合父链 | Core Blend Shape、Glue 和离屏测试 26 项，增量帧载荷 29 项。四份 Function 工程另测绘制与像素 |
+| 6C | [共享内核用例](../../../../crates/zipzi-rust/tests/shared_kernel.rs)核对参数形状、Warp 与混合父链 | Core Blend Shape、Glue 和离屏测试 26 项，增量帧载荷 29 项。四份 Function 工程另测绘制与像素 |
 | 6D | [场景消费](rendering.md)直接读取紧凑几何、材质、遮罩源与离屏组 | Render 场景 23 项、wgpu 23 项、Metal 30 项、Editor Render 25 项通过，含裁切、反转、混合和缓存。另一个依赖本地 mao_pro 的缩放测试缺样本 |
 | 7 | [视口入口](results.md#阶段-6b-与-7-子动作和视口)在采样前按观察请求选路径，删除编译失败后重试完整预览的分支 | 三个隐藏控件用例都走紧凑帧。无效登记与非有限时刻保留旧帧。真实 UI 点击播放、推进、暂停、恢复拾取，连续编辑验证移动、取消、提交和 Undo |
-| 8 | [批量播放](../../../crates/zipzi-rust/examples/crowd.rs)由宿主分片，静态流与贴图共享，[显隐对照](../../../crates/zipzi-rust/examples/visibility.rs)验证重现首帧 | 五种规模、单线程与四线程、混合角色、重叠层、事件归属及资源轮换。C 与单线程 Wasm 使用同一份真实模型。移动端和 Windows 仅编译 |
+| 8 | [批量播放](../../../../crates/zipzi-rust/examples/crowd.rs)由宿主分片，静态流与贴图共享，[显隐对照](../../../../crates/zipzi-rust/examples/visibility.rs)验证重现首帧 | 五种规模、单线程与四线程、混合角色、重叠层、事件归属及资源轮换。C 与单线程 Wasm 使用同一份真实模型。移动端和 Windows 仅编译 |
 
 ### 编辑失效与资源租约
 
-`9e05650d2` 修复了同尺寸换图时丢弃上一版播放块的问题。[派生快照](../../../crates/zipzi-sdk/src/authoring/snapshot.rs)先按文档校验资源，再以弱引用寻找可用计划。新像素进入新资源版本，旧快照、异步读取和已排队的帧仍持有原图，最后读者退出后回收。[回归测试](../../../crates/zipzi-rust/tests/shared_kernel.rs)覆盖原先失败的同尺寸替换、资源预算和旧读者。
+`9e05650d2` 修复了同尺寸换图时丢弃上一版播放块的问题。[派生快照](../../../../crates/zipzi-sdk/src/authoring/snapshot.rs)先按文档校验资源，再以弱引用寻找可用计划。新像素进入新资源版本，旧快照、异步读取和已排队的帧仍持有原图，最后读者退出后回收。[回归测试](../../../../crates/zipzi-rust/tests/shared_kernel.rs)覆盖原先失败的同尺寸替换、资源预算和旧读者。
 
-- [Eval](../../../crates/zipzi-eval/src/model/controls/reuse.rs)按定义、调用路径和端口核对保留、重建、移除及受影响读者。包含间接调用、未消费输入、同一父动作中的第二次调用、改接、删边和恢复。差异清单只在请求时计算。新计划拒绝上一代状态，不能证明历史有效时从时刻 0 重放，未引入跨代检查点复用。
-- [SDK 两个父动作](../../../crates/zipzi-sdk/tests/function_timeline.rs)各取 51 个正向和 4 个回拖样本。每步比较增量与冷编译的顶点和骨骼，并向编辑预览核对参数。改 Happy 的时间映射只重建该路径的一个读取块，改共享 Blink 的键则 Happy、Idle 各重建一个。保留的旧快照、改时快照、改键快照在第 48 帧分别为 18、9、24 度。两次 Undo 均与原计划核对。
-- [UI](../../../crates/zipzi-editor/headless_tests/ui_performance)覆盖播放、表达式编辑和骨骼旋转拖动。观察候选、提交帧、关联控件、无关投影和全局通知。实际呈现另用 GPUI 和 Metal 窗口测试。
+- [Eval](../../../../crates/zipzi-eval/src/model/controls/reuse.rs)按定义、调用路径和端口核对保留、重建、移除及受影响读者。包含间接调用、未消费输入、同一父动作中的第二次调用、改接、删边和恢复。差异清单只在请求时计算。新计划拒绝上一代状态，不能证明历史有效时从时刻 0 重放，未引入跨代检查点复用。
+- [SDK 两个父动作](../../../../crates/zipzi-sdk/tests/function_timeline.rs)各取 51 个正向和 4 个回拖样本。每步比较增量与冷编译的顶点和骨骼，并向编辑预览核对参数。改 Happy 的时间映射只重建该路径的一个读取块，改共享 Blink 的键则 Happy、Idle 各重建一个。保留的旧快照、改时快照、改键快照在第 48 帧分别为 18、9、24 度。两次 Undo 均与原计划核对。
+- [UI](../../../../crates/zipzi-editor/headless_tests/ui_performance)覆盖播放、表达式编辑和骨骼旋转拖动。观察候选、提交帧、关联控件、无关投影和全局通知。实际呈现另用 GPUI 和 Metal 窗口测试。
 
 ### 功能清单与复现
 
@@ -64,7 +64,7 @@ cargo test --locked -p zipzi-project --test spine_workflows char000202_merged_dr
 
 首轮 `7e6306e85` 的[七例配对](measurements/before-grid-pairs.json)没有持续回退，但[五条路径对照](measurements/before-grid-paths.csv)暴露了另一组问题。Glass Atelier 的完整复用帧相对起点增加 8.3%，预采样后的 Core 增加 11.9%。[反序复测](measurements/before-grid-reverse.csv)仍分别增加 8.2% 和 11.3%。char000202 的预采样 Core 也两次越线。紧凑帧没有同等变化。分段测量指向网格阶段，尚不能把差异归因于某一条机器指令。
 
-`99de43088` 将 Core 蒙皮、网格验证及紧凑帧的坐标检查统一到 [positions_finite](../../../crates/zipzi-eval/src/geometry.rs)，允许编译器对循环向量化。[单个权重为 1 的形状](../../../crates/zipzi-eval/src/grid.rs)跳过先清零再逐点乘加及重复检查，保留从正零累加的符号。新增测试覆盖首、中、尾的无穷与 NaN，空形状及负零。其他权重沿用已有累加次序。
+`99de43088` 将 Core 蒙皮、网格验证及紧凑帧的坐标检查统一到 [positions_finite](../../../../crates/zipzi-eval/src/geometry.rs)，允许编译器对循环向量化。[单个权重为 1 的形状](../../../../crates/zipzi-eval/src/grid.rs)跳过先清零再逐点乘加及重复检查，保留从正零累加的符号。新增测试覆盖首、中、尾的无穷与 NaN，空形状及负零。其他权重沿用已有累加次序。
 
 ### 回归范围
 
@@ -82,7 +82,7 @@ cargo test --locked -p zipzi-project --test spine_workflows char000202_merged_dr
 
 单条和双条小文件承担完整的目录、登记和初态成本。零动作文件占 1,299 字节，增加第一条和第二条各 306 字节，100 条动作的文件为 31,899 字节。相对上一版实测包未发生变化。100 条的总成本小于旧版净值的一半。此处不把整模就绪时间当成旧版单动作的启动数据。
 
-[加载器](../../../crates/zipzi-rust/src/wire.rs)在临时测量构建中使用单调时钟分段，保留模块路径和签名检查。每组预热一次、测量 100 次，使用已有系统文件缓存。CSV 时间为 ns，依次为读模型、预检、解码、转逻辑输入、准备、加载和校验 PNG、建实例并选择动作、首帧、总计及首次换动作与采样。没有第二个动作时忽略 switch。最后三列为首次切换分配次数、载入峰值字节和载入后常驻字节，包含资源，未计 GPU。各段分别取分位数。
+[加载器](../../../../crates/zipzi-rust/src/wire.rs)在临时测量构建中使用单调时钟分段，保留模块路径和签名检查。每组预热一次、测量 100 次，使用已有系统文件缓存。CSV 时间为 ns，依次为读模型、预检、解码、转逻辑输入、准备、加载和校验 PNG、建实例并选择动作、首帧、总计及首次换动作与采样。没有第二个动作时忽略 switch。最后三列为首次切换分配次数、载入峰值字节和载入后常驻字节，包含资源，未计 GPU。各段分别取分位数。
 
 - 100 动作的解码和准备中位数分别为 54.1 与 79.2 µs。加载时一次完成所有动作准备，从首条切至第二条并采样中位数 0.21 µs。首次切换有 2 次分配，预热后轮换与采样均为零。
 - 实际 Weighted 两动作、Joy 和 char000202 分别在 36.8、156.1、5,111.1 µs 内取得可用首帧，P95 为 41.3、177.1、5,731.7 µs。char000202 的 140 个纹理记录中，读取和绑定贴图占 2,929.0 µs，包含内容摘要校验。
@@ -142,7 +142,7 @@ cargo test --locked -p zipzi-project --test spine_workflows char000202_merged_dr
 | 紧凑 | 910 / 905 / 903 | 0.116 / 0.129 | 32.638 / 32.654 | 2 |
 | 完整 | 909 / 904 / 902 | 0.445 / 0.485 | 32.648 / 32.662 | 2 |
 
-两组呈现频率中位数均接近 120 Hz。求值时间缩短，入队到呈现没有相应下降。保留原生 Metal 后端，未启用可选 GPU 蒙皮。复跑命令见[渲染与基准](verification.md#渲染与基准)及[窗口方法](../../../tools/benchmarks/README.md)。多轮回收用以下参数。
+两组呈现频率中位数均接近 120 Hz。求值时间缩短，入队到呈现没有相应下降。保留原生 Metal 后端，未启用可选 GPU 蒙皮。复跑命令见[渲染与基准](verification.md#渲染与基准)及[窗口方法](../../../../tools/benchmarks/README.md)。多轮回收用以下参数。
 
 ```sh
 env -u ZIPZI_DEV_SESSION_DIR ZIPZI_PLAYBACK_WINDOW_PAIRS=10 cargo run --locked -p zipzi-editor-render --example playback_window -- fixtures/function/playback/{hair,joy,strands}-v53.zipzi
@@ -153,8 +153,8 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_PLAYBACK_WINDOW_PAIRS=10 cargo run --locked -
 | 环境 | 结果与限制 |
 | --- | --- |
 | Rust，macOS arm64 | 独立游戏、批量、换装、热更新和资源释放已运行。默认正常依赖中没有 Core、作者工具或图形后端 |
-| C，macOS arm64 | Apple clang 21.0.0 编译 [smoke.c](../../../crates/zipzi-rust/hosts/smoke.c)，从字节加载、创建两实例、释放模型句柄、切换动作、复制输出，覆盖无效句柄和不足容量 |
-| wasm32-unknown-unknown | wasm-bindgen 0.2.128、Node 24.12.0 单线程运行 [smoke.mjs](../../../crates/zipzi-rust/hosts/smoke.mjs)。拒绝超预算分配，四次内存增长后重新取视图，输出与 C 一致，重复释放返回错误 |
+| C，macOS arm64 | Apple clang 21.0.0 编译 [smoke.c](../../../../crates/zipzi-rust/hosts/smoke.c)，从字节加载、创建两实例、释放模型句柄、切换动作、复制输出，覆盖无效句柄和不足容量 |
+| wasm32-unknown-unknown | wasm-bindgen 0.2.128、Node 24.12.0 单线程运行 [smoke.mjs](../../../../crates/zipzi-rust/hosts/smoke.mjs)。拒绝超预算分配，四次内存增长后重新取视图，输出与 C 一致，重复释放返回错误 |
 | x86_64-pc-windows-msvc | D3D11 测试目标及 Editor Render 库交叉检查通过。缺 Windows 设备，未验证像素、提交和回收 |
 | aarch64-apple-ios、aarch64-apple-ios-sim | 两个宿主目标交叉构建通过。未在模拟器或设备运行，低内存、后台恢复、纹理重建和长期回收均未验证 |
 

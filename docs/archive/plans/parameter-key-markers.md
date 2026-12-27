@@ -1,6 +1,6 @@
 # Parameter 名称、关键点与相关参数过滤
 
-名称颜色、关键点高亮和相关参数过滤共用一份选区关联结果。各类键沿用统一的菱形，当前值保留[原有圆形滑块](../archive/plans/editor-parameter-keyforms.md#图例与坐标)。[属性与来源](../archive/plans/function-property-system.md)和[现有编辑规则](../archive/plans/editor-parameter-keyforms.md#编辑规则)保持不变。
+名称颜色、关键点高亮和相关参数过滤共用一份选区关联结果。各类键沿用统一的菱形，当前值保留[原有圆形滑块](editor-parameter-keyforms.md#图例与坐标)。[属性与来源](function-property-system.md)和[现有编辑规则](editor-parameter-keyforms.md#编辑规则)保持不变。
 
 ## 滑条与二维盘
 
@@ -56,9 +56,9 @@
 
 ## 改造前的遗漏
 
-改造前，名称和过滤器只查[普通绑定和 BlendShape 主表](../../crates/zipzi-sdk/src/dependencies.rs#L180)，间接路径只覆盖部分[父级、蒙皮和 Glue 关系](../../crates/zipzi-sdk/src/dependencies.rs#L499)。滑条另查了一批来源，又把目标简化成字符串 ID，无法区分同一对象上的具体行。现在三处都读 [Editor Core 的选区投影](../../crates/zipzi-editor-core/src/document/projection/parameters.rs)。
+改造前，名称和过滤器只查[普通绑定和 BlendShape 主表](../../../crates/zipzi-sdk/src/dependencies.rs#L180)，间接路径只覆盖部分[父级、蒙皮和 Glue 关系](../../../crates/zipzi-sdk/src/dependencies.rs#L499)。滑条另查了一批来源，又把目标简化成字符串 ID，无法区分同一对象上的具体行。现在三处都读 [Editor Core 的选区投影](../../../crates/zipzi-editor-core/src/document/projection/parameters.rs)。
 
-用 [Slider](../../fixtures/function/scalar/slider-v53.zipzi)、[Face](../../fixtures/function/calls/face-v53.zipzi) 与 [Cat](../../fixtures/function/calls/cat-v53.zipzi) 在 Editor Core 中逐项添加来源，对照选中目标后的键和面板使用的关联查询。约束、骨骼单通道、Part 顺序、模型透明度、参数联动、Mesh 外观、独立 Mesh 离散排序都能出现「键已命中，直接与间接关联均为空」。同一对象在该轴上已有普通绑定时会掩盖问题。另有独立绝对列在参数行有键，滑条与二维盘漏点的情况。
+用 [Slider](../../../fixtures/function/scalar/slider-v53.zipzi)、[Face](../../../fixtures/function/calls/face-v53.zipzi) 与 [Cat](../../../fixtures/function/calls/cat-v53.zipzi) 在 Editor Core 中逐项添加来源，对照选中目标后的键和面板使用的关联查询。约束、骨骼单通道、Part 顺序、模型透明度、参数联动、Mesh 外观、独立 Mesh 离散排序都能出现「键已命中，直接与间接关联均为空」。同一对象在该轴上已有普通绑定时会掩盖问题。另有独立绝对列在参数行有键，滑条与二维盘漏点的情况。
 
 以下缺口可用只有一种来源的工程复现。
 
@@ -70,7 +70,7 @@
 
 ### 属性覆盖表
 
-下表核对 [15 类 PropertyKey](../../crates/zipzi-contract/src/function/property.rs#L20) 和 [4 类 StepTarget](../../crates/zipzi-contract/src/function.rs#L780)。每一项按实际存在的来源建立关联。[属性目录](../../crates/zipzi-core/src/state/properties.rs)负责解释目标与通道，仅出现在「可添加」列表里不产生关联。表中按目标列出普通布局、独立来源与共享采样的覆盖范围。
+下表核对 [15 类 PropertyKey](../../../crates/zipzi-contract/src/function/property.rs#L20) 和 [4 类 StepTarget](../../../crates/zipzi-contract/src/function.rs#L780)。每一项按实际存在的来源建立关联。[属性目录](../../../crates/zipzi-core/src/state/properties.rs)负责解释目标与通道，仅出现在「可添加」列表里不产生关联。表中按目标列出普通布局、独立来源与共享采样的覆盖范围。
 
 | 直接目标 | 属性 | 需要一起核对的来源与边界 |
 | --- | --- | --- |
@@ -87,7 +87,7 @@
 
 ### 约束通道
 
-按 [setup_channels](../../crates/zipzi-contract/src/skeleton/constraints.rs#L373) 和 [constraint_input_unit](../../crates/zipzi-core/src/function.rs#L49) 解析实际约束，覆盖 20 种通道。下表用于检查覆盖范围，面板无需维护第二份支持列表。
+按 [setup_channels](../../../crates/zipzi-contract/src/skeleton/constraints.rs#L373) 和 [constraint_input_unit](../../../crates/zipzi-core/src/function.rs#L49) 解析实际约束，覆盖 20 种通道。下表用于检查覆盖范围，面板无需维护第二份支持列表。
 
 | 类型 | 直接控制的通道或输入 |
 | --- | --- |
@@ -96,13 +96,13 @@
 | Path | `Position`、`Spacing`、`MixRotate`、`MixX`、`MixY` |
 | Physics | `Mix`、`Inertia`、`Strength`、`Damping`、`Mass`、`Wind`、`Gravity` |
 | Slider | `Mix`，手动时钟另有 `Time`。骨骼驱动时钟不提供手动时间键 |
-| Function | 没有上述固定通道。核对[实际参数输入](../../crates/zipzi-contract/src/skeleton/constraints.rs#L243)和使用它的输出，直连输入可命中约束，不虚构 Mix 或采样点 |
+| Function | 没有上述固定通道。核对[实际参数输入](../../../crates/zipzi-contract/src/skeleton/constraints.rs#L243)和使用它的输出，直连输入可命中约束，不虚构 Mix 或采样点 |
 
 ### 属性目录以外的来源
 
-- **共享采样。** [BlendShape 主表和权重约束](../../crates/zipzi-editor-core/src/timeline/shared.rs#L85)分别使用自己的参数与样本，关联实际使用它的 Mesh、Warp、Rotation、Part、Glue 或 Offscreen。选择表行按表身份匹配，选择对象按使用者匹配。相同采样只画一次。无使用者的表仍可在管理处查看，不给对象建立关联。BlendShape 权重约束与骨架约束分开寻址。
+- **共享采样。** [BlendShape 主表和权重约束](../../../crates/zipzi-editor-core/src/timeline/shared.rs#L85)分别使用自己的参数与样本，关联实际使用它的 Mesh、Warp、Rotation、Part、Glue 或 Offscreen。选择表行按表身份匹配，选择对象按使用者匹配。相同采样只画一次。无使用者的表仍可在管理处查看，不给对象建立关联。BlendShape 权重约束与骨架约束分开寻址。
 - **Offscreen。** 沿所属 Part 的联合布局和槽位映射追踪透明度、正片叠底与滤色，名称和键归 Offscreen 自身。共用同一槽的多个坐标仍可逐一定位。中性空槽没有 Offscreen 外观键，保留 Part 自己的键。二维盘同样检查实际映射。
-- **函数、参数联动和应用权重。** 从实际写入的属性分别追踪数值与权重，含[函数实参及应用权重](../../crates/zipzi-contract/src/function/edit.rs#L57)、标量表和嵌套调用。只转接端口且保留原轴的调用仍按直接来源处理。经其他参数、运算或动作时间映射才到达的目标列为间接。可定位的上游样本留在所属来源，不在下游复制键。按[Wind Lag 案例](../archive/plans/editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)追到实际消费输入的 `hair_2`，排除同调用里未使用它的 `hair_1`。
+- **函数、参数联动和应用权重。** 从实际写入的属性分别追踪数值与权重，含[函数实参及应用权重](../../../crates/zipzi-contract/src/function/edit.rs#L57)、标量表和嵌套调用。只转接端口且保留原轴的调用仍按直接来源处理。经其他参数、运算或动作时间映射才到达的目标列为间接。可定位的上游样本留在所属来源，不在下游复制键。按[Wind Lag 案例](editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)追到实际消费输入的 `hair_2`，排除同调用里未使用它的 `hair_1`。
 - **下游影响。** 按求值方向跟踪父骨骼、变形父级、有效蒙皮、Glue、约束实际写入的骨骼，以及 Slot 选择、序列源和 Part 合成实际影响的成员。Slider 按被采样动作的实际受控通道追踪。IK 目标、Transform 源骨骼、Path 输入 Slot 等只读端不会因被读取而成为受控对象。
 - **边界。** 物理组、Pose、表情、动作和效果组只沿实际读取当前参数并写到目标的路径查找影响。仅向参数写值的外部驱动、同组成员、资源引用、未连接端口和常量都不能据此算出一个受控目标。动作时间键、事件和物理重置不在参数轴生成标记。
 
@@ -118,27 +118,27 @@
 
 1. **清空选区。** 分别从直接控制和间接影响状态取消选择，核对默认色名称、灰色关键点、链接消失及过滤器保留。再次选择后只突出对应关键点。
 2. **同值合并。** A 的形态和 B 的透明度都在 0 有键。选 A、选 B、同时选中时都只显示一个高亮菱形。移除 A 的键后仍能看到 B 的菱形。明确选中没有 0 的另一行时不得高亮。
-3. **拆分前后不跳动。** 打开 [Face](../../fixtures/function/calls/face-v53.zipzi)，Nose 原有 3 × 3 格。将 Opacity 拆为独立采样，滑条仍是三个点，二维盘仍是九个点。在 (15, 15) 只给 Opacity 补键后，X、Y 各出现一个 15，盘上合计 16 个位置。原来的九个位置仍然存在。撤销、重做、保存重开都一致。
+3. **拆分前后不跳动。** 打开 [Face](../../../fixtures/function/calls/face-v53.zipzi)，Nose 原有 3 × 3 格。将 Opacity 拆为独立采样，滑条仍是三个点，二维盘仍是九个点。在 (15, 15) 只给 Opacity 补键后，X、Y 各出现一个 15，盘上合计 16 个位置。原来的九个位置仍然存在。撤销、重做、保存重开都一致。
 4. **找得到也点得准。** 同值只需一个命中区。不同原值即使显示文字相同也可分别定位。保留右键吸附、循环上端、拖动、释放、取消和 Motion 的原有语义。核对窄面板、浅深主题、缩放和无彩色情况。圆圈在键间、亮键、淡色键、滑条两端及二维盘四角均应完整可见。
 
 ## 实施结果
 
-Editor Core 按已提交的文档内容缓存[来源索引](../../crates/zipzi-editor-core/src/document/projection/parameters.rs)。面板通过 `workspace_parameter_visuals` 一次取得当前选区下整张参数列表的关联结果。此次改动保留工程格式、SDK 对外接口、求值和写入规则。
+Editor Core 按已提交的文档内容缓存[来源索引](../../../crates/zipzi-editor-core/src/document/projection/parameters.rs)。面板通过 `workspace_parameter_visuals` 一次取得当前选区下整张参数列表的关联结果。此次改动保留工程格式、SDK 对外接口、求值和写入规则。
 
-1. **建立来源索引。** [普通布局与共享采样](../../crates/zipzi-editor-core/src/document/projection/parameters.rs)保留带类型的目标、共享使用者和来源行。[函数来源](../../crates/zipzi-editor-core/src/document/projection/parameters/functions.rs)沿实际输出追踪数值和权重，复用[标量行身份](../../crates/zipzi-editor-core/src/timeline/parameter_properties.rs)与[属性目标](../../crates/zipzi-editor-core/src/timeline/mod.rs)。提取后的普通网格以实际调用接线为准，固定成常量的输入不再点亮旧轴。
-2. **按选区匹配。** 对象按类型与 ID 匹配，明确选行时按可见行的身份匹配。[间接影响](../../crates/zipzi-editor-core/src/document/projection/parameters/influences.rs)沿实际读写方向遍历，按目标去重并防环。明确选行时只沿这些行的输入向上查找。对每个参数得到命中的直接来源集合 D 和间接目标集合 I。
+1. **建立来源索引。** [普通布局与共享采样](../../../crates/zipzi-editor-core/src/document/projection/parameters.rs)保留带类型的目标、共享使用者和来源行。[函数来源](../../../crates/zipzi-editor-core/src/document/projection/parameters/functions.rs)沿实际输出追踪数值和权重，复用[标量行身份](../../../crates/zipzi-editor-core/src/timeline/parameter_properties.rs)与[属性目标](../../../crates/zipzi-editor-core/src/timeline/mod.rs)。提取后的普通网格以实际调用接线为准，固定成常量的输入不再点亮旧轴。
+2. **按选区匹配。** 对象按类型与 ID 匹配，明确选行时按可见行的身份匹配。[间接影响](../../../crates/zipzi-editor-core/src/document/projection/parameters/influences.rs)沿实际读写方向遍历，按目标去重并防环。明确选行时只沿这些行的输入向上查找。对每个参数得到命中的直接来源集合 D 和间接目标集合 I。
 3. **先配对，再合并。** 二维盘只在同一来源实例的同一布局内配对。独立表和不同调用不跨表拼点。按原始坐标合并，正负零统一。每个位置保留全部样本来源 S，稀疏 Offscreen 只计已映射的单元。
-4. **统一输出。** 有选区时，[蓝色名称](../../crates/zipzi-editor/src/panels/parameters/view.rs)取 `D 非空`，链接取 `I 非空`，位置高亮取 `S ∩ D 非空`，[过滤通过](../../crates/zipzi-editor/src/panels/parameters.rs)取 `D 或 I 非空`。没有选区时显示全部参数，名称恢复默认色，关键点为灰色。摘要分别统计去重的直接和间接目标。[链接](../../crates/zipzi-editor/src/panels/parameters/interactions.rs)优先定位主选对象最近的驱动来源。只经计算间接影响选区时，建模工作区可打开输入参数轴。
+4. **统一输出。** 有选区时，[蓝色名称](../../../crates/zipzi-editor/src/panels/parameters/view.rs)取 `D 非空`，链接取 `I 非空`，位置高亮取 `S ∩ D 非空`，[过滤通过](../../../crates/zipzi-editor/src/panels/parameters.rs)取 `D 或 I 非空`。没有选区时显示全部参数，名称恢复默认色，关键点为灰色。摘要分别统计去重的直接和间接目标。[链接](../../../crates/zipzi-editor/src/panels/parameters/interactions.rs)优先定位主选对象最近的驱动来源。只经计算间接影响选区时，建模工作区可打开输入参数轴。
 
 当前滑条提示列出该位置的来源，读屏名称同步提供关联状态。完整的逐端口路径面板、可逐项选择的密集点明细及批量打键统计仍属于设计目标。
 
 ### 绘制与刷新
 
-- **统一图例。** [滑条与盘](../../crates/zipzi-editor/src/panels/parameters/track.rs)与[问号图例](../../crates/zipzi-editor/src/panels/parameters/legend.rs)使用相同的蓝色和灰色菱形，当前值使用原有圆形滑块。[参数行](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)和[共享行](../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)用实心菱形和参考刻度区分采样状态。
-- **同步刷新。** 接线、采样、拆分归组、别名、共享使用者、层级或约束变化及撤销重做时更新对应索引。选区、活动标签、可见选行或工作区变化时只重算匹配。连续拖动只刷新当前值与预览。避免[面板同步](../../crates/zipzi-editor/src/panels/parameters/sync.rs)只检查布局版本而漏掉关联变化。
-- **保持写入边界。** [写入计划](../../crates/zipzi-editor-core/src/authoring/grid_cell.rs)仍按选中且搜索可见的编辑行执行，绝不从汇总点反推写入目标。用 [Core 用例](../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)、[面板测试](../../crates/zipzi-editor/headless_tests/parameters.rs)和[真实 UI 入口](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)核对上述场景及无关视图复用。
+- **统一图例。** [滑条与盘](../../../crates/zipzi-editor/src/panels/parameters/track.rs)与[问号图例](../../../crates/zipzi-editor/src/panels/parameters/legend.rs)使用相同的蓝色和灰色菱形，当前值使用原有圆形滑块。[参数行](../../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs)和[共享行](../../../crates/zipzi-editor/src/panels/timeline/shared_samples.rs)用实心菱形和参考刻度区分采样状态。
+- **同步刷新。** 接线、采样、拆分归组、别名、共享使用者、层级或约束变化及撤销重做时更新对应索引。选区、活动标签、可见选行或工作区变化时只重算匹配。连续拖动只刷新当前值与预览。避免[面板同步](../../../crates/zipzi-editor/src/panels/parameters/sync.rs)只检查布局版本而漏掉关联变化。
+- **保持写入边界。** [写入计划](../../../crates/zipzi-editor-core/src/authoring/grid_cell.rs)仍按选中且搜索可见的编辑行执行，绝不从汇总点反推写入目标。用 [Core 用例](../../../crates/zipzi-editor-core/tests/cases/function_timeline.rs)、[面板测试](../../../crates/zipzi-editor/headless_tests/parameters.rs)和[真实 UI 入口](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)核对上述场景及无关视图复用。
 
 ### 回归检查
 
-- [IK 和前臂同轴用例](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)切换选中 IK、上臂、前臂、多选和只读目标，核对名称状态、链接、各点高亮和过滤后的可见性。
-- [原生截图场景](../../crates/zipzi-editor/acceptance/screenshots/parameter_pad_scene.rs)在深浅主题和各档缩放下检查间接关联、点击链接后的直接关联、清空选区、滑条端点与二维盘角落。macOS 上可运行 `env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=parameter-pad ZIPZI_SCREENSHOT_SAVE=1 cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot`。
+- [IK 和前臂同轴用例](../../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)切换选中 IK、上臂、前臂、多选和只读目标，核对名称状态、链接、各点高亮和过滤后的可见性。
+- [原生截图场景](../../../crates/zipzi-editor/acceptance/screenshots/parameter_pad_scene.rs)在深浅主题和各档缩放下检查间接关联、点击链接后的直接关联、清空选区、滑条端点与二维盘角落。macOS 上可运行 `env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=parameter-pad ZIPZI_SCREENSHOT_SAVE=1 cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot`。

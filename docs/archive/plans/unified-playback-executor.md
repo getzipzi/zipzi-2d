@@ -8,16 +8,16 @@
 
 ## 实施记录
 
-- **第 0 批 `4c54ab297`**　[固定脚本](../../crates/zipzi-rust/tests/shared_kernel.rs)覆盖物理大步、显示尾步与实时末帧的后续输入、取消后续播、动态追加动作和跨代拒绝。[清单](../../crates/zipzi-rust/examples/inventory.rs)在历史摘要之外检查带事件动作的每个调度步。负例覆盖末键延后、重复交付和同刻乱序。同名动作在编译目录重排后仍按稳定 ID 对照。[编辑器测试](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)用同一个求值器在分数时刻切到完整观察再恢复紧凑帧，核对快照、顶点和后续播放。第 7 批进一步核对模型代际和重放回调。
-- **第 1 批 `2c1359a48`**　[ReplaySteps](../../crates/zipzi-eval/src/time/replay.rs)现在负责枚举规范整步与分数显示步。完整预览、独立表情、游戏时间线和单动作物理回放已接入。[游戏回调测试](../../crates/zipzi-rust/tests/game.rs)覆盖第 31 步的进度取整、第 1,000,000 步取消与下一相邻时刻超限。编辑局部积分的策略单列在第 7 批。
+- **第 0 批 `4c54ab297`**　[固定脚本](../../../crates/zipzi-rust/tests/shared_kernel.rs)覆盖物理大步、显示尾步与实时末帧的后续输入、取消后续播、动态追加动作和跨代拒绝。[清单](../../../crates/zipzi-rust/examples/inventory.rs)在历史摘要之外检查带事件动作的每个调度步。负例覆盖末键延后、重复交付和同刻乱序。同名动作在编译目录重排后仍按稳定 ID 对照。[编辑器测试](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)用同一个求值器在分数时刻切到完整观察再恢复紧凑帧，核对快照、顶点和后续播放。第 7 批进一步核对模型代际和重放回调。
+- **第 1 批 `2c1359a48`**　[ReplaySteps](../../../crates/zipzi-eval/src/time/replay.rs)现在负责枚举规范整步与分数显示步。完整预览、独立表情、游戏时间线和单动作物理回放已接入。[游戏回调测试](../../../crates/zipzi-rust/tests/game.rs)覆盖第 31 步的进度取整、第 1,000,000 步取消与下一相邻时刻超限。编辑局部积分的策略单列在第 7 批。
 
-- **第 2 批 `a3775cd28`**　[Bindings](../../crates/zipzi-eval/src/executor.rs) 在新增动作或表情时准备不可变块。指令引用稳定槽位。旧读者共享原块，失败的追加不发布目录和指令。
-- **第 3 批 `2cbf90e9d`**　[Scheduler](../../crates/zipzi-eval/src/executor/schedule.rs) 接管激活、打断、停止、末帧释放、淡化和事件区间。删除 `MotionRuntime` 与 `Checkpoint` 各自的活动队列推进。时钟精度与 lane 仍由调用策略指定。
-- **第 4 批 `af5e4596e`**　[replay 和 SeekCache](../../crates/zipzi-eval/src/executor/history.rs) 统一整步和尾步的分叉与缓存策略。未来输入只使受影响的后缀失效。组合绘制失败、取消和重试由状态所有者按各自的公开约定处理。
-- **第 5 批 `2d611efb5`**　[控制顺序](../../crates/zipzi-eval/src/executor/control.rs) 和[表情混合](../../crates/zipzi-eval/src/executor/expression.rs) 进入 Eval。参数基值、临时覆盖、显式权重与调度淡化保留各自语义。创作端负责把写入记录映射回来源。
-- **第 6 批 `959e42008`**　[单层与多层求解](../../crates/zipzi-eval/src/model/instance/layers.rs) 共用 `evaluate_frame`。`executor::frame` 区分推进历史、发布显示和只读观察。创作端的 `Projection` 读取已提交的骨骼物理偏移。
-- **第 7 批 `31822972e`**　编辑时钟统一到 `editing_steps`。[视口](../../crates/zipzi-editor-core/src/animation/viewport_playback.rs) 从控制写入捕获网格、部件与场景字段，取消了按轨道类型推断能否紧凑播放的逻辑。保持同一来源、选择、预览模式、淡化和物理配置时，拾取和隐藏状态只改变投影。
-- **第 8 批**　同刻 `observe_with_trace` 在隔离状态恢复写入轨迹并保留提交号和缓存统计。实时推进交换工作帧，求解器直接更新未发布的历史，失败时恢复。骨骼物理求解后的自包含姿态供绘制复用。借用插槽、显式追踪或恢复旧检查点时按原始绑定重新采样。显式 `seek_with_trace` 仍是寻址操作。缓存估算计入场景、Warp 和网格偏移。补充[原生窗口检查](../../crates/zipzi-editor/src/benchmark/animation.rs)。
+- **第 2 批 `a3775cd28`**　[Bindings](../../../crates/zipzi-eval/src/executor.rs) 在新增动作或表情时准备不可变块。指令引用稳定槽位。旧读者共享原块，失败的追加不发布目录和指令。
+- **第 3 批 `2cbf90e9d`**　[Scheduler](../../../crates/zipzi-eval/src/executor/schedule.rs) 接管激活、打断、停止、末帧释放、淡化和事件区间。删除 `MotionRuntime` 与 `Checkpoint` 各自的活动队列推进。时钟精度与 lane 仍由调用策略指定。
+- **第 4 批 `af5e4596e`**　[replay 和 SeekCache](../../../crates/zipzi-eval/src/executor/history.rs) 统一整步和尾步的分叉与缓存策略。未来输入只使受影响的后缀失效。组合绘制失败、取消和重试由状态所有者按各自的公开约定处理。
+- **第 5 批 `2d611efb5`**　[控制顺序](../../../crates/zipzi-eval/src/executor/control.rs) 和[表情混合](../../../crates/zipzi-eval/src/executor/expression.rs) 进入 Eval。参数基值、临时覆盖、显式权重与调度淡化保留各自语义。创作端负责把写入记录映射回来源。
+- **第 6 批 `959e42008`**　[单层与多层求解](../../../crates/zipzi-eval/src/model/instance/layers.rs) 共用 `evaluate_frame`。`executor::frame` 区分推进历史、发布显示和只读观察。创作端的 `Projection` 读取已提交的骨骼物理偏移。
+- **第 7 批 `31822972e`**　编辑时钟统一到 `editing_steps`。[视口](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs) 从控制写入捕获网格、部件与场景字段，取消了按轨道类型推断能否紧凑播放的逻辑。保持同一来源、选择、预览模式、淡化和物理配置时，拾取和隐藏状态只改变投影。
+- **第 8 批**　同刻 `observe_with_trace` 在隔离状态恢复写入轨迹并保留提交号和缓存统计。实时推进交换工作帧，求解器直接更新未发布的历史，失败时恢复。骨骼物理求解后的自包含姿态供绘制复用。借用插槽、显式追踪或恢复旧检查点时按原始绑定重新采样。显式 `seek_with_trace` 仍是寻址操作。缓存估算计入场景、Warp 和网格偏移。补充[原生窗口检查](../../../crates/zipzi-editor/src/benchmark/animation.rs)。
 
 ## 最终调用链
 
@@ -33,10 +33,10 @@
 
 ## `8ca103c6a` 后的回归修复
 
-- [Result 视口](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)把骨骼物理开关计入会话配置。用同一求值器开启、旁路、再开启物理，分别对照完整预览、带姿态检查的画面和紧凑帧。
-- [规范播放](../../crates/zipzi-rust/tests/shared_kernel.rs)按相邻显示时刻的 `f32` 差值积分骨骼弹簧。调度与事件继续使用原时刻。用 `timed-tracks` 逐步对照完整预览、直接编译和导出回读的骨骼矩阵。同刻切换观察字段会刷新输出，动作释放后仍能读取虚拟部件的最后一次写入。
-- [连续预览](../../crates/zipzi-animation/tests/motion_preview/continuous_playback.rs)取消首个分数尾步时保留此前画面，回到零时刻会正常激活动作。实时帧的同刻追踪在隔离状态重放最后一个实际子步，显式寻址仍使用规范时钟。
-- [寻址缓存](../../crates/zipzi-animation/tests/motion_preview/seek_cache.rs)为常规整步检查点保留前一步并计入原有字节预算。精确命中时寻址推进零步，同刻追踪只重放一步。相同预算下能保留的检查点数量可能减少。
+- [Result 视口](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)把骨骼物理开关计入会话配置。用同一求值器开启、旁路、再开启物理，分别对照完整预览、带姿态检查的画面和紧凑帧。
+- [规范播放](../../../crates/zipzi-rust/tests/shared_kernel.rs)按相邻显示时刻的 `f32` 差值积分骨骼弹簧。调度与事件继续使用原时刻。用 `timed-tracks` 逐步对照完整预览、直接编译和导出回读的骨骼矩阵。同刻切换观察字段会刷新输出，动作释放后仍能读取虚拟部件的最后一次写入。
+- [连续预览](../../../crates/zipzi-animation/tests/motion_preview/continuous_playback.rs)取消首个分数尾步时保留此前画面，回到零时刻会正常激活动作。实时帧的同刻追踪在隔离状态重放最后一个实际子步，显式寻址仍使用规范时钟。
+- [寻址缓存](../../../crates/zipzi-animation/tests/motion_preview/seek_cache.rs)为常规整步检查点保留前一步并计入原有字节预算。精确命中时寻址推进零步，同刻追踪只重放一步。相同预算下能保留的检查点数量可能减少。
 
 **修复复验**　`8ca103c6a` 上复现的 7 个用例全部通过。动画与求值器通过 109 项，Release 全特性 83 项、无默认特性 10 项，Runtime 15 项，编辑器集成 933 项及单独运行的本地模型用例 2 项，无窗口播放与拾取 1 项。
 
@@ -52,13 +52,13 @@
 
 **自动化复验**　Release 全特性 81 项、无默认特性 10 项。跨入口组合 187 项，SDK 创作 569 项，编辑器集成 932 项，Runtime 15 项，GPU 观察 6 项，Core 求值 13 项，无窗口 UI 1 项，Python 清单自测 2 项。编辑器和 SDK 按原设置分别跳过 2 和 24 项，GPU 用例显式启用忽略项。不同命令有重叠，不能直接累加。工作区检查、依赖边界、变更文件格式和文档链接均通过。
 
-**视口与回拖**　[窗口基准说明](../../tools/benchmarks/README.md)中新增 `ZIPZI_BENCH_PLAYBACK_SWITCH=1`。使用 Joy 的 Idle 和[嵌套动作测试](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)同构的本地循环样本，分别在独立配置下比较。显示控件后暂停，检查拾取候选与独立完整求值的快照和绘制帧，恢复后确认再次呈现紧凑帧。集成测试另在 Editing 和 Result 两种模式下断言子动作偏移 −0.25、同刻无新增采样和下一帧无重复事件。`EditingSession` 只允许固定输入。前进保留最后完整局部步，倒退越过该步时从初态重算。独立的 `Instance::sample_editing` 仍从初态采样。
+**视口与回拖**　[窗口基准说明](../../../tools/benchmarks/README.md)中新增 `ZIPZI_BENCH_PLAYBACK_SWITCH=1`。使用 Joy 的 Idle 和[嵌套动作测试](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)同构的本地循环样本，分别在独立配置下比较。显示控件后暂停，检查拾取候选与独立完整求值的快照和绘制帧，恢复后确认再次呈现紧凑帧。集成测试另在 Editing 和 Result 两种模式下断言子动作偏移 −0.25、同刻无新增采样和下一帧无重复事件。`EditingSession` 只允许固定输入。前进保留最后完整局部步，倒退越过该步时从初态重算。独立的 `Instance::sample_editing` 仍从初态采样。
 
 **实窗记录**　Release，120 Hz，独立配置，预热后各测约一秒。Joy 紧凑与强制完整捕获分别呈现 128/129、127/128 个请求，入队至呈现的 P95 均为 32.79 ms。切换组的 Joy 为 124/129，嵌套动作为 129/130。四次均无轨迹丢失。切换断言在计时前执行。该短测核实实际路径与拾取，不能推断所有机型的稳定帧率。
 
-**测量口径**　[paths](../../crates/zipzi-rust/examples/paths.rs) 原先将无历史局部帧与积分后的姿态相比较。`timed-tracks` 在起点与第 7 批都能复现首个顶点不一致。现将无积分预览与 `Instance::sample` 对齐，`SkeletalClip` 两种读取则与 `sample_editing` 对齐，所有对照均在计时外。[compare](../../crates/zipzi-rust/examples/compare.rs) 的单动作对照同样关闭预览物理。物理历史由独立的绝对推进、实时推进和编辑用例覆盖。
+**测量口径**　[paths](../../../crates/zipzi-rust/examples/paths.rs) 原先将无历史局部帧与积分后的姿态相比较。`timed-tracks` 在起点与第 7 批都能复现首个顶点不一致。现将无积分预览与 `Instance::sample` 对齐，`SkeletalClip` 两种读取则与 `sample_editing` 对齐，所有对照均在计时外。[compare](../../../crates/zipzi-rust/examples/compare.rs) 的单动作对照同样关闭预览物理。物理历史由独立的绝对推进、实时推进和编辑用例覆盖。
 
-**同机计时**　Rust 1.100.1，Release。编译和清单结束后，使用 [shift](../../fixtures/spine_compat/dating/timed-tracks.json)，预览关闭寻址缓存与淡化，启用物理。预热 50 次后取 500 次样本。交替先后顺序测 9 对，表中为每对候选耗时除以起点耗时的中位数。数值越低越好。
+**同机计时**　Rust 1.100.1，Release。编译和清单结束后，使用 [shift](../../../fixtures/spine_compat/dating/timed-tracks.json)，预览关闭寻址缓存与淡化，启用物理。预热 50 次后取 500 次样本。交替先后顺序测 9 对，表中为每对候选耗时除以起点耗时的中位数。数值越低越好。
 
 | 工作负载 | P50 比值 | P95 比值 |
 | --- | ---: | ---: |
@@ -74,22 +74,22 @@
 
 实时预览初测 P50 约增加 8%，复用骨骼求解姿态后降低约 8%。纯骨骼时间线跳过无控制通道读取的输入和逐轨淡化表复制后，单层和隐藏恢复回到预算内。追踪的改进来自同刻复用前一步历史，不能外推到冷寻址。
 
-[七组单动作](../../crates/zipzi-rust/bench/paired.py)采用每轮 100 段、5 对交替顺序，先核对输出。对起点的 P50 比值范围 0.966–1.002，分段均值的 P95 比值范围 0.791–1.092。与上一批对照时 dragon-ess 首轮 P95 为 1.156，反序为 0.871。另测 1、16、64、256 和 1,024 实例，单线程和四线程、每步与每四步呈现。每组预热 24 步、实测 120 步，5 对并反序复测。1,024 实例全速四线程的首轮整批 P50 和 P95 中位数为 1.215 ms 和 1.681 ms。小批次的部分 P95 单轮越线，没有同一项双向持续越线。
+[七组单动作](../../../crates/zipzi-rust/bench/paired.py)采用每轮 100 段、5 对交替顺序，先核对输出。对起点的 P50 比值范围 0.966–1.002，分段均值的 P95 比值范围 0.791–1.092。与上一批对照时 dragon-ess 首轮 P95 为 1.156，反序为 0.871。另测 1、16、64、256 和 1,024 实例，单线程和四线程、每步与每四步呈现。每组预热 24 步、实测 120 步，5 对并反序复测。1,024 实例全速四线程的首轮整批 P50 和 P95 中位数为 1.215 ms 和 1.681 ms。小批次的部分 P95 单轮越线，没有同一项双向持续越线。
 
 128 实例局部采样对上一批的 P95 比值在两次 9 对测量中为 1.180 和 1.338。延长至正反各 25 对后分别为 0.990 和 1.019。另用同一候选程序自比，正反各 11 对，该项为 0.930 和 1.082。短测尾延迟波动明显。以上为本机同输入对照，未做跨平台性能推断。
 
-**内存与交付**　[整模成本探针](../../crates/zipzi-rust/examples/model_cost.rs)用相同几何与贴图，动作数为 0、1、2、100。1,024 个预热实例的私有空间由 1,845,248 B 变为 1,853,440 B，每实例增加 8 B，目录增大时实例开销不变。预热后的选择与采样均为零分配。默认游戏依赖和 Render 的工作区依赖仅涉及 Eval、Contract 和 API 派生宏。[独立加载](../../crates/zipzi-rust/examples/game.rs)和[多实例探针](../../crates/zipzi-rust/examples/crowd.rs)读取起点及候选导出的包，核验热替换、释放与并发绘制。
+**内存与交付**　[整模成本探针](../../../crates/zipzi-rust/examples/model_cost.rs)用相同几何与贴图，动作数为 0、1、2、100。1,024 个预热实例的私有空间由 1,845,248 B 变为 1,853,440 B，每实例增加 8 B，目录增大时实例开销不变。预热后的选择与采样均为零分配。默认游戏依赖和 Render 的工作区依赖仅涉及 Eval、Contract 和 API 派生宏。[独立加载](../../../crates/zipzi-rust/examples/game.rs)和[多实例探针](../../../crates/zipzi-rust/examples/crowd.rs)读取起点及候选导出的包，核验热替换、释放与并发绘制。
 
 ## 现状与范围
 
-在起点提交中已共用[时间和区间](../../crates/zipzi-eval/src/time.rs)、控制轨道混合、骨骼约束、变形和蒙皮等算法。[SDK 快照](../../crates/zipzi-sdk/src/authoring/snapshot.rs)可以按整模或指定动作直接准备 `CompiledModel`，[游戏加载器](../../crates/zipzi-rust/src/wire.rs)从整模包准备同类型计划。剩余重复集中在**谁决定本次要走哪几步、每步改哪些状态、何时可以把结果交给调用方**。
+在起点提交中已共用[时间和区间](../../../crates/zipzi-eval/src/time.rs)、控制轨道混合、骨骼约束、变形和蒙皮等算法。[SDK 快照](../../../crates/zipzi-sdk/src/authoring/snapshot.rs)可以按整模或指定动作直接准备 `CompiledModel`，[游戏加载器](../../../crates/zipzi-rust/src/wire.rs)从整模包准备同类型计划。剩余重复集中在**谁决定本次要走哪几步、每步改哪些状态、何时可以把结果交给调用方**。
 
 | 现有入口 | 起点提交中独立做的事 | 迁移后保留的事 |
 | --- | --- | --- |
-| [MotionPreview](../../crates/zipzi-animation/src/motion_preview.rs)、[MotionRuntime](../../crates/zipzi-animation/src/motion_runtime.rs) | 安排整步与尾步、消费输入、打断、事件、表情和物理推进 | 冻结来源、登记和 ID 解析、预览操作记录、进度及错误转换、生成 `MotionSnapshot` |
-| [Timeline](../../crates/zipzi-eval/src/model/instance/timeline.rs) | `run` 管重放与提交，`Checkpoint::step` 管活动层、事件及重置 | 公开调度接口、lane、宿主事件读取、快照与恢复接口 |
-| [Instance](../../crates/zipzi-eval/src/model/instance.rs)、[MotionEditingPreview](../../crates/zipzi-animation/src/motion_editing_preview.rs) | 单动作、原始事件、编辑局部采样各自安排物理重放 | 选择动作、编辑筛选、候选值与局部采样接口 |
-| [Editor 视口](../../crates/zipzi-editor-core/src/animation/viewport_playback.rs)、[完整求值](../../crates/zipzi-editor-core/src/animation/evaluation.rs) | 依据观察需求选择两套播放会话，分别构造可读字段 | 选择编辑或正式播放语义、声明观察需求、校验请求身份、拾取与呈现 |
+| [MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs)、[MotionRuntime](../../../crates/zipzi-animation/src/motion_runtime.rs) | 安排整步与尾步、消费输入、打断、事件、表情和物理推进 | 冻结来源、登记和 ID 解析、预览操作记录、进度及错误转换、生成 `MotionSnapshot` |
+| [Timeline](../../../crates/zipzi-eval/src/model/instance/timeline.rs) | `run` 管重放与提交，`Checkpoint::step` 管活动层、事件及重置 | 公开调度接口、lane、宿主事件读取、快照与恢复接口 |
+| [Instance](../../../crates/zipzi-eval/src/model/instance.rs)、[MotionEditingPreview](../../../crates/zipzi-animation/src/motion_editing_preview.rs) | 单动作、原始事件、编辑局部采样各自安排物理重放 | 选择动作、编辑筛选、候选值与局部采样接口 |
+| [Editor 视口](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs)、[完整求值](../../../crates/zipzi-editor-core/src/animation/evaluation.rs) | 依据观察需求选择两套播放会话，分别构造可读字段 | 选择编辑或正式播放语义、声明观察需求、校验请求身份、拾取与呈现 |
 
 **边界**　普通文档编辑、静态场景查询、导入导出和 GPU 渲染沿用现有职责。保持 `.zipzi`、`.zzr`、SDK 协议及宿主接口兼容。继续按动作准备和复用静态块。游戏默认构建不引入 Core、Animation、SDK、Editor 或渲染后端。Eval 只接收已绑定的数据和数值输入，不持有 `DocumentState`、工程资源或宿主对象。
 
@@ -109,7 +109,7 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
                └─ 按需观察值 → Core / Animation → 编辑器
 ```
 
-从现有 `Timeline::run`、`Checkpoint::step` 和 [Instance::evaluate_layers](../../crates/zipzi-eval/src/model/instance/layers.rs) 提取内部执行器。先让现有调用者使用提取出的实现，再逐段接入完整预览。沿用现有 crate 和公开类型。
+从现有 `Timeline::run`、`Checkpoint::step` 和 [Instance::evaluate_layers](../../../crates/zipzi-eval/src/model/instance/layers.rs) 提取内部执行器。先让现有调用者使用提取出的实现，再逐段接入完整预览。沿用现有 crate 和公开类型。
 
 | 数据 | 所有者与生命周期 |
 | --- | --- |
@@ -123,7 +123,7 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
 
 - **创作端追加动作**　同一冻结来源按源 ID 和调用路径分配稳定槽位，动作、表情和依赖块按需绑定。初始目录只存索引，不预编译无关内容。先在临时表中解析新增依赖，全部成功才一起安装块与指令。已有槽位不重排，检查点只引用已绑定的前缀，恢复时保留后来追加的有效指令。源版本改变时只复用已证明相同的静态块，无法证明历史相容就从新初态重放。
 - **游戏代际**　保留公开句柄的代际检查和快照的模型身份检查。Joy 的 Idle 和 Happy 分别通过 `compile_motion_playback` 得到两份计划，互传句柄以及把单动作快照恢复到整模都应拒绝。创作端在 0.2 秒追加 0.3 秒的 Happy 必须在原冻结来源内完成，不能切换到另一个模型并沿用旧索引。
-- **一次调用的提交范围**　单独推进成功后，后续只读观察失败仍保留该进度。对 [Player::advance / seek](../../crates/zipzi-rust/src/authoring.rs) 及 [observe_with_trace](../../crates/zipzi-animation/src/motion_preview.rs) 等组合请求，几何、透明度、追踪与预算校验通过后才发布新帧。连续预览取消可保存已完成整步，事务式寻址和时间线取消整体回滚。工作线程完成与 UI 发布分开，过期请求不能更新当前呈现身份。
+- **一次调用的提交范围**　单独推进成功后，后续只读观察失败仍保留该进度。对 [Player::advance / seek](../../../crates/zipzi-rust/src/authoring.rs) 及 [observe_with_trace](../../../crates/zipzi-animation/src/motion_preview.rs) 等组合请求，几何、透明度、追踪与预算校验通过后才发布新帧。连续预览取消可保存已完成整步，事务式寻址和时间线取消整体回滚。工作线程完成与 UI 发布分开，过期请求不能更新当前呈现身份。
 - **故障注入**　在消费输入后、积分后、生成几何后和最后一次进度回调分别失败或取消，核对下一次成功的参数、游标、缓存、随机状态和交付顺序。分别记录实例、请求序号、实际步序、执行阶段、积分次数、发布序号和交付记录。隔离重放另计起点、步数、峰值内存和耗时。
 
 ### 一步内的依赖顺序
@@ -136,14 +136,14 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
 
 ### 准备与观察
 
-- **准备**　复用 [model_input、motion_input 和 prepare_model](../../crates/zipzi-animation/src/playback.rs)。在准备时解析登记、滑块、子调用和表情依赖。编辑器候选、轨道筛选和物理组开关会改变计算输入，进入计划或请求。观察属性、显示控件和拾取只改变输出需求。预览单个动作时只准备关联依赖。
+- **准备**　复用 [model_input、motion_input 和 prepare_model](../../../crates/zipzi-animation/src/playback.rs)。在准备时解析登记、滑块、子调用和表情依赖。编辑器候选、轨道筛选和物理组开关会改变计算输入，进入计划或请求。观察属性、显示控件和拾取只改变输出需求。预览单个动作时只准备关联依赖。
 - **按需绑定**　保持 `MotionPreview::new` 的构造约定。新增调度时按源 ID 解析所需动作和表情，复用同一冻结版本的已绑定块。执行器缺少某种编辑输入时，先补齐内部表示和测试，再迁移该入口。用含无关不可导出动作的文档验证预览仍可用。绑定失败不改变已有队列和缓存。
 - **观察**　按最终目标绑定列出可写字段，包括嵌套调用映射的部件通道、网格外观、场景偏移和 Warp。执行时按需采集写入标记、局部偏移、端口、骨骼、约束轨迹、诊断和隐藏几何。Core 结合源身份生成完整帧，禁止从裁切后的可见顶点反推编辑字段。关闭观察时不构造字符串映射或逐次写入记录。
 - **切换**　同一来源、输入历史和时刻先复用已提交结果。缺少写入轨迹时允许从显示步前的状态做一次隔离的只读重放，丢弃临时历史及事件，不改变已提交进度、随机状态和缓存统计。跨来源或输入变化时另行验证计划和历史，拒绝过期工作线程的结果。
 
 ## 行为约定
 
-以下差异由操作语义决定。先把原始序列写成测试，再迁移实现。沿用[已有播放约定](shared-playback-kernel/playback.md)，参数输入与覆盖的两个写入位置以本轮起点的 [Timeline 接口](../../crates/zipzi-eval/src/model/instance/timeline.rs) 为准。
+以下差异由操作语义决定。先把原始序列写成测试，再迁移实现。沿用[已有播放约定](shared-playback-kernel/playback.md)，参数输入与覆盖的两个写入位置以本轮起点的 [Timeline 接口](../../../crates/zipzi-eval/src/model/instance/timeline.rs) 为准。
 
 | 操作 | 必须保留的差异与检查 |
 | --- | --- |
@@ -170,7 +170,7 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
 
 ### 七项固定回归
 
-[共享内核用例](../../crates/zipzi-rust/tests/shared_kernel.rs)、[独立游戏用例](../../crates/zipzi-rust/tests/game.rs)、[编辑器用例](../../crates/zipzi-editor-core/tests/cases/function_playback.rs)和[清单自测](../../crates/zipzi-rust/examples/inventory.rs)从第一批起持续运行。保留具体期望值，防止共享实现后各入口同时出错。
+[共享内核用例](../../../crates/zipzi-rust/tests/shared_kernel.rs)、[独立游戏用例](../../../crates/zipzi-rust/tests/game.rs)、[编辑器用例](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)和[清单自测](../../../crates/zipzi-rust/examples/inventory.rs)从第一批起持续运行。保留具体期望值，防止共享实现后各入口同时出错。
 
 | 输入 | 独立判据 |
 | --- | --- |
@@ -189,13 +189,13 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
 | 批次 | 实施与退出条件 |
 | --- | --- |
 | 0　固定参考 | 在 `2eab2bb53` 的独立构建上记录可分发样本的输入脚本、时间位模式、随机种子和逐步期望。固定七项回归、连续与冷启动、表情失败、取消、隐藏恢复和观察切换。给清单加入故意错帧的负例，验证静态事件表一致时仍会失败。先测同版本噪声 |
-| 1　统一时间步进 | 从 [预览步进](../../crates/zipzi-animation/src/replay.rs)、`Timeline::run` 和 `Instance::play_to` 提取按需生成的步序列，复用现有 `time`。接入预览、独立表情和单动作物理重放。移除重复的整步与尾步枚举。通过零时刻、相邻浮点、跨圈、进度回调与超限测试 |
+| 1　统一时间步进 | 从 [预览步进](../../../crates/zipzi-animation/src/replay.rs)、`Timeline::run` 和 `Instance::play_to` 提取按需生成的步序列，复用现有 `time`。接入预览、独立表情和单动作物理重放。移除重复的整步与尾步枚举。通过零时刻、相邻浮点、跨圈、进度回调与超限测试 |
 | 2　稳定绑定 | 验证 Idle 淡出时追加 Happy、同刻重启、追加链接表情、绑定失败后继续、回拖和跨代拒绝。旧计划读者仍可用，未激活动作不增加逐帧扫描 |
 | 3　统一动作调度 | 将 `Checkpoint::step` 的激活、打断、停止、事件和重置改为共享的一步操作。预览使用默认 lane，游戏保留多 lane。将 `MotionRuntime` 的激活队列、已播游标和到期参数消费切到该操作，删除原循环。先对照每步的活动层、采样层、权重、事件与重置，再对照最终帧 |
-| 4　统一历史与提交 | 收拢整步、尾步、指令前缀及交付边界。将 [SeekCache](../../crates/zipzi-animation/src/seek_cache.rs) 改成保存共享检查点及必要观察数据，沿用预算、淘汰和统计。编辑未来指令仅复用不受影响的前缀。未迁入 Eval 的表情和物理状态暂由预览与共享检查点一同保存、恢复，第 5、6 批逐项移除。删除各自的回滚与尾步恢复循环。验证每个取消位置、快照、复制、失败后重试、冻结旧版本 |
-| 5　统一控制与表情 | 迁入预览基值、写入标记、[表情队列](../../crates/zipzi-animation/src/expression.rs)和角色控制。独立表情预览也调用同一控制阶段。比对双时钟、立即替换、表情读取和逐次写入追踪，删除完整预览中的第二套控制顺序 |
-| 6　统一物理、姿态与几何 | 分别切换参数物理与 Pose、骨骼约束与几何输出。将 [单动作求值](../../crates/zipzi-eval/src/model/instance.rs)、`sample_layers` 和完整预览的 `evaluate_into` 接入同一阶段顺序和提交点。保留单层快速采样，删除重复的覆盖、求解和帧交换决策。验证稳定初态、切换物理组和隐藏依赖 |
-| 7　接入编辑和观察 | 将 `EditingReplay`、`sample_editing_with_progress` 和 [SkeletalPlayer](../../crates/zipzi-animation/src/skeletal.rs) 的历史步进接到编辑策略。完整预览与紧凑帧从同一已提交结果生成。按字段替换视口对轨道类型的手工判断，确认网格、部件、场景、Warp、隐藏拾取和诊断均可读后删除对应分支 |
+| 4　统一历史与提交 | 收拢整步、尾步、指令前缀及交付边界。将 [SeekCache](../../../crates/zipzi-animation/src/seek_cache.rs) 改成保存共享检查点及必要观察数据，沿用预算、淘汰和统计。编辑未来指令仅复用不受影响的前缀。未迁入 Eval 的表情和物理状态暂由预览与共享检查点一同保存、恢复，第 5、6 批逐项移除。删除各自的回滚与尾步恢复循环。验证每个取消位置、快照、复制、失败后重试、冻结旧版本 |
+| 5　统一控制与表情 | 迁入预览基值、写入标记、[表情队列](../../../crates/zipzi-animation/src/expression.rs)和角色控制。独立表情预览也调用同一控制阶段。比对双时钟、立即替换、表情读取和逐次写入追踪，删除完整预览中的第二套控制顺序 |
+| 6　统一物理、姿态与几何 | 分别切换参数物理与 Pose、骨骼约束与几何输出。将 [单动作求值](../../../crates/zipzi-eval/src/model/instance.rs)、`sample_layers` 和完整预览的 `evaluate_into` 接入同一阶段顺序和提交点。保留单层快速采样，删除重复的覆盖、求解和帧交换决策。验证稳定初态、切换物理组和隐藏依赖 |
+| 7　接入编辑和观察 | 将 `EditingReplay`、`sample_editing_with_progress` 和 [SkeletalPlayer](../../../crates/zipzi-animation/src/skeletal.rs) 的历史步进接到编辑策略。完整预览与紧凑帧从同一已提交结果生成。按字段替换视口对轨道类型的手工判断，确认网格、部件、场景、Warp、隐藏拾取和诊断均可读后删除对应分支 |
 | 8　清理与复验 | 逐入口列出最终调用链，删除剩余的独立播放时钟、队列、历史推进和重复求值路径。运行独立加载、完整清单、同机性能与真实 UI 对照。分别记录仍保留的编辑专用准备、观察和输出职责及实测成本 |
 
 **跨入口验收**　为每个入口记录时间策略、状态所有者、调用的求值阶段和提交点。允许无历史采样绕过调度、隐藏推进跳过绘制。打开观察时复用同一求值器，分别从已确认的紧凑帧和含嵌套偏移、物理及事件的会话进入检查、拾取再恢复。核对实例身份、资源版本、正式提交号和事件，测试旧帧仍显示时新请求到达。禁止每次从零重演。
@@ -206,9 +206,9 @@ Editor / SDK → 冻结来源、动作与候选值 → Animation 准备绑定 �
 
 **事件轨迹**　保留旧摘要，按实际激活点另查末帧、释放后的首步和至少两次回绕，区分帧事件与宿主交付。1 秒末键在第 61 步触发。对静态表相同的候选注入错一帧、重复交付和同刻交换，必须失败。补同名不同 ID 的资源映射与跨包查询。不得用双方共同遗漏的事件当作独立期望。
 
-**宿主**　[任务采样](../../crates/zipzi-runtime/src/runtime/tasks.rs)及[渲染导出](../../crates/zipzi-runtime/src/runtime/render_export/scene.rs)都消费预览状态。第 4 至 7 批检查任务准入、追踪超限、取消、最后读者释放和冻结版本。在具备设备的机器另跑 `cargo test --locked -p zipzi-runtime --features gpu-observation --test observation -- --include-ignored --test-threads=1`。
+**宿主**　[任务采样](../../../crates/zipzi-runtime/src/runtime/tasks.rs)及[渲染导出](../../../crates/zipzi-runtime/src/runtime/render_export/scene.rs)都消费预览状态。第 4 至 7 批检查任务准入、追踪超限、取消、最后读者释放和冻结版本。在具备设备的机器另跑 `cargo test --locked -p zipzi-runtime --features gpu-observation --test observation -- --include-ignored --test-threads=1`。
 
-**覆盖范围**　起点完整清单为 80 份输入，其中 75 份全部动作可播放，2 份零动作，3 份导入失败。391 条动作含 12 条空绘制，另有 6,913 次逆序采样。223 条旧成功动作可核对历史摘要。以 `2eab2bb53` 的程序另做一次无 `--baseline` 的全量扫描，用它核对 391 条同源动作。[清单脚本](../../crates/zipzi-rust/bench/inventory.py)分别记录导入顺序和计算帧摘要使用的纹理顺序。旧对照报告缺少后者，不能直接串联作为下一次基线。按来源摘要和每条动作逐项核对，单列来源变化、缺测和已知失败。仓库样本可独立运行，私有模型及原始报告留在本地。
+**覆盖范围**　起点完整清单为 80 份输入，其中 75 份全部动作可播放，2 份零动作，3 份导入失败。391 条动作含 12 条空绘制，另有 6,913 次逆序采样。223 条旧成功动作可核对历史摘要。以 `2eab2bb53` 的程序另做一次无 `--baseline` 的全量扫描，用它核对 391 条同源动作。[清单脚本](../../../crates/zipzi-rust/bench/inventory.py)分别记录导入顺序和计算帧摘要使用的纹理顺序。旧对照报告缺少后者，不能直接串联作为下一次基线。按来源摘要和每条动作逐项核对，单列来源变化、缺测和已知失败。仓库样本可独立运行，私有模型及原始报告留在本地。
 
 **实际成本**　按[性能回归判定](shared-playback-kernel/performance.md)同时对照固定起点和上一验收提交。分开测无历史单动作、调度混合、完整预览、编辑拖动、追踪开关、隐藏恢复和批量实例。至少五对交替测量，逐项 P50 增幅超过 5% 或 P95 超过 10% 时反序复测，确认持续超线且超出噪声则停止合并。保持原有预热零分配路径，检查未激活动作扫描数、每步积分次数、实例私有内存和切换观察时的重编译次数。禁止用整模深拷贝实现每步回滚。
 

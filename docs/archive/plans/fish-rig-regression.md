@@ -1,10 +1,10 @@
 # 第三阶段 · 大肥鱼双链回归
 
-[返回实施方案](warp-skinning.md) · [真实工程测试](../../crates/zipzi-rust/tests/shared_kernel/fish.rs)
+[返回实施方案](warp-skinning.md) · [真实工程测试](../../../crates/zipzi-rust/tests/shared_kernel/fish.rs)
 
 以美术已验收的双链工程作为后续单链转换的基准。保留原始工程，测试只读打开，工作目录和独立播放包均为临时数据。真实模型及逐顶点数据只留在本地。
 
-审阅光标跟随请打开 [大肥鱼-单链-驱动修正.zipzi](../../target/fish-regression/大肥鱼-单链-驱动修正.zipzi)。[驱动修正](#光标跟随与驱动修正)保留旧单链作为逐帧基准。
+审阅光标跟随请打开 `target/fish-regression/大肥鱼-单链-驱动修正.zipzi`。[驱动修正](#光标跟随与驱动修正)保留旧单链作为逐帧基准。
 
 ## 如何复验
 

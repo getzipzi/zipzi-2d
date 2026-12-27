@@ -15,7 +15,7 @@
 
 `320d7e2ba` 已统一普通通道混合、权重、激活截止和跨圈区间。见[录制轨迹和组合测试](results.md#阶段-5-混合打断与物理复验)。
 
-从 [Animation 混合](../../../crates/zipzi-animation/src/skeletal.rs)和[动作调度](../../../crates/zipzi-animation/src/motion_runtime.rs)追到 Eval 的[分层](../../../crates/zipzi-eval/src/model/instance/layers.rs)与[时间线](../../../crates/zipzi-eval/src/model/instance/timeline.rs)。逐项标出已共用的规则，移除仍由两端独立计算的权重、写入顺序与事件区间。保留各入口的时间策略和输出选择。
+从 [Animation 混合](../../../../crates/zipzi-animation/src/skeletal.rs)和[动作调度](../../../../crates/zipzi-animation/src/motion_runtime.rs)追到 Eval 的[分层](../../../../crates/zipzi-eval/src/model/instance/layers.rs)与[时间线](../../../../crates/zipzi-eval/src/model/instance/timeline.rs)。逐项标出已共用的规则，移除仍由两端独立计算的权重、写入顺序与事件区间。保留各入口的时间策略和输出选择。
 
 用一条包含排队、打断、同刻指令、物理重置和换皮的输入序列，按[四种时间操作](playback.md#四种时间操作)分别断言。局部采样检查无副作用，实时推进固定更新序列，绝对推进与跳转对照冷重放。覆盖网格点、相邻浮点和分数尾帧。每步记录激活时间、层权重、覆盖与释放、积分状态、帧内事件和实际交付的事件。在中间子步取消后重试，再从快照恢复，按各操作的提交边界检查漏发与重发。
 
@@ -28,9 +28,9 @@
 | 批次 | 迁移内容 | 对照重点 |
 | --- | --- | --- |
 | 6A　控制与标量 | 参数归一化、模型和部件透明度、表情、姿势、呼吸、眨眼与口型输入，普通 Motion 曲线及淡化 | 手动覆盖与释放、随机种子重放、祖先透明度和模型透明度只应用一次 |
-| 6B　Function 与有序调用 | [FunctionProgram](../../../crates/zipzi-core/src/function/program.rs) 的工程合法性检查和源引用解析留在 Core，运行时的依赖校验、目标绑定和调度统一交给 Eval。把可执行的端口、曲线、表格、调用顺序和状态槽编译到共享计划。迁移 Slider、子动作、参数物理及骨骼 Function | 同一函数的两次调用独立计时，按端口读取实际写入值，子步顺序和来源追踪一致。使用 [hair、joy、slider、strands](../../../fixtures/function/playback/README.md) |
+| 6B　Function 与有序调用 | [FunctionProgram](../../../../crates/zipzi-core/src/function/program.rs) 的工程合法性检查和源引用解析留在 Core，运行时的依赖校验、目标绑定和调度统一交给 Eval。把可执行的端口、曲线、表格、调用顺序和状态槽编译到共享计划。迁移 Slider、子动作、参数物理及骨骼 Function | 同一函数的两次调用独立计时，按端口读取实际写入值，子步顺序和来源追踪一致。使用 [hair、joy、slider、strands](../../../../fixtures/function/playback/README.md) |
 | 6C　形变与场景 | 参数网格、Blend Shape、旋转和 Warp 变形器、Glue、可见性、层级与动态绘制顺序 | 骨骼与变形器混合父链，顶点身份、权重、绑定空间、Glue 两端及隐藏几何。捕获隐藏对象不能改变正常画面 |
-| 6D　遮罩与合成 | 完成 [Render 视图接入](rendering.md#分步解除渲染依赖)、Alpha 遮罩、反转、离屏分组、混合顺序和颜色规划。复用阶段 3 已实现的 Spine 裁剪 | 分别验证[两种裁剪语义](../spine-cubism-clipping.md)，覆盖空结束槽、动态换序、透明边缘、隐藏依赖和嵌套离屏。比较真实像素 |
+| 6D　遮罩与合成 | 完成 [Render 视图接入](rendering.md#分步解除渲染依赖)、Alpha 遮罩、反转、离屏分组、混合顺序和颜色规划。复用阶段 3 已实现的 Spine 裁剪 | 分别验证[两种裁剪语义](../../../plans/spine-cubism-clipping.md)，覆盖空结束槽、动态换序、透明边缘、隐藏依赖和嵌套离屏。比较真实像素 |
 
 每一批同时补齐文件逻辑表、宿主控制、实例快照和失败诊断。子函数按请求输出反向收集依赖，不能因多读一个观察端口而重复推进或派发子动作事件。
 
@@ -40,7 +40,7 @@
 
 角色骨骼、约束时间、颜色和 Slider 的嵌套骨骼输出见[数值复验](results.md#阶段-6b-角色数值输出)。[第二批](results.md#阶段-6b-阶梯键序列与子动作)增加阶梯键、序列、绘制顺序与形变。[第三批](results.md#阶段-6b-与-7-子动作和视口)覆盖眨眼、口型、Warp 和映射时钟下的反射。[第四批](results.md#阶段-6b-端口观察与依赖)验证双调用、端口观察和未消费的输入分支。
 
-沿 [工程输入](../../../crates/zipzi-animation/src/playback.rs)、[函数编译](../../../crates/zipzi-eval/src/function.rs)和[有序求解](../../../crates/zipzi-eval/src/model/solver.rs)逐个核对角色、表情、动作和骨骼调用。按来源、输出端口、目标类型和调用位置记录首个拒绝点。分别构造数值、属性、序列、源变形和子动作样例，区分源工程无效、缺少绑定、执行步骤未实现和外部资源限制。每次修复后重扫整个模型。
+沿 [工程输入](../../../../crates/zipzi-animation/src/playback.rs)、[函数编译](../../../../crates/zipzi-eval/src/function.rs)和[有序求解](../../../../crates/zipzi-eval/src/model/solver.rs)逐个核对角色、表情、动作和骨骼调用。按来源、输出端口、目标类型和调用位置记录首个拒绝点。分别构造数值、属性、序列、源变形和子动作样例，区分源工程无效、缺少绑定、执行步骤未实现和外部资源限制。每次修复后重扫整个模型。
 
 对计划内的合法输出，补齐编译、执行、导出和回读。只有范围外的限制才以明确诊断验收。让两个调用以不同时间读取同一定义，再增加一个观察端口。逐步比较独立参考、SDK 快照和游戏包的实际写入、求解次序、历史及事件，断言同一调用不会因观察多推进一次。
 
@@ -51,21 +51,21 @@
 前期已经迁移的求值步骤在这里统一检查缓存、资源和整帧调用。SDK 直接使用完整内存计划，编辑器为增量操作复用块。工具、游戏和 SDK 只在各自入口处理来源差异。
 
 1. SDK 从同一 `Snapshot` 取得模型计划、动作计划和资源租约。旧快照、后台任务和新编辑可同时存在。计划不可变，实例独占可变状态。对不同布局的动作句柄、过期来源和跨文档输入明确拒绝。托管 Runtime 和 Python 仍通过现有会话、任务与观察边界使用 SDK。
-2. [Editor 播放入口](../../../crates/zipzi-editor-core/src/animation/evaluation.rs) 与编辑态预览分别传入调度和局部时间策略。普通播放消费紧凑输出，选择、编辑、命中和观察按需请求额外数据。保留完整帧槽位、隐藏几何、来源路径、失败时上一帧有效及撤销语义。一次更新只推进一次状态。
-3. 复用 [StateReadCache](../../../crates/zipzi-core/src/state/evaluation.rs) 和 [增量更新测试](../../../crates/zipzi-core/src/state/frame_payload_tests.rs)。缓存键包含文档身份、相关布局和数值版本、编译选项及资源版本。用写集定位受影响的块，未变块共享。未能证明可复用时重新编译受影响的计划。迟到的异步结果只有在来源匹配时才能发布。
-4. 在共享准备阶段建立按定义、调用位置、输出端口和目标应用组织的反向依赖。复用 [Function 的调用信息](../../../crates/zipzi-core/src/function/program.rs#L248)。修改共享子动作时，从已改端口沿所有直接和间接调用方传播，直到影响范围不再扩大。修改连线时合并修改前后的依赖范围，避免丢掉已移除边的旧读者。
+2. [Editor 播放入口](../../../../crates/zipzi-editor-core/src/animation/evaluation.rs) 与编辑态预览分别传入调度和局部时间策略。普通播放消费紧凑输出，选择、编辑、命中和观察按需请求额外数据。保留完整帧槽位、隐藏几何、来源路径、失败时上一帧有效及撤销语义。一次更新只推进一次状态。
+3. 复用 [StateReadCache](../../../../crates/zipzi-core/src/state/evaluation.rs) 和 [增量更新测试](../../../../crates/zipzi-core/src/state/frame_payload_tests.rs)。缓存键包含文档身份、相关布局和数值版本、编译选项及资源版本。用写集定位受影响的块，未变块共享。未能证明可复用时重新编译受影响的计划。迟到的异步结果只有在来源匹配时才能发布。
+4. 在共享准备阶段建立按定义、调用位置、输出端口和目标应用组织的反向依赖。复用 [Function 的调用信息](../../../../crates/zipzi-core/src/function/program.rs#L248)。修改共享子动作时，从已改端口沿所有直接和间接调用方传播，直到影响范围不再扩大。修改连线时合并修改前后的依赖范围，避免丢掉已移除边的旧读者。
 5. 有状态调用按实例与调用路径区分。根据调用时间映射，废弃最早受影响时刻及其后的检查点。无法证明部分历史有效时重建相关调用的历史。来源、资源版本或候选序号失配时丢弃异步结果，已发布的旧快照继续有效。
 
 ### 视口求值与错误处理
 
 [单动作编译和错误传播](results.md#阶段-6b-与-7-子动作和视口)已接入，以下保留原始对照及复验要求。
 
-在 `a45caf90d`，[Session::prepare](../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs) 将 `UNSUPPORTED_PLAYBACK_MODEL` 转为 `Ok(None)`，随后视口改用完整求值。移除这一分支前，先保证原来能播放的合法动作仍可播放。
+在 `a45caf90d`，[Session::prepare](../../../../crates/zipzi-editor-core/src/animation/viewport_playback.rs) 将 `UNSUPPORTED_PLAYBACK_MODEL` 转为 `Ok(None)`，随后视口改用完整求值。移除这一分支前，先保证原来能播放的合法动作仍可播放。
 
-1. 扩展[视口测试](../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)，同时记录请求的观察数据、是否尝试编译、编译结果和实际执行路径。隐藏控件时，现有断言中 `scalar/slider`、`properties/turn` 返回完整帧，`playback/slider` 返回紧凑帧。仅凭帧类型无法确定前两例的原因。
+1. 扩展[视口测试](../../../../crates/zipzi-editor-core/tests/cases/function_playback.rs)，同时记录请求的观察数据、是否尝试编译、编译结果和实际执行路径。隐藏控件时，现有断言中 `scalar/slider`、`properties/turn` 返回完整帧，`playback/slider` 返回紧凑帧。仅凭帧类型无法确定前两例的原因。
 2. 按请求在执行前选择输出。选择、拾取、隐藏几何、编辑候选和来源追踪可请求完整数据。将缺失的播放能力交给阶段 5、6 解决。补一个无关输出影响当前动作的样例，验证编辑器能按请求收集依赖，整模导出仍校验全部动作和皮肤。
 3. 删除编译失败后重试完整求值的分支。注入编译与采样错误，检查诊断包含来源，保留上一有效帧，不额外推进时钟或重复派发事件。不得把已知编译错误改写成预先选择完整帧的条件。
-4. 扩展[真实播放入口测试](../../../crates/zipzi-editor/headless_tests/ui_performance/playback.rs)，从 UI 点击播放，连续推进后暂停，在同一时刻恢复拾取。断言可见几何保持一致，恢复观察不会再次推进。连续编辑另测手势开始、两次移动、释放后 Undo 和中途取消。
+4. 扩展[真实播放入口测试](../../../../crates/zipzi-editor/headless_tests/ui_performance/playback.rs)，从 UI 点击播放，连续推进后暂停，在同一时刻恢复拾取。断言可见几何保持一致，恢复观察不会再次推进。连续编辑另测手势开始、两次移动、释放后 Undo 和中途取消。
 
 ### 编辑和缓存失效
 
@@ -79,9 +79,9 @@
 | 改骨骼初态、网格顶点位置或同尺寸贴图内容 | 绑定数值、相关空间缓存或资源版本 | 身份和拓扑未变的索引表 |
 | 增删骨骼、改父链、顶点身份、函数连接或资源布局 | 重建受影响布局及所有引用它的计划，作废不兼容句柄 | 旧快照已发布的计划，直至最后使用者释放 |
 
-用[两个父动作共享子动作的样例](../motion-parameter-corrections.md)补一层间接调用、一个无关动作和同一父动作中的第二次调用。分别改共享曲线、单一调用参数和连线。逐帧与冷编译核对，同时断言发生重建的块与保留块。资源热更新按[资源版本和热更新](model-package.md#资源版本和热更新)单独检查。
+用[两个父动作共享子动作的样例](../../../plans/motion-parameter-corrections.md)补一层间接调用、一个无关动作和同一父动作中的第二次调用。分别改共享曲线、单一调用参数和连线。逐帧与冷编译核对，同时断言发生重建的块与保留块。资源热更新按[资源版本和热更新](model-package.md#资源版本和热更新)单独检查。
 
-从 [SDK 快照](../../../crates/zipzi-sdk/src/authoring/snapshot.rs)和 [Eval 复用逻辑](../../../crates/zipzi-eval/src/model/controls/reuse.rs)记录按块重建次数、调用路径以及最早失效时刻。删边、改接和撤销都验证新旧读者。无法证明历史有效时，从初态重放相关调用。验证旧快照可继续读取、跨代句柄被拒绝、迟到结果不覆盖新帧。
+从 [SDK 快照](../../../../crates/zipzi-sdk/src/authoring/snapshot.rs)和 [Eval 复用逻辑](../../../../crates/zipzi-eval/src/model/controls/reuse.rs)记录按块重建次数、调用路径以及最早失效时刻。删边、改接和撤销都验证新旧读者。无法证明历史有效时，从初态重放相关调用。验证旧快照可继续读取、跨代句柄被拒绝、迟到结果不覆盖新帧。
 
 **退出条件**　对同一编辑序列逐次比较增量结果与冷编译结果。实际 UI 验证按下、两次连续移动、释放、取消和 Undo。候选、显示帧及相关控件同步，不重建无关投影，也不通知整个编辑器。关闭文档且最后一个租约释放后资源可回收，后台读取不会污染新版本。删除重复的帧执行和仅供过渡的转换代码。保留旧快照或在途帧时资源仍然有效。按[编辑性能约束](performance.md#编辑和增量编译)核对影响范围。
 

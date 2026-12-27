@@ -2,10 +2,26 @@
 
 [当前计划索引](../../plans/README.md)
 
+## 骨骼绑定与 Warp 蒙皮
+
+- **[跟随骨骼与骨骼蒙皮](bone-binding-interaction.md)**。已实现[绑定入口](bone-binding-interaction.md#第一阶段实际入口)、[权重与解除](bone-binding-interaction.md#第二阶段实际入口)和[首次蒙皮预览](bone-binding-interaction.md#第三阶段首版预览)。文中另有尚未接入的交互目标。
+- **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**。六阶段实现与验证记录包括 [Mesh 蒙皮](post-skin-warp-review.md)、[晶格蒙皮](skinned-warp-review.md)、[大肥鱼双链与单链](fish-rig-regression.md)、[组合样例](warp-skinning-examples.md#组合样例实测)和[表面锚定](surface-anchor-review.md)。[分组样例](warp-skinning-examples.md#逐项交付)仍待美术审阅。
+
+## 求值与播放
+
+- **[zipzi-rust 求值与播放运行时](zipzi-rust-playback.md)**。R0 至 R4 已实施，R5 已评估。[验收记录与性能数据](zipzi-rust-playback-validation.md) · [跨引擎回放](../../../fixtures/playback/replay.json)
+- **[统一播放执行器](unified-playback-executor.md)**。第 0 至 8 批完成。[最终调用链](unified-playback-executor.md#最终调用链) · [复验记录](unified-playback-executor.md#复验记录) · [迁移顺序](unified-playback-executor.md#迁移顺序) · [验收与回退](unified-playback-executor.md#验收与回退)
+- **[Editor、SDK 与游戏共享的高性能播放内核](shared-playback-kernel.md)**。已实施，[逐项验收](shared-playback-kernel/acceptance.md)记录平台与样本范围。[架构](shared-playback-kernel/architecture.md) · [模型包](shared-playback-kernel/model-package.md) · [阶段 0 至 4](shared-playback-kernel/migration.md) · [阶段 5 至 8](shared-playback-kernel/integration.md) · [功能验收](shared-playback-kernel/parity.md) · [性能验收](shared-playback-kernel/performance.md) · [测试入口](shared-playback-kernel/verification.md)
+
 ## Function 与编辑工作台
 
 Function v1–v4 是同一未发布分支的开发阶段，共用[原生工程 v53](function-v4.md#格式与回退)。历史构建的临时格式不作为升级来源。
 
+- **[统一数值曲线的编辑与求值](unified-numeric-curves.md)**。参数和骨骼共用原生 Bézier。[数据模型](unified-numeric-curves.md#数据模型) · [落地与复验](unified-numeric-curves.md#落地与复验) · [复审性能记录](unified-numeric-curves-benchmarks.md)
+- **[Motion 轨道存储与编辑重构](motion-track-authoring.md)**。统一轨道集合、采样规则和批量编辑。[实际落地](motion-track-authoring.md#实际落地) · [文件兼容与样例](motion-track-authoring.md#文件兼容与样例) · [重构前后对比](motion-track-authoring.md#重构前后对比)
+- **[Controller 重构方案 · 参数面板与交互预览](parameter-input-refactor.md)**。滑块、二维盘和整屏交互预览共用[控制器与绑定接口](parameter-input-refactor.md#1-controller-和-binding-接口)。[验证结果](parameter-input-refactor.md#6-重构后验证)
+- **[Assets Panel 管理工程资产与引用](assets-panel.md)**。首版已合入，仍待验收。[样例对照](assets-panel.md#代码和样例核对) · [交付顺序与验收](assets-panel.md#交付顺序与验收)
+- **[Parameter 名称、关键点与相关参数过滤](parameter-key-markers.md)**。已实现关联查询、过滤和图例。[属性覆盖表](parameter-key-markers.md#属性覆盖表) · [实施结果及剩余目标](parameter-key-markers.md#实施结果)
 - **[Function v5](function-v5.md)**（5.0–5.6）。记录函数封装、属性驱动、表情和骨架求解中的函数调用。
 - **[拆分 MeshGrid，统一 Parameter 与 Motion 的属性系统](function-property-system.md)**（v53，[实施记录与播放基线复核](function-property-system.md#实施记录)）。用可独立编辑的输出列共享采样布局，两页共用对象属性地址和能力查询。[示例](function-property-system.md#用同一个-mesh-验收) · [实施顺序](function-property-system.md#实施顺序) · [验收与测试](function-property-system.md#验收与测试)
 - **Parameter 与 Motion 的属性行和独立打键**（阶段 0–5 已实施）。记录两页的属性支持、独立打键和整组形态编辑。后续数据结构和属性目录重构见上项。[实施记录](editor-parameter-keyforms.md#实施记录) · [计划代号清理与 v53 兼容边界](editor-parameter-keyforms.md#命名与工程版本) · [实施方案与验收](editor-parameter-keyforms.md#实施顺序) · [待办：显示经 Function 驱动的属性](editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)

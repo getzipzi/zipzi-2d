@@ -4,7 +4,7 @@
 
 ## 四种时间操作
 
-保留 SDK [MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../crates/zipzi-animation/src/motion_editing_preview.rs) 的可见行为。下列名字表示语义，游戏接口和 SDK 适配器都把请求交给同一调度器。每个实例明确选择推进策略。
+保留 SDK [MotionPreview](../../../../crates/zipzi-animation/src/motion_preview.rs) 和 [MotionEditingPreview](../../../../crates/zipzi-animation/src/motion_editing_preview.rs) 的可见行为。下列名字表示语义，游戏接口和 SDK 适配器都把请求交给同一调度器。每个实例明确选择推进策略。
 
 | 操作 | 时间和状态 | 事件与失败 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | `advance_to(t)` | 以绝对时间在 60 Hz 网格上推进，复用已完成整步。分数尾帧只用于显示，回退目标按 `seek` 处理 | 连续播放按已提交区间收集事件。取消可保留已完成整步，丢弃未完成输出，恢复时不重复派发 |
 | `seek(t)` | 从初态或匹配的检查点重放，按与 `advance_to` 相同的绝对网格和尾步求值 | 返回目标帧事件数据，禁止向游戏派发历史副作用。失败或取消保留调用前的播放、检查点和统计 |
 
-[激活规则](../../../crates/zipzi-animation/src/motion_runtime.rs#L310)已在起点用 `reach` 复现。关闭淡化，在 0.25 秒排入动作，从 0 秒推进到 0.5 秒。
+[激活规则](../../../../crates/zipzi-animation/src/motion_runtime.rs#L310)已在起点用 `reach` 复现。关闭淡化，在 0.25 秒排入动作，从 0 秒推进到 0.5 秒。
 
 | 更新方式 | 激活时间 | 最终局部时间 |
 | --- | ---: | ---: |
@@ -21,19 +21,19 @@
 | 30 次按 60 Hz 更新 | 0.25 | 0.25 |
 | `seek(0.5)` | 0.25 | 0.25 |
 
-实时模式比较相同更新序列。确定性模式按相同输入历史比较连续推进、跳帧、回放和冷启动。保留 [SDK 规范回放](../../../crates/zipzi-animation/tests/motion_preview/continuous_playback.rs) 的首步约定，正目标从首个网格步开始，时间零请求显式执行零步。测试安排在网格内、网格上和同刻的多次激活。用单独断言验证上表差异，避免强行抹平当前行为。
+实时模式比较相同更新序列。确定性模式按相同输入历史比较连续推进、跳帧、回放和冷启动。保留 [SDK 规范回放](../../../../crates/zipzi-animation/tests/motion_preview/continuous_playback.rs) 的首步约定，正目标从首个网格步开始，时间零请求显式执行零步。测试安排在网格内、网格上和同刻的多次激活。用单独断言验证上表差异，避免强行抹平当前行为。
 
 ## 边界和事件
 
-- 以 [replay.rs](../../../crates/zipzi-animation/src/replay.rs) 为基准。精确落在网格的时刻按整数步求差，保留相邻浮点输入。独立接口接收更高精度时间时先按其原精度判断，避免将相邻时刻提前舍入。区分局部采样、原始时长循环、正式播放的末帧停留和编辑器半开区间。
+- 以 [replay.rs](../../../../crates/zipzi-animation/src/replay.rs) 为基准。精确落在网格的时刻按整数步求差，保留相邻浮点输入。独立接口接收更高精度时间时先按其原精度判断，避免将相邻时刻提前舍入。区分局部采样、原始时长循环、正式播放的末帧停留和编辑器半开区间。
 - 正式循环周期按每条动作的时长和帧率计算。精确的整周期落在上一轮尾帧。`reach` 的 1 秒、30 fps 动作在 60 Hz 的第 62、124、186 tick 仍隐藏附件，下一 tick 重现。覆盖零时长、非循环结束、暂停和多圈大步。
 - 区间按 `(previous, through]` 查询。首次、零时刻和跨圈的包含规则分别按原始事件查询、预览派发、物理重置的既有测试固定。相同时间保持激活顺序及动作内原始顺序。每次激活独立持有时钟和事件游标。
 - 区分帧中可读的事件和宿主已经消费的事件。SDK 保留返回目标帧数据的行为。游戏连续推进需要中间事件时按子步顺序收集，取消时保留已完成而未交付的区间。只在成功提交时交付一次。检查点恢复和回滚由宿主选择重放输出或抑制外部副作用。查询姿态、捕获追踪、重读帧和再次提交渲染都不推进游标。
-- 预检累计事件数、子步数、时间溢出和临时工作区。沿用 SDK [事件与推进限制](../../../crates/zipzi-animation/src/motion_preview.rs#L755)及[寻址限制](../../../crates/zipzi-animation/src/motion_preview.rs#L1061)。游戏宿主可给出更紧的预算，超限显式失败，不静默跳步或丢弃事件。
+- 预检累计事件数、子步数、时间溢出和临时工作区。沿用 SDK [事件与推进限制](../../../../crates/zipzi-animation/src/motion_preview.rs#L755)及[寻址限制](../../../../crates/zipzi-animation/src/motion_preview.rs#L1061)。游戏宿主可给出更紧的预算，超限显式失败，不静默跳步或丢弃事件。
 
 ## 一次更新的写入顺序
 
-以 [现有调度](../../../crates/zipzi-animation/src/motion_preview.rs#L810) 和 [轨道写入](../../../crates/zipzi-animation/src/motion_runtime.rs#L245) 为参考。下表描述数据依赖。求值器可按需延后几何生成，不能跨越依赖重排写入。
+以 [现有调度](../../../../crates/zipzi-animation/src/motion_preview.rs#L810) 和 [轨道写入](../../../../crates/zipzi-animation/src/motion_runtime.rs#L245) 为参考。下表描述数据依赖。求值器可按需延后几何生成，不能跨越依赖重排写入。
 
 | 顺序 | 写入与覆盖 |
 | --- | --- |
@@ -44,7 +44,7 @@
 | 5　姿势与场景 | 按现有规则更新姿势、部件及模型透明度。解析皮肤、槽、动态顺序、几何、遮罩和离屏范围。约束依赖的附件和路径需在上一步读取前就绪 |
 | 6　提交 | 提交新状态和事件，按请求借用几何或生成完整观察结果。失败不能留下半更新的队列、物理或可见帧 |
 
-新增游戏覆盖指令按目标和作用时限保存，明确单帧或持续至释放。同一目标同一写入位置按提交顺序应用，释放后恢复该帧正常求值结果。用参数和表情同刻写入、多个动作写同一骨骼、瞄准叠加 IK、变形路径驱动约束和重置物理验证顺序。对照 [Function 混合规则](../../../crates/zipzi-animation/README.md#function-mixing)。
+新增游戏覆盖指令按目标和作用时限保存，明确单帧或持续至释放。同一目标同一写入位置按提交顺序应用，释放后恢复该帧正常求值结果。用参数和表情同刻写入、多个动作写同一骨骼、瞄准叠加 IK、变形路径驱动约束和重置物理验证顺序。对照 [Function 混合规则](../../../../crates/zipzi-animation/README.md#function-mixing)。
 
 ## 实例状态与恢复
 

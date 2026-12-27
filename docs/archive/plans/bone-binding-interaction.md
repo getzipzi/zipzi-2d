@@ -121,15 +121,15 @@
 
 | 交付顺序 | 已有基础 | 需要新增 |
 | --- | --- | --- |
-| 1 · 先让用户选得对 | [属性字段](../../crates/zipzi-editor/src/properties/scene_object.rs)、[移动校验](../../crates/zipzi-editor-core/src/authoring/moving.rs)、[换父级](../../crates/zipzi-editor-core/src/authoring/reparenting.rs)、[蒙皮选骨](../../crates/zipzi-editor-core/src/tools/bone_weights.rs) | 统一计算直接与祖先关系，工具条动作和右键入口，跟随单选，范围描边，换父级后果，工作区引导。已有蒙皮继续使用现有提交时自动计算 |
-| 2 · 让用户能改回去 | [权重工具条](../../crates/zipzi-editor/src/viewports/brush_bar/weights.rs)、[绑定提交与解除 Warp](../../crates/zipzi-editor-core/src/document/weight_binding.rs)、[动画编辑目标](../../crates/zipzi-editor/src/viewports/edit_target.rs) | 网格解除入口及保真校验，区分添加骨骼和重算，重复影响提示，统一树的定位与撤销体验 |
+| 1 · 先让用户选得对 | [属性字段](../../../crates/zipzi-editor/src/properties/scene_object.rs)、[移动校验](../../../crates/zipzi-editor-core/src/authoring/moving.rs)、[换父级](../../../crates/zipzi-editor-core/src/authoring/reparenting.rs)、[蒙皮选骨](../../../crates/zipzi-editor-core/src/tools/bone_weights.rs) | 统一计算直接与祖先关系，工具条动作和右键入口，跟随单选，范围描边，换父级后果，工作区引导。已有蒙皮继续使用现有提交时自动计算 |
+| 2 · 让用户能改回去 | [权重工具条](../../../crates/zipzi-editor/src/viewports/brush_bar/weights.rs)、[绑定提交与解除 Warp](../../../crates/zipzi-editor-core/src/document/weight_binding.rs)、[动画编辑目标](../../../crates/zipzi-editor/src/viewports/edit_target.rs) | 网格解除入口及保真校验，区分添加骨骼和重算，重复影响提示，统一树的定位与撤销体验 |
 | 3 · 确认前查看权重 | 编辑草稿和权重覆盖层 | 预览首次蒙皮的自动分配结果，支持返回选骨、取消和确认 |
 
-关系来源用真实空间父级和自身蒙皮数据，再沿父变形器查祖先。网格「附着到」的显示值可能来自插槽或骨骼树归属，见[网格放置逻辑](../../crates/zipzi-core/src/state/mesh_placement.rs)。本方案不要求新增项目字段。设计中的马尾、控制点数量和顶点数量均为示例，实际从当前文档读取。
+关系来源用真实空间父级和自身蒙皮数据，再沿父变形器查祖先。网格「附着到」的显示值可能来自插槽或骨骼树归属，见[网格放置逻辑](../../../crates/zipzi-core/src/state/mesh_placement.rs)。本方案不要求新增项目字段。设计中的马尾、控制点数量和顶点数量均为示例，实际从当前文档读取。
 
 ## 验收
 
 1. **首次使用**。让未读技术文档的建模师完成「发夹跟头转」「让马尾三层一起弯」「让高光单独摆」。不提示该选哪类对象。记录第一下选了什么、能否在确认前说出哪些层会动、原上级是否保留，以及能否自己找回编辑入口。
 2. **保持与替换**。带转头参数的父 Warp 下，分别验证网格蒙皮、子 Warp 蒙皮保留父级，跟随明确换父级且保留子层。检查有插槽、Skin、序列帧和跨部件的模型，失败不得留下部分改动。
 3. **操作闭环**。覆盖一根骨骼蒙皮、换骨、重复影响、加骨后零权重、局部重算、解除与撤销。树和画布的选骨结果一致，窄窗口和两套布局都能取消。取消后选择、工具、视图及文档恢复。
-4. **动画和连续编辑**。暂停在弯曲姿势调权重，核对没有新增关键帧。按[连续编辑验收](../references/ui-performance.md)补真实入口测试，覆盖权重预览的进入与退出，以及画笔开始、连续更新、释放、取消和撤销，检查无关面板没有整体刷新。
+4. **动画和连续编辑**。暂停在弯曲姿势调权重，核对没有新增关键帧。按[连续编辑验收](../../references/ui-performance.md)补真实入口测试，覆盖权重预览的进入与退出，以及画笔开始、连续更新、释放、取消和撤销，检查无关面板没有整体刷新。

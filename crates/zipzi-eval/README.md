@@ -45,5 +45,5 @@ cargo test --locked -p zipzi-rust --all-features --test playback
 cargo run --locked --release -p zipzi-rust --features sdk --example sdk_cost
 ```
 
-The [verification guide](../../docs/plans/shared-playback-kernel/verification.md)
+The [verification guide](../../docs/archive/plans/shared-playback-kernel/verification.md)
 also covers full preview, render backends and the standalone hosts.

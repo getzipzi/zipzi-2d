@@ -6,7 +6,7 @@
 
 ## 实现边界
 
-普通轨已经把相邻的自动区间组成一组，再由 `compile_motion_auto_smooth` 求 Bézier 手柄。组两端的斜率为零，中间键用按时间间距加权的 PCHIP 切线，遇到平台或折返取零。骨骼分量也能提供同样的时间和值，可直接复用这套规则。骨骼播放器按 Bézier 参数顺序生成九个内部点，再在采样边上按时间插值。手柄相同的两条轨道在帧间可以取到不同的值。[普通轨分组](../../crates/zipzi-animation/src/motion.rs) · [切线计算](../../crates/zipzi-animation/src/motion_authoring.rs) · [骨骼求值](../../crates/zipzi-animation/src/skeletal.rs) · [已有骨骼 Bézier 设计](../archive/plans/bone-bezier-authoring.md)
+普通轨已经把相邻的自动区间组成一组，再由 `compile_motion_auto_smooth` 求 Bézier 手柄。组两端的斜率为零，中间键用按时间间距加权的 PCHIP 切线，遇到平台或折返取零。骨骼分量也能提供同样的时间和值，可直接复用这套规则。骨骼播放器按 Bézier 参数顺序生成九个内部点，再在采样边上按时间插值。手柄相同的两条轨道在帧间可以取到不同的值。[普通轨分组](../../crates/zipzi-animation/src/motion.rs) · [切线计算](../../crates/zipzi-eval/src/motion/interpolation.rs#L103) · [骨骼求值](../../crates/zipzi-animation/src/skeletal.rs) · [已有骨骼 Bézier 设计](../archive/plans/bone-bezier-authoring.md)
 
 | 位置 | 要做的改动 |
 | --- | --- |

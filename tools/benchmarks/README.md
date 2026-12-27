@@ -7,7 +7,7 @@ and how to interpret their output. Historical results are kept in
 | Guide | Use it for |
 | --- | --- |
 | [Authoring workflow comparison](#authoring-workflow-comparison) | Paired SDK history, project I/O, latency and process memory |
-| [Motion track authoring](../../docs/plans/motion-track-authoring.md#基准和验收) | Python Local motion creation, Bézier edits and replay of complete clips |
+| [Motion track authoring](../../docs/archive/plans/motion-track-authoring.md#重构前后对比) | Python Local motion creation, Bézier edits and replay of complete clips |
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
 | [Standalone GPUI comparison](gpui-standalone/README.md) | Compare Kit and GPUI backends with five display-paced macOS workloads |
@@ -25,7 +25,7 @@ For the dense-input architecture study, run `uv run --locked python tools/benchm
 It runs deterministic scheduling cases without launching the Editor. Optional
 `--trace-dir` and repeated `--trace` arguments analyze existing complete traces.
 Synthetic readiness/latch timings are assumptions, not native CPU/GPU results;
-see the [research findings and reproduction command](../../docs/plans/dense-input-two-directions.md).
+see the [research findings and reproduction command](../../docs/archive/plans/dense-input-two-directions.md).
 
 See the [tool index](../README.md#benchmarks-and-research-tools) for Timeline,
 window and offscreen benchmark commands. Native window harnesses require macOS,
@@ -349,7 +349,7 @@ fixtures and sample-indexed trajectories before and after a candidate change.
 Count preview requests and report update intervals alongside the latency of
 inputs correlated to a new preview. For historical cadence or immediate-mode
 comparisons, use the saved binaries and run configurations from the
-[dense-input plan](../../docs/plans/dense-input-scheduling.md#8-验证与观测).
+[dense-input plan](../../docs/archive/plans/dense-input-scheduling.md#8-验证与观测).
 `mesh_candidate_begin/end` bracket Core input processing,
 `scene_begin/end` bracket per-viewport preview preparation, and
 `mesh_frame_begin/end` include the deferred work in the frame callback.

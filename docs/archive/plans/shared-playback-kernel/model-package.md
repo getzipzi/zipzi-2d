@@ -4,7 +4,7 @@
 
 ## 一个模型导出一次
 
-[zipzi-bake](../../../crates/zipzi-rust/src/bin/bake.rs) 从冻结的工程读取整模输入，调用 [wire.rs](../../../crates/zipzi-rust/src/wire.rs) 写出逻辑表。加载器先校验版本、模式签名和解码预算，再交给 [Eval](../../../crates/zipzi-eval/src/model/prepare.rs) 创建执行索引和离散布局。原单动作实验文件已移除。已有实验数据需从源工程重新导出。
+[zipzi-bake](../../../../crates/zipzi-rust/src/bin/bake.rs) 从冻结的工程读取整模输入，调用 [wire.rs](../../../../crates/zipzi-rust/src/wire.rs) 写出逻辑表。加载器先校验版本、模式签名和解码预算，再交给 [Eval](../../../../crates/zipzi-eval/src/model/prepare.rs) 创建执行索引和离散布局。原单动作实验文件已移除。已有实验数据需从源工程重新导出。
 
 起点实测，分别导出 `illust_dating20` 的 `idle1` 和 `idle2`，两个目录各有 1,031 张 PNG，每套占 35,797,619 字节，两组按内容逐一匹配。`spineboy-pro` 的 `idle`、`run`、`walk` 也各带相同的 78 张 PNG。验收新设计时应能从一个模型切换这些动作，单独统计增加动作所需的字节。
 
@@ -17,7 +17,7 @@
 
 ## 身份和可重复构建
 
-当前 [Spine 动作导入](../../../crates/zipzi-spine/src/clips.rs#L334)、[工程及资源导入](../../../crates/zipzi-project/src/spine.rs#L269)会分配新的 UUID。起点两次独立导入同一个 `spineboy-pro.json` 并导出 `run`，两份文件均为 69,549 字节，动作 ID 和字节内容却不同。仅重用同一份快照做测试会漏掉这种差异。
+当前 [Spine 动作导入](../../../../crates/zipzi-spine/src/clips.rs#L334)、[工程及资源导入](../../../../crates/zipzi-project/src/spine.rs#L269)会分配新的 UUID。起点两次独立导入同一个 `spineboy-pro.json` 并导出 `run`，两份文件均为 69,549 字节，动作 ID 和字节内容却不同。仅重用同一份快照做测试会漏掉这种差异。
 
 | 身份 | 稳定范围 | 使用规则 |
 | --- | --- | --- |
@@ -48,8 +48,8 @@
 ## 二进制边界与版本
 
 - **头部。** 使用 24 字节的小端封装。偏移 `0..8` 保存 `ZIPZIR`、模型格式版本字节和保留零字节。v1 的纹理 UV 以左上角为原点，V 向下增加，模型坐标仍为 Y 向上。`8..24` 保存仅由文件模式决定的 `u128` 签名。`24..` 是按约定顺序编码的模型记录。版本表达读取规则和语义，签名检查字段布局，不能用来验证载荷完整性。
-- **编码。** 首版用[现有有界读写器](../../../crates/zipzi-contract/src/binary_wire.rs)顺序写表。字符串采用带长度的 UTF-8，表长、局部引用和枚举标签用 `u32`，可空引用显式编码有无。数值按字段固定精度，保持源值、时间和曲线语义，无损往返。禁止写入平台字长、地址、Rust 内存填充、哈希表迭代次序和线程或设备信息。
-- **演进。** [现有派生宏](../../../crates/zipzi-api-derive/src/lib.rs)的签名还包含模块路径、类型名和成员名。实验期如复用该宏，限定在独立的文件记录上并固定其命名和枚举顺序。对外发布前明确字段编号或位置、类型、单位、缺省值和标签，固定与 Rust 命名无关的格式签名及跨版本样本。更换求解器、内存对齐、索引宽度、预计算策略或线程模型均无需重新导出。
+- **编码。** 首版用[现有有界读写器](../../../../crates/zipzi-contract/src/binary_wire.rs)顺序写表。字符串采用带长度的 UTF-8，表长、局部引用和枚举标签用 `u32`，可空引用显式编码有无。数值按字段固定精度，保持源值、时间和曲线语义，无损往返。禁止写入平台字长、地址、Rust 内存填充、哈希表迭代次序和线程或设备信息。
+- **演进。** [现有派生宏](../../../../crates/zipzi-api-derive/src/lib.rs)的签名还包含模块路径、类型名和成员名。实验期如复用该宏，限定在独立的文件记录上并固定其命名和枚举顺序。对外发布前明确字段编号或位置、类型、单位、缺省值和标签，固定与 Rust 命名无关的格式签名及跨版本样本。更换求解器、内存对齐、索引宽度、预计算策略或线程模型均无需重新导出。
 
 ## 从同一份输入构建计划
 
@@ -61,7 +61,7 @@
 
 ## 诊断规则
 
-[MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs#L388) 允许部分导入轨道在缺少实际目标时继续播放并报告诊断。沿用 [Animation 的诊断分类](../../../crates/zipzi-animation/src/diagnostics.rs)，在输入中显式区分以下情况。
+[MotionPreview](../../../../crates/zipzi-animation/src/motion_preview.rs#L388) 允许部分导入轨道在缺少实际目标时继续播放并报告诊断。沿用 [Animation 的诊断分类](../../../../crates/zipzi-animation/src/diagnostics.rs)，在输入中显式区分以下情况。
 
 | 类型 | 处理 |
 | --- | --- |

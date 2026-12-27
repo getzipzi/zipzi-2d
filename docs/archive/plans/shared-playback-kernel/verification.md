@@ -4,7 +4,7 @@
 
 ## 测试入口
 
-从仓库根目录按修改范围选用下列现有命令。表中列出每阶段的证据。实测结果和配对方法见[实现与验证记录](results.md)，C 和 WASM 命令见[宿主说明](../../../crates/zipzi-rust/README.md#reproducible-probes)。
+从仓库根目录按修改范围选用下列现有命令。表中列出每阶段的证据。实测结果和配对方法见[实现与验证记录](results.md)，C 和 WASM 命令见[宿主说明](../../../../crates/zipzi-rust/README.md#reproducible-probes)。
 
 | 阶段 | 先执行 | 新增证据 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 
 ### 独立游戏与基础求值
 
-默认构建和工具构建分两次执行。包读写变更另用[导出与游戏示例](../../../crates/zipzi-rust/README.md)从源文件完整走一次。工具和游戏分别构建后，从不含源工程的目录加载。
+默认构建和工具构建分两次执行。包读写变更另用[导出与游戏示例](../../../../crates/zipzi-rust/README.md)从源文件完整走一次。工具和游戏分别构建后，从不含源工程的目录加载。
 
 ```sh
 cargo tree --locked -p zipzi-rust --no-default-features -e normal
@@ -34,7 +34,7 @@ cargo test --locked -p zipzi-project --test spine_dating --test native_compatibi
 
 ### 预览与编辑
 
-涉及 SDK 发布、会话或 Python 行为时再按 [仓库测试说明](../../../AGENTS.md) 补对应的 Runtime、Python Local 与 Connected 检查。
+涉及 SDK 发布、会话或 Python 行为时再按 [仓库测试说明](../../../../AGENTS.md) 补对应的 Runtime、Python Local 与 Connected 检查。
 
 ```sh
 cargo test --locked -p zipzi-animation --test motion_preview --test motion_editing_preview
@@ -70,7 +70,7 @@ uv run --locked python crates/zipzi-rust/bench/compare.py --spine-root "$SPINE_R
 uv run --locked python crates/zipzi-rust/bench/multi.py --spine-root "$SPINE_ROOT" --counts 1 16 64 256 1024 --threads 4 --frames 96
 ```
 
-[多模型脚本](../../../crates/zipzi-rust/README.md#mixed-model-crowd)使用五份公开包运行 `crowd` 和 `retirement`。先完成 release 构建，在没有其他编译任务时分别运行。macOS 使用 `/usr/bin/time -l` 直接启动编译好的示例来记录进程峰值，避免把 Cargo 和编译器算进去。
+[多模型脚本](../../../../crates/zipzi-rust/README.md#mixed-model-crowd)使用五份公开包运行 `crowd` 和 `retirement`。先完成 release 构建，在没有其他编译任务时分别运行。macOS 使用 `/usr/bin/time -l` 直接启动编译好的示例来记录进程峰值，避免把 Cargo 和编译器算进去。
 
 ## 合并与回退
 
@@ -79,7 +79,7 @@ uv run --locked python crates/zipzi-rust/bench/multi.py --spine-root "$SPINE_ROO
 - **功能对照失败**时保留最小输入、首次分歧帧、局部时间、对象和通道。先判断是旧行为缺陷还是迁移偏差。只有明确说明预期变化并加入独立断言后才更新参考结果。
 - **性能回退**时分别检查绑定、求解、几何、输出和资源成本。优先撤下有问题的优化，保留已通过验收的共享语义。若两者不能分开，回退整个迁移单元及关联调用方。避免在生产路径加入旧实现开关。
 - **包或依赖边界失败**时将导出器、播放器和测试包作为一组回退，重新从未改动的源工程构建。不得静默忽略不支持的通道、丢弃依赖或借助完整预览掩盖失败。
-- **完成标准**为三种入口对已承诺的播放能力共享实现，原有功能与性能检查逐项通过，剩余限制有明确的诊断和样例，独立构建无需作者工具。同步更新 [仓库职责](../../../MONOREPO.md)、[Core](../../../crates/zipzi-core/README.md)、[Animation](../../../crates/zipzi-animation/README.md)、[SDK](../../../crates/zipzi-sdk/README.md)、[Render](../../../crates/zipzi-render/README.md) 与 [游戏接入说明](../../../crates/zipzi-rust/README.md)，保留可复跑的比较记录。
+- **完成标准**为三种入口对已承诺的播放能力共享实现，原有功能与性能检查逐项通过，剩余限制有明确的诊断和样例，独立构建无需作者工具。同步更新 [仓库职责](../../../../MONOREPO.md)、[Core](../../../../crates/zipzi-core/README.md)、[Animation](../../../../crates/zipzi-animation/README.md)、[SDK](../../../../crates/zipzi-sdk/README.md)、[Render](../../../../crates/zipzi-render/README.md) 与 [游戏接入说明](../../../../crates/zipzi-rust/README.md)，保留可复跑的比较记录。
 
 ## 完成判定
 
