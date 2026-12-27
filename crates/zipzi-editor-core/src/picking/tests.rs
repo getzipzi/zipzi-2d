@@ -44,6 +44,28 @@ fn fixture() -> anyhow::Result<(Document, tempfile::TempDir)> {
 }
 
 #[test]
+fn picking_only_publishes_the_rig_of_the_presented_frame() -> anyhow::Result<()> {
+    use crate::SceneObjectType;
+    let mut doc = Document::new_blank()?;
+    let add = doc.plan_scene_object_creation(SceneObjectType::Warp, "Patch".into(), &[])?;
+    let warp = doc.execute_scene_object_creation(&add)?.suggested_selection;
+    let add = doc.plan_scene_object_creation(SceneObjectType::Bone, "Pivot".into(), &warp)?;
+    let bone = doc.execute_scene_object_creation(&add)?.suggested_selection;
+    let mut frame = doc.snapshot()?;
+    let scene = CanvasScene::new(&doc, frame.clone());
+    let world = scene.skeleton.worlds[&bone[0].id];
+    assert_eq!(world.origin, frame.runtime_frame.bones[0].origin);
+    assert!(scene.skeleton.warp_parents.contains_key(&warp[0].id));
+    // A render-only frame cannot reproduce the original animation inputs.
+    frame.modeling_rig_pose = None;
+    let image = scene.with_positions(&doc, frame);
+    assert!(image.skeleton.bones.is_empty());
+    assert!(image.skeleton.worlds.is_empty());
+    assert_eq!(scene.skeleton.bones.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn parameter_tables_share_unchanged_values_and_retain_each_frames_own_pose() -> anyhow::Result<()> {
     let (mut document, _directory) = fixture()?;
     let mut source = document.snapshot()?;

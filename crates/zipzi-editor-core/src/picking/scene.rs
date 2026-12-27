@@ -52,49 +52,6 @@ impl CanvasSkeleton {
             })
     }
 
-    fn capture(
-        model: &zipzi_core::state::DocumentState,
-        frame: &zipzi_core::DrawableFrame,
-    ) -> Self {
-        let inputs: HashMap<_, _> = frame
-            .parameters
-            .iter()
-            .map(|p| (p.id.as_str(), p.requested))
-            .collect();
-        Self::for_parameters(model, |id| inputs.get(id).copied())
-    }
-
-    pub(crate) fn for_parameters(
-        model: &zipzi_core::state::DocumentState,
-        value: impl Fn(&str) -> Option<f32>,
-    ) -> Self {
-        if model.rig().is_none() {
-            return Self::default();
-        }
-        let parameters = model
-            .parameter_order()
-            .iter()
-            .filter_map(|id| value(id).map(|v| (id.clone(), v)))
-            .collect();
-        let mut pose = EvaluatedRigPose {
-            paths: Some(Vec::new()),
-            ..Default::default()
-        };
-        // Only the final mixed pass has the worlds of bones under Warps.
-        let mut frame = Default::default();
-        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
-            model,
-            &parameters,
-            Default::default(),
-            &mut frame,
-            &mut pose,
-        );
-        if !status.is_ok() {
-            return Self::default();
-        }
-        Self::from_evaluated(model, &pose, &frame)
-    }
-
     pub(crate) fn from_evaluated(
         model: &zipzi_core::state::DocumentState,
         pose: &EvaluatedRigPose,
@@ -644,17 +601,19 @@ impl CanvasScene {
             Some(&source.viewport_frame.slot_members),
         )
         .unwrap_or_default();
-        let skeleton = skeleton.unwrap_or_else(|| {
-            if let Some(pose) = &source.modeling_rig_pose {
-                Arc::new(CanvasSkeleton::from_evaluated(
+        // Animation supplies the captured skeleton directly. A render-only
+        // snapshot has no edit controls. Replaying its parameters here would
+        // lose motion, constraint and physics state of the presented frame.
+        let skeleton = skeleton
+            .or_else(|| {
+                let pose = source.modeling_rig_pose.as_ref()?;
+                Some(Arc::new(CanvasSkeleton::from_evaluated(
                     model,
                     pose,
                     &source.viewport_frame,
-                ))
-            } else {
-                Arc::new(CanvasSkeleton::capture(model, &source.viewport_frame))
-            }
-        });
+                )))
+            })
+            .unwrap_or_default();
         // The inverse depends on ordered Glue weights and pairs, not posed positions.
         let (glue_operations, glue_map) = if let Some(previous) = previous.filter(|old| {
             old.glue_operations.len() == glue_operations.len()

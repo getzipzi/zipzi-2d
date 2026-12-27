@@ -154,3 +154,8 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - SDK、Python 和编辑器的引用图标明表面锚点。参数路径只从源链的普通几何表进入锚点，单独的透明度和增量不会驱动锚点。换父影响报告继续追踪锚定根骨的后代。
 - [袖子回归](../../crates/zipzi-editor-core/tests/cases/timeline/bone_authoring.rs)在 Warp 下增加受限骨，根骨用它的局部坐标锚定并参与蒙皮。另存重开后，SDK 和编辑器均能沿 Warp 和支点找到依赖项，并排除同一个支点的独立透明度轴。
 - 编辑器核心单元 132 项和集成 949 项、SDK 单元 143 项和创作 592 项、契约 29 项、Python 315 项、扩展切换 1 项及生成检查 18 项通过。
+
+## 第 4 批 L · 呈现与拾取
+
+- 画布使用建模预览或动画传入的同帧骨架。移除根据参数重新运行整帧求值的分支。仅供渲染的快照缺少相应姿势时不生成编辑手柄。
+- [拾取回归](../../crates/zipzi-editor-core/src/picking/tests.rs)核对 Warp 子骨的呈现支点、反解使用的父晶格和只读帧。拾取 6 项、编辑器核心单元 133 项和集成 949 项通过，默认忽略 2 项。
