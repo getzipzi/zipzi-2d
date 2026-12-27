@@ -8,6 +8,7 @@ use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 #[derive(Clone, Copy)]
 enum BoneInput {
     Canvas,
+    Warp,
     Split,
     Keyboard,
     SetupKeyboard,
@@ -32,6 +33,11 @@ fn modeling_bone_keyform_moves_keep_owner_and_properties_retained_and_update_inp
     cx: &mut TestAppContext,
 ) {
     check_bone_drag(BoneInput::Canvas, cx);
+}
+
+#[gpui_kit::test]
+fn warp_child_keeps_its_table_and_pose_preview_during_pivot_drag(cx: &mut TestAppContext) {
+    check_bone_drag(BoneInput::Warp, cx)
 }
 
 #[gpui_kit::test]
@@ -88,13 +94,30 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         view.presentation._frames = None;
         view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         let doc_id = view.editor.active_id().unwrap();
+        let parent = if matches!(input, BoneInput::Warp) {
+            let plan = view
+                .editor
+                .plan_scene_object_creation_in(
+                    PaletteProjection::Organization,
+                    SceneObjectType::Warp,
+                    "Face".into(),
+                    &[],
+                )
+                .unwrap();
+            view.editor
+                .execute_scene_object_creation(doc_id, &plan)
+                .unwrap()
+                .suggested_selection
+        } else {
+            vec![]
+        };
         let plan = view
             .editor
             .plan_scene_object_creation_in(
                 PaletteProjection::Organization,
                 SceneObjectType::Bone,
                 "HeroBone".into(),
-                &[],
+                &parent,
             )
             .unwrap();
         view.editor
@@ -259,6 +282,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             BoneInput::Keyboard
             | BoneInput::SetupKeyboard
             | BoneInput::Canvas
+            | BoneInput::Warp
             | BoneInput::Split
             | BoneInput::Auto
             | BoneInput::Scalar => {
@@ -459,6 +483,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 BoneInput::Keyboard
                 | BoneInput::SetupKeyboard
                 | BoneInput::Canvas
+                | BoneInput::Warp
                 | BoneInput::Split
                 | BoneInput::Auto
                 | BoneInput::Scalar => x,

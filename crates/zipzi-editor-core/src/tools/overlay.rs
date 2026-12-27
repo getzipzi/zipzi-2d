@@ -195,6 +195,8 @@ pub struct OverlayInteractionFeedback {
     pub bone_handle_restrictions: BoneHandleRestrictions,
     pub interaction_label: Option<String>,
     pub pose_label: Option<String>,
+    /// The presented pose is the last valid candidate of a Warp pivot drag.
+    pub pivot_inverse_blocked: bool,
     pub pose_handle_label: Option<(ViewportPoint, CanvasGestureKind)>,
     pub active_handle: Option<crate::DeformerHandle>,
     /// A component under the pointer, or captured by the current edit.

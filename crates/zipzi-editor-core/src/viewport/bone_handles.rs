@@ -223,7 +223,11 @@ impl CanvasBone {
                 ),
                 BoneHandle::Joint => ensure!(
                     JointParent::new(record, skeleton)
-                        .and_then(|p| p.translate([self.local.x, self.local.y], [0.; 2]))
+                        .and_then(|p| p.translate(
+                            [self.local.x, self.local.y],
+                            [0.; 2],
+                            [self.local.x, self.local.y]
+                        ))
                         .is_ok(),
                     "{}: cannot translate in the displayed parent space",
                     record.name
@@ -450,7 +454,12 @@ impl JointParent {
                 .ok_or_else(|| anyhow!("Missing parent Warp {id}")),
         }
     }
-    pub(super) fn translate(&self, local: [f64; 2], delta: [f64; 2]) -> Result<[f64; 2]> {
+    pub(super) fn translate(
+        &self,
+        local: [f64; 2],
+        delta: [f64; 2],
+        seed: [f64; 2],
+    ) -> Result<[f64; 2]> {
         let d = match self {
             Self::Model => delta,
             Self::Bone(world) => BoneWorld {
@@ -459,7 +468,7 @@ impl JointParent {
             }
             .authoring_point(delta)
             .ok_or_else(|| anyhow!("Cannot translate in the displayed parent space"))?,
-            Self::Warp(space) => return Ok(space.displaced_pivot(local, delta)?),
+            Self::Warp(space) => return Ok(space.displaced_pivot(local, delta, seed)?),
         };
         Ok([local[0] + d[0], local[1] + d[1]])
     }
@@ -477,6 +486,7 @@ enum BonePointerMotion {
         transform: ViewportTransform,
         parent: JointParent,
         local_press: [f64; 2],
+        seed: [f64; 2],
         horizontal: Option<bool>,
     },
     Scale {
@@ -518,12 +528,14 @@ impl BoneDrag {
             )?),
             BoneHandle::Joint => {
                 let parent = JointParent::new(record, skeleton)?;
-                parent.translate([bone.local.x, bone.local.y], [0.; 2])?;
+                let seed = [bone.local.x, bone.local.y];
+                parent.translate(seed, [0.; 2], seed)?;
                 let local_press = model_point(transform, point);
                 BonePointerMotion::Translate {
                     transform,
                     parent,
                     local_press,
+                    seed,
                     horizontal: None,
                 }
             }
@@ -587,6 +599,7 @@ impl BoneDrag {
                 transform,
                 parent,
                 local_press,
+                seed,
                 horizontal,
             } => {
                 if snap.is_some() {
@@ -601,10 +614,12 @@ impl BoneDrag {
                     *horizontal = None;
                 }
                 let current = model_point(*transform, point);
-                parent.translate(
+                *seed = parent.translate(
                     self.baseline,
                     std::array::from_fn(|i| current[i] - local_press[i]),
-                )?
+                    *seed,
+                )?;
+                *seed
             }
             BonePointerMotion::Scale {
                 delta_per_pixel: [x, y],

@@ -607,7 +607,9 @@ impl Render for ViewportSurface {
             .pose_label
             .clone()
             .or_else(|| overlay.feedback.hovered_object_label.clone());
-        let hover_name = if let Some(mode) = self
+        let hover_name = if overlay.feedback.pivot_inverse_blocked {
+            Some(t!("editor.bone_inverse_blocked").to_string())
+        } else if let Some(mode) = self
             .binding(&state.editor)
             .and_then(|b| state.editor.bone_transform(b))
         {

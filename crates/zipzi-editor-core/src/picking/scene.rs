@@ -103,16 +103,13 @@ impl CanvasSkeleton {
         let (Some(rig), Ok(Some(prepared))) = (model.rig(), model.prepared_rig()) else {
             return Self::default();
         };
-        let mut skeleton = Self::from_pose(
-            rig,
-            prepared,
-            &pose.worlds,
-            &pose.skin_worlds,
-            &pose.locals,
-            &pose.constraint_effects,
-            &pose.slot_members,
-            pose.paths.clone().unwrap_or_default(),
-        );
+        let worlds = &pose.worlds;
+        let skin = &pose.skin_worlds;
+        let locals = &pose.locals;
+        let effects = &pose.constraint_effects;
+        let selected = &pose.slot_members;
+        let posed_paths = pose.paths.clone().unwrap_or_default();
+        let mut warp_parents = HashMap::new();
         let parents: HashSet<_> = rig
             .bones
             .iter()
@@ -126,24 +123,9 @@ impl CanvasSkeleton {
             if let Some(t) = model.transform(&warp.id)
                 && let Ok(space) = zipzi_core::evaluation::MeshParentSpace::from_warp(&t.warp, warp)
             {
-                skeleton
-                    .warp_parents
-                    .insert(warp.id.clone(), Arc::new(space));
+                warp_parents.insert(warp.id.clone(), Arc::new(space));
             }
         }
-        skeleton
-    }
-
-    fn from_pose(
-        rig: &zipzi_core::skeleton::Skeleton,
-        prepared: &zipzi_core::skeleton::PreparedRig,
-        worlds: &[zipzi_core::skeleton::BoneWorld],
-        skin: &[zipzi_core::skeleton::BoneWorld],
-        locals: &[zipzi_core::skeleton::BoneLocal],
-        effects: &[BoneConstraintEffect],
-        selected: &[Option<usize>],
-        posed_paths: Vec<zipzi_core::skeleton::PosedControlPath>,
-    ) -> Self {
         let point = |[x, y]: [f64; 2]| ModelPoint {
             x: x as f32,
             y: y as f32,
@@ -177,7 +159,12 @@ impl CanvasSkeleton {
             .enumerate()
             .filter_map(|(body_order, (bone, world))| {
                 let display = rig.bone_display.get(&bone.id).cloned().unwrap_or_default();
-                if display.hidden {
+                if display.hidden
+                    || frame
+                        .bones
+                        .get(body_order)
+                        .is_some_and(|evaluated| !evaluated.enabled)
+                {
                     hidden_locals.insert(bone.id.clone(), locals[body_order]);
                     return None;
                 }
@@ -189,17 +176,23 @@ impl CanvasSkeleton {
                     } else if local.scale_x < 0. {
                         world.x_axis.map(|v| -v)
                     } else {
-                        prepared
-                            .bone_tree()
-                            .world_for_local(
-                                body_order,
-                                zipzi_core::skeleton::BoneLocal {
-                                    scale_x: 1.,
-                                    ..local
-                                },
-                                worlds,
-                            )
-                            .x_axis
+                        let visible = zipzi_core::skeleton::BoneLocal {
+                            scale_x: 1.,
+                            ..local
+                        };
+                        if let Some(warp) = bone
+                            .parent_id
+                            .as_ref()
+                            .and_then(|p| p.warp_id())
+                            .and_then(|id| warp_parents.get(id))
+                        {
+                            warp.bone_frame(bone, visible).ok()?.0.x_axis
+                        } else {
+                            prepared
+                                .bone_tree()
+                                .world_for_local(body_order, visible, worlds)
+                                .x_axis
+                        }
                     };
                 Some(CanvasBone {
                     parent_id: bone.parent_bone().map(str::to_owned),
@@ -285,7 +278,7 @@ impl CanvasSkeleton {
             hidden_locals,
             slots,
             worlds,
-            warp_parents: HashMap::new(),
+            warp_parents,
         }
     }
 }

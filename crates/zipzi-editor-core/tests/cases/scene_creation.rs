@@ -11,6 +11,69 @@ fn create(d: &mut Document, kind: T, selection: &[ObjectRef]) -> anyhow::Result<
 }
 
 #[test]
+fn both_scene_trees_create_a_warp_child_at_the_visible_model_point() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        EditorCommand, PaletteProjection as Projection, ViewportMetrics, ViewportPoint,
+    };
+    for projection in [Projection::Organization, Projection::Deformation] {
+        let mut doc = Document::new_blank()?;
+        let warp = create(&mut doc, T::Warp, &[])?;
+        let mut editor = support::editor_from_document(doc);
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 640.,
+            height: 480.,
+            scale_factor: 2.,
+        });
+        let binding = editor.primary_viewport_binding().unwrap();
+        editor.set_viewport_zoom(binding, 2., None)?;
+        editor.pan_viewport(binding, ViewportPoint { x: 90., y: -60. })?;
+        let plan = editor.plan_scene_object_creation_in(
+            projection,
+            T::Bone,
+            "Joint".into(),
+            std::slice::from_ref(&warp),
+        )?;
+        let created = editor.execute_scene_object_creation(binding.document, &plan)?;
+        let object = &created.suggested_selection[0];
+        let model = editor.document().unwrap().skeletal_document();
+        let b = model.bone(&object.id).unwrap();
+        assert_eq!(
+            b.parent_id,
+            zipzi_core::SpaceParentId::warp(warp.id.clone())
+        );
+        assert_eq!(
+            b.length,
+            zipzi_core::skeleton::Bone::DEFAULT_CREATION_LENGTH
+        );
+        let parent =
+            zipzi_core::evaluation::MeshParentSpace::new(&model, &warp.id, &Default::default())?;
+        let (world, _) = parent.bone_frame(b, b.setup)?;
+        assert!(
+            (world.origin[0] + 45.).hypot(world.origin[1] + 30.) < 0.001,
+            "{b:?} => {world:?}"
+        );
+        editor.execute(EditorCommand::Undo)?;
+        assert!(
+            editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .bone(&object.id)
+                .is_none()
+        );
+        editor.execute(EditorCommand::Redo)?;
+        assert_eq!(
+            editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .bone(&object.id),
+            Some(b)
+        );
+    }
+    Ok(())
+}
+#[test]
 fn empty_bone_uses_the_current_viewport_center_and_one_history_step() -> anyhow::Result<()> {
     use zipzi_editor_core::{PaletteProjection, ViewportMetrics, ViewportPoint};
     let mut editor = support::editor_from_document(Document::new_blank()?);
@@ -324,6 +387,10 @@ fn mesh_attachment_property_switches_between_slots_bones_and_deformers_atomicall
     let slot = create(&mut doc, T::Slot, std::slice::from_ref(&hand))?;
     let second = create(&mut doc, T::Slot, std::slice::from_ref(&hand))?;
     let warp = create(&mut doc, T::Warp, std::slice::from_ref(&part))?;
+    assert_eq!(
+        doc.skeletal_document().bone(&hand.id).unwrap().parent_id,
+        None
+    );
     let mesh = create(&mut doc, T::Mesh, std::slice::from_ref(&part))?;
     let field = zipzi_editor_core::property::mesh::ATTACHED_TO;
     for (target, geometry, member) in [
@@ -2464,6 +2531,111 @@ fn bone_authoring_shortcuts_validate_selection_scope_and_setup_at_dispatch() -> 
     editor.resume_function(document)?;
     for command in [ik, reparent] {
         assert!(!editor.command_available(command));
+    }
+    Ok(())
+}
+
+#[test]
+fn warp_pivot_invalid_move_holds_the_candidate_and_resumes_or_cancels_without_extra_history()
+-> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        CanvasInput, EditorCommand, ViewportInteractionKind, ViewportMetrics, ViewportPoint,
+    };
+    let mut doc = Document::new_blank()?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    let bone = create(&mut doc, T::Bone, std::slice::from_ref(&warp))?;
+    let mut editor = support::editor_from_document(doc);
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 640.,
+        height: 480.,
+        scale_factor: 1.,
+    });
+    let view = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(view, 0.5, None)?;
+    editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+    let history = editor.document().unwrap().history_lengths();
+    let present = |editor: &mut zipzi_editor_core::Editor| -> anyhow::Result<_> {
+        let frame = editor.preview_for(view)?.canvas.unwrap();
+        assert!(editor.present_frame(frame));
+        Ok(editor.overlay_for_viewport(view))
+    };
+    let start = present(&mut editor)?.bones[0].origin;
+    let first = ViewportPoint {
+        x: start.x + 14.,
+        y: start.y - 7.,
+    };
+    let next = ViewportPoint {
+        x: start.x + 17.,
+        y: start.y - 11.,
+    };
+    // A finite off-canvas pointer whose inverse exceeds the document's
+    // coordinate range. It must never replace the last valid candidate.
+    let invalid = ViewportPoint {
+        x: f32::MAX,
+        y: start.y,
+    };
+    let slide = |point| CanvasInput::Move {
+        point,
+        left_down: true,
+    };
+    for cancel in [true, false] {
+        let token = editor
+            .begin_canvas_gesture(view, start, false, false, false)?
+            .capture
+            .unwrap();
+        assert_eq!(token.kind, ViewportInteractionKind::Pose);
+        editor.update_canvas_gesture(token, slide(first))?;
+        let a = present(&mut editor)?;
+        assert!((a.bones[0].origin.x - first.x).abs() < 0.001);
+        let preview = editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .bone(&bone.id)
+            .unwrap()
+            .setup;
+        for _ in 0..2 {
+            assert_eq!(
+                editor.update_canvas_gesture(token, slide(invalid))?.capture,
+                Some(token)
+            );
+            let blocked = editor.overlay_for_viewport(view);
+            assert!(blocked.feedback.pivot_inverse_blocked);
+            assert_eq!(blocked.bones[0].origin, a.bones[0].origin);
+            assert_eq!(
+                editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .bone(&bone.id)
+                    .unwrap()
+                    .setup,
+                preview
+            );
+            assert_eq!(editor.document().unwrap().history_lengths(), history);
+        }
+        if cancel {
+            assert!(
+                editor
+                    .update_canvas_gesture(token, CanvasInput::Up { point: invalid })
+                    .is_err()
+            );
+            assert_eq!(editor.document().unwrap().history_lengths(), history);
+            assert_eq!(present(&mut editor)?.bones[0].origin, start);
+        } else {
+            editor.update_canvas_gesture(token, slide(next))?;
+            let b = present(&mut editor)?;
+            assert!(!b.feedback.pivot_inverse_blocked);
+            assert!((b.bones[0].origin.x - next.x).abs() < 0.001);
+            editor.update_canvas_gesture(token, CanvasInput::Up { point: next })?;
+            assert_eq!(
+                editor.document().unwrap().history_lengths().0,
+                history.0 + 1
+            );
+            editor.execute(EditorCommand::Undo)?;
+            assert_eq!(present(&mut editor)?.bones[0].origin, start);
+        }
+        assert!(editor.current_viewport_interaction().is_none());
     }
     Ok(())
 }

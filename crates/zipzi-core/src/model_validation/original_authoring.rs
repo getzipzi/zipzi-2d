@@ -2,7 +2,8 @@
 //! lattice through its parent, so a captured canvas lattice retains that Warp's
 //! complete runtime interpolation, including below nonlinear parents.
 use super::*;
-use crate::deformers::{rotation_parent_angle, warp_points, PsmVec2};
+mod lattice;
+use crate::deformers::{rotation_parent_angle, PsmVec2};
 use crate::evaluation::EvaluationModel;
 use crate::evaluation::PreviewValues;
 use crate::{
@@ -15,12 +16,10 @@ use crate::{
 pub struct OriginalParentSpace {
     origin: Vec2,
     basis: [Vec2; 2],
-    warp: Option<WarpTransform>,
+    warp: Option<lattice::Lattice>,
     bone: Option<BoneWorld>,
     scale: f32,
     identity: bool,
-    flat: Vec<f32>,
-    affine: bool,
 }
 impl OriginalParentSpace {
     pub fn new(
@@ -36,8 +35,6 @@ impl OriginalParentSpace {
                 scale: 1.,
                 bone: None,
                 identity: true,
-                flat: Vec::new(),
-                affine: true,
             });
         }
         if let Some(world) = crate::evaluation::bones::bone_world_at(doc, parent, context)? {
@@ -49,8 +46,6 @@ impl OriginalParentSpace {
                 scale: world.uniform_scale(),
                 bone: Some(world),
                 identity: false,
-                flat: Vec::new(),
-                affine: true,
             });
         }
         let mut frame = crate::DrawableFrame::default();
@@ -77,53 +72,27 @@ impl OriginalParentSpace {
             return Err(Status::error("INVALID_WARP", &control.id));
         }
         let origin = control.points[0];
-        let warp = WarpTransform {
-            rows: definition.rows,
-            columns: definition.columns,
-            quad: definition.quad,
-            points: control.points.clone(),
-            bezier: None,
-        };
-        let x = warp.points[warp.columns as usize];
-        let y = warp.points[(warp.rows * (warp.columns + 1)) as usize];
+        let x = control.points[definition.columns as usize];
+        let y = control.points[(definition.rows as usize) * (definition.columns as usize + 1)];
         let basis = [
             Vec2::new(x.x - origin.x, x.y - origin.y),
             Vec2::new(y.x - origin.x, y.y - origin.y),
         ];
-        let warp = Some(warp);
-        let scale = control.inherited_scale;
-        let flat = warp.as_ref().map_or_else(Vec::new, |w| {
-            w.points.iter().flat_map(|p| [p.x, p.y]).collect()
-        });
-        let mut space = Self {
+        Ok(Self {
             origin,
             basis,
-            warp,
+            warp: Some(lattice::Lattice::new(definition, &control.points)),
+            scale: control.inherited_scale,
             bone: None,
-            scale,
             identity: false,
-            flat,
-            affine: true,
-        };
-        space.affine = space.test_affine();
-        Ok(space)
+        })
     }
     pub fn point(&self, p: Vec2) -> Vec2 {
         if let Some(b) = self.bone {
             return b.geometry_point(p);
         }
         if let Some(w) = &self.warp {
-            let mut output = [0.; 2];
-            warp_points(
-                w.rows as i32,
-                w.columns as i32,
-                w.quad,
-                &self.flat,
-                &[p.x, p.y],
-                &mut output,
-                1,
-            );
-            Vec2::new(output[0], output[1])
+            w.point(p)
         } else {
             Vec2::new(
                 self.basis[0].x * p.x + self.basis[1].x * p.y + self.origin.x,
@@ -144,13 +113,29 @@ impl OriginalParentSpace {
             crate::evaluation::pose_edit::invert_warp_point(goal, initial, 0.001, |p| self.point(p))
         }
     }
-    /// Invert a canvas translation from the authored pivot. Start on the same
-    /// branch on every move, including when the press was off the joint centre.
-    pub fn displaced_pivot(&self, initial: [f64; 2], delta: [f64; 2]) -> Result<[f64; 2], Status> {
+    /// Measure the total translation from the press, using the last accepted
+    /// UV as the next inverse seed. The press may be off the joint centre.
+    pub fn displaced_pivot(
+        &self,
+        initial: [f64; 2],
+        delta: [f64; 2],
+        seed: [f64; 2],
+    ) -> Result<[f64; 2], Status> {
         let singular = || {
             Status::error("SINGULAR_PARENT","The joint cannot be mapped uniquely through the parent. Edit the local coordinates instead.")
         };
         let [u, v] = initial;
+        if !initial
+            .into_iter()
+            .chain(delta)
+            .chain(seed)
+            .all(|x| (x as f32).is_finite())
+        {
+            return Err(singular());
+        }
+        if self.warp.as_ref().is_some_and(|w| !w.invertible()) {
+            return Err(singular());
+        }
         if self.affine() {
             let [a, b] = self.basis;
             let basis = BoneWorld {
@@ -160,50 +145,54 @@ impl OriginalParentSpace {
                 direction_scale: None,
             };
             let [x, y] = basis.authoring_point(delta).ok_or_else(singular)?;
-            return Ok([u + x, v + y]);
+            let result = [u + x, v + y];
+            if !result.into_iter().all(|v| (v as f32).is_finite()) {
+                return Err(singular());
+            }
+            if self.warp.is_some() && delta != [0.; 2] {
+                let start = self.point(Vec2::new(u as f32, v as f32));
+                let check = self.point(Vec2::new(result[0] as f32, result[1] as f32));
+                let distance = (f64::from(check.x) - f64::from(start.x) - delta[0])
+                    .hypot(f64::from(check.y) - f64::from(start.y) - delta[1]);
+                if !distance.is_finite() || distance > 0.001 {
+                    return Err(singular());
+                }
+            }
+            return Ok(result);
         }
         let p = Vec2::new(u as f32, v as f32);
         let start = self.point(p);
         let goal = Vec2::new(start.x + delta[0] as f32, start.y + delta[1] as f32);
-        let w = self.warp.as_ref().ok_or_else(singular)?;
-        let stride = w.columns as usize + 1;
-        // Each corner Jacobian must have the same non-zero orientation, including
-        // for a reflected lattice. A folded cell cannot define a unique pivot.
-        let mut sign = 0.;
-        for row in 0..w.rows as usize {
-            for column in 0..w.columns as usize {
-                let i = row * stride + column;
-                let corners = [i, i + 1, i + stride + 1, i + stride].map(|i| w.points[i]);
-                for j in 0..4 {
-                    let a = corners[j];
-                    let b = corners[(j + 1) % 4];
-                    let c = corners[(j + 3) % 4];
-                    let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-                    if !det.is_finite() || det == 0. || sign * det < 0. {
-                        return Err(singular());
-                    }
-                    sign = det.signum();
-                }
-            }
-        }
         if delta == [0.; 2] {
             return Ok(initial);
         }
-        let q = crate::evaluation::pose_edit::invert_warp_point(goal, p, 0.001, |point| {
-            self.point(point)
-        })?;
+        let q = crate::evaluation::pose_edit::invert_warp_point(
+            goal,
+            Vec2::new(seed[0] as f32, seed[1] as f32),
+            0.001,
+            |point| self.point(point),
+        )?;
         let check = self.point(q);
         if !(check.x - goal.x).hypot(check.y - goal.y).is_finite()
             || (check.x - goal.x).hypot(check.y - goal.y) > 0.001
         {
             return Err(singular());
         }
-        Ok([u + f64::from(q.x - p.x), v + f64::from(q.y - p.y)])
+        Ok([
+            u + (f64::from(q.x) - f64::from(p.x)),
+            v + (f64::from(q.y) - f64::from(p.y)),
+        ])
     }
     /// Convert an absolute canvas pivot into the parent's typed coordinates.
     /// On a lattice, use the prior UV as the inverse seed. The centre is the
     /// seed only when a new edge has no authored UV yet.
     pub fn local_pivot(&self, canvas: [f64; 2], initial: [f64; 2]) -> Result<[f64; 2], Status> {
+        if self.warp.as_ref().is_some_and(|w| !w.invertible()) {
+            return Err(Status::error(
+                "SINGULAR_PARENT",
+                "The Warp is folded or singular. Edit the local UV coordinates instead.",
+            ));
+        }
         if self.affine() {
             let result = self.inverse(PreciseVec2::new(canvas[0], canvas[1]))?;
             return Ok([result.x, result.y]);
@@ -212,6 +201,7 @@ impl OriginalParentSpace {
         let uv = self.displaced_pivot(
             initial,
             [canvas[0] - f64::from(old.x), canvas[1] - f64::from(old.y)],
+            initial,
         )?;
         let point = self.point(Vec2::new(uv[0] as f32, uv[1] as f32));
         let error = (f64::from(point.x) - canvas[0]).hypot(f64::from(point.y) - canvas[1]);
@@ -235,22 +225,9 @@ impl OriginalParentSpace {
         Ok(frame)
     }
     pub(crate) fn affine(&self) -> bool {
-        self.affine
-    }
-    fn test_affine(&self) -> bool {
-        self.warp.as_ref().is_none_or(|w| {
-            let magnitude = w
-                .points
-                .iter()
-                .fold(1f32, |v, p| v.max(p.x.abs()).max(p.y.abs()));
-            w.points.iter().enumerate().all(|(i, p)| {
-                let u = (i % (w.columns as usize + 1)) as f32 / w.columns as f32;
-                let v = (i / (w.columns as usize + 1)) as f32 / w.rows as f32;
-                let x = self.origin.x + self.basis[0].x * u + self.basis[1].x * v;
-                let y = self.origin.y + self.basis[0].y * u + self.basis[1].y * v;
-                (p.x - x).abs().max((p.y - y).abs()) <= (8. * f32::EPSILON * magnitude).min(0.0001)
-            })
-        })
+        self.warp
+            .as_ref()
+            .is_none_or(|w| w.affine(self.origin, self.basis))
     }
     fn inverse(&self, p: PreciseVec2) -> Result<PreciseVec2, Status> {
         if self.identity {

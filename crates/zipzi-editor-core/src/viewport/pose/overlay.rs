@@ -25,6 +25,7 @@ impl PoseDrag {
         if matches!(handle, BoneHandle::ShearX | BoneHandle::ShearY) {
             return None;
         }
+        out.feedback.pivot_inverse_blocked = self.inverse_blocked;
         out.feedback.active_gesture = Some(handle.gesture());
         handle.hint(
             handle.cursor_angle(

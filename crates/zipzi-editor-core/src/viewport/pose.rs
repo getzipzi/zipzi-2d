@@ -21,6 +21,7 @@ pub(crate) struct PoseDrag {
     control: PoseControl,
     press: ViewportPoint,
     last_point: ViewportPoint,
+    inverse_blocked: bool,
     shift: bool,
     target: PoseTarget,
     restore_result_preview: bool,
@@ -397,6 +398,7 @@ impl Editor {
             object,
             press,
             last_point: press,
+            inverse_blocked: false,
             shift: false,
             control,
             target,
@@ -662,16 +664,25 @@ impl PoseDrag {
                         &geometry.model,
                     )?);
                 }
-                (
-                    *handle,
-                    drag.as_mut().unwrap().changes(
-                        point,
-                        self.shift.then(|| editor.shortcut_preset.rotation_snap()),
-                    )?,
-                )
+                let values = drag.as_mut().unwrap().changes(
+                    point,
+                    self.shift.then(|| editor.shortcut_preset.rotation_snap()),
+                );
+                if !finish
+                    && let Err(e) = &values
+                    && e.downcast_ref::<zipzi_core::Status>().is_some_and(|s| {
+                        matches!(s.code.as_str(), "PARENT_INVERSE_FAILED" | "SINGULAR_PARENT")
+                    })
+                {
+                    // Keep the last presented candidate. Returning to a valid
+                    // point resumes this same draft. An invalid release cancels.
+                    return Ok(!std::mem::replace(&mut self.inverse_blocked, true));
+                }
+                (*handle, values?)
             }
         };
-        self.write_bone(editor, handle, values, finish)
+        let resumed = std::mem::take(&mut self.inverse_blocked);
+        Ok(self.write_bone(editor, handle, values, finish)? || resumed)
     }
 
     fn write_bone(

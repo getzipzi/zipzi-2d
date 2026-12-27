@@ -251,7 +251,7 @@ impl BoneNudge {
             );
             let delta = self.delta.map(|d| d * self.total);
             let local = if let Some(parent) = &self.parent {
-                parent.translate(self.baseline, delta)?
+                parent.translate(self.baseline, delta, self.baseline)?
             } else {
                 std::array::from_fn(|i| self.baseline[i] + delta[i])
             };

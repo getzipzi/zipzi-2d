@@ -52,6 +52,13 @@ enum CreationPlan {
     Scene(crate::EditPreview<zipzi_core::state::SceneOutcome>),
 }
 
+fn selected_warp(kind: SceneObjectType, selection: &[ObjectRef]) -> Option<&str> {
+    match selection {
+        [o] if kind == SceneObjectType::Bone && o.kind == ObjectKind::Deformer => Some(&o.id),
+        _ => None,
+    }
+}
+
 impl Document {
     /// Lightweight menu availability. Query native destination locks and
     /// Offscreen validation without allocating identities or building plans.
@@ -94,7 +101,7 @@ impl Document {
         if kind == SceneObjectType::Bone
             && (projection == PaletteProjection::Skeleton
                 || (projection == PaletteProjection::Organization
-                    && !matches!(selection,[o] if o.kind==ObjectKind::Deformer)
+                    && selected_warp(kind, selection).is_none()
                     && selection.len() <= 1))
         {
             self.bone_placement(projection, selection)?;
@@ -125,13 +132,15 @@ impl Document {
             AuthoringPlanningError::new("SELECT_MESH_BONE_OR_SLOT")
         );
         if kind == SceneObjectType::Warp
-            || (kind == SceneObjectType::Bone
-                && !matches!(selection,[o] if o.kind==ObjectKind::Deformer))
+            || (kind == SceneObjectType::Bone && selected_warp(kind, selection).is_none())
         {
             self.ensure_editable(&self.deformer_creation_members(selection)?)?;
         }
         let (part_id, parent_id) = match projection {
-            PaletteProjection::Organization => (self.scene_creation_container(selection)?.0, None),
+            PaletteProjection::Organization => (
+                self.scene_creation_container(selection)?.0,
+                selected_warp(kind, selection).map(str::to_owned),
+            ),
             PaletteProjection::Deformation => {
                 anyhow::ensure!(
                     matches!(
@@ -160,7 +169,7 @@ impl Document {
         {
             anyhow::bail!(AuthoringPlanningError::new(code));
         }
-        if projection == PaletteProjection::Deformation {
+        if projection == PaletteProjection::Deformation || parent_id.is_some() {
             let state = self
                 .model()
                 .collection_capabilities(&CollectionTarget::Scene(SceneCollection::Deformation {
@@ -267,7 +276,7 @@ impl Document {
         if kind == SceneObjectType::Bone
             && (projection == PaletteProjection::Skeleton
                 || (projection == PaletteProjection::Organization
-                    && !matches!(selection,[o] if o.kind==ObjectKind::Deformer)
+                    && selected_warp(kind, selection).is_none()
                     && selection.len() <= 1))
         {
             return self.plan_bone_creation(projection, name, selection, empty_origin, None, &[]);
@@ -291,8 +300,7 @@ impl Document {
             );
         }
         if kind == SceneObjectType::Warp
-            || (kind == SceneObjectType::Bone
-                && !matches!(selection,[o] if o.kind==ObjectKind::Deformer))
+            || (kind == SceneObjectType::Bone && selected_warp(kind, selection).is_none())
         {
             let members = self.deformer_creation_members(selection)?;
             if !members.is_empty() {
@@ -337,7 +345,12 @@ impl Document {
         let (part_id, parent_id, before, deformation_before) = match projection {
             PaletteProjection::Organization => {
                 let (part, before) = self.scene_creation_location(kind, selection)?;
-                (part, None, before, None)
+                (
+                    part,
+                    selected_warp(kind, selection).map(str::to_owned),
+                    before,
+                    None,
+                )
             }
             PaletteProjection::Deformation => {
                 anyhow::ensure!(
@@ -405,9 +418,22 @@ impl Document {
                         },
                         SceneObjectType::Warp => SceneCreate::Warp { bounds: None },
                         SceneObjectType::Bone => SceneCreate::Bone {
-                            origin: empty_origin.map(|p| {
-                                zipzi_core::PreciseVec2::new(f64::from(p.x), f64::from(p.y))
-                            }),
+                            origin: if let Some(center) = empty_origin {
+                                let point = [f64::from(center.x), f64::from(center.y)];
+                                let [x, y] = if let Some(parent) = parent_id.as_deref() {
+                                    let space = zipzi_core::evaluation::MeshParentSpace::new(
+                                        &*self.model(),
+                                        parent,
+                                        &self.preservation_context().parameter_values,
+                                    )?;
+                                    space.local_pivot(point, [0.5; 2])?
+                                } else {
+                                    point
+                                };
+                                Some(zipzi_core::PreciseVec2::new(x, y))
+                            } else {
+                                None
+                            },
                         },
                         SceneObjectType::Offscreen => SceneCreate::Offscreen,
                         SceneObjectType::Part
@@ -429,8 +455,7 @@ impl Document {
         kind: SceneObjectType,
         selection: &[ObjectRef],
     ) -> PaletteProjection {
-        if kind == SceneObjectType::Bone && matches!(selection,[o] if o.kind==ObjectKind::Deformer)
-        {
+        if selected_warp(kind, selection).is_some() {
             return PaletteProjection::Deformation;
         }
         if matches!(
@@ -823,6 +848,8 @@ impl Document {
         }
         if !parts.is_empty() {
             let model = self.model();
+            // Selecting a Part groups its artwork. Moving a skeleton below
+            // the new Warp requires an explicit bone selection.
             for id in model.transform_order().iter().chain(model.mesh_order()) {
                 let mut owner = model.organization_owner(id).unwrap_or("");
                 while !owner.is_empty() {
