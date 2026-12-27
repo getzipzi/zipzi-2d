@@ -1546,6 +1546,9 @@ move_requires_conversion = "This move requires a composition conversion."
 step_deformation_siblings = "Choose objects with the same deformation parent for step moves."
 
 [reparent]
+unbind = "Unbind the affected mesh or warp before changing its parent space."
+attachment_geometry = "A sequence or attachment deform track needs the original coordinate space. Keep its current parent."
+motion_axes = "A motion track uses the current local axes. Move the track or keep those axes unchanged."
 title = "Move and Preserve Geometry"
 domain = "Entire parameter range"
 state = "Bake current shape"

@@ -42,6 +42,9 @@ pub(crate) fn reason_message(code: &str) -> Option<String> {
         "BONE_PRESERVATION_CAPACITY" | "WARP_PRESERVATION_CAPACITY" => {
             "reparent.keep_children_capacity"
         }
+        "SKINNING_REQUIRES_REFERENCE" | "WARP_UNBIND_BEFORE_REPARENT" => "reparent.unbind",
+        "ATTACHMENT_OWNS_GEOMETRY" => "reparent.attachment_geometry",
+        "REPARENT_MOTION_SPACE" => "reparent.motion_axes",
         "SUBTREE_CONVERSION_UNPROVEN" => "reparent.subtree_unproven",
         "NONLINEAR_PARENT_UNPROVEN" => "reparent.nonlinear_unproven",
         "PARAMETER_DOMAIN_UNPROVEN" => "reparent.domain_unproven",

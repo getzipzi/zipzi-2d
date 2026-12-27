@@ -64,7 +64,7 @@ impl Model<'_> {
             Ok(())
         };
         let mut change =
-            self.convert_warp_channels(id, parent, old.basis == new.basis, &mut convert)?;
+            self.convert_warp_channels(id, parent, old.basis == new.basis, control, &mut convert)?;
         change.error = error;
         change.magnitude = magnitude;
         self.compensate_warp_bone_scale(id, old.scale, new.scale, &mut change, control)?;
@@ -76,17 +76,11 @@ impl Model<'_> {
         id: &str,
         parent: &str,
         same_basis: bool,
+        control: &ConversionControl,
         convert: &mut impl FnMut(&mut [Vec2], bool) -> Result<(), Status>,
     ) -> Result<WarpChange, Status> {
         if !same_basis {
-            for clip in self.motion_order() {
-                let Some(motion) = &self.get_motion(clip).unwrap().skeletal else {
-                    continue;
-                };
-                if let Some(t) = motion.channels.warps.get(id) {
-                    return Err(Status::error("REPARENT_MOTION_SPACE",format!("{id} · WarpPoints: motion {clip}, track {} uses offsets in the previous parent space. Move the track or choose Keep Local Data.",t.id)));
-                }
-            }
+            self.check_offset_tracks(id, control)?;
         }
         let mut change = WarpChange {
             transforms: Vec::new(),

@@ -172,7 +172,7 @@ impl Model<'_> {
             }
             Ok(())
         };
-        let mut change = self.convert_warp_channels(id, parent, false, &mut convert)?;
+        let mut change = self.convert_warp_channels(id, parent, false, control, &mut convert)?;
         let mut candidate = SceneWorkspace::new(self);
         for t in &change.transforms {
             candidate

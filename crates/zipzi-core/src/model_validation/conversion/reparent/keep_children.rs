@@ -102,8 +102,10 @@ impl Model<'_> {
             }
             _ => return Err(Status::error("WRONG_SHAPE_TARGET", id)),
         };
+        let mut spaces = HashSet::new();
         let mut ancestor = id;
         while !ancestor.is_empty() {
+            spaces.insert(ancestor);
             if self
                 .get_transform(ancestor)
                 .is_some_and(|t| t.warp_skinning.is_some())
@@ -120,6 +122,34 @@ impl Model<'_> {
                 ));
             }
             ancestor = self.scene_deformer_parent(ancestor).unwrap_or("");
+        }
+        // A static compensation cannot follow a time-varying basis. Additive
+        // X/Y tracks translate both frames equally, and appearance has no
+        // bearing on the placement of children.
+        for clip in self.motion_order() {
+            control.checkpoint()?;
+            let driven = |space: &str, track: &str| {
+                Status::error(
+                    format!("DRIVEN_{kind}_PRESERVATION_UNPROVEN"),
+                    format!("{space}: motion {clip}, track {track} changes the axes used to keep children in place"),
+                )
+            };
+            for (track, bone, channel) in self.bone_motion_outputs(clip) {
+                use crate::skeleton::BoneChannel;
+                if spaces.contains(bone)
+                    && channel.appearance().is_none()
+                    && !matches!(channel, BoneChannel::X | BoneChannel::Y)
+                {
+                    return Err(driven(bone, track));
+                }
+            }
+            if let Some(motion) = &self.get_motion(clip).unwrap().skeletal {
+                for (warp, track) in &motion.channels.warps {
+                    if spaces.contains(warp.as_str()) {
+                        return Err(driven(warp, &track.id));
+                    }
+                }
+            }
         }
         let context = ReparentContext::default();
         let parent = self.reparent_parent_map(self.spatial_parent(id)?, &context, false, true)?;
@@ -164,6 +194,9 @@ impl Model<'_> {
                 .is_some_and(|t| t.parent() == id && t.warp_skinning.is_some())
             {
                 return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", child));
+            }
+            if let Some(mesh) = self.get_mesh(child).filter(|m| m.parent() == id) {
+                self.check_mesh_space_change(mesh, false)?;
             }
             drivers.extend(self.reparent_drivers(child)?);
             let binding_ids: Vec<_> = self
@@ -220,6 +253,9 @@ impl Model<'_> {
         {
             control.checkpoint()?;
             if let Some(mesh) = self.get_mesh(child) {
+                if old_map.basis != new_map.basis {
+                    self.check_offset_tracks(child, control)?;
+                }
                 let mut mesh = mesh.clone();
                 convert(&mut mesh.base_positions, false)?;
                 delta.meshes.push(mesh);
@@ -235,6 +271,7 @@ impl Model<'_> {
                     child,
                     id,
                     old_map.basis == new_map.basis,
+                    control,
                     &mut convert,
                 )?;
                 self.compensate_warp_bone_scale(

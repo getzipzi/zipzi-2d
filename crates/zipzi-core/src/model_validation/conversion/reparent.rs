@@ -94,6 +94,63 @@ impl ParentMap {
     }
 }
 impl Model<'_> {
+    /// Both reparent and keep-children write a new local basis. A frozen skin
+    /// reference can only be introduced on the initial move from model space.
+    fn check_mesh_space_change(
+        &self,
+        mesh: &Mesh,
+        allow_first_reference: bool,
+    ) -> Result<(), Status> {
+        let id = &mesh.id;
+        if mesh.skinning.is_some() && (mesh.parent_id.is_some() || !allow_first_reference) {
+            return Err(Status::error(
+                "SKINNING_REQUIRES_REFERENCE",
+                format!("{id}: unbind the mesh before changing its frozen parent space"),
+            ));
+        }
+        if mesh.has_frame_positions()
+            || self
+                .content
+                .rig
+                .and_then(|rig| rig.slot_member(id))
+                .is_some_and(|(_, member)| {
+                    crate::evaluation::EvaluationModel::member_has_animated_positions(self, member)
+                })
+        {
+            return Err(Status::error("ATTACHMENT_OWNS_GEOMETRY",
+                format!("{id}: sequence positions or attachment deform keys require the original geometry space")));
+        }
+        Ok(())
+    }
+
+    /// A constant translation leaves local offsets intact. Otherwise a
+    /// preservation plan would have to rewrite every affected motion key.
+    /// Influence offsets are already in the influence bone's local frame.
+    fn check_offset_tracks(&self, id: &str, control: &ConversionControl) -> Result<(), Status> {
+        for clip in self.motion_order() {
+            control.checkpoint()?;
+            let Some(motion) = &self.get_motion(clip).unwrap().skeletal else {
+                continue;
+            };
+            let channel = &motion.channels;
+            let track = if let Some(t) = channel.warps.get(id) {
+                Some(("WarpPoints", &t.id))
+            } else {
+                channel
+                    .deforms
+                    .get(id)
+                    .filter(|t| t.keys.iter().any(|k| k.vertex_offsets.is_some()))
+                    .map(|t| ("MeshPositions", &t.id))
+            };
+            if let Some((property, track)) = track {
+                return Err(Status::error("REPARENT_MOTION_SPACE", format!(
+                    "{id} · {property}: motion {clip}, track {track} uses offsets in the previous parent space. Move the track or keep the original local axes."
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn reparent_drivers(&self, id: &str) -> Result<Vec<String>, Status> {
         if let Some(rig) = self
             .content
@@ -515,44 +572,11 @@ impl Model<'_> {
             {
                 return Err(Status::error("WARP_UNBIND_BEFORE_REPARENT", id));
             }
-            if self
-                .get_mesh(id)
-                .is_some_and(|mesh| mesh.skinning.is_some())
-            {
-                if self.get_mesh(id).unwrap().parent_id.is_some()
-                    || edit.parent_id.is_empty()
-                    || edit.strategy == ReparentStrategy::KeepLocalData
-                {
-                    return Err(Status::error("SKINNING_REQUIRES_REFERENCE", id));
-                }
-            }
-            if self
-                .get_mesh(id)
-                .is_some_and(|mesh| mesh.has_frame_positions())
-            {
-                return Err(Status::error(
-                    "ATTACHMENT_OWNS_GEOMETRY",
-                    format!("{id}: sequence positions require the original geometry space"),
-                ));
-            }
-        }
-        if let Some(rig) = self.content.rig {
-            for a in rig.members() {
-                if !a
-                    .mesh_id()
-                    .is_some_and(|mesh| changing.iter().any(|id| id == mesh))
-                {
-                    continue;
-                }
-                if crate::evaluation::EvaluationModel::member_has_animated_positions(self, a) {
-                    return Err(Status::error(
-                        "ATTACHMENT_OWNS_GEOMETRY",
-                        format!(
-                            "{}: weights, deform keys or sequence positions require the original geometry space",
-                            a.target_id()
-                        ),
-                    ));
-                }
+            if let Some(mesh) = self.get_mesh(id) {
+                self.check_mesh_space_change(
+                    mesh,
+                    !edit.parent_id.is_empty() && edit.strategy != ReparentStrategy::KeepLocalData,
+                )?;
             }
         }
         if !changing.is_empty() {
@@ -858,6 +882,7 @@ impl Model<'_> {
                     ) {
                         Ok(map) => map,
                         Err(status) if self.can_bake_reparent_source(&edit, id, &status) => {
+                            self.check_offset_tracks(id, control)?;
                             let baked = self.bake_mesh_parent(
                                 id,
                                 &edit.parent_id,
@@ -873,6 +898,9 @@ impl Model<'_> {
                         }
                         Err(status) => return Err(status),
                     };
+                    if old_map.basis != new_map.basis {
+                        self.check_offset_tracks(id, control)?;
+                    }
                     let mut convert = |points: &mut [Vec2]| -> Result<(), Status> {
                         for chunk in points.chunks_mut(256) {
                             control.checkpoint()?;

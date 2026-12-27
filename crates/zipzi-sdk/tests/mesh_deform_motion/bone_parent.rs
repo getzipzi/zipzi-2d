@@ -442,3 +442,277 @@ fn dissolving_a_joint_promotes_a_warp_and_preserves_the_geometry_below_it() {
         id(40)
     );
 }
+
+fn static_parent() -> AuthoringSession {
+    let mut s = session();
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    let mut mesh = s.snapshot().document().mesh(&id(3)).unwrap().clone();
+    mesh.parent_id = SpaceParentId::bone(id(5));
+    edit(&mut s, |c| {
+        for (n, rotation) in [(5, 0.), (6, 90.), (7, 0.)] {
+            c.create_bone(
+                Some(id(2).into()),
+                Bone {
+                    id: id(n),
+                    name: format!("Parent {n}"),
+                    setup: BoneLocal {
+                        x: f64::from(n),
+                        rotation,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )?;
+        }
+        c.replace_mesh(mesh)
+    });
+    s
+}
+
+fn keep(setup: BoneLocal) -> SceneContentEdit {
+    SceneContentEdit::BoneKeepChildren {
+        bone_id: id(5),
+        setup,
+    }
+}
+
+#[test]
+fn keeping_children_checks_skin_references_and_sequence_positions_before_the_first_move() {
+    let mut skinned = static_parent();
+    edit(&mut skinned, |c| {
+        c.edit_mesh_binding(
+            &id(3),
+            MeshBindingEdit::Bind { bones: vec![id(7)] },
+            &Default::default(),
+            Default::default(),
+            &Default::default(),
+        )
+    });
+    for (s, code) in [
+        (skinned, "SKINNING_REQUIRES_REFERENCE"),
+        (mesh_sequence(1., false, false), "ATTACHMENT_OWNS_GEOMETRY"),
+    ] {
+        let content = s.snapshot().content_id();
+        let history = s.history_state();
+        let setup = s.snapshot().document().bone(&id(5)).unwrap().setup;
+        for next in [
+            setup,
+            BoneLocal {
+                x: setup.x + 1.,
+                ..setup
+            },
+        ] {
+            let error = crate::support::prepared(&s, |c| {
+                c.edit_scene_content(keep(next), Default::default(), &Default::default())
+            })
+            .err()
+            .expect("unsafe preservation");
+            assert_eq!(error.code, code, "{error:?}");
+            assert!(error.message.contains(&id(3)), "{error:?}");
+            assert_eq!(s.snapshot().content_id(), content);
+            assert_eq!(s.history_state(), history);
+        }
+    }
+}
+
+#[test]
+fn mesh_motion_keeps_translation_but_rejects_new_axes_on_bone_edits_and_reparent() {
+    use zipzi_contract::document::{ReparentEdit, ReparentStrategy, SceneEdit};
+    let mut s = static_parent();
+    edit(&mut s, |c| {
+        c.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Deform".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteMeshDeformKey {
+                mesh: id(3),
+                vertex_id: 1,
+                time: 0.5,
+                offset: Vec2::new(2., 1.),
+                track_id: id(20),
+                key_id: id(21),
+            },
+        )
+    });
+    let reparent = |n| SceneEdit::Reparent {
+        edit: ReparentEdit {
+            sources: vec![id(3)],
+            parent_id: id(n),
+            strategy: ReparentStrategy::PreserveEditState,
+            placement: None,
+            tolerance: 0.001,
+            relative_tolerance: 1e-6,
+            context: Some(Default::default()),
+        },
+    };
+    let before = s.snapshot().clone();
+    let history = s.history_state();
+    let setup = before.document().bone(&id(5)).unwrap().setup;
+    for reattach in [false, true] {
+        let error = crate::support::prepared(&s, |c| {
+            if reattach {
+                c.edit_scene(reparent(6), Default::default(), &Default::default())?;
+            } else {
+                c.edit_scene_content(
+                    keep(BoneLocal {
+                        rotation: 90.,
+                        ..setup
+                    }),
+                    Default::default(),
+                    &Default::default(),
+                )?;
+            }
+            Ok(())
+        })
+        .err()
+        .expect("the offsets would rotate");
+        assert_eq!(error.code, "REPARENT_MOTION_SPACE", "{error:?}");
+        for n in [3, 10, 20] {
+            assert!(error.message.contains(&id(n)), "{error:?}");
+        }
+        assert_eq!(s.snapshot().content_id(), before.content_id());
+        assert_eq!(s.history_state(), history);
+    }
+    let sample = |s: &AuthoringSession| {
+        let mut preview = MotionEditingPreview::new(s.snapshot().document());
+        preview.sample(Some(&id(10)), 0.5).unwrap();
+        vertex(&preview.evaluate_drawables().unwrap(), 0)
+    };
+    let posed = sample(&s);
+    edit(&mut s, |c| {
+        c.edit_scene_content(
+            keep(BoneLocal { x: -17., ..setup }),
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    });
+    assert_eq!(sample(&s), posed);
+    edit(&mut s, |c| {
+        c.edit_scene(reparent(7), Default::default(), &Default::default())
+            .map(|_| ())
+    });
+    assert_eq!(sample(&s), posed);
+    assert_eq!(
+        s.snapshot().document().motion(&id(10)),
+        before.document().motion(&id(10))
+    );
+}
+
+#[test]
+fn keep_children_checks_animated_axes_along_the_parent_chain() {
+    for (n, channel, value, changes_basis) in [
+        (5, BoneChannel::Rotation, 90., true),
+        (7, BoneChannel::ScaleX, 2., true),
+        (5, BoneChannel::X, 2., false),
+        (7, BoneChannel::Opacity, 0.5, false),
+    ] {
+        let mut s = static_parent();
+        edit(&mut s, |c| {
+            c.reparent_bone(&id(5), SpaceParentId::bone(id(7)), Default::default())?;
+            c.edit_motion(MotionEdit::Create {
+                id: id(10),
+                name: "Pose".into(),
+                registration_id: id(11),
+                destination: MotionContainer::Root,
+            })?;
+            c.edit_motion_curve(
+                &id(10),
+                MotionCurveEdit::WriteBoneKey {
+                    bone: id(n),
+                    channel,
+                    track_id: id(20),
+                    key_id: id(21),
+                    time: 0.,
+                    value: Some(value),
+                },
+            )
+        });
+        let before = s.snapshot().clone();
+        let history = s.history_state();
+        let mut setup = before.document().bone(&id(5)).unwrap().setup;
+        setup.x += 7.;
+        let result = s.edit("Preserve", |c| {
+            c.edit_scene_content(keep(setup), Default::default(), &Default::default())
+                .map(|_| ())
+        });
+        if changes_basis {
+            let err = result.unwrap_err();
+            assert_eq!(err.code, "DRIVEN_BONE_PRESERVATION_UNPROVEN", "{err:?}");
+            for key in [n, 10, 20] {
+                assert!(err.message.contains(&id(key)), "{err:?}");
+            }
+            assert_eq!(s.snapshot().content_id(), before.content_id());
+            assert_eq!(s.history_state(), history);
+        } else {
+            result.unwrap();
+            let sample = |doc: &zipzi_core::state::DocumentState| {
+                let mut preview = MotionEditingPreview::new(doc);
+                preview.sample(Some(&id(10)), 0.).unwrap();
+                vertex(&preview.evaluate_drawables().unwrap(), 0)
+            };
+            assert_eq!(sample(before.document()), sample(s.snapshot().document()));
+        }
+    }
+}
+
+#[test]
+fn keep_children_detects_a_deforming_warp_above_a_bone() {
+    let mut s = static_parent();
+    let warp = WarpTransform::default();
+    let mut offsets = vec![Vec2::default(); warp.points.len()];
+    offsets[0] = Vec2::new(0.2, 0.1);
+    edit(&mut s, |c| {
+        crate::support::insert_transform(
+            c,
+            Transform {
+                id: id(30),
+                name: "Warp".into(),
+                part_id: Some(id(2).into()),
+                warp,
+                ..Default::default()
+            },
+        )?;
+        c.reparent_bone(&id(5), SpaceParentId::warp(id(30)), Default::default())?;
+        c.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Lattice".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        c.edit_motion_curve(
+            &id(10),
+            MotionCurveEdit::WriteWarpKey {
+                deformer: id(30),
+                track_id: id(20),
+                key_id: id(21),
+                time: 0.,
+                offsets: Some(offsets),
+                bezier: None,
+            },
+        )
+    });
+    let setup = s.snapshot().document().bone(&id(5)).unwrap().setup;
+    let history = s.history_state();
+    let err = s
+        .edit("Preserve", |c| {
+            c.edit_scene_content(
+                keep(BoneLocal {
+                    x: setup.x + 0.2,
+                    ..setup
+                }),
+                Default::default(),
+                &Default::default(),
+            )
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "DRIVEN_BONE_PRESERVATION_UNPROVEN", "{err:?}");
+    for n in [30, 10, 20] {
+        assert!(err.message.contains(&id(n)), "{err:?}");
+    }
+    assert_eq!(s.history_state(), history);
+}

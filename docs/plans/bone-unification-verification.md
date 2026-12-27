@@ -232,3 +232,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - 设置模式下按住 ⌘（Windows 为 Ctrl）拖已选 Bone 的变换手柄，按整次手势的起始状态补偿子级。修改骨长、点击手柄外和参数关键形编辑沿用原操作。命令在按下时检查静态祖先和锁定状态，再用每次移动的候选姿势验证实际转换。
 - [真实输入](../../crates/zipzi-editor/headless_tests/ui_performance/bone_keyform.rs)连续平移父骨，逐次核对子骨的局部补偿、世界坐标、控件、预览复用及通知范围，单独检查释放、撤销和取消。[混合层级](../../crates/zipzi-editor-core/tests/cases/canvas_objects/warp_preservation.rs)用旋转环转动父骨 90°，核对 Warp 和 Mesh 位置，锁定 Warp 后按下即拒绝。
 - Editor Core 与 Editor Render 共 1,153 项、界面 1,110 项通过。另跑 Metal 叠加层 22 项和原生渲染 24 项通过。
+
+## 第 4 批 X · 保姿操作中的参考系和动作
+
+- [换父和保持子级位置](../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)共用 Mesh 空间校验。子 Mesh 已有蒙皮参考系、序列帧位置或附件形变时拒绝改写，首次从模型空间绑定仍可建立参考系。需要改变局部轴或从非线性 Warp 烘焙时，逐一核对 Mesh 与 Warp 的动作位移。错误指出对象、动作、属性和轨道。平移保留原位移键。
+- [保持子级位置](../../crates/zipzi-core/src/model_validation/conversion/reparent/keep_children.rs)追溯父链，拒绝会改动基底的直接骨轨和 Warp 位移。父级的直接平移和外观轨道不影响局部轴。新增简中、日文、英文提示。
+- 在修复前重现了带权子级通过预检、局部位移在换轴后失真、父级旋转轨道漏检。修复后 [SDK 混合层级专项](../../crates/zipzi-sdk/tests/mesh_deform_motion/bone_parent.rs) 9 项通过，覆盖拒绝后历史不变、可保留的平移在动作中仍等价、祖先 Warp 位移。Core 与 Project 659 项、编辑器骨骼手势和本地化 16 项通过。
