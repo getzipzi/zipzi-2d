@@ -337,6 +337,73 @@ impl Model<'_> {
             ReparentSupport::RequiresConversionPlan
         })
     }
+    /// Recompute eligibility before coordinate conversion. This also covers
+    /// reverse references from other branches, skins and inactive constraints.
+    pub(crate) fn validate_parent_dependencies<'a>(
+        &self,
+        moving: impl IntoIterator<Item = &'a str>,
+        dest: Option<&crate::SpaceParentId>,
+    ) -> Result<(), Status> {
+        let Some(rig) = self.content.rig else {
+            return Ok(());
+        };
+        let changing: HashSet<_> = moving.into_iter().collect();
+        let edge = |id: &str| {
+            if changing.contains(id) {
+                dest.map(Into::into)
+            } else {
+                self.get_transform(id)
+                    .and_then(|t| t.parent_id.as_ref())
+                    .or_else(|| self.content.bones.get(id)?.bone.parent_id.as_ref())
+                    .map(Into::into)
+            }
+        };
+        let graph = zipzi_eval::GeometryOrder::prepare(
+            rig.bones.iter().map(|b| (b.id.as_str(), edge(&b.id))),
+            self.transform_order()
+                .iter()
+                .map(|id| (id.as_str(), edge(id))),
+        )?;
+        graph.validate_rig(rig)?;
+        if graph.early().len() == rig.bones.len() {
+            return Ok(());
+        }
+        // A slider can write a descendant with no explicit entry in
+        // RigConstraint::bones. Check both timeline and mapped outputs.
+        use crate::skeleton::{Channel, ConstraintKind};
+        for c in &rig.constraints {
+            if !matches!(c.kind, ConstraintKind::Slider { .. }) {
+                continue;
+            }
+            if let Some(animation) = self
+                .get_motion(&c.target)
+                .and_then(|clip| clip.skeletal.as_ref())
+            {
+                for track in &animation.channels.scalars {
+                    if matches!(track.channel, Channel::Bone(_)) {
+                        graph.require_slider_output(&c.id, &c.target, &track.id, &track.target)?;
+                    }
+                }
+            }
+            for app in self.content.wiring.mapped_outputs(&c.target) {
+                if let Some((bone, Channel::Bone(_))) = app.target.skeletal_channel() {
+                    graph.require_slider_output(&c.id, &c.target, &app.id, bone)?;
+                }
+            }
+        }
+        for id in self.transform_order() {
+            if let Some(s) = &self.get_transform(id).unwrap().warp_skinning {
+                graph.validate_skinning(id, &s.binding)?;
+            }
+        }
+        for id in self.mesh_order() {
+            if let Some(s) = &self.get_mesh(id).unwrap().skinning {
+                graph.validate_skinning(id, s)?;
+            }
+        }
+        Ok(())
+    }
+
     fn prepare_reparent(
         &self,
         edit: &ReparentEdit,
@@ -490,36 +557,9 @@ impl Model<'_> {
                 }
             }
         }
-        // A moved ancestor can invalidate references outside the selected subtree.
-        if let Some(rig) = self.content.rig.filter(|_| !changing.is_empty()) {
+        if !changing.is_empty() {
             let dest = self.resolve_space_parent(&edit.parent_id);
-            let edge = |id: &str| {
-                if changing.iter().any(|s| s == id) {
-                    dest.as_ref().map(Into::into)
-                } else {
-                    self.get_transform(id)
-                        .and_then(|t| t.parent_id.as_ref())
-                        .or_else(|| self.content.bones.get(id)?.bone.parent_id.as_ref())
-                        .map(Into::into)
-                }
-            };
-            let graph = zipzi_eval::GeometryOrder::prepare(
-                rig.bones.iter().map(|b| (b.id.as_str(), edge(&b.id))),
-                self.transform_order()
-                    .iter()
-                    .map(|id| (id.as_str(), edge(id))),
-            )?;
-            graph.validate_rig(rig)?;
-            for id in self.transform_order() {
-                if let Some(s) = &self.get_transform(id).unwrap().warp_skinning {
-                    graph.validate_skinning(id, &s.binding)?;
-                }
-            }
-            for id in self.mesh_order() {
-                if let Some(s) = &self.get_mesh(id).unwrap().skinning {
-                    graph.validate_skinning(id, s)?;
-                }
-            }
+            self.validate_parent_dependencies(changing.iter().map(String::as_str), dest.as_ref())?;
         }
         let context = self.validate_reparent_context(edit, &changing)?;
         if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {

@@ -246,11 +246,26 @@ impl GeometryOrder {
         Err(Status::error(
             "BONE_UNDER_WARP",
             format!(
-                "{}: a bone below a Warp cannot drive the skeleton or skinning",
+                "{}: a bone below a Warp cannot drive the skeleton or skinning. Move it out of the Warp or remove this dependency first.",
                 path.join(" -> ")
             ),
         ))
     }
+    /// A slider may have no explicit bones. Its motion's output mappings
+    /// create solver dependencies even for inactive or zero-mix constraints.
+    pub fn require_slider_output(
+        &self,
+        slider: &str,
+        motion: &str,
+        output: &str,
+        id: &str,
+    ) -> Result<usize, Status> {
+        self.require_early(output, id).map_err(|mut e| {
+            e.message = format!("{slider} -> {motion} -> {}", e.message);
+            e
+        })
+    }
+
     pub fn validate_skinning(&self, owner: &str, binding: &MeshSkinning) -> Result<(), Status> {
         for vertex in binding.vertices.iter() {
             // A zero weight still registers a bone for subsequent editing.

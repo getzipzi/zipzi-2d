@@ -16,8 +16,9 @@ pub use library::FunctionReference;
 mod restore;
 mod sync;
 mod wiring;
+pub(crate) use wiring::FunctionWiring;
+pub(super) use wiring::RootWiring;
 pub use wiring::{FunctionCatalog, FunctionTemplate};
-pub(super) use wiring::{FunctionWiring, RootWiring};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

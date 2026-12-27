@@ -138,7 +138,9 @@ impl ModelInput {
                 for t in &data.scalars {
                     match t.channel {
                         Channel::Bone(_) => {
-                            let i = tree.geometry().require_early(&c.id, &t.target)?;
+                            let i = tree
+                                .geometry()
+                                .require_slider_output(&c.id, &c.target, &t.id, &t.target)?;
                             if !touched.contains(&i) {
                                 touched.push(i);
                             }
@@ -170,10 +172,12 @@ impl ModelInput {
                                 return Err(unsupported(format!("slider {} output {}", c.id, id)));
                             }
                         }
-                        if let Statement::Write { target, .. } = s {
+                        if let Statement::Write { id, target, .. } = s {
                             match target {
                                 PropertyKey::Bone { bone, .. } => {
-                                    let i = tree.geometry().require_early(&c.id, bone)?;
+                                    let i = tree
+                                        .geometry()
+                                        .require_slider_output(&c.id, &c.target, id, bone)?;
                                     if !touched.contains(&i) {
                                         touched.push(i);
                                     }
@@ -235,6 +239,7 @@ impl ModelInput {
             &motions,
             &topology,
             &rig,
+            steps.iter().flat_map(|s| s.binding.bones.iter().copied()),
             &groups,
             targets,
             prior

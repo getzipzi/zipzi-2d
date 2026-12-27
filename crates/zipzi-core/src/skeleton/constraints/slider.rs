@@ -25,7 +25,7 @@ impl Slider {
     pub(super) fn bind(
         data: &mut RigConstraint,
         rig: &Skeleton,
-        ids: &HashMap<String, usize>,
+        graph: &zipzi_eval::GeometryOrder,
         slots: &HashMap<String, usize>,
         program: Arc<FunctionProgram>,
         duration: f32,
@@ -59,7 +59,8 @@ impl Slider {
                 } => continue,
                 t if let Some((target, channel)) = t.skeletal_channel() => match &channel {
                     Channel::Bone(ch) => {
-                        let i = *ids.get(target.as_str()).ok_or_else(invalid)?;
+                        let i =
+                            graph.require_slider_output(&data.id, &data.target, &app.id, target)?;
                         if !data.bones.contains(target) {
                             data.bones.push(target.clone());
                         }

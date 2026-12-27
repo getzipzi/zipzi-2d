@@ -2717,3 +2717,48 @@ fn solver_actions_and_tree_follow_the_nearest_warp_for_the_entire_branch() -> an
     check(&mut editor, true)?;
     Ok(())
 }
+
+#[test]
+fn slot_on_a_grandchild_removes_all_warp_destinations_for_the_branch() -> anyhow::Result<()> {
+    use zipzi_editor_core::PaletteProjection;
+    let mut doc = Document::new_blank()?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    let delayed = create(&mut doc, T::Bone, std::slice::from_ref(&warp))?;
+    let root = create(&mut doc, T::Bone, &[])?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    let leaf = create(&mut doc, T::Bone, std::slice::from_ref(&child))?;
+    let choices = |doc: &Document| -> anyhow::Result<Vec<_>> {
+        Ok(doc
+            .bone_parent_destinations(&root)?
+            .into_iter()
+            .filter_map(|d| d.object)
+            .collect())
+    };
+    let before = choices(&doc)?;
+    assert!(before.contains(&warp) && before.contains(&delayed));
+    let plan = doc.plan_scene_object_creation_in(
+        PaletteProjection::Skeleton,
+        T::Slot,
+        "Leaf".into(),
+        std::slice::from_ref(&leaf),
+    )?;
+    let slot = doc
+        .execute_scene_object_creation(&plan)?
+        .suggested_selection[0]
+        .clone();
+    let history = doc.history_lengths();
+    let after = choices(&doc)?;
+    for destination in [warp, delayed] {
+        assert!(!after.contains(&destination));
+        let err = doc
+            .plan_bone_reparent(root.clone(), Some(destination.clone()))
+            .err()
+            .expect("slot requires early pose");
+        let message = err.to_string();
+        for id in [&slot.id, &leaf.id, &child.id, &root.id, &destination.id] {
+            assert!(message.contains(id), "{id} missing in {message}");
+        }
+    }
+    assert_eq!(doc.history_lengths(), history);
+    Ok(())
+}

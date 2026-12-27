@@ -26,6 +26,9 @@ impl Document {
         let mut destinations = self.palette_move_destinations(PaletteProjection::Deformation)?;
         let states = self.object_state_index();
         let mut subtree = HashSet::from([bone.id.clone()]);
+        // Every destination below a Warp imposes the same solver restriction
+        // on the moving branch. Scan weights and references at most once.
+        let mut delayed_allowed = (!model.is_solver_bone(&bone.id)).then_some(true);
         destinations.retain(|destination| {
             destination.object.as_ref().is_none_or(|object| {
                 if !matches!(object.kind, ObjectKind::Bone | ObjectKind::Deformer) {
@@ -39,7 +42,23 @@ impl Document {
                     subtree.insert(object.id.clone());
                     return false;
                 }
-                object != bone && (record.bone.parent() == object.id || !states.is_locked(object))
+                if object == bone || record.bone.surface_anchor.is_some() {
+                    return false;
+                }
+                if record.bone.parent() == object.id {
+                    return true;
+                }
+                if states.is_locked(object) {
+                    return false;
+                }
+                let delayed =
+                    object.kind == ObjectKind::Deformer || !model.is_solver_bone(&object.id);
+                !delayed
+                    || *delayed_allowed.get_or_insert_with(|| {
+                        model
+                            .validate_bone_parent_dependencies(&bone.id, &object.space_parent())
+                            .is_ok()
+                    })
             })
         });
         Ok(destinations)

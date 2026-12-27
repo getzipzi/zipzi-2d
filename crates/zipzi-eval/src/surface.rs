@@ -31,14 +31,23 @@ struct Independent<'a> {
     solved: HashSet<&'a str>,
 }
 impl<'a> Independent<'a> {
-    fn new(rig: &'a Skeleton) -> Self {
-        Self {
-            solved: rig
-                .constraints
-                .iter()
-                .flat_map(|c| c.bones.iter().map(String::as_str))
-                .collect(),
+    fn new(rig: &'a Skeleton, outputs: impl Iterator<Item = usize>) -> Result<Self, Status> {
+        let mut solved: HashSet<_> = rig
+            .constraints
+            .iter()
+            .flat_map(|c| c.bones.iter().map(String::as_str))
+            .collect();
+        // Slider outputs come from compiled motion applications.
+        for i in outputs {
+            let b = rig.bones.get(i).ok_or_else(|| {
+                Status::error(
+                    "INVALID_CONSTRAINT",
+                    format!("Invalid driven bone index {i}"),
+                )
+            })?;
+            solved.insert(b.id.as_str());
         }
+        Ok(Self { solved })
     }
 
     fn bone(&self, driver: &str, node: &Bone) -> bool {
@@ -60,6 +69,7 @@ impl Surfaces {
         driver: &str,
         rig: &Skeleton,
         geometry: &crate::GeometryOrder,
+        outputs: impl Iterator<Item = usize>,
         warp: impl Fn(usize) -> Option<&'a Transform>,
     ) -> Vec<SpaceParentId> {
         use crate::GeometryNode as G;
@@ -71,7 +81,9 @@ impl Surfaces {
         {
             return Vec::new();
         }
-        let independent = Independent::new(rig);
+        let Ok(independent) = Independent::new(rig, outputs) else {
+            return Vec::new();
+        };
         let mut admitted = HashSet::new();
         let mut result = Vec::new();
         for &node in geometry.order() {
@@ -101,6 +113,7 @@ impl Surfaces {
 
     pub fn prepare<'a>(
         rig: &Skeleton,
+        outputs: impl Iterator<Item = usize>,
         get: impl Fn(&str) -> Option<&'a Transform>,
     ) -> Result<Self, Status> {
         if !rig.bones.iter().any(|b| b.surface_anchor.is_some()) {
@@ -112,7 +125,7 @@ impl Surfaces {
             .enumerate()
             .map(|(i, b)| (b.id.as_str(), i))
             .collect();
-        let independent = Independent::new(rig);
+        let independent = Independent::new(rig, outputs)?;
         let mut roots = Self::default();
         let mut remaining = zipzi_contract::binary_wire::MAX_ELEMENTS;
         for (slot, b) in rig.bones.iter().enumerate() {
@@ -319,7 +332,7 @@ mod tests {
             weights: vec![1.],
             enabled: true,
         };
-        Surfaces::prepare(&rig, |_| Some(&t))
+        Surfaces::prepare(&rig, std::iter::empty(), |_| Some(&t))
             .unwrap()
             .apply(
                 &rig,
@@ -333,9 +346,9 @@ mod tests {
             (2.5, 3.5, 17.)
         );
         t.parent_id = SpaceParentId::bone("driver");
-        assert!(Surfaces::prepare(&rig, |_| Some(&t)).is_err());
+        assert!(Surfaces::prepare(&rig, std::iter::empty(), |_| Some(&t)).is_err());
         t.parent_id = SpaceParentId::warp(t.id.clone());
-        assert!(Surfaces::prepare(&rig, |_| Some(&t)).is_err());
+        assert!(Surfaces::prepare(&rig, std::iter::empty(), |_| Some(&t)).is_err());
         t.parent_id = None;
         rig.bones.push(Bone {
             id: "source".into(),
@@ -346,7 +359,7 @@ mod tests {
         let candidates = |rig: &Skeleton, t: &Transform, driver: &str| {
             let graph =
                 crate::GeometryOrder::from_model(rig.bones.iter(), std::iter::once(t)).unwrap();
-            Surfaces::candidates(driver, rig, &graph, |_| Some(t))
+            Surfaces::candidates(driver, rig, &graph, std::iter::empty(), |_| Some(t))
         };
         assert_eq!(
             candidates(&rig, &t, "driver"),
@@ -356,9 +369,12 @@ mod tests {
             ]
         );
         assert!(candidates(&rig, &t, "source").is_empty());
+        let err = Surfaces::prepare(&rig, std::iter::once(1), |_| Some(&t)).unwrap_err();
+        assert_eq!(err.code, "DEPENDENT_ANCHOR_SURFACE");
+        assert_eq!(err.message, "driver -> source");
         t.parent_id = SpaceParentId::bone("driver");
         assert!(candidates(&rig, &t, "driver").is_empty());
-        let err = Surfaces::prepare(&rig, |_| Some(&t)).unwrap_err();
+        let err = Surfaces::prepare(&rig, std::iter::empty(), |_| Some(&t)).unwrap_err();
         assert_eq!(err.code, "DEPENDENT_ANCHOR_SURFACE");
         assert_eq!(err.message, "driver -> source -> warp -> driver");
         t.parent_id = None;
@@ -371,7 +387,7 @@ mod tests {
                 ..Default::default()
             }],
         );
-        Surfaces::prepare(&rig, |_| Some(&t))
+        Surfaces::prepare(&rig, std::iter::empty(), |_| Some(&t))
             .unwrap()
             .apply(
                 &rig,

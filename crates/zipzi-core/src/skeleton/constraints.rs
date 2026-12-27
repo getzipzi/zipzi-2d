@@ -47,12 +47,13 @@ impl Solver {
         c: &RigConstraint,
         rig: &Skeleton,
         bound: &math::Binding,
-        ids: &HashMap<String, usize>,
+        graph: &zipzi_eval::GeometryOrder,
         slots: &HashMap<String, usize>,
         program: Option<&(std::sync::Arc<crate::function::FunctionProgram>, f32)>,
         functions: Option<&std::sync::Arc<crate::function::FunctionProgram>>,
         doc: &impl crate::evaluation::EvaluationModel,
     ) -> Result<Self, Status> {
+        let ids = graph.bone_indices();
         let mut binding = bound.clone();
         let mut data = c.clone();
         let mut function = None;
@@ -73,7 +74,7 @@ impl Solver {
             slider = Some(Box::new(slider::Slider::bind(
                 &mut data,
                 rig,
-                ids,
+                graph,
                 slots,
                 program.clone(),
                 *duration,

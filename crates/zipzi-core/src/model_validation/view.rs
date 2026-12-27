@@ -101,6 +101,7 @@ pub(crate) struct ModelContent<'a> {
     pub expression_order: &'a Vec<String>,
     pub draw_order_groups: &'a Option<Vec<crate::draw_order::DrawOrderGroup>>,
     pub expressions: RecordView<'a, ExpressionAsset, crate::state::FunctionRecord<ExpressionAsset>>,
+    pub wiring: &'a crate::state::function_data::FunctionWiring,
     pub motion_order: &'a Vec<String>,
     pub motions: RecordView<'a, MotionClipView, crate::state::FunctionRecord<MotionClipView>>,
     pub motion_index: Option<&'a OnceLock<motion_authoring::MotionLookup>>,

@@ -19,8 +19,8 @@ pub struct FunctionTemplate {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(in crate::state) struct FunctionWiring {
-    pub roots: BTreeMap<String, RootWiring>,
+pub(crate) struct FunctionWiring {
+    pub(in crate::state) roots: BTreeMap<String, RootWiring>,
     pub mix_modes: BTreeMap<String, BTreeMap<String, MixMode>>,
     pub catalog: FunctionCatalog,
 }
@@ -32,6 +32,15 @@ pub(in crate::state) struct RootWiring {
     pub calls: BTreeMap<usize, Call>,
     pub outputs: BTreeMap<usize, Export>,
     pub applications: BTreeMap<usize, Application>,
+}
+
+impl FunctionWiring {
+    pub(crate) fn mapped_outputs(&self, motion: &str) -> impl Iterator<Item = &Application> {
+        self.roots
+            .get(motion)
+            .into_iter()
+            .flat_map(|root| root.applications.values())
+    }
 }
 
 impl RootWiring {

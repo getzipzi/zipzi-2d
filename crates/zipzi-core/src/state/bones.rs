@@ -241,8 +241,24 @@ impl DocumentState {
             driver,
             rig,
             prepared.bone_tree().geometry(),
+            prepared.solver_outputs(),
             |i| self.transform(self.transform_order().get(i)?),
         )
+    }
+
+    /// Structural preflight for the parent picker. Position and pose
+    /// preservation are checked by the full command for the chosen parent.
+    pub fn validate_bone_parent_dependencies(
+        &self,
+        id: &str,
+        parent: &crate::SpaceParentId,
+    ) -> Result<(), Status> {
+        let model = self.content.model();
+        if self.bone(id).is_none() {
+            return Err(Status::error("MISSING_BONE", id));
+        }
+        model.validate_space_parent(Some(parent)).into_result()?;
+        model.validate_parent_dependencies([id], Some(parent))
     }
 
     pub fn restricting_warp(&self, id: &str) -> Option<&crate::Transform> {

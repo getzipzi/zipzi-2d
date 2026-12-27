@@ -137,7 +137,16 @@ struct RigLayout {
     has_clipping: bool,
 }
 
+fn solver_outputs(solvers: &[super::constraints::Solver]) -> impl Iterator<Item = usize> + '_ {
+    solvers
+        .iter()
+        .flat_map(|solver| solver.bound().1.bones.iter().copied())
+}
 impl PreparedRig {
+    pub(crate) fn solver_outputs(&self) -> impl Iterator<Item = usize> + '_ {
+        solver_outputs(&self.layout.solvers)
+    }
+
     pub fn binding(&self) -> &PreparedSkeleton {
         &self.binding
     }
@@ -220,7 +229,6 @@ impl PreparedRig {
         let topology = binding.topology();
         let bones = &topology.tree;
         let slot_indices = &topology.slot_indices;
-        let bone_indices = bones.indices();
         let grouped_meshes = doc.draw_order_groups().map(|groups| {
             groups
                 .iter()
@@ -356,16 +364,18 @@ impl PreparedRig {
                     c,
                     rig,
                     step,
-                    bone_indices,
+                    bones.geometry(),
                     slot_indices,
                     slider_programs.get(&c.target),
                     functions.as_ref(),
                     doc,
                 )
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         Self::from_setup(
-            zipzi_eval::surface::Surfaces::prepare(rig, |id| doc.get_transform(id))?,
+            zipzi_eval::surface::Surfaces::prepare(rig, solver_outputs(&solvers), |id| {
+                doc.get_transform(id)
+            })?,
             Arc::new(RigLayout {
                 solvers,
                 has_clipping,

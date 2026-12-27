@@ -254,6 +254,7 @@ impl ControlPlan {
         motions: &[MotionInput],
         topology: &Topology,
         rig: &Skeleton,
+        solver_outputs: impl Iterator<Item = usize>,
         groups: &[Vec<DrawingItem>],
         targets: Option<&GeometryTargets>,
         prior: Option<&Self>,
@@ -265,8 +266,10 @@ impl ControlPlan {
         {
             return Err(invalid("Invalid control timing"));
         }
-        let surfaces = crate::surface::Surfaces::prepare(rig, |id| {
-            input.transforms.iter().find(|t| t.id == id)
+        let surfaces = crate::surface::Surfaces::prepare(rig, solver_outputs, |id| {
+            input
+                .transforms
+                .get(*topology.tree.geometry().warp_indices().get(id)?)
         })?;
         if input.transforms.is_empty()
             && !rig.bones.iter().any(|b| {

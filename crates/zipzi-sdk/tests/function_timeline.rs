@@ -911,6 +911,13 @@ fn nested_lid_motion(slider: bool) -> (DocumentState, String) {
     lid_motion(slider, false)
 }
 fn lid_motion(slider: bool, automatic: bool) -> (DocumentState, String) {
+    lid_motion_with_direct_target(slider, automatic, "lid")
+}
+fn lid_motion_with_direct_target(
+    slider: bool,
+    automatic: bool,
+    direct: &str,
+) -> (DocumentState, String) {
     let doc = DocumentState::new(id(999), Default::default()).unwrap();
     let mut b = doc.builder();
     let part = id(898);
@@ -926,7 +933,7 @@ fn lid_motion(slider: bool, automatic: bool) -> (DocumentState, String) {
         "bones":[{"name":"root"},{"name":"lid","parent":"root"}],
         "animations":{
             "src":{"bones":{"lid":{"translatex":[{"value":10},{"time":1,"value":20}]}}},
-            "dst":{"bones":{"lid":{"translatey":[{"value":1},{"time":1,"value":3}]}}}
+            "dst":{"bones":{(direct):{"translatey":[{"value":1},{"time":1,"value":3}]}}}
         }
     });
     if slider {
@@ -963,6 +970,109 @@ fn lid_motion(slider: bool, automatic: bool) -> (DocumentState, String) {
     ])
     .unwrap();
     (b.freeze().unwrap().state, dst.clone())
+}
+
+#[test]
+fn slider_outputs_block_warp_ancestors_and_dependent_anchor_sources_at_zero_mix() {
+    use zipzi_core::SpaceParentId;
+    for direct in ["lid", "root"] {
+        let (doc, motion) = lid_motion_with_direct_target(true, false, direct);
+        let rig = doc.rig().unwrap();
+        let root = &rig.bones[0].id;
+        let lid = &rig.bones[1].id;
+        let mut slider = rig.constraints[0].clone();
+        assert!(slider.bones.is_empty());
+        let owner = slider.id.clone();
+        slider.setup.insert(ConstraintChannel::Mix, 0.);
+        let mut b = doc.builder();
+        b.replace_skeletal_constraint(slider).unwrap();
+        let warp = id(1900);
+        b.edit_scene(
+            SceneEdit::Create {
+                id: warp.clone(),
+                name: "Lattice".into(),
+                object: SceneCreate::Warp { bounds: None },
+                part_id: None,
+                parent_id: None,
+                before: None,
+                deformation_before: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let driver = id(1901);
+        b.create_bone(
+            Some(id(898).into()),
+            Bone {
+                id: driver.clone(),
+                name: "Surface".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let doc = b.freeze().unwrap().state;
+        // When the direct track targets the root, only the nested call writes the lid.
+        let moving = if direct == "lid" { root } else { lid };
+        let dest = SpaceParentId::Warp(warp.clone());
+        let expected = doc
+            .validate_bone_parent_dependencies(moving, &dest)
+            .unwrap_err();
+        let mut b = doc.builder();
+        let err = b
+            .reparent_bone(moving, Some(dest), Default::default())
+            .unwrap_err();
+        assert_eq!(err.code, "BONE_UNDER_WARP", "{err:?}");
+        assert_eq!(err.message, expected.message);
+        for dependency in [&owner, &motion, lid, moving, &warp] {
+            assert!(
+                err.message.contains(dependency),
+                "{dependency} missing in {err:?}"
+            );
+        }
+        // In the opposite order the reparent is legal. Installing the
+        // constraint later must still fail at document admission.
+        let mut b = doc.builder();
+        b.remove_skeletal_constraint(&owner, false).unwrap();
+        b.edit_scene(
+            SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![moving.clone()], warp.clone()),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let moved = b.freeze().unwrap().state;
+        assert!(!moved.is_solver_bone(lid));
+        let mut b = moved.builder();
+        b.create_skeletal_constraint(doc.skeletal_constraint(&owner).unwrap().clone())
+            .unwrap();
+        let admission = b.freeze().err().expect("slider writing a delayed bone");
+        assert_eq!(admission.code, "BONE_UNDER_WARP", "{admission:?}");
+        for id in [&owner, &motion, lid, moving, &warp] {
+            assert!(
+                admission.message.contains(id),
+                "{id} missing in {admission:?}"
+            );
+        }
+
+        let source = SpaceParentId::Bone(lid.clone());
+        assert!(!doc.surface_anchor_sources(&driver).contains(&source));
+        let mut b = doc.builder();
+        let mut anchor = doc.bone(&driver).unwrap().clone();
+        anchor.surface_anchor = Some(SurfaceAnchor {
+            source,
+            point: [0.; 2],
+            orient: false,
+        });
+        b.replace_bone(anchor, None).unwrap();
+        let err = b
+            .freeze()
+            .err()
+            .expect("slider output must be excluded from independent samples");
+        assert_eq!(err.code, "DEPENDENT_ANCHOR_SURFACE", "{err:?}");
+        assert!(err.message.contains(&driver) && err.message.contains(lid));
+    }
 }
 
 #[test]

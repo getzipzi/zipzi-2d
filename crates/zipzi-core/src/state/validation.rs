@@ -50,6 +50,7 @@ impl Content {
             expression_order: self.expressions.order_vec(),
             draw_order_groups: self.draw_order_groups(),
             expressions: RecordView::Projected(self.expressions.shared_map(), FunctionRecord::view),
+            wiring: &self.function_wiring,
             motion_order: self.motions.order_vec(),
             motions: RecordView::Projected(self.motions.shared_map(), FunctionRecord::view),
             motion_index: Some(&self.motions.cache),
