@@ -15,6 +15,7 @@ pub(super) fn collect(
                 "SPINE_SLOT_BLEND"
                 | "SPINE_DEFAULT_PLACEHOLDER_COLLISION"
                 | "SPINE_SETUP_SKINS" => "slot_skin",
+                "SPINE_BONE_CHANNEL" | "SPINE_WARP_CHANNEL" => "animation",
                 _ => "scene",
             },
             clip_id: clip_owner.get().map(str::to_owned),
@@ -85,18 +86,33 @@ pub(super) fn collect(
         }
     }
     let rename = "Give each object in this namespace a unique, nonempty name.";
-    let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
+    // Visit each path once, including Warp ancestors hidden behind a Bone.
+    // Every Bone is exported, even if it has no attached Mesh.
+    let mut dependencies = HashSet::<&str>::new();
+    let anchors = doc
+        .rig()
+        .into_iter()
+        .flat_map(|rig| &rig.bones)
+        .filter_map(|b| b.surface_anchor.as_ref().map(|a| a.source.as_str()));
+    for id in doc
+        .bone_order()
+        .iter()
+        .chain(doc.mesh_order())
+        .map(String::as_str)
+        .chain(anchors)
+    {
+        let mut cursor = Some(id);
+        while let Some(current) = cursor {
+            check()?;
+            if current.is_empty() || !dependencies.insert(current) {
+                break;
+            }
+            cursor = doc.scene_deformer_parent(current);
+        }
+    }
     for id in doc.mesh_order() {
         check()?;
         let mesh = doc.mesh(id).unwrap();
-        dependencies.insert(id);
-        let mut parent = mesh.parent();
-        while let Some(t) = doc.transform(parent) {
-            if !dependencies.insert(&t.id) {
-                break;
-            }
-            parent = t.parent();
-        }
         let mut parent = mesh.part_id.as_str();
         while let Some(p) = doc.part(parent) {
             if !dependencies.insert(&p.id) {
@@ -238,6 +254,18 @@ pub(super) fn collect(
                 ),
                 author,
             );
+        } else if m.skinning.is_some() {
+            if let Some(parent) = doc.bone(m.parent()) {
+                add(
+                    id,
+                    "SPINE_POST_SKIN_BONE",
+                    format!(
+                        "Mesh '{}' applies Bone '{}' ({}) after skinning. Spine cannot apply this second transform",
+                        m.name, parent.name, parent.id
+                    ),
+                    bake_pose,
+                );
+            }
         }
         if !m.double_sided {
             add(
@@ -418,6 +446,36 @@ pub(super) fn collect(
             add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
         }
         let clip = doc.motion(id).unwrap();
+        if let Some(skeletal) = &clip.skeletal {
+            for (target, track) in &skeletal.channels.warps {
+                add(
+                    &track.id,
+                    "SPINE_WARP_CHANNEL",
+                    format!(
+                        "Motion '{}' ({id}) animates Warp points on {target}",
+                        clip.name
+                    ),
+                    bake_pose,
+                );
+            }
+            for t in &skeletal.channels.scalars {
+                if let Channel::Bone(ch) = t.channel {
+                    if animation::bone_timeline(ch).is_none() {
+                        add(
+                            &t.id,
+                            "SPINE_BONE_CHANNEL",
+                            format!(
+                                "Motion '{}' ({id}) animates Bone {} property {}",
+                                clip.name,
+                                t.target,
+                                ch.port()
+                            ),
+                            bake_pose,
+                        );
+                    }
+                }
+            }
+        }
         for event in &clip.events {
             if event
                 .skeletal

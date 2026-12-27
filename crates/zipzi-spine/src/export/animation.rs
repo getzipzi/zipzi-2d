@@ -33,6 +33,19 @@ fn continuous_curve(id: &str, index: usize, name: &str, start: f32, end: f32) ->
     error
 }
 
+pub(super) fn bone_timeline(ch: BoneChannel) -> Option<&'static str> {
+    Some(match ch {
+        BoneChannel::X => "translatex",
+        BoneChannel::Y => "translatey",
+        BoneChannel::Rotation => "rotate",
+        BoneChannel::ScaleX => "scalex",
+        BoneChannel::ScaleY => "scaley",
+        BoneChannel::ShearX => "shearx",
+        BoneChannel::ShearY => "sheary",
+        _ => return None,
+    })
+}
+
 fn scalar(t: &BoundChannel) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
@@ -585,18 +598,9 @@ fn clip(
             let t = early.get(&t.id).unwrap_or(t);
             match t.channel {
                 Channel::Bone(ch) => {
-                    let key = match ch {
-                        BoneChannel::X => "translatex",
-                        BoneChannel::Y => "translatey",
-                        BoneChannel::Rotation => "rotate",
-                        BoneChannel::ScaleX => "scalex",
-                        BoneChannel::ScaleY => "scaley",
-                        BoneChannel::ShearX => "shearx",
-                        BoneChannel::ShearY => "sheary",
-                        _ => {
-                            return Err(problem(&t.id, &format!("Unsupported bone channel {ch:?}")))
-                        }
-                    };
+                    let key = bone_timeline(ch).ok_or_else(|| {
+                        problem(&t.id, &format!("Unsupported bone channel {ch:?}"))
+                    })?;
                     out["bones"][&map.doc.bone(&t.target).unwrap().name][key] = scalar(t)?;
                 }
                 Channel::Constraint(_) => constraints.entry(&t.target).or_default().push(t),
@@ -773,7 +777,17 @@ pub(super) fn encode(
         timing_bone.push('_');
     }
     let mut needs_timing_bone = false;
+    // Inspection reports each unsupported track, including multiple tracks in a clip.
+    // Keep validating the other clips without a second, generic encoder failure.
+    let unsupported: HashSet<_> = issues
+        .iter()
+        .filter(|i| matches!(i.code, "SPINE_BONE_CHANNEL" | "SPINE_WARP_CHANNEL"))
+        .filter_map(|i| i.clip_id.clone())
+        .collect();
     for id in map.doc.motion_order() {
+        if unsupported.contains(id) {
+            continue;
+        }
         check()?;
         let c = map.doc.motion(id).unwrap();
         let result = (|| {

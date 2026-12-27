@@ -2262,6 +2262,111 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
 }
 
 #[test]
+fn post_skin_bone_requires_explicit_bake_and_preserves_the_second_transform() {
+    use zipzi_spine::{import_animation_with_options, ResolvedRegion};
+    let (mut base, doc) = weighted_elbow(true);
+    let mut preview = zipzi_animation::MotionPreview::new(&doc);
+    preview.set_motion_fades_enabled(false);
+    preview.schedule_motion(&doc.motion_order()[0], 0.).unwrap();
+    let mesh_id = &doc.mesh_order()[0];
+    let parent = doc.rig().unwrap().bones[1].id.clone();
+    let mut mesh = doc.mesh(mesh_id).unwrap().clone();
+    mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(parent.clone()));
+    std::sync::Arc::make_mut(mesh.skinning.as_mut().unwrap()).reference =
+        Some([8., 0., 1., 0., 0., 1.]);
+    let mut edit = doc.builder();
+    let mut order = doc.hierarchy_order().clone();
+    order.mesh_bone_owners.remove(mesh_id);
+    edit.set_hierarchy_order(order).unwrap();
+    edit.replace_mesh(mesh).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(
+        issues.iter().any(|i| i.code == "SPINE_POST_SKIN_BONE"
+            && i.object_id == *mesh_id
+            && i.message.contains(&parent)),
+        "{issues:?}"
+    );
+    let export = zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+        .unwrap()
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(&export.skeleton).unwrap();
+    let slot = &data["slots"][0];
+    let image = &data["skins"][0]["attachments"][slot["name"].as_str().unwrap()]
+        [slot["attachment"].as_str().unwrap()]["path"];
+    let regions = [(
+        image.as_str().unwrap().to_owned(),
+        ResolvedRegion::whole_image(doc.asset_order()[0].clone()),
+    )]
+    .into();
+    let clips = import_animation_with_options(
+        &mut base,
+        PART.into(),
+        export.skeleton.as_bytes(),
+        &regions,
+        false,
+    )
+    .unwrap();
+    let read = base.freeze().unwrap().state;
+    // Final-pose baking samples native playback (activation at the first update).
+    // Independently pose the unparented weighted mesh, then apply the arm's
+    // transform from its neutral bind plane to every already-skinned vertex.
+    let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
+    for tick in 0..=30 {
+        let time = tick as f32 / 30.;
+        preview.advance_to_with_progress(time, |_, _| true).unwrap();
+        let source = preview.evaluate_observation(Some(&mut pose), None).unwrap();
+        let frame = elbow_frame(&read, &clips["bend"], Some(time));
+        let positions = &frame.drawables[0].positions;
+        assert_eq!(positions.len(), 3);
+        for (p, q) in positions.iter().zip(&source.drawables[0].positions) {
+            let [x, y] = pose.worlds[1].point([f64::from(q.x) - 8., f64::from(q.y)]);
+            assert!(
+                (f64::from(p.x) - x).abs() < 1e-5 && (f64::from(p.y) - y).abs() < 1e-5,
+                "{time}: {p:?} vs {x} {y}"
+            );
+        }
+    }
+}
+
+#[test]
+fn preflight_identifies_each_non_spine_bone_track_before_encoding() {
+    use zipzi_core::skeleton::{BoneChannel, Channel};
+    let (_, doc) = weighted_elbow(true);
+    let mut clip = doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let id = clip.id.clone();
+    let tracks =
+        &mut std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels).scalars;
+    let mut expected = Vec::new();
+    for channel in [BoneChannel::ReflectX, BoneChannel::Opacity] {
+        let mut t = tracks[0].clone();
+        t.id = uuid::Uuid::new_v4().to_string();
+        t.initial_key_id = uuid::Uuid::new_v4().to_string();
+        t.channel = Channel::Bone(channel);
+        t.curve.initial.value = 1.;
+        t.curve.segments = Default::default();
+        expected.push((t.id.clone(), t.target.clone(), channel.port()));
+        tracks.push(t);
+    }
+    let mut edit = doc.builder();
+    edit.replace_motion(clip).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert_eq!(issues.len(), expected.len(), "{issues:?}");
+    for (track, target, field) in expected {
+        assert!(
+            issues.iter().any(|i| i.code == "SPINE_BONE_CHANNEL"
+                && i.object_id == track
+                && i.stage == "animation"
+                && i.clip_id.as_ref() == Some(&id)
+                && i.message.contains(&target)
+                && i.message.contains(field)),
+            "{issues:?}"
+        );
+    }
+}
+
+#[test]
 fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     let (_, doc) = weighted_elbow(false);
     let mut edit = doc.builder();
@@ -2312,7 +2417,13 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
 }
 
 #[test]
-fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
+fn preflight_follows_animated_warp_parents_and_surface_anchors_without_meshes() {
+    use zipzi_core::{
+        BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, ShapeSamples,
+        WarpShape,
+    };
+    let param = uuid::Uuid::new_v4().to_string();
+    let binding = uuid::Uuid::new_v4().to_string();
     let doc = with_rig(r#"{"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}]}"#);
     let mut edit = doc.builder();
     let mut root = doc.rig().unwrap().bones[0].clone();
@@ -2333,20 +2444,61 @@ fn strict_export_identifies_anchored_bone_and_baking_samples_it() {
         ..Default::default()
     })
     .unwrap();
-    root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
-        source: zipzi_core::SpaceParentId::Warp(surface.into()),
-        point: [0.; 2],
-        orient: false,
-    });
-    edit.replace_bone(root, None).unwrap();
-    let doc = edit.freeze().unwrap().state;
-    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
-    assert!(issues
-        .iter()
-        .any(|i| i.code == "SPINE_SURFACE_ANCHOR" && i.object_id == id));
-    zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
-        .unwrap()
-        .unwrap();
+    edit.create_parameter(Parameter {
+        id: param.clone(),
+        runtime_id: "Move".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let points = |x: f32| WarpShape {
+        positions: [[x, 0.], [x + 1., 0.], [x, 1.], [x + 1., 1.]]
+            .map(|[x, y]| zipzi_core::Vec2::new(x, y))
+            .to_vec(),
+        bezier: None,
+    };
+    edit.create_scene_binding(SceneBinding {
+        id: binding.clone(),
+        axes: vec![BindingAxis::new(param, vec![0., 1.])],
+        track: SceneTrack::Properties(ShapeSamples::warp(
+            surface.into(),
+            1,
+            1,
+            [0., 1.].map(|x| (points(x), Default::default())),
+        )),
+    })
+    .unwrap();
+    let base = edit.freeze().unwrap().state;
+    for anchor in [true, false] {
+        let mut edit = base.builder();
+        let reason = if anchor {
+            root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
+                source: zipzi_core::SpaceParentId::Warp(surface.into()),
+                point: [0.; 2],
+                orient: false,
+            });
+            edit.replace_bone(root.clone(), None).unwrap();
+            "SPINE_SURFACE_ANCHOR"
+        } else {
+            edit.reparent_bone(
+                &id,
+                Some(zipzi_core::SpaceParentId::Warp(surface.into())),
+                Default::default(),
+            )
+            .unwrap();
+            "SPINE_BONE_WARP_PARENT"
+        };
+        let doc = edit.freeze().unwrap().state;
+        let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+        assert!(issues
+            .iter()
+            .any(|i| i.code == "SPINE_PARAMETER_BINDING" && i.object_id == binding));
+        assert!(issues.iter().any(|i| i.code == reason && i.object_id == id));
+        zipzi_spine::export::plan_with_baking(&doc, true, || true, || Ok(()))
+            .unwrap()
+            .unwrap();
+    }
 }
 
 #[test]
