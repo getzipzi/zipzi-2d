@@ -20,8 +20,8 @@ impl From<BoneLocal> for RotationPoseWire {
 impl From<BoneLocal> for old::Local {
     fn from(p: BoneLocal) -> Self {
         Self {
-            x: p.x,
-            y: p.y,
+            x: p.x as f32,
+            y: p.y as f32,
             rotation: p.rotation,
             scale_x: p.scale_x,
             scale_y: p.scale_y,

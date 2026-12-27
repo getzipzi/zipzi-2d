@@ -241,8 +241,12 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
     pose.x += 12.125;
     pose.reflect_x = true;
     pose.appearance.opacity = 0.45;
+    // Legacy native coordinates were serialized as the shortest decimal for
+    // each f32. The neighboring direction pivot was already double precision.
+    pose.y += 0.234567890123;
     let native_setup = BoneLocal {
-        x: 9.,
+        x: f64::from(-7.83_f32),
+        y: f64::from(433.45_f32),
         shear_y: 5.,
         ..Default::default()
     };
@@ -274,6 +278,8 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
                     &[
                         native_setup,
                         BoneLocal {
+                            x: f64::from(1110.313_f32),
+                            y: f64::from(-58.45_f32),
                             rotation: 28.,
                             scale_y: 0.7,
                             ..native_setup
@@ -338,6 +344,10 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
     let current = native_bytes_with_resources(&source, &base.resources);
     let old = legacy_wire::v48(&current);
     assert_eq!(old["document"]["bones"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        old["document"]["bones"][0]["bone"]["setup"]["x"],
+        json!(-7.83)
+    );
     assert_eq!(old["document"]["transforms"].as_array().unwrap().len(), 2);
     let preferences = [
         "rotation_bone_lengths",
@@ -357,6 +367,7 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
                 load_native_with_resources(&replace_project_json(&current, &input)).unwrap();
             assert_eq!(loaded.document.bone(&pivot).unwrap().length, 0.);
             assert_eq!(loaded.document.bone(&native).unwrap().length, 33.);
+            assert_eq!(loaded.document.bone(&native).unwrap().setup, native_setup);
             assert_eq!(playback(&loaded.document), expected);
             let changed = prepare(&loaded.document, |e| {
                 let mut b = loaded.document.bone(&pivot).unwrap().clone();

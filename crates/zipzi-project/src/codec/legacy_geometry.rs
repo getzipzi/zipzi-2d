@@ -58,8 +58,10 @@ pub(super) struct Anchor {
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Local {
-    pub x: f64,
-    pub y: f64,
+    // v47/v48 native translations were f32, unlike rotation pivots. Round
+    // decimal JSON to the original type before widening to current columns.
+    pub x: f32,
+    pub y: f32,
     pub rotation: f32,
     pub scale_x: f32,
     pub scale_y: f32,
@@ -69,8 +71,8 @@ pub(super) struct Local {
 impl From<Local> for BoneLocal {
     fn from(p: Local) -> Self {
         Self {
-            x: p.x,
-            y: p.y,
+            x: f64::from(p.x),
+            y: f64::from(p.y),
             rotation: p.rotation,
             scale_x: p.scale_x,
             scale_y: p.scale_y,
