@@ -16,6 +16,8 @@ pub mod deformers;
 pub mod executor;
 pub mod function;
 pub mod grid;
+pub mod hierarchy;
+pub use hierarchy::{GeometryNode, GeometryOrder};
 pub mod keyforms;
 pub mod mixing;
 pub mod model;
@@ -182,9 +184,8 @@ fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneW
 /// Parent indices and FK traversal compiled once from stable IDs.
 #[derive(Clone, Debug)]
 pub struct BoneTree {
-    indices: std::sync::Arc<HashMap<String, usize>>,
+    geometry: std::sync::Arc<GeometryOrder>,
     parents: Vec<Option<usize>>,
-    traversal: Vec<usize>,
     skin_steps: Vec<(usize, Option<BoneWorld>)>,
     subtrees: Vec<std::ops::Range<usize>>,
     inherit: Vec<Inherit>,
@@ -203,45 +204,30 @@ impl BoneTree {
         Self::runtime(bones)
     }
     fn runtime(bones: &[Bone]) -> Result<Self, Status> {
-        let mut indices = HashMap::with_capacity(bones.len());
+        let order = GeometryOrder::prepare(
+            bones.iter().map(|b| {
+                (
+                    b.id.as_str(),
+                    b.parent_id.as_deref().map(GeometryNode::Bone),
+                )
+            }),
+            std::iter::empty(),
+        )?;
+        Self::from_geometry(bones, order)
+    }
+
+    fn from_geometry(bones: &[Bone], geometry: GeometryOrder) -> Result<Self, Status> {
+        let mut parents = Vec::with_capacity(bones.len());
         for (i, bone) in bones.iter().enumerate() {
-            if bone.id.is_empty() || indices.insert(bone.id.clone(), i).is_some() {
-                return Err(Status::error("INVALID_BONE_ID", &bone.id));
-            }
-            // Some exported rigs place the tip on the negative local X axis.
             if !bone.length.is_finite() || !bone.setup.is_finite() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
+            parents.push(match geometry.parent(GeometryNode::Bone(i)) {
+                Some(GeometryNode::Bone(p)) => Some(p),
+                _ => None,
+            });
         }
-        let mut parents = Vec::with_capacity(bones.len());
-        let mut children = vec![Vec::new(); bones.len()];
-        let mut traversal = Vec::with_capacity(bones.len());
-        for (i, bone) in bones.iter().enumerate() {
-            let parent = if let Some(id) = &bone.parent_id {
-                let &p = indices.get(id.as_str()).ok_or_else(|| {
-                    Status::error("MISSING_PARENT_BONE", format!("{}: {id}", bone.id))
-                })?;
-                children[p].push(i);
-                Some(p)
-            } else {
-                traversal.push(i);
-                None
-            };
-            parents.push(parent);
-        }
-        // Iterative to accommodate long chains and source files in arbitrary author order.
-        let mut stack = std::mem::take(&mut traversal);
-        stack.reverse();
-        while let Some(i) = stack.pop() {
-            traversal.push(i);
-            stack.extend(children[i].iter().rev());
-        }
-        if traversal.len() != bones.len() {
-            return Err(Status::error(
-                "BONE_CYCLE",
-                "Bone hierarchy contains a parent cycle",
-            ));
-        }
+        let traversal = geometry.early();
         let mut sizes = vec![1; bones.len()];
         for &i in traversal.iter().rev() {
             if let Some(p) = parents[i] {
@@ -275,10 +261,9 @@ impl BoneTree {
         }
         Ok(Self {
             skin_steps,
-            indices: std::sync::Arc::new(indices),
+            geometry: std::sync::Arc::new(geometry),
             subtrees,
             parents,
-            traversal,
             inherit: bones.iter().map(|b| b.inherit).collect(),
             setup: bones.iter().map(|b| b.setup).collect(),
             setup_axes: bones.iter().map(|b| Self::local_axes(b.setup)).collect(),
@@ -286,7 +271,11 @@ impl BoneTree {
     }
 
     pub fn indices(&self) -> &std::sync::Arc<HashMap<String, usize>> {
-        &self.indices
+        self.geometry.bone_indices()
+    }
+
+    pub fn geometry(&self) -> &GeometryOrder {
+        &self.geometry
     }
 
     pub fn has_motion_spaces(&self) -> bool {
@@ -344,7 +333,7 @@ impl BoneTree {
 
     /// Parent-first depth-first traversal, visiting siblings in author order.
     pub fn preorder(&self) -> &[usize] {
-        &self.traversal
+        self.geometry.early()
     }
 
     /// Evaluate a single local transform against its already evaluated parent.
@@ -413,7 +402,7 @@ impl BoneTree {
                 y_axis: [0., 1.],
             },
         );
-        for &i in &self.traversal {
+        for &i in self.preorder() {
             if !locals[i].is_finite() {
                 return Err(Status::error(
                     "INVALID_BONE_POSE",

@@ -29,3 +29,11 @@ cargo test --locked -p zipzi-moc3 --test bone_reference -- --ignored --nocapture
 cargo test --locked -p zipzi-observe --test capture mixed_hierarchy_pixels -- --ignored --nocapture
 cargo run --locked --release -p zipzi-rust --features authoring --example bone_cost
 ```
+
+## 第 1 批 · 依赖与能力
+
+[几何拓扑](../../crates/zipzi-eval/src/hierarchy.rs)按有类型的父级构造稳定深度优先顺序。前段只遍历普通骨，局部姿势与世界姿势直接按全局索引写入，省去每帧回拷。用最近 Warp 的索引判定能力。验证乱序交错层级、空前段、反序两万级骨链、类型不匹配、环、未启用的约束与 Skin、间接 Function 输入和零权重引用。首批接入现有骨架。混合文档的接入随第 3 批一起切换。
+
+- `cargo test --locked -p zipzi-eval --lib` 通过 28 项。
+- `cargo test --locked -p zipzi-core --test skeletal_rig --test transform_tests` 通过 33 项，默认忽略 1 项。
+- `cargo test --locked -p zipzi-rust --features sdk --test game --test shared_kernel --test playback` 通过 110 项，默认忽略 8 项。

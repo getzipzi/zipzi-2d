@@ -142,7 +142,7 @@ impl Pose<'_> {
     }
     pub fn descendants(&mut self, i: usize) {
         for pos in self.tree.subtrees[i].clone() {
-            self.update(self.tree.traversal[pos]);
+            self.update(self.tree.preorder()[pos]);
         }
     }
     pub fn recover_local(&mut self, i: usize) {

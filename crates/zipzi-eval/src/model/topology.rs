@@ -50,6 +50,7 @@ impl Topology {
     ) -> Result<Self, Status> {
         #[cfg(feature = "bench-instrumentation")]
         BUILDS.set(BUILDS.get() + 1);
+        tree.geometry().validate_rig(rig)?;
         let bones = tree.indices();
         let mut constraint_indices = HashMap::with_capacity(rig.constraints.len());
         for (i, c) in rig.constraints.iter().enumerate() {
