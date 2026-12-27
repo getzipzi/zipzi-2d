@@ -886,3 +886,197 @@ fn split_bone_and_warp_columns_roundtrip_or_report_the_conflicting_property() {
         );
     }
 }
+
+/// Break out two Bone components and one Warp component. The new axis does not
+/// participate in the native domain and must not hide the original scene.
+fn independent_scene(warp_root: bool, range: f32) -> DocumentState {
+    use zipzi_core::document::GridOperation;
+    use zipzi_core::function::{FunctionEdit as Edit, GridLayout};
+    let base = scene_fixture(warp_root, true);
+    let mut drive = base.parameter(&id(6)).unwrap().clone();
+    drive.id = sid(21);
+    drive.runtime_id = "Separate".to_owned();
+    drive.minimum = -range;
+    drive.maximum = range;
+    let mut doc = prepare(&base, |b| b.create_parameter(drive));
+    let (warp, bone) = if warp_root {
+        (sid(5), sid(6))
+    } else {
+        (sid(6), sid(5))
+    };
+    for (binding, field) in [(&bone, "reflect_x"), (&bone, "x"), (&warp, "opacity")] {
+        let application = format!("{binding}/{field}");
+        let old = doc.scene_binding(binding).unwrap();
+        let key = old.track.properties().unwrap().property(field).unwrap();
+        doc = prepare(&doc, |b| {
+            b.edit_function(Edit::IsolateColumn {
+                application: application.clone(),
+            })
+        });
+        let column = doc.binding_for_property(&key).unwrap();
+        let axis_id = column.axes[0].id.clone();
+        assert!(!column.track.properties().unwrap().domain);
+        doc = prepare(&doc, |b| {
+            b.edit_binding_grid(
+                zipzi_core::document::BindingGridEdit::Edit {
+                    owner: column.id.clone(),
+                    operation: GridOperation::SetParameter {
+                        axis_id,
+                        parameter_id: sid(21),
+                        reduction: None,
+                    },
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        });
+        if field == "reflect_x" {
+            let g = doc.binding_for_property(&key).unwrap();
+            let samples = GridLayout::new(&g.axes).address(1).unwrap();
+            doc = prepare(&doc, |b| {
+                b.edit_function(Edit::SetColumnScalar {
+                    application,
+                    samples,
+                    value: if warp_root { 1. } else { 0. },
+                })
+            });
+        }
+    }
+    common::native_roundtrip(&doc)
+}
+
+#[test]
+fn independent_axes_recombine_with_mirrors_in_either_parent_order() {
+    for warp_root in [true, false] {
+        let doc = independent_scene(warp_root, 1.);
+        let ids = doc.scene_binding_order().to_owned();
+        let bytes = encode_moc3(&doc).unwrap();
+        let back = zipzi_moc3::import_from_bare_moc3(&bytes.bytes, &Default::default())
+            .unwrap()
+            .document;
+        assert_eq!(doc.scene_binding_order(), ids);
+        assert_eq!(back.scene_binding_order().len() + 3, ids.len());
+        for binding in back.scene_binding_order() {
+            let g = back.scene_binding(binding).unwrap();
+            if let Some(s) = g.track.properties() {
+                assert!(s.domain);
+                assert_eq!(s.len(), 9);
+                assert_eq!(
+                    g.axes
+                        .iter()
+                        .map(|a| back.parameter(&a.parameter_id).unwrap().runtime_id.as_str())
+                        .collect::<Vec<_>>(),
+                    ["ParamScene", "Separate"]
+                );
+            }
+        }
+        let imported_id = |runtime: &str| {
+            back.parameter_order()
+                .iter()
+                .find(|p| back.parameter(p).unwrap().runtime_id == runtime)
+                .unwrap()
+                .clone()
+        };
+        for x in [-1., -0.35, 0., 0.65, 1.] {
+            for y in [-1., -0.49, 0., 0.51, 1.] {
+                let input = [(id(6), x), (sid(21), y)].into();
+                verify_with_purism(&doc, &bytes, &input);
+                let mut before = DrawableFrame::default();
+                let mut after = DrawableFrame::default();
+                assert!(evaluate_frame(&doc, &input, &mut before).is_ok());
+                assert!(evaluate_frame(
+                    &back,
+                    &[(imported_id("ParamScene"), x), (imported_id("Separate"), y)].into(),
+                    &mut after
+                )
+                .is_ok());
+                let d = &before.drawables[0];
+                let restored = after
+                    .drawables
+                    .iter()
+                    .find(|v| v.runtime_id == d.runtime_id)
+                    .unwrap();
+                assert_eq!(d.visible, restored.visible);
+                near(d.opacity, restored.opacity, 1.);
+                assert_eq!(d.positions.len(), restored.positions.len());
+                for (p, q) in d.positions.iter().zip(&restored.positions) {
+                    near(p.x, q.x, 1.);
+                    near(p.y, q.y, 1.);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn independent_axis_cannot_narrow_the_enabled_range_on_export() {
+    let doc = independent_scene(true, 2.);
+    let error = encode_moc3(&doc).unwrap_err();
+    for item in ["opacity", "narrow", &sid(21), &sid(3), &sid(4)] {
+        assert!(error.message.contains(item), "{item}: {error:?}");
+    }
+}
+
+#[test]
+fn independent_axis_budget_checks_the_product_before_export() {
+    use zipzi_core::document::{BindingGridEdit, GridOperation};
+    use zipzi_core::BindingAxisEditing;
+    let mut doc = independent_scene(true, 1.);
+    // Each independent column has only 300 rows. The full table would have 90,000.
+    for (n, field) in [(31, "x"), (32, "reflect_x")] {
+        let mut parameter = doc.parameter(&id(6)).unwrap().clone();
+        parameter.id = sid(n);
+        parameter.runtime_id = format!("Extra{n}");
+        let axis = BindingAxis::new(sid(n), (0..100).map(|i| i as f32 / 99. * 2. - 1.).collect());
+        let group = doc
+            .bindings_for_scene(&sid(4))
+            .find(|b| b.track.properties().unwrap().column(field).is_some())
+            .unwrap();
+        doc = prepare(&doc, |b| {
+            b.create_parameter(parameter)?;
+            b.edit_binding_grid(
+                BindingGridEdit::Edit {
+                    owner: group.id.clone(),
+                    operation: GridOperation::AddAxis { axis },
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        });
+    }
+    let err = encode_moc3(&doc).unwrap_err();
+    assert!(
+        err.message.contains("joint sample budget") && err.message.contains(&sid(4)),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn cubism_checks_all_bone_properties_when_conflicts_occur_in_different_cells() {
+    use zipzi_core::skeleton::BoneChannel;
+    let mut doc = scene_fixture(false, true);
+    let mut binding = doc.scene_binding(&sid(5)).unwrap().clone();
+    let bone = doc.bone(&sid(3)).unwrap();
+    let mut poses = [bone.setup; 3];
+    poses[0].scale_y *= 2.;
+    poses[1].shear_x = 12.;
+    poses[2].shear_y = 15.;
+    binding.track = SceneTrack::Properties(ShapeSamples::bone(
+        bone.id.clone(),
+        true,
+        &BoneChannel::ALL,
+        &poses,
+    ));
+    doc = prepare(&doc, |b| b.replace_scene_binding(binding));
+    let issues = zipzi_core::cubism::model_blockers(&doc);
+    for (field, value) in [("scale_y", -1), ("shear_x", 0), ("shear_y", 1)] {
+        assert!(
+            issues.iter().any(|i| i.object == sid(3)
+                && i.detail.contains(field)
+                && i.detail.contains(&format!("{}={value}", id(6)))),
+            "{field}"
+        );
+    }
+}

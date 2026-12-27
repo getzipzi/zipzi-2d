@@ -128,6 +128,22 @@ impl<'a> ShapeLayout<'a> {
         limits.check_conversion(rows, rows.saturating_mul(width))?;
         Ok(plan)
     }
+    pub(super) fn location(&self, index: usize) -> String {
+        let mut slot = index;
+        let position = self
+            .axes
+            .iter()
+            .map(|axis| {
+                let n = axis.keys.len();
+                let value = axis.keys[slot % n];
+                slot /= n;
+                format!("{}={value}", axis.parameter_id)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("samples[{index}] ({position})")
+    }
+
     pub fn bone(&self, k: usize, mut pose: BoneLocal) -> Result<BoneLocal, Status> {
         for g in &self.groups {
             pose = g.samples.bone_local(g.slot(k), pose)?;

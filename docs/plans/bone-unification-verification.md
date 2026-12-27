@@ -215,3 +215,8 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 
 - [严格导出](../../crates/zipzi-spine/src/export/inspect.rs)沿 Mesh、Bone 和表面锚点回溯 Warp 祖先，覆盖没有直接 Mesh 的参数表。带权 Mesh 的蒙皮后 Bone 父变换在 Spine 中没有对应步骤，预检返回 Mesh、父骨及显式烘焙建议。一个动作中多条镜像、外观和 Warp 轨道分别报告动作、轨道 ID、目标和属性。
 - [回归](../../crates/zipzi-spine/tests/bones.rs)将带权手肘挂到移动的前臂下，显式选择最终姿势烘焙，重新导入后逐一核对 31 帧的 3 个顶点。对照使用无父级 Mesh 的原生播放结果，在模型空间另算父变换。原生播放在第一个更新步激活动作，1 秒处前臂角为 88.5°。Spine 默认测试 49 项通过，5 项需外部样本或运行时。
+
+## 第 4 批 U · MOC3 独立表的联合轴
+
+- [两种父级顺序](../../crates/zipzi-moc3/tests/moc3_tests.rs)都将 Bone 的 X、X 镜像和 Warp 透明度独立出来，改接第二个参数，改写一个镜像样本，再保存重开原生工程。回导时每个目标合成 3 × 3 表，原文档仍保留各表。用 50 组格点与键间输入校验 Purism 和再导入结果。额外轴收窄有效域时拒绝导出。两个各 300 格的独立列与原始域合并将产生 90,000 格，预检在展开前拒绝。
+- [预检](../../crates/zipzi-core/src/cubism.rs)分别报告非等比、X 剪切与 Y 剪切。不同格点出错时，每种属性指出第一个冲突的参数及取值，避免只报告第一个失败格点。模型导出专项测试 12 项通过。

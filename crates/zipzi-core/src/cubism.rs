@@ -81,43 +81,58 @@ pub fn model_blockers(doc: &DocumentState) -> Vec<Blocker<'_>> {
                     format!("{id}.runtime_id: {}", bone.runtime_id),
                 );
             }
-            if bone.surface_anchor.is_some() || bone.motion_space.is_some() {
+            if let Some(anchor) = &bone.surface_anchor {
                 add(
                     id,
                     "BONE_SPACE_NOT_REPRESENTABLE",
-                    format!("{id}: surface anchor or independent motion space"),
+                    format!("{id}.surface_anchor -> {}", anchor.source.as_str()),
                 );
             }
-            let mut inspect = |p: crate::skeleton::BoneLocal, site: &str| {
-                if p.scale_x != p.scale_y {
-                    add(
-                        id,
+            if bone.motion_space.is_some() {
+                add(
+                    id,
+                    "BONE_SPACE_NOT_REPRESENTABLE",
+                    format!("{id}.motion_space: independent skinning space"),
+                );
+            }
+            // Report the first witness for each unsupported property, even
+            // when the other properties fail at different sample addresses.
+            let mut reported = [false; 3];
+            let mut inspect = |p: crate::skeleton::BoneLocal, location: &dyn Fn() -> String| {
+                for (flag, (invalid, code, reason)) in reported.iter_mut().zip([
+                    (
+                        p.scale_x != p.scale_y,
                         "NON_UNIFORM_BONE_SCALE",
-                        format!("{id}.{site}: scale_x differs from scale_y"),
-                    );
-                }
-                if p.shear_x != 0. || p.shear_y != 0. {
-                    add(
-                        id,
+                        "scale_x differs from scale_y",
+                    ),
+                    (
+                        p.shear_x != 0.,
                         "BONE_SHEAR_NOT_REPRESENTABLE",
-                        format!("{id}.{site}: shear_x or shear_y is nonzero"),
-                    );
+                        "shear_x is nonzero",
+                    ),
+                    (
+                        p.shear_y != 0.,
+                        "BONE_SHEAR_NOT_REPRESENTABLE",
+                        "shear_y is nonzero",
+                    ),
+                ]) {
+                    if invalid && !*flag {
+                        *flag = true;
+                        add(id, code, format!("{id}.{}: {reason}", location()));
+                    }
                 }
             };
-            inspect(bone.setup, "setup");
+            inspect(bone.setup, &|| "setup".into());
             match ShapeLayout::prepare(doc, id) {
                 Ok(layout) => {
                     for i in 0..layout.count {
                         match layout.bone(i, bone.setup) {
-                            Ok(p)
-                                if p.scale_x == p.scale_y && p.shear_x == 0. && p.shear_y == 0. =>
-                            {
-                                continue
+                            Ok(p) => inspect(p, &|| layout.location(i)),
+                            Err(e) => {
+                                add(id, "BONE_TABLE_NOT_REPRESENTABLE", e.message);
+                                break;
                             }
-                            Ok(p) => inspect(p, &format!("samples[{i}]")),
-                            Err(e) => add(id, "BONE_TABLE_NOT_REPRESENTABLE", e.message),
                         }
-                        break;
                     }
                 }
                 Err(e) => add(id, "BONE_TABLE_NOT_REPRESENTABLE", e.message),
