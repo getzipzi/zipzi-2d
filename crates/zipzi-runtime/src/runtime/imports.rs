@@ -25,7 +25,13 @@ pub(crate) fn prepare(
     } else {
         path
     };
-    let name = path.file_stem().map(|name| {
+    let stem = match format {
+        ImportFormat::Spine | ImportFormat::SpineMergeSingleMeshSlots => {
+            zipzi_project::spine::binary_skeleton_stem(&path).or_else(|| path.file_stem())
+        }
+        _ => path.file_stem(),
+    };
+    let name = stem.map(|name| {
         name.to_string_lossy()
             .trim_end_matches(".model3")
             .to_owned()

@@ -159,6 +159,8 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
     source.extend(fs::read(spine.join("source-3.7.json")).unwrap());
     fs::write(dir.join("skeleton.JSON"), source).unwrap();
     fs::copy(spine.join("reach-4.2.skel"), dir.join("binary.skel")).unwrap();
+    fs::copy(spine.join("reach-4.2.skel"), dir.join("unity.skel.bytes")).unwrap();
+    fs::write(dir.join("other.bytes"), b"unrelated").unwrap();
     fs::copy(
         fixtures.join("external_v50/texture_00.png"),
         dir.join("page.png"),
@@ -171,6 +173,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
         )
         .unwrap();
     }
+    fs::copy(dir.join("binary.atlas"), dir.join("unity.atlas.txt")).unwrap();
     let loose = dir.join("unpacked");
     let images = loose.join("images/hand");
     fs::create_dir_all(&images).unwrap();
@@ -208,6 +211,8 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
                 "broken.json",
                 "renamed.json",
                 "binary.skel",
+                "other.bytes",
+                "unity.skel.bytes",
                 "unpacked/loose.json",
             ]
             .map(|name| dir.join(name)),
@@ -227,7 +232,10 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
             .skip(1)
             .map(|d| d.title.as_deref().unwrap())
             .collect();
-        assert_eq!(titles, ["actor", "skeleton", "renamed", "binary", "loose"]);
+        assert_eq!(
+            titles,
+            ["actor", "skeleton", "renamed", "binary", "unity", "loose"]
+        );
         let reports = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert!(
             !reports

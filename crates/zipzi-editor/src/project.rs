@@ -59,7 +59,7 @@ fn dropped_file_request(path: &Path) -> Option<DroppedFile> {
         return Some(DroppedFile::Ready(LoadRequest::Open(path.to_owned())));
     } else if extension.eq_ignore_ascii_case("json") {
         return Some(DroppedFile::Json(Some(path.to_owned())));
-    } else if extension.eq_ignore_ascii_case("skel") {
+    } else if zipzi_project::spine::binary_skeleton_stem(path).is_some() {
         ImportKind::Spine
     } else if extension.eq_ignore_ascii_case("psd") {
         ImportKind::Psd

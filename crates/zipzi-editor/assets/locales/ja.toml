@@ -119,7 +119,7 @@ zoom_window = "ウインドウを拡大"
 english = "English"
 simplified_chinese = "简体中文"
 japanese = "日本語"
-import_spine = "Spine (.json, .skel)…"
+import_spine = "Spine (.json, .skel, .skel.bytes)…"
 import_psd = "PSD…"
 
 [editor]

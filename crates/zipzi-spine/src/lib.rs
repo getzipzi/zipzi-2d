@@ -6,7 +6,7 @@ mod constraints;
 pub mod export;
 mod source;
 pub use atlas::{atlas_pages, resolve_atlas_regions, UnmarkedAtlasAlpha};
-pub use source::SpineSource;
+pub use source::{binary_skeleton_stem, SpineSource};
 mod clips;
 mod merge_slots;
 pub use clips::{

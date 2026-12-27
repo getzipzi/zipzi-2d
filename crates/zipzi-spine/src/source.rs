@@ -1,10 +1,26 @@
 use super::UnmarkedAtlasAlpha;
 use std::{
     collections::HashSet,
+    ffi::OsStr,
     fs,
+    io::{BufRead, BufReader, Read},
     path::{Component, Path, PathBuf},
 };
 use zipzi_core::Status;
+
+/// Recognize Spine binary exports, including Unity's compound extension.
+pub fn binary_skeleton_stem(path: &Path) -> Option<&OsStr> {
+    let path = if path.extension()?.eq_ignore_ascii_case("bytes") {
+        Path::new(path.file_stem()?)
+    } else {
+        path
+    };
+    if path.extension()?.eq_ignore_ascii_case("skel") {
+        path.file_stem()
+    } else {
+        None
+    }
+}
 
 /// Skeleton and the texture sources needed to import its attachments.
 pub struct SpineSource {
@@ -32,8 +48,16 @@ impl SpineSource {
         let parent = source
             .parent()
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing source directory"))?;
-        let stem = source
-            .file_stem()
+        // Reject Unity containers before scanning for atlases or loading a whole bundle.
+        let mut reader = BufReader::new(fs::File::open(&source).map_err(io)?);
+        if reader.fill_buf().map_err(io)?.starts_with(b"UnityFS\0") {
+            return Err(Status::error(
+                "UNSUPPORTED_SPINE_CONTAINER",
+                "UnityFS AssetBundle. Select a Spine .json, .skel or .skel.bytes skeleton instead.",
+            ));
+        }
+        let stem = binary_skeleton_stem(&source)
+            .or_else(|| source.file_stem())
             .and_then(|s| s.to_str())
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing file stem"))?;
         let name = stem.strip_suffix(".4.3").unwrap_or(stem);
@@ -49,7 +73,7 @@ impl SpineSource {
         let atlas_path = if let Some(path) = atlas_names
             .into_iter()
             .flatten()
-            .map(|n| parent.join(format!("{n}.atlas")))
+            .flat_map(|n| ["atlas", "atlas.txt"].map(|ext| parent.join(format!("{n}.{ext}"))))
             .find(|p| p.is_file())
         {
             Some(path)
@@ -71,7 +95,8 @@ impl SpineSource {
             }
             found
         };
-        let data = fs::read(&source).map_err(io)?;
+        let mut data = Vec::new();
+        reader.read_to_end(&mut data).map_err(io)?;
         let Some(atlas_path) = atlas_path else {
             if !source
                 .extension()
@@ -125,5 +150,74 @@ impl SpineSource {
             pages,
             premultiplied_pages,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unity_skeletons_resolve_matching_text_atlas_before_unrelated_atlases() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("other.atlas"), "missing.png").unwrap();
+        fs::write(dir.join("hero.v2.atlas.txt"), "page.png\nsize: 16,16").unwrap();
+        let page = dir.join("page.png");
+        fs::write(&page, []).unwrap();
+
+        for (file, data) in [
+            (
+                "hero.v2.SKEL.Bytes",
+                include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel").as_slice(),
+            ),
+            (
+                "hero.v2.json",
+                include_bytes!("../../../fixtures/spine_compat/source-3.7.json").as_slice(),
+            ),
+        ] {
+            let path = dir.join(file);
+            fs::write(&path, data).unwrap();
+            let source = SpineSource::open(&path).unwrap();
+            assert_eq!(source.name, "hero.v2");
+            assert_eq!(source.data, data);
+            assert_eq!(
+                source.pages,
+                [("page.png".into(), page.canonicalize().unwrap())]
+            );
+        }
+        assert!(binary_skeleton_stem(Path::new("other.bytes")).is_none());
+    }
+
+    #[test]
+    fn standard_atlas_wins_and_missing_atlas_is_still_reported_for_skeletons() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let path = dir.join("hero.skel.bytes");
+        fs::write(
+            &path,
+            include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel"),
+        )
+        .unwrap();
+        let err = SpineSource::open(&path).err().unwrap();
+        assert_eq!(err.code, "MISSING_ATLAS");
+        assert!(err.message.ends_with("hero.atlas"));
+        fs::write(dir.join("hero.atlas.txt"), "missing.png").unwrap();
+        fs::write(dir.join("hero.atlas"), "page.png\nsize: 16,16").unwrap();
+        fs::write(dir.join("page.png"), []).unwrap();
+        let source = SpineSource::open(&path).unwrap();
+        assert!(source.atlas.unwrap().0.ends_with("hero.atlas"));
+    }
+
+    #[test]
+    fn unityfs_is_diagnosed_before_atlas_lookup() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("scene.bundle");
+        fs::write(&path, b"UnityFS\0").unwrap();
+        for atlas in ["one.atlas", "two.atlas"] {
+            fs::write(temp.path().join(atlas), []).unwrap();
+        }
+        let err = SpineSource::open(&path).err().unwrap();
+        assert_eq!(err.code, "UNSUPPORTED_SPINE_CONTAINER");
     }
 }
