@@ -46,15 +46,15 @@ pub(super) fn evaluate(
                     };
                 }
                 let w = worlds[i];
-                let enabled = rig
-                    .bone_part(&b.id)
-                    .and_then(|id| prepared.part_slots.get(id))
-                    .is_none_or(|&slot| state.enabled_parts[slot]);
-                let domain = !state.exclusions.includes_shape(&b.id)
-                    || prepared
-                        .shape_tables(doc, &b.id, state.selections)
-                        .all(|(columns, s)| columns.enabled(s));
-                let branch = Branch::bone(b, locals[i], enabled, domain, w, parent.branch());
+                let visibility = &prepared.bone_visibility[i];
+                let enabled = visibility.part.is_none_or(|slot| state.enabled_parts[slot]);
+                let domain = visibility
+                    .domains
+                    .iter()
+                    .all(|&slot| state.selections[slot].enabled)
+                    || !state.exclusions.includes_shape(&b.id);
+                let branch =
+                    Branch::bone(b, locals[i].appearance, enabled, domain, parent.branch());
                 state.branches[i] = branch;
                 let out = &mut state.frame.bones[i];
                 out.id.clone_from(&b.id);
@@ -118,7 +118,7 @@ pub(super) fn evaluate(
                 out.id.clone_from(id);
                 out.enabled = next.branch.enabled;
                 out.appearance = next.branch.appearance;
-                out.inherited_scale = next.branch.scale;
+                out.inherited_scale = next.inherited_scale;
                 out.points.clear();
                 out.points.extend(
                     next.points

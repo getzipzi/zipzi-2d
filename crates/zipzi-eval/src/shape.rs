@@ -166,7 +166,6 @@ fn clamp_uniform(bone: &Bone, local: &mut BoneLocal) {
 pub struct Branch {
     pub enabled: bool,
     pub appearance: Appearance,
-    pub scale: f32,
 }
 
 impl Default for Branch {
@@ -174,20 +173,18 @@ impl Default for Branch {
         Self {
             enabled: true,
             appearance: Default::default(),
-            scale: 1.,
         }
     }
 }
 impl Branch {
+    #[inline]
     pub fn bone(
         bone: &Bone,
-        local: BoneLocal,
+        mut appearance: Appearance,
         part_enabled: bool,
         in_domain: bool,
-        world: crate::BoneWorld,
         parent: Self,
     ) -> Self {
-        let mut appearance = local.appearance;
         grid::inherit_appearance(&mut appearance, &parent.appearance);
         Self {
             enabled: bone.enabled
@@ -195,7 +192,6 @@ impl Branch {
                 && parent.enabled
                 && (!bone.part_visibility || part_enabled),
             appearance,
-            scale: world.uniform_scale(),
         }
     }
 }
@@ -285,7 +281,6 @@ pub fn validate_shape_samples(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BoneWorld;
     use zipzi_contract::function::{ShapeValue, WarpShape};
     fn select(t: f32) -> Selection {
         let mut result = Selection::default();
@@ -334,22 +329,8 @@ mod tests {
         assert_eq!((pose.scale_x, pose.scale_y), (0., 0.));
         assert!(!cols.enabled(&select(2.)));
         let b = Bone::default();
-        let root = Branch::bone(
-            &b,
-            pose,
-            false,
-            true,
-            BoneWorld::skin_reference([0., 0., 1., 0., 0., 1.]),
-            Branch::default(),
-        );
-        let child = Branch::bone(
-            &b,
-            pose,
-            false,
-            true,
-            BoneWorld::skin_reference([0., 0., 1., 0., 0., 1.]),
-            root,
-        );
+        let root = Branch::bone(&b, pose.appearance, false, true, Branch::default());
+        let child = Branch::bone(&b, pose.appearance, false, true, root);
         assert_eq!(child.appearance.opacity, 0.25);
         assert!(child.enabled);
         let hidden = Branch::bone(
@@ -357,10 +338,9 @@ mod tests {
                 part_visibility: true,
                 ..b
             },
-            pose,
+            pose.appearance,
             false,
             true,
-            BoneWorld::skin_reference([0., 0., 1., 0., 0., 1.]),
             root,
         );
         assert!(!hidden.enabled);

@@ -648,10 +648,9 @@ impl Frame {
                     }
                     self.branches[i] = Branch::bone(
                         b,
-                        locals[i],
+                        locals[i].appearance,
                         s.bone_parts[i].is_none_or(|j| self.enabled[j]),
                         self.domains[i],
-                        worlds[i],
                         parent.branch(),
                     );
                 }

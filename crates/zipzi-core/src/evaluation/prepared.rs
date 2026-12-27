@@ -68,6 +68,14 @@ pub struct PreparedEvaluation {
     pub(super) group_bounds: Arc<[(i32, i32)]>,
 }
 
+/// Only the layout is cached. Read visibility and selection results from the
+/// current frame, including during pose-only edits and animation replay.
+#[derive(Debug, Default)]
+pub(super) struct BoneVisibility {
+    pub part: Option<usize>,
+    pub domains: Vec<usize>,
+}
+
 /// Mesh topology, selection grids and draw ordering are independent of bone setup values.
 #[derive(Debug)]
 pub(super) struct EvaluationLayout {
@@ -92,6 +100,7 @@ pub(super) struct EvaluationLayout {
     pub(super) graph: Arc<zipzi_eval::GeometryOrder>,
     pub(super) shape_selections: HashMap<String, Vec<(String, usize)>>,
     pub(super) bone_slots: Arc<HashMap<String, usize>>,
+    pub(super) bone_visibility: Vec<BoneVisibility>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     /// Active delta applications in authoring order. Only IDs and weight
@@ -362,6 +371,22 @@ impl PreparedEvaluation {
             .collect();
         let mut scene_selections = HashMap::new();
         let mut bone_selections = Vec::new();
+        let mut bone_visibility: Vec<_> = doc
+            .rig()
+            .into_iter()
+            .flat_map(|rig| {
+                rig.bones.iter().map(|b| BoneVisibility {
+                    part: if b.part_visibility {
+                        rig.bone_part(&b.id)
+                            .and_then(|part| part_slots.get(part))
+                            .copied()
+                    } else {
+                        None
+                    },
+                    domains: Vec::new(),
+                })
+            })
+            .collect();
         let mut shape_selections = HashMap::<String, Vec<(String, usize)>>::new();
         for id in doc.scene_binding_order() {
             let layout = doc.scene_layout(id).unwrap();
@@ -372,7 +397,18 @@ impl PreparedEvaluation {
                         .or_default()
                         .push((id.clone(), slot));
                     if layout.bone {
-                        bone_selections.push((bone_slots[layout.target], id.clone(), slot));
+                        let bone = bone_slots[layout.target];
+                        if doc
+                            .scene_samples(id)
+                            .and_then(|s| s.columns())
+                            .is_some_and(|c| c.domain)
+                        {
+                            let domains = &mut bone_visibility[bone].domains;
+                            if !domains.contains(&slot) {
+                                domains.push(slot);
+                            }
+                        }
+                        bone_selections.push((bone, id.clone(), slot));
                     }
                 } else {
                     scene_selections.insert(layout.target.to_owned(), slot);
@@ -478,6 +514,7 @@ impl PreparedEvaluation {
             shape_selections,
             graph,
             bone_slots,
+            bone_visibility,
             bone_selections,
             blend_selections,
             delta_targets,

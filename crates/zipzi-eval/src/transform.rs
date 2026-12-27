@@ -49,6 +49,8 @@ pub struct TransformState {
     quad: bool,
     pub points: Vec<f32>,
     pub branch: Branch,
+    /// A lattice carries the closest ancestor bone's scale across Warp edges.
+    pub inherited_scale: f32,
 }
 impl TransformState {
     pub fn apply(&self, points: &mut [Vec2]) {
@@ -79,6 +81,7 @@ pub enum Space<'a> {
     Warp(&'a TransformState),
 }
 impl<'a> Space<'a> {
+    #[inline]
     pub fn resolve(
         parent: Option<GeometryNode<usize>>,
         worlds: &[BoneWorld],
@@ -91,6 +94,7 @@ impl<'a> Space<'a> {
             Some(GeometryNode::Warp(i)) => Self::Warp(&warps[i]),
         }
     }
+    #[inline]
     pub fn branch(self) -> Branch {
         match self {
             Self::Model => Branch::default(),
@@ -110,7 +114,7 @@ impl<'a> Space<'a> {
     pub fn child(self, bone: &Bone, mut local: BoneLocal) -> Result<BoneWorld, Status> {
         let world = match self {
             Self::Warp(w) if bone.inherit == Inherit::Direction => {
-                BoneWorld::under_warp(local, bone.base_angle, w.branch.scale, |p| w.point(p))
+                BoneWorld::under_warp(local, bone.base_angle, w.inherited_scale, |p| w.point(p))
             }
             Self::Warp(w) => {
                 let basis = BoneWorld::under_warp(
@@ -120,7 +124,7 @@ impl<'a> Space<'a> {
                         ..Default::default()
                     },
                     0.,
-                    w.branch.scale,
+                    w.inherited_scale,
                     |p| w.point(p),
                 );
                 local.x = 0.;
@@ -250,7 +254,11 @@ pub fn evaluate<'a>(
     output.branch = Branch {
         appearance,
         enabled,
-        scale: ancestor.scale,
+    };
+    output.inherited_scale = match parent {
+        Space::Model => 1.,
+        Space::Bone(world, _) => world.uniform_scale(),
+        Space::Warp(w) => w.inherited_scale,
     };
     output.points.clear();
     output.points.reserve(2 * points.len());

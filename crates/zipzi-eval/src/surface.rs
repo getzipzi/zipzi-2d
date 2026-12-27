@@ -210,13 +210,7 @@ impl Surfaces {
                                 }
                             }
                             let world = parent.child(bone, local)?;
-                            Space::Bone(
-                                world,
-                                Branch {
-                                    scale: world.uniform_scale(),
-                                    ..Default::default()
-                                },
-                            )
+                            Space::Bone(world, Branch::default())
                         }
                         Source::Warp(id) => {
                             let t = get(id)

@@ -420,6 +420,103 @@ fn opacity_edits_preserve_geometry_and_reject_invalid_values() {
 }
 
 #[test]
+fn bone_visibility_uses_current_parts_tables_exclusions_and_parents() {
+    use zipzi_core::{
+        preview::{CharacterExclusions, PreviewState},
+        skeleton::{Bone, BoneChannel, BoneLocal},
+    };
+    let base = document(1);
+    let mut b = base.builder();
+    b.create_part(Part {
+        id: id(8),
+        runtime_id: "Body".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    b.create_parameter(Parameter {
+        id: id(10),
+        runtime_id: "Turn".into(),
+        minimum: -1.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    for i in 4..=5 {
+        b.create_bone(
+            Some(id(8).into()),
+            Bone {
+                id: id(i),
+                runtime_id: format!("B{i}"),
+                part_visibility: i == 4,
+                parent_id: (i == 5).then(|| SpaceParentId::Bone(id(4))),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let mut mesh = base.mesh(&id(3)).unwrap().clone();
+    mesh.parent_id = SpaceParentId::bone(id(5));
+    b.replace_mesh(mesh).unwrap();
+    b.create_scene_binding(SceneBinding {
+        id: id(11),
+        axes: vec![BindingAxis::new(id(10), vec![0., 1.])],
+        track: SceneTrack::Properties(ShapeSamples::bone(
+            id(4),
+            true,
+            &[BoneChannel::X],
+            &[BoneLocal::default(); 2],
+        )),
+    })
+    .unwrap();
+    let original = b.freeze().unwrap().state;
+    let mut preview = PreviewState::with_rig_pose();
+    let check = |p: &mut PreviewState, doc: &DocumentState, value: f32, root: bool, child: bool| {
+        p.replace(doc, 1, [(id(10), value)].into()).unwrap();
+        let frame = p.frame(doc, 1).unwrap();
+        assert_eq!(
+            [frame.bones[0].enabled, frame.bones[1].enabled],
+            [root, child]
+        );
+        assert_eq!(frame.drawables[0].visible, child);
+        if p.character_exclusions().shape_targets.is_empty() {
+            let mut expected = DrawableFrame::default();
+            evaluate_frame(doc, p.values(), &mut expected)
+                .into_result()
+                .unwrap();
+            assert_eq!(*frame, expected);
+        }
+    };
+    check(&mut preview, &original, 0.5, true, true);
+    check(&mut preview, &original, -0.5, false, false);
+    preview.set_character_exclusions(CharacterExclusions {
+        shape_targets: [id(4)].into(),
+        ..Default::default()
+    });
+    check(&mut preview, &original, -0.5, true, true);
+    preview.set_character_exclusions(Default::default());
+    check(&mut preview, &original, -0.5, false, false);
+
+    let mut binding = original.scene_binding(&id(11)).unwrap().clone();
+    binding.track.properties_mut().unwrap().domain = false;
+    let unbounded = prepare(&original, |b| b.replace_scene_binding(binding))
+        .unwrap()
+        .state;
+    check(&mut preview, &unbounded, -0.5, true, true);
+    let mut part = original.part(&id(8)).unwrap().clone();
+    part.enabled = false;
+    let hidden = prepare(&unbounded, |b| b.replace_part(part)).unwrap().state;
+    check(&mut preview, &hidden, -0.5, false, false);
+    let detached = prepare(&hidden, |b| {
+        b.reparent_bone(&id(5), None, Default::default())
+    })
+    .unwrap()
+    .state;
+    check(&mut preview, &detached, -0.5, false, true);
+    check(&mut preview, &hidden, -0.5, false, false);
+    check(&mut preview, &original, 0.5, true, true);
+}
+
+#[test]
 fn prepared_selection_tracks_precision_axes_and_restored_documents() {
     let doc = document(2);
     let parameter = id(10);
