@@ -25,6 +25,7 @@ fn unbound_mesh(cx: &mut TestAppContext) -> (Harness, String, String) {
                     y: 128.,
                     ..Default::default()
                 },
+                ..Default::default()
             },
         )
     })

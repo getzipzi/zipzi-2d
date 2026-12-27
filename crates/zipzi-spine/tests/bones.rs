@@ -728,6 +728,7 @@ fn native_elbow() -> NativeElbow {
                     x,
                     ..Default::default()
                 },
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1237,9 +1238,10 @@ fn export_preserves_five_distinct_bone_influences_including_zero_weight() {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal {
-                    x: i as f32 * 2.,
+                    x: i as f64 * 2.,
                     ..Default::default()
                 },
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1404,6 +1406,7 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
                 motion_space: None,
                 inherit: Default::default(),
                 setup,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2019,6 +2022,7 @@ fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
             motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -2169,6 +2173,7 @@ fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
             motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
+            ..Default::default()
         },
     )
     .unwrap();

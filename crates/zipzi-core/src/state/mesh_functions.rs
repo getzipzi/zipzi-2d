@@ -76,12 +76,7 @@ impl MeshFunction {
             }
             next.appearance = cols.appearance(0, mesh.appearance);
             for column in self.definition.outputs.values_mut() {
-                match column {
-                    Column::Positions { values, .. } => *values = Arc::default(),
-                    Column::OptionalOrder { values } => *values = Arc::default(),
-                    Column::Scalar { values, .. } => *values = Arc::default(),
-                    Column::VertexOffsets { values } => *values = Arc::default(),
-                }
+                column.clear();
             }
             Some(next)
         } else {

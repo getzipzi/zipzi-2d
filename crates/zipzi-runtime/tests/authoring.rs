@@ -128,6 +128,7 @@ fn bone_commands_and_query_share_an_identity_through_history() {
         motion_space: None,
         inherit: Inherit::Normal,
         setup: Default::default(),
+        ..Default::default()
     };
     let draft = rt.begin_draft(client, version).unwrap();
     let (draft, _) = rt

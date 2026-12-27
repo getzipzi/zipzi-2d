@@ -635,6 +635,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -780,6 +781,7 @@ fn constraint_workflow_creation_is_ordered_atomic_and_persistent() {
                     surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -879,6 +881,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
                 surface_anchor: None,
                 motion_space: None,
                 inherit: Default::default(),
+                ..Default::default()
             },
         )?;
         commands.edit_rig(RigEdit::single_slot(

@@ -63,8 +63,8 @@ impl SolverAudition {
             6..=10 => (10 - tick) as f32 / 5.,
             _ => 0.,
         };
-        source.x += length * 0.35 * excitation;
-        source.y += length * 0.45 * excitation;
+        source.x += f64::from(length * 0.35 * excitation);
+        source.y += f64::from(length * 0.45 * excitation);
         channels.physics = prepared.advance_physics(
             RigPoseInput {
                 locals: Some(&locals),

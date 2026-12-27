@@ -5,7 +5,7 @@ use crate::{
     document::{validate_draw_order, AxisReduction, GridOperation},
     model_validation::conversion::{
         grid_plan::{edit_axes, Change, GridEditPlan},
-        lattice::points,
+        lattice::{bezier, points},
     },
     skeleton::MeshVertexOffset,
     state::{ConversionControl, ConversionLimits},
@@ -28,6 +28,40 @@ pub fn validate_table(id: &str, table: &SampleTable) -> Result<(), Status> {
             return Err(Status::error("INVALID_LENGTH", port));
         }
         match column {
+            Column::Coordinate { values } => {
+                if table.sampling != Sampling::Ordinary
+                    || values.iter().any(|&v| !(v as f32).is_finite())
+                {
+                    return Err(Status::error("INVALID_COORDINATE", port));
+                }
+            }
+            Column::Reflection { .. } => {
+                if table.sampling != Sampling::Ordinary {
+                    return Err(Status::error("INVALID_SAMPLING", port));
+                }
+            }
+            Column::WarpPoints {
+                rows,
+                columns,
+                values,
+            } => {
+                if table.sampling != Sampling::Ordinary
+                    || !(1..=1024).contains(rows)
+                    || !(1..=1024).contains(columns)
+                {
+                    return Err(Status::error("INVALID_WARP_LAYOUT", port));
+                }
+                let count = ((rows + 1) * (columns + 1)) as usize;
+                for shape in values.iter() {
+                    if shape.positions.len() != count {
+                        return Err(Status::error("INCOMPATIBLE_WARP_LAYOUT", port));
+                    }
+                    crate::geometry::validate_positions(&shape.positions).into_result()?;
+                    if let Some(b) = &shape.bezier {
+                        b.validate().into_result()?;
+                    }
+                }
+            }
             Column::Scalar { unit, values } => {
                 if values.iter().any(|&v| !unit.accepts(v)) {
                     return Err(Status::error("INVALID_GRID_VALUE", port));
@@ -205,6 +239,24 @@ pub(crate) fn edit_table_with_orders(
     let mut bytes = 0usize;
     for c in table.outputs.values() {
         let width = match c {
+            Column::Coordinate { .. } => size_of::<f64>(),
+            Column::Reflection { .. } => size_of::<bool>(),
+            Column::WarpPoints {
+                rows,
+                columns,
+                values,
+            } => {
+                let points = ((rows + 1) * (columns + 1)) as usize;
+                let nodes = values
+                    .iter()
+                    .filter_map(|v| v.bezier.as_ref())
+                    .map(|b| b.nodes.len())
+                    .max()
+                    .unwrap_or(0);
+                size_of::<WarpShape>()
+                    + points * size_of::<Vec2>()
+                    + nodes * size_of::<zipzi_contract::warp_bezier::WarpBezierNode>()
+            }
             Column::Scalar { .. } => size_of::<f32>(),
             Column::OptionalOrder { .. } => size_of::<Option<f32>>(),
             Column::Positions { vertex_ids, .. } => {
@@ -246,6 +298,32 @@ pub(crate) fn resample_columns(
     let mut outputs = BTreeMap::new();
     for (id, c) in &table.outputs {
         let next = match c {
+            Column::Coordinate { values } => Column::Coordinate {
+                values: remap(plan, values, control, |w| {
+                    Ok(w.iter().map(|&(i, k)| values[i] * f64::from(k)).sum())
+                })?,
+            },
+            Column::Reflection { values } => Column::Reflection {
+                values: remap(plan, values, control, |w| Ok(values[w[0].0]))?,
+            },
+            Column::WarpPoints {
+                rows,
+                columns,
+                values,
+            } => Column::WarpPoints {
+                rows: *rows,
+                columns: *columns,
+                values: remap(plan, values, control, |w| {
+                    let positions = points(w, |i| &values[i].positions)?;
+                    let bezier =
+                        if neutral_slice && w.iter().any(|&(i, _)| values[i].bezier.is_none()) {
+                            None
+                        } else {
+                            bezier(w, |i| values[i].bezier.as_ref())?
+                        };
+                    Ok(Arc::new(WarpShape { positions, bezier }))
+                })?,
+            },
             Column::Scalar { unit, values } if table.sampling == Sampling::Exact => {
                 let mut next = Vec::with_capacity(count);
                 for source in plan.sources() {

@@ -162,6 +162,9 @@ impl Slider {
                     BoneChannel::ScaleX => P::ScaleX,
                     BoneChannel::ScaleY => P::ScaleY,
                     BoneChannel::ShearY => P::ShearY,
+                    BoneChannel::ReflectX => P::ScaleX,
+                    BoneChannel::ReflectY => P::ScaleY,
+                    _ => continue,
                 });
             }
         }

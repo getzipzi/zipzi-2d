@@ -26,7 +26,7 @@ pub const LENGTH: PropertySpec =
     );
 const TRANSLATION_PREVIEW: super::PropertyKey = super::PropertyKey::new(ObjectKind::Bone, "x");
 pub const X: PropertySpec =
-    PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Float)
+    PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Double)
         .motion_channel(super::PropertyMotionChannel::Bone(
             zipzi_core::skeleton::BoneChannel::X,
         ))
@@ -38,7 +38,7 @@ pub const X: PropertySpec =
             PreviewRefresh::Bone,
         );
 pub const Y: PropertySpec =
-    PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Float)
+    PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Double)
         .motion_channel(super::PropertyMotionChannel::Bone(
             zipzi_core::skeleton::BoneChannel::Y,
         ))
@@ -267,6 +267,7 @@ fn keyform<'a>(
 
 const INHERIT_MODES: &[(Inherit, &str)] = &[
     (Inherit::Normal, "Normal"),
+    (Inherit::Direction, "Direction"),
     (Inherit::OnlyTranslation, "OnlyTranslation"),
     (Inherit::NoRotationOrReflection, "NoRotationOrReflection"),
     (Inherit::NoScale, "NoScale"),
@@ -293,6 +294,7 @@ pub(crate) fn values(
     let pose = pose.unwrap_or(setup);
     let inherit = match bone.inherit {
         Inherit::Normal => "Normal",
+        Inherit::Direction => "Direction",
         Inherit::OnlyTranslation => "OnlyTranslation",
         Inherit::NoRotationOrReflection => "NoRotationOrReflection",
         Inherit::NoScale => "NoScale",
@@ -305,8 +307,8 @@ pub(crate) fn values(
             V::Text(bone.parent_id.clone().unwrap_or_default()),
         ),
         (LENGTH.key, V::Float(bone.length)),
-        (X.key, V::Float(pose.x)),
-        (Y.key, V::Float(pose.y)),
+        (X.key, V::Double(pose.x)),
+        (Y.key, V::Double(pose.y)),
         (ROTATION.key, V::Float(pose.rotation)),
         (SCALE_X.key, V::Float(pose.scale_x)),
         (SCALE_Y.key, V::Float(pose.scale_y)),
@@ -369,8 +371,8 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                     .ok_or_else(|| anyhow!("Unknown Bone inheritance mode: {value}"))?;
             }
             (key, V::Float(value)) if key == LENGTH.key => bone.length = *value,
-            (key, V::Float(value)) if key == X.key => pose.x = *value,
-            (key, V::Float(value)) if key == Y.key => pose.y = *value,
+            (key, V::Double(value)) if key == X.key => pose.x = *value,
+            (key, V::Double(value)) if key == Y.key => pose.y = *value,
             (key, V::Float(value)) if key == ROTATION.key => pose.rotation = *value,
             (key, V::Float(value)) if key == SCALE_X.key => pose.scale_x = *value,
             (key, V::Float(value)) if key == SCALE_Y.key => pose.scale_y = *value,

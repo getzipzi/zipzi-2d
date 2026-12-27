@@ -13,7 +13,9 @@ mod property;
 pub use property::*;
 mod grid;
 pub use grid::*;
+mod shape;
 mod table;
+pub use shape::*;
 pub use table::*;
 mod scalar;
 pub use edit::*;
@@ -355,6 +357,8 @@ impl crate::skeleton::BoneChannel {
             Self::X | Self::Y => Unit::Distance,
             Self::ScaleX | Self::ScaleY => Unit::Ratio,
             Self::Rotation | Self::ShearX | Self::ShearY => Unit::Degrees,
+            Self::ReflectX | Self::ReflectY => Unit::Weight,
+            _ => Unit::Ratio,
         }
     }
 }

@@ -485,6 +485,21 @@ impl From<Vec<WeightedVertex>> for MeshSkinning {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct Bone {
+    /// Independent external ID, distinct from the editable name.
+    #[serde(default)]
+    pub runtime_id: String,
+    /// Static orientation in degrees, separate from the keyed local angle.
+    #[serde(default)]
+    pub base_angle: f32,
+    /// Native units already included in the scale keys and additive deltas.
+    #[serde(default = "unit_scale")]
+    pub scale_unit: f32,
+    /// Local enable switch inherited along geometry edges.
+    #[serde(default = "bone_enabled")]
+    pub enabled: bool,
+    /// When true, a disabled owner Part also hides this branch.
+    #[serde(default)]
+    pub part_visibility: bool,
     /// Stable bone ID used by children, slots, constraints and skinning influences.
     pub id: String,
     /// Display name of the bone.
@@ -503,6 +518,45 @@ pub struct Bone {
     pub surface_anchor: Option<SurfaceAnchor>,
     /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
+}
+
+fn unit_scale() -> f32 {
+    1.
+}
+fn bone_enabled() -> bool {
+    true
+}
+impl Default for Bone {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            runtime_id: String::new(),
+            name: String::new(),
+            parent_id: None,
+            length: 0.,
+            base_angle: 0.,
+            scale_unit: 1.,
+            enabled: true,
+            part_visibility: false,
+            inherit: Inherit::Normal,
+            motion_space: None,
+            surface_anchor: None,
+            setup: BoneLocal::default(),
+        }
+    }
+}
+impl Bone {
+    pub fn scale_bounds(&self) -> (f32, f32) {
+        (0.0001 * self.scale_unit, 100. * self.scale_unit)
+    }
+    pub fn valid_setup(&self) -> bool {
+        let (lo, hi) = self.scale_bounds();
+        self.base_angle.is_finite()
+            && self.length.is_finite()
+            && lo > 0.
+            && hi.is_finite()
+            && self.setup.is_finite()
+    }
 }
 
 /// Sample the displacement of a point from the source's unanimated setup.
@@ -601,6 +655,9 @@ pub enum Inherit {
     NoScale,
     /// Remove both parent scale and reflection.
     NoScaleOrReflection,
+    /// Map the pivot through the parent, following its negative Y direction
+    /// and signed uniform scale without inheriting its reflection switches.
+    Direction,
 }
 
 /// Translation in model units, angles in counterclockwise degrees, scales as factors.
@@ -615,10 +672,17 @@ pub enum Inherit {
     zipzi_api_derive::BinaryWire,
 )]
 pub struct BoneLocal {
-    /// Local X translation in model units.
-    pub x: f32,
-    /// Local Y translation in model units.
-    pub y: f32,
+    /// Local pivot, or lattice coordinates directly below a Warp.
+    pub x: f64,
+    pub y: f64,
+    /// Independent of continuous signed scales.
+    #[serde(default)]
+    pub reflect_x: bool,
+    #[serde(default)]
+    pub reflect_y: bool,
+    /// Local appearance, before geometry ancestors are composed.
+    #[serde(default)]
+    pub appearance: crate::model::Appearance,
     /// Counterclockwise rotation in degrees.
     pub rotation: f32,
     /// Scale factor along the local X axis.
@@ -636,6 +700,9 @@ impl Default for BoneLocal {
         Self {
             x: 0.,
             y: 0.,
+            reflect_x: false,
+            reflect_y: false,
+            appearance: Default::default(),
             rotation: 0.,
             scale_x: 1.,
             scale_y: 1.,
@@ -648,8 +715,9 @@ impl Default for BoneLocal {
 impl BoneLocal {
     pub fn is_finite(self) -> bool {
         [
-            self.x,
-            self.y,
+            self.x as f32,
+            self.y as f32,
+            self.appearance.opacity,
             self.rotation,
             self.scale_x,
             self.scale_y,
@@ -658,6 +726,12 @@ impl BoneLocal {
         ]
         .into_iter()
         .all(f32::is_finite)
+            && self
+                .appearance
+                .multiply
+                .into_iter()
+                .chain(self.appearance.screen)
+                .all(f32::is_finite)
     }
 }
 

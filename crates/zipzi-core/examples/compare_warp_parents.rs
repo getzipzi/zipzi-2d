@@ -55,6 +55,7 @@ fn bone(n: u32, parent: Option<u32>, setup: BoneLocal) -> Bone {
         motion_space: None,
         inherit: Inherit::Normal,
         setup,
+        ..Default::default()
     }
 }
 
@@ -91,8 +92,8 @@ fn compare_warp_vertices() {
                 };
                 let root = rotation(4, None, base, pose);
                 let local = BoneLocal {
-                    x: origin.x,
-                    y: origin.y,
+                    x: origin.x.into(),
+                    y: origin.y.into(),
                     rotation: base + angle,
                     scale_x: if rx { -scale } else { scale },
                     scale_y: if ry { -scale } else { scale },

@@ -40,6 +40,7 @@ fn chain(weighted: bool) -> DocumentState {
                     x: 1.,
                     ..Default::default()
                 },
+                ..Default::default()
             },
             display: None,
             skin_required: false,

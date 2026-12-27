@@ -10,6 +10,7 @@ const MODEL: BoneWorld = BoneWorld {
     origin: [0., 0.],
     x_axis: [1., 0.],
     y_axis: [0., 1.],
+    direction_scale: None,
 };
 
 impl Commands<'_> {

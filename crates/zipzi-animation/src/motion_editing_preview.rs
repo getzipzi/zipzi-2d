@@ -955,6 +955,7 @@ mod tests {
                         surface_anchor: None,
                         motion_space: None,
                         inherit: Default::default(),
+                        ..Default::default()
                     },
                 )
                 .unwrap();

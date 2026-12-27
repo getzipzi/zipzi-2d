@@ -82,6 +82,7 @@ fn chain_transfer(cross_part: bool) {
                         x,
                         ..Default::default()
                     },
+                    ..Default::default()
                 },
             )?;
         }
@@ -239,6 +240,7 @@ fn transfer_weights_uses_parameter_defaults_for_both_meshes() {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
         )?;
         c.bind_meshes(
@@ -346,6 +348,7 @@ fn slot_mapping_can_enable_a_hidden_mesh() {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: BoneLocal::default(),
+                ..Default::default()
             },
         )?;
         c.edit_rig(RigEdit::single_slot(id(6), id(5), "Face".into(), id(7)))?;
@@ -386,6 +389,7 @@ fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSessi
                 scale_x,
                 ..Default::default()
             },
+            ..Default::default()
         },
     )
     .unwrap();
@@ -952,6 +956,7 @@ fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
         )?;
         commands.edit_rig(zipzi_sdk::RigEdit::CreateSkin {
@@ -1123,6 +1128,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -2320,6 +2326,7 @@ mod post_skin {
                             y,
                             ..Default::default()
                         },
+                        ..Default::default()
                     },
                 )?;
             }
@@ -2513,6 +2520,7 @@ fn skinned_warp_nested_pose_update_resize_and_detach() {
                     motion_space: None,
                     inherit: Default::default(),
                     setup: BoneLocal::default(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -2725,6 +2733,7 @@ mod skinned_warp {
                         motion_space: None,
                         inherit: Default::default(),
                         setup: Default::default(),
+                        ..Default::default()
                     },
                 )?;
             }
@@ -2897,6 +2906,7 @@ mod skinned_warp {
                         motion_space: None,
                         inherit: Default::default(),
                         setup: Default::default(),
+                        ..Default::default()
                     },
                 )?;
             }

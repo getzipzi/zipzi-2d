@@ -170,6 +170,8 @@ pub(super) fn property(key: &Property) -> Icon {
             BoneChannel::Rotation => Icon::new(IconName::RotateCcw),
             BoneChannel::ScaleX | BoneChannel::ScaleY => Icon::new(IconName::Maximize),
             BoneChannel::ShearX | BoneChannel::ShearY => svg!("track-shear"),
+            BoneChannel::ReflectX | BoneChannel::ReflectY => Icon::new(IconName::Repeat),
+            channel => appearance(&channel.appearance().unwrap()),
         },
         SlotColor {
             channel: SlotColorChannel::Alpha,

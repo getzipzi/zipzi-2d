@@ -94,6 +94,7 @@ impl Contribution {
     pub fn bone(channel: BoneChannel) -> Self {
         match channel {
             BoneChannel::ScaleX | BoneChannel::ScaleY => Self::Factor,
+            BoneChannel::ReflectX | BoneChannel::ReflectY => Self::Absolute,
             _ => Self::Offset,
         }
     }

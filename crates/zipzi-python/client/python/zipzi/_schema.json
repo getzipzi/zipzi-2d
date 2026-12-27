@@ -1849,6 +1849,56 @@
       "doc": "Setup transform and hierarchy of one bone in a Part.",
       "fields": [
         {
+          "default": "",
+          "doc": "Independent external ID, distinct from the editable name.",
+          "name": "runtime_id",
+          "rust_name": "runtime_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": 0.0,
+          "doc": "Static orientation in degrees, separate from the keyed local angle.",
+          "name": "base_angle",
+          "rust_name": "base_angle",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "default": 1.0,
+          "doc": "Native units already included in the scale keys and additive deltas.",
+          "name": "scale_unit",
+          "rust_name": "scale_unit",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "default": true,
+          "doc": "Local enable switch inherited along geometry edges.",
+          "name": "enabled",
+          "rust_name": "enabled",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "When true, a disabled owner Part also hides this branch.",
+          "name": "part_visibility",
+          "rust_name": "part_visibility",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
           "doc": "Stable bone ID used by children, slots, constraints and skinning influences.",
           "name": "id",
           "rust_name": "id",
@@ -1997,6 +2047,60 @@
           "form": "unit",
           "name": "ShearY",
           "rust_name": "ShearY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ReflectX",
+          "rust_name": "ReflectX"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ReflectY",
+          "rust_name": "ReflectY"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Opacity",
+          "rust_name": "Opacity"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MultiplyRed",
+          "rust_name": "MultiplyRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MultiplyGreen",
+          "rust_name": "MultiplyGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "MultiplyBlue",
+          "rust_name": "MultiplyBlue"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ScreenRed",
+          "rust_name": "ScreenRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ScreenGreen",
+          "rust_name": "ScreenGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ScreenBlue",
+          "rust_name": "ScreenBlue"
         }
       ]
     },
@@ -2179,20 +2283,63 @@
       "doc": "Translation in model units, angles in counterclockwise degrees, scales as factors.",
       "fields": [
         {
-          "doc": "Local X translation in model units.",
+          "doc": "Local pivot, or lattice coordinates directly below a Warp.",
           "name": "x",
           "rust_name": "x",
           "shape": {
-            "kind": "f32"
+            "kind": "f64"
           },
           "skip": false
         },
         {
-          "doc": "Local Y translation in model units.",
+          "doc": "",
           "name": "y",
           "rust_name": "y",
           "shape": {
-            "kind": "f32"
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Independent of continuous signed scales.",
+          "name": "reflect_x",
+          "rust_name": "reflect_x",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "reflect_y",
+          "rust_name": "reflect_y",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": {
+            "multiply": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "opacity": 1.0,
+            "screen": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "doc": "Local appearance, before geometry ancestors are composed.",
+          "name": "appearance",
+          "rust_name": "appearance",
+          "shape": {
+            "kind": "ref",
+            "name": "Appearance"
           },
           "skip": false
         },
@@ -13186,6 +13333,13 @@
           "form": "unit",
           "name": "NoScaleOrReflection",
           "rust_name": "NoScaleOrReflection"
+        },
+        {
+          "doc": "Map the pivot through the parent, following its negative Y direction\nand signed uniform scale without inheriting its reflection switches.",
+          "fields": [],
+          "form": "unit",
+          "name": "Direction",
+          "rust_name": "Direction"
         }
       ]
     },

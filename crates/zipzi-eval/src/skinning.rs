@@ -437,3 +437,60 @@ impl ControlPoints {
         Ok(())
     }
 }
+
+#[test]
+fn frozen_reference_removes_the_bind_plane_before_the_live_parent() {
+    use zipzi_contract::skeleton::{BoneInfluence, WeightedVertex};
+    let mut binding = MeshSkinning::from(vec![WeightedVertex {
+        vertex_id: 5,
+        influences: vec![
+            BoneInfluence {
+                bone_id: "driver".into(),
+                weight: 1.,
+                local: Vec2::new(4., 24.),
+            },
+            BoneInfluence {
+                bone_id: "other".into(),
+                weight: 0.,
+                local: Vec2::new(1000., 0.),
+            },
+        ],
+    }]);
+    // F maps (2,3) to (4,24). Both parent and driver then move.
+    let frame = [10., 20., 0., 2., -2., 0.];
+    binding.reference = Some(frame);
+    let plan = PreparedSkinning::new(
+        "m",
+        &[5],
+        &binding,
+        &HashMap::from([("driver".into(), 0), ("other".into(), 1)]),
+    )
+    .unwrap();
+    let setup = [Vec2::new(2., 3.)];
+    let bind = [BoneWorld::skin_reference([0., 0., 1., 0., 0., 1.]); 2];
+    let mut p = setup;
+    plan.pose(&binding, &setup, &bind, &bind, [None, None], true)
+        .apply(&mut p)
+        .unwrap();
+    assert_eq!(p, setup);
+    let worlds = [BoneWorld::skin_reference([0., 4., 1., 0., 0., 1.]), bind[1]];
+    let parent = BoneWorld::skin_reference([40., 20., 0., 2., -2., 0.]);
+    let mut packed = Vec::new();
+    plan.pose(&binding, &setup, &bind, &worlds, [None, None], true)
+        .append(&setup, &mut packed)
+        .unwrap();
+    assert_eq!(parent.geometry_point(packed[0]), Vec2::new(34., 28.));
+    // One extra unit of local X is (0,2) in F. Deform is influence-local.
+    p[0].x += 1.;
+    plan.pose(
+        &binding,
+        &setup,
+        &bind,
+        &worlds,
+        [Some(&[3., 0., 500., 0.]), None],
+        false,
+    )
+    .apply(&mut p)
+    .unwrap();
+    assert_eq!(parent.geometry_point(p[0]), Vec2::new(37., 30.));
+}

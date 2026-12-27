@@ -550,12 +550,12 @@ impl Document {
         let origin = empty_origin.unwrap_or_default();
         let setup = match &parent {
             Some((_, length)) => zipzi_core::skeleton::BoneLocal {
-                x: *length,
+                x: f64::from(*length),
                 ..Default::default()
             },
             None => zipzi_core::skeleton::BoneLocal {
-                x: origin.x,
-                y: origin.y,
+                x: origin.x.into(),
+                y: origin.y.into(),
                 ..Default::default()
             },
         };
@@ -568,6 +568,7 @@ impl Document {
             motion_space: None,
             inherit: Default::default(),
             setup,
+            ..Default::default()
         };
         self.ensure_editable(meshes)?;
         let segment = endpoints.map(|(endpoints, world)| {

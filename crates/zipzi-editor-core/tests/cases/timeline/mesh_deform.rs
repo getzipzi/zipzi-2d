@@ -222,6 +222,7 @@ fn weighted_mesh_editor(
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }

@@ -269,13 +269,14 @@ fn parity(case: &str, expected_weighted: usize, expected_vertices: usize) {
             .into_iter()
             .map(
                 |[x, y, rotation, scale_x, scale_y, shear_x, shear_y]| BoneLocal {
-                    x,
-                    y,
+                    x: x.into(),
+                    y: y.into(),
                     rotation,
                     scale_x,
                     scale_y,
                     shear_x,
                     shear_y,
+                    ..Default::default()
                 },
             )
             .collect();

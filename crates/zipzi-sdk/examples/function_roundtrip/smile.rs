@@ -263,6 +263,7 @@ pub fn turn(c: &mut Commands) -> Result<(), Status> {
                 rotation: 10.,
                 ..Default::default()
             },
+            ..Default::default()
         },
     )?;
     c.create_parameter(Parameter {

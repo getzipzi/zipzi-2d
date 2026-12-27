@@ -237,6 +237,7 @@ pub fn skin_edit_basis(
         origin: [0.; 2],
         x_axis: [0.; 2],
         y_axis: [0.; 2],
+        direction_scale: None,
     };
     for bind in vertex
         .influences
@@ -291,6 +292,7 @@ pub fn invert_warp_point(
                 f64::from(dv.x - value.x) / f64::from(h),
                 f64::from(dv.y - value.y) / f64::from(h),
             ],
+            direction_scale: None,
         };
         let [x, y] = basis.authoring_point([dx, dy]).ok_or_else(|| {
             Status::error(

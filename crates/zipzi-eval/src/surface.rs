@@ -75,8 +75,8 @@ impl Surfaces {
             let rest = pose(false)?;
             let live = pose(true)?;
             let local = &mut locals[*slot];
-            local.x += live[0].x - rest[0].x;
-            local.y += live[0].y - rest[0].y;
+            local.x += f64::from(live[0].x - rest[0].x);
+            local.y += f64::from(live[0].y - rest[0].y);
             if anchor.orient {
                 if let (Some(a), Some(b)) = (direction(rest), direction(live)) {
                     let angle = b - a;

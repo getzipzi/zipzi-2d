@@ -152,6 +152,7 @@ fn rig_fixture() -> AuthoringSession {
                         motion_space: None,
                         inherit: Inherit::Normal,
                         setup: Default::default(),
+                        ..Default::default()
                     },
                 )?;
             }

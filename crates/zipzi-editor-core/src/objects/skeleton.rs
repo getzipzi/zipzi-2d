@@ -69,6 +69,7 @@ mod tests {
                 x,
                 ..Default::default()
             },
+            ..Default::default()
         };
         let mut skeleton = Skeleton {
             bones: vec![
@@ -111,7 +112,7 @@ mod tests {
             expected: Default::default(),
             changes: [(
                 crate::property::bone::Y.key,
-                crate::PropertyValue::Float(8.),
+                crate::PropertyValue::Double(8.),
             )]
             .into(),
         };

@@ -24,6 +24,11 @@ class Bone(Value):
     """Setup transform and hierarchy of one bone in a Part.
 
     Fields:
+    runtime_id: Independent external ID, distinct from the editable name.
+    base_angle: Static orientation in degrees, separate from the keyed local angle.
+    scale_unit: Native units already included in the scale keys and additive deltas.
+    enabled: Local enable switch inherited along geometry edges.
+    part_visibility: When true, a disabled owner Part also hides this branch.
     id: Stable bone ID used by children, slots, constraints and skinning influences.
     name: Display name of the bone.
     parent_id: Parent bone ID in any Part. Omit for a root bone.
@@ -34,6 +39,11 @@ class Bone(Value):
     setup: Local transform before parameter bindings, motion and constraints are evaluated.
     """
     _type = 'Bone'
+    runtime_id: str = field(default_factory=lambda: _default(Bone, 'runtime_id'))
+    base_angle: float = field(default_factory=lambda: _default(Bone, 'base_angle'))
+    scale_unit: float = field(default_factory=lambda: _default(Bone, 'scale_unit'))
+    enabled: bool = field(default_factory=lambda: _default(Bone, 'enabled'))
+    part_visibility: bool = field(default_factory=lambda: _default(Bone, 'part_visibility'))
     id: str
     name: str
     parent_id: str | None = None
@@ -78,8 +88,9 @@ class BoneLocal(Value):
     """Translation in model units, angles in counterclockwise degrees, scales as factors.
 
     Fields:
-    x: Local X translation in model units.
-    y: Local Y translation in model units.
+    x: Local pivot, or lattice coordinates directly below a Warp.
+    reflect_x: Independent of continuous signed scales.
+    appearance: Local appearance, before geometry ancestors are composed.
     rotation: Counterclockwise rotation in degrees.
     scale_x: Scale factor along the local X axis.
     scale_y: Scale factor along the local Y axis.
@@ -89,6 +100,9 @@ class BoneLocal(Value):
     _type = 'BoneLocal'
     x: float
     y: float
+    reflect_x: bool = field(default_factory=lambda: _default(BoneLocal, 'reflect_x'))
+    reflect_y: bool = field(default_factory=lambda: _default(BoneLocal, 'reflect_y'))
+    appearance: common.Appearance = field(default_factory=lambda: _default(BoneLocal, 'appearance'))
     rotation: float
     scale_x: float
     scale_y: float
@@ -317,6 +331,7 @@ class Inherit(StrEnum):
     NO_ROTATION_OR_REFLECTION = 'NoRotationOrReflection'
     NO_SCALE = 'NoScale'
     NO_SCALE_OR_REFLECTION = 'NoScaleOrReflection'
+    DIRECTION = 'Direction'
 
 class PathRotation(StrEnum):
     """How constrained bones orient themselves along a path.

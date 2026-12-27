@@ -177,7 +177,7 @@ fn only_pose_fields_written_to_a_bone_keyform_use_the_keyform_preview() {
     let mut patch = PropertyPatch {
         scope: PropertyScope::Object,
         expected: PropertyValues::new(),
-        changes: [(bone::X.key, PropertyValue::Float(2.))].into(),
+        changes: [(bone::X.key, PropertyValue::Double(2.))].into(),
     };
     assert_eq!(patch.preview_write(), Some(PropertyWrite::FromBaseline));
     patch.scope = PropertyScope::BoneKeyform {

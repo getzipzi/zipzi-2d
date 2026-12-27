@@ -165,14 +165,16 @@ fn decode_bones(source: Source) -> Result<(Vec<Bone>, BoneTree, BoneDisplays), S
             motion_space: None,
             inherit: b.inherit.into(),
             setup: BoneLocal {
-                x: b.x,
-                y: b.y,
+                x: b.x.into(),
+                y: b.y.into(),
                 rotation: b.rotation,
                 scale_x: b.scale_x,
                 scale_y: b.scale_y,
                 shear_x: b.shear_x,
                 shear_y: b.shear_y,
+                ..Default::default()
             },
+            ..Default::default()
         });
     }
     if bones.iter().filter(|bone| bone.parent_id.is_none()).count() != 1 {

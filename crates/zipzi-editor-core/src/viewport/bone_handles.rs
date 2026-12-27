@@ -417,7 +417,7 @@ impl BoneHandle {
     pub(super) fn baseline(self, bone: &CanvasBone) -> [f32; 2] {
         match self {
             Self::Rotation => [bone.local.rotation, 0.],
-            Self::Joint => [bone.local.x, bone.local.y],
+            Self::Joint => [bone.local.x as f32, bone.local.y as f32],
             Self::Length => [bone.length, 0.],
             Self::ScaleX => [bone.local.scale_x, 0.],
             Self::ScaleY(_) => [bone.local.scale_y, 0.],

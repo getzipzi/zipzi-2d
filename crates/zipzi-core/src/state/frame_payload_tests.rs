@@ -617,6 +617,7 @@ fn mesh_bind_positions_share_preparation_and_keep_packed_deform_order() {
                     surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
+                    ..Default::default()
                 }],
                 ..Default::default()
             },
@@ -767,6 +768,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
             y,
             ..Default::default()
         },
+        ..Default::default()
     };
     builder
         .admit_imported_skeleton(
@@ -806,7 +808,7 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
     for step in 1..=3 {
         let mut root = document.bone(&id(31)).unwrap().clone();
         root.setup = BoneLocal {
-            x: step as f32,
+            x: step as f64,
             rotation: 15.,
             scale_x: -0.5,
             shear_y: 4.,
@@ -922,6 +924,7 @@ fn bone_setup_preview_rejects_non_finite_worlds_from_finite_locals() {
                         scale_x: if n < 39 { 1e35 } else { 1. },
                         ..Default::default()
                     },
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1412,6 +1415,7 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
                         motion_space: None,
                         inherit: crate::skeleton::Inherit::Normal,
                         setup: crate::skeleton::BoneLocal::default(),
+                        ..Default::default()
                     }],
                     ..Default::default()
                 },
@@ -1550,7 +1554,7 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
                 keys: vec![],
                 samples: vec![sample_id],
                 local: crate::skeleton::BoneLocal {
-                    x: f32::NAN,
+                    x: f64::NAN,
                     ..Default::default()
                 },
             }),

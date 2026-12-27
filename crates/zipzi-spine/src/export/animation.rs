@@ -593,6 +593,9 @@ fn clip(
                         BoneChannel::ScaleY => "scaley",
                         BoneChannel::ShearX => "shearx",
                         BoneChannel::ShearY => "sheary",
+                        _ => {
+                            return Err(problem(&t.id, &format!("Unsupported bone channel {ch:?}")))
+                        }
                     };
                     out["bones"][&map.doc.bone(&t.target).unwrap().name][key] = scalar(t)?;
                 }

@@ -66,6 +66,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
             rotation: 20.,
             ..Default::default()
         },
+        ..Default::default()
     };
     crate::support::publish_fixture(&mut sdk, "Forearm and empty motions", |edit| {
         crate::support::insert_fixture_part(
@@ -519,6 +520,7 @@ fn sleeve_fixture(
             motion_space: None,
             inherit: Default::default(),
             setup,
+            ..Default::default()
         };
         if !anchored {
             edit.create_bone(id(2).into(), bone(None))?;
@@ -844,6 +846,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
             mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(id(3)));
@@ -861,7 +864,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
                 .map(|sample| BoneKeyform {
                     samples: vec![sample.id.clone()],
                     local: BoneLocal {
-                        x: sample.value * 6.,
+                        x: f64::from(sample.value) * 6.,
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1104,6 +1107,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
                 surface_anchor: None,
                 motion_space: None,
                 inherit: Default::default(),
+                ..Default::default()
             },
         )?;
         edit.create_parameter(Parameter {
@@ -1452,6 +1456,7 @@ fn joint_translation(keyboard: bool) -> anyhow::Result<()> {
                     motion_space: None,
                     inherit: Default::default(),
                     setup: pose,
+                    ..Default::default()
                 },
             )?;
         }

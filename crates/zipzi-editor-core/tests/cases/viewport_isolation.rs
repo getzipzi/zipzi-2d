@@ -262,12 +262,12 @@ fn isolation_follows_the_selected_bone_branch() -> anyhow::Result<()> {
             )
         };
         assert!(
-            candidates_at(tip.setup.x)
+            candidates_at(tip.setup.x as f32)
                 .iter()
                 .any(|c| c.object == tip_object)
         );
         assert_eq!(
-            candidates_at(root.setup.x)
+            candidates_at(root.setup.x as f32)
                 .iter()
                 .any(|c| c.object == root_object),
             selected == &root_object

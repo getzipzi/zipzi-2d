@@ -1042,6 +1042,7 @@ fn check_weighted_shape(warp: bool) {
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -2204,6 +2205,7 @@ fn check_warp_driver(cut: bool) {
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }
@@ -2220,6 +2222,7 @@ fn check_warp_driver(cut: bool) {
                 }),
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
         )?;
         c.edit_warp_binding(
@@ -2431,6 +2434,7 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
                         point: [0.5, 0.5],
                         orient: true,
                     }),
+                    ..Default::default()
                 },
             )?;
         }

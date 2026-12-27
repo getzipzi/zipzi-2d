@@ -341,7 +341,7 @@ impl DocumentBuilder {
             if old.bone.parent_id != bone.parent_id {
                 return Err(Status::error("BONE_PARENT_CHANGED", &bone.id));
             }
-            if !bone.setup.is_finite() || !bone.length.is_finite() {
+            if !bone.valid_setup() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
             let display = match display {
@@ -534,12 +534,8 @@ impl DocumentBuilder {
                     old.part_id == new.part_id
                         && old.skin_required == new.skin_required
                         && old.display == new.display
-                        && old.bone.id == new.bone.id
                         && old.bone.name == new.bone.name
-                        && old.bone.surface_anchor == new.bone.surface_anchor
-                        && old.bone.motion_space == new.bone.motion_space
-                        && old.bone.inherit == new.bone.inherit
-                        && old.bone.parent_id == new.bone.parent_id
+                        && same_rig_configuration(&old.bone, &new.bone)
                 })
         }) {
             return Ok(None);
@@ -570,10 +566,7 @@ impl DocumentBuilder {
                     && old.skin_required == new.skin_required
                     && old.bone.setup == new.bone.setup
                     && old.bone.length == new.bone.length
-                    && old.bone.surface_anchor == new.bone.surface_anchor
-                    && old.bone.motion_space == new.bone.motion_space
-                    && old.bone.inherit == new.bone.inherit
-                    && old.bone.parent_id == new.bone.parent_id
+                    && same_rig_configuration(&old.bone, &new.bone)
             })
     }
 }
@@ -584,4 +577,19 @@ fn validate_bone_display(id: &str, display: &BoneDisplay) -> Result<(), Status> 
     } else {
         Err(Status::error("INVALID_BONE_DISPLAY", id))
     }
+}
+
+/// Excludes the setup payload, length and display name. Changes to any of
+/// these configuration fields require preparing the rig again.
+fn same_rig_configuration(a: &Bone, b: &Bone) -> bool {
+    a.id == b.id
+        && a.runtime_id == b.runtime_id
+        && a.base_angle == b.base_angle
+        && a.scale_unit == b.scale_unit
+        && a.enabled == b.enabled
+        && a.part_visibility == b.part_visibility
+        && a.surface_anchor == b.surface_anchor
+        && a.motion_space == b.motion_space
+        && a.inherit == b.inherit
+        && a.parent_id == b.parent_id
 }

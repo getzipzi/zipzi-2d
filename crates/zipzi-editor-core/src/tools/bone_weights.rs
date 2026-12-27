@@ -1416,11 +1416,13 @@ mod tests {
             origin: [10., 2.],
             x_axis: [1., 0.],
             y_axis: [0., 1.],
+            direction_scale: None,
         };
         let target = BoneWorld {
             origin: [15., 0.],
             x_axis: [0., 2.],
             y_axis: [-1., 0.],
+            direction_scale: None,
         };
         let mut worlds = HashMap::from([("a".into(), source), ("b".into(), target)]);
         let original = MeshSkinVertex {

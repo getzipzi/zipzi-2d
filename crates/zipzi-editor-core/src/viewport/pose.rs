@@ -281,7 +281,17 @@ impl Editor {
             .properties()
             .iter()
             .zip(handle.baseline(bone))
-            .map(|(spec, value)| (spec.key, PropertyValue::Float(value)))
+            .enumerate()
+            .map(|(axis, (spec, value))| {
+                (
+                    spec.key,
+                    if handle == BoneHandle::Joint {
+                        PropertyValue::Double([bone.local.x, bone.local.y][axis])
+                    } else {
+                        PropertyValue::Float(value)
+                    },
+                )
+            })
             .collect();
         let patch = PropertyPatch {
             scope,
@@ -698,7 +708,16 @@ impl PoseDrag {
                     .properties()
                     .iter()
                     .zip(values)
-                    .filter_map(|(spec, value)| Some((spec.key, PropertyValue::Float(value?))))
+                    .filter_map(|(spec, value)| {
+                        let value = value?;
+                        let new = match patch.expected.get(&spec.key) {
+                            Some(PropertyValue::Double(baseline)) => PropertyValue::Double(
+                                *baseline + f64::from(value - *baseline as f32),
+                            ),
+                            _ => PropertyValue::Float(value),
+                        };
+                        Some((spec.key, new))
+                    })
                     .collect();
                 if draft.is_none() {
                     *draft = Some(editor.begin_property_edit(

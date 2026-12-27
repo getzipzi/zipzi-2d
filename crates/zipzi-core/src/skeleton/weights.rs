@@ -235,11 +235,13 @@ mod tests {
             origin: [12., -9.],
             x_axis: [0., 3.],
             y_axis: [-2., 0.],
+            direction_scale: None,
         };
         let bind = BoneWorld {
             origin: [7., 1.],
             x_axis: [2., 0.],
             y_axis: [0., 4.],
+            direction_scale: None,
         };
         let point = Vec2::new(20., 3.);
         let delta = [6., -8.];

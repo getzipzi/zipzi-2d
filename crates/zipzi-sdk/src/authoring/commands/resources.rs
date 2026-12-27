@@ -192,8 +192,8 @@ impl Commands<'_> {
             let [tx, ty] = local(spec.endpoints[1])?;
             let length = (tx - x).hypot(ty - y) as f32;
             let setup = BoneLocal {
-                x: x as f32,
-                y: y as f32,
+                x,
+                y,
                 rotation: (ty - y).atan2(tx - x).to_degrees() as f32,
                 ..Default::default()
             };
@@ -214,6 +214,7 @@ impl Commands<'_> {
                     surface_anchor: None,
                     motion_space: None,
                     inherit: Default::default(),
+                    ..Default::default()
                 },
             )?;
             if !spec.meshes.is_empty() {

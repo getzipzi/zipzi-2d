@@ -98,6 +98,7 @@ mod tests {
             motion_space: None,
             inherit: Inherit::Normal,
             setup: BoneLocal::default(),
+            ..Default::default()
         });
         let colors = chain_colors(&bones);
         assert_ne!(colors["other"], colors["root"]);

@@ -298,6 +298,7 @@ fn interval_sampling_cost() {
                     motion_space: None,
                     surface_anchor: None,
                     setup: Default::default(),
+                    ..Default::default()
                 })
                 .collect(),
             ..Default::default()

@@ -49,6 +49,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
                         y: if n == 9 { 128. } else { 32. },
                         ..Default::default()
                     },
+                    ..Default::default()
                 },
             )?;
             edit.edit_motion_curve(

@@ -185,6 +185,7 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
             motion_space: None,
             inherit: Inherit::Normal,
             setup: Default::default(),
+            ..Default::default()
         },
         display: None,
         skin_required: false,
@@ -291,6 +292,7 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
                     y: 2.,
                     ..Default::default()
                 },
+                ..Default::default()
             },
         });
     }
@@ -468,6 +470,7 @@ fn shared_mesh_stays_in_its_part_on_partial_chain_migration(
                 motion_space: None,
                 inherit: Inherit::Normal,
                 setup: Default::default(),
+                ..Default::default()
             },
         )?;
     }

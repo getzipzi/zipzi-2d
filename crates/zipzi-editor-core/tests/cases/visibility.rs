@@ -690,7 +690,7 @@ fn bone_visibility_and_references_survive_weighted_slot_merge() -> anyhow::Resul
                 keys: vec![sample.value],
                 samples: vec![sample.id.clone()],
                 local: zipzi_core::skeleton::BoneLocal {
-                    x: sample.value,
+                    x: sample.value.into(),
                     ..Default::default()
                 },
             })

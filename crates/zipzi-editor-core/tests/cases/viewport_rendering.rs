@@ -478,16 +478,16 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
         )
     };
     assert_eq!(
-        hit(root.setup.x),
+        hit(root.setup.x as f32),
         Some(HitTarget::Object(r(ObjectKind::Bone, &root.id)))
     );
     assert_eq!(
-        hit(tip.setup.x + tip.length * 0.5),
+        hit(tip.setup.x as f32 + tip.length * 0.5),
         Some(HitTarget::Object(r(ObjectKind::Bone, &tip.id)))
     );
     assert!(editor.present_frame(frame));
     let point = t.to_viewport(ModelPoint {
-        x: tip.setup.x + tip.length * 0.5,
+        x: tip.setup.x as f32 + tip.length * 0.5,
         y: 0.,
     });
     let token = editor

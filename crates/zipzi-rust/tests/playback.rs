@@ -476,7 +476,7 @@ fn path_chains_preserve_descendants_and_downstream_local_reads() {
             .unwrap();
         let mut locals = rig.bone_tree().setup().to_vec();
         for t in [0.25, 0.75, 0., 0.5, 1.] {
-            locals[1].y = t * 10.;
+            locals[1].y = f64::from(t) * 10.;
             let expected = rig
                 .pose_worlds(RigPoseInput {
                     locals: Some(&locals),

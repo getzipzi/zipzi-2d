@@ -36,6 +36,25 @@ pub(super) fn collect(
     let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
     let bake_pose = "Enable final-pose baking or save a native project.";
     for bone in doc.rig().into_iter().flat_map(|rig| &rig.bones) {
+        if bone.inherit == Inherit::Direction {
+            add(
+                &bone.id,
+                "SPINE_BONE_INHERIT",
+                format!("Bone '{}' uses direction inheritance", bone.name),
+                author,
+            );
+        }
+        if bone.setup.appearance != Default::default() || !bone.enabled || bone.part_visibility {
+            add(
+                &bone.id,
+                "SPINE_BONE_APPEARANCE",
+                format!(
+                    "Bone '{}' drives inherited appearance or visibility",
+                    bone.name
+                ),
+                author,
+            );
+        }
         if bone.motion_space.is_some() {
             add(
                 &bone.id,

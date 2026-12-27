@@ -672,6 +672,7 @@ fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
             motion_space: None,
             surface_anchor: None,
             setup: Default::default(),
+            ..Default::default()
         }],
         ..Default::default()
     };

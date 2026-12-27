@@ -188,7 +188,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             assert!(doc.has_pending_edit());
             let x = candidate_x(doc);
             let panel = view.dock.as_ref().unwrap().properties.read(cx);
-            let displayed: f32 = panel
+            let displayed: f64 = panel
                 .field_input(bone::X.key)
                 .read(cx)
                 .value()

@@ -1,6 +1,6 @@
 # 统一为 Bone，移除 Rotation Deformer
 
-**第 0、1 批已完成，[复验记录](bone-unification-verification.md)列出固定基线与重跑方法。** 每个 Live2D Rotation Deformer 导入为一根初始骨长为 0 的可编辑 Bone。旧版工程中的 Rotation 按同一规则转换。Bone 和 Warp 沿用 Mesh 的属性级采样方式，各属性可以共享采样表，也可以独立采样。新建、历史工程、模型树、Parameter、Motion、Function、SDK 和播放都使用同一套对象和属性地址。只有 MOC3 等文件格式及旧版解码器认识源格式的 Rotation Deformer。下文的字段名和测试阈值是实施建议。
+**第 0–2 批已完成，[复验记录](bone-unification-verification.md)列出固定基线与重跑方法。** 每个 Live2D Rotation Deformer 导入为一根初始骨长为 0 的可编辑 Bone。旧版工程中的 Rotation 按同一规则转换。Bone 和 Warp 沿用 Mesh 的属性级采样方式，各属性可以共享采样表，也可以独立采样。新建、历史工程、模型树、Parameter、Motion、Function、SDK 和播放都使用同一套对象和属性地址。只有 MOC3 等文件格式及旧版解码器认识源格式的 Rotation Deformer。下文的字段名和测试阈值是实施建议。
 
 [受限嵌套](#受限嵌套) · [文档与属性](#文档与属性) · [共享与独立采样](#共享与独立采样) · [Warp 属性](#warp-属性) · [求值顺序](#求值顺序) · [编辑与校验](#编辑与校验) · [文件边界](#文件边界) · [实施顺序](#实施顺序) · [验收矩阵](#验收矩阵)
 

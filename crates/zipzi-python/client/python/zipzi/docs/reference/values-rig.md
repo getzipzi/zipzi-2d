@@ -106,6 +106,11 @@ Setup transform and hierarchy of one bone in a Part.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
+| `runtime_id` | `str` | `""` | Independent external ID, distinct from the editable name. |
+| `base_angle` | `float` | `0.0` | Static orientation in degrees, separate from the keyed local angle. |
+| `scale_unit` | `float` | `1.0` | Native units already included in the scale keys and additive deltas. |
+| `enabled` | `bool` | `true` | Local enable switch inherited along geometry edges. |
+| `part_visibility` | `bool` | `false` | When true, a disabled owner Part also hides this branch. |
 | `id` | `str` | Required | Stable bone ID used by children, slots, constraints and skinning influences. |
 | `name` | `str` | Required | Display name of the bone. |
 | `parent_id` | `str \| None` | `null` (`None`) | Parent bone ID in any Part. Omit for a root bone. |
@@ -164,13 +169,18 @@ Translation in model units, angles in counterclockwise degrees, scales as factor
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `x` | `float` | Required | Local X translation in model units. |
-| `y` | `float` | Required | Local Y translation in model units. |
+| `x` | `float` | Required | Local pivot, or lattice coordinates directly below a Warp. |
+| `y` | `float` | Required |  |
+| `reflect_x` | `bool` | `false` | Independent of continuous signed scales. |
+| `reflect_y` | `bool` | `false` |  |
+| `appearance` | `common.Appearance` | `{"multiply": [1.0, 1.0, 1.0], "opacity": 1.0, "screen": [0.0, 0.0, 0.0]}` | Local appearance, before geometry ancestors are composed. |
 | `rotation` | `float` | Required | Counterclockwise rotation in degrees. |
 | `scale_x` | `float` | Required | Scale factor along the local X axis. |
 | `scale_y` | `float` | Required | Scale factor along the local Y axis. |
 | `shear_x` | `float` | Required | Angular offset of the local X axis in degrees. |
 | `shear_y` | `float` | Required | Angular offset of the local Y axis in degrees. |
+
+Related: [zipzi.values.Appearance](values-common.md#zipzi-values-appearance)
 
 <a id="zipzi-values-bonerecord"></a>
 
@@ -477,6 +487,7 @@ How a child bone composes its local axes with its parent transform.
 | `NO_ROTATION_OR_REFLECTION` | `'NoRotationOrReflection'` | Remove parent rotation and reflection from the inherited axes. |
 | `NO_SCALE` | `'NoScale'` | Remove parent scale while retaining reflection. |
 | `NO_SCALE_OR_REFLECTION` | `'NoScaleOrReflection'` | Remove both parent scale and reflection. |
+| `DIRECTION` | `'Direction'` | Map the pivot through the parent, following its negative Y direction<br>and signed uniform scale without inheriting its reflection switches. |
 
 <a id="zipzi-values-pathrotation"></a>
 

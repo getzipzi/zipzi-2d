@@ -313,6 +313,7 @@ fn skeletal_scalar_motion(segments: usize, samples: usize) -> DocumentState {
             motion_space: None,
             inherit: Default::default(),
             setup: Default::default(),
+            ..Default::default()
         },
         display: None,
     });
@@ -702,6 +703,7 @@ fn v53_skinned_mesh(vertices: usize, influences_per_vertex: usize) -> Vec<u8> {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
             display: None,
         });

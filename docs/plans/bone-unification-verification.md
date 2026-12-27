@@ -37,3 +37,14 @@ cargo run --locked --release -p zipzi-rust --features authoring --example bone_c
 - `cargo test --locked -p zipzi-eval --lib` 通过 28 项。
 - `cargo test --locked -p zipzi-core --test skeletal_rig --test transform_tests` 通过 33 项，默认忽略 1 项。
 - `cargo test --locked -p zipzi-rust --features sdk --test game --test shared_kernel --test playback` 通过 110 项，默认忽略 8 项。
+
+## 第 2 批 · 属性列与姿势
+
+[属性列](../../crates/zipzi-contract/src/function/shape.rs)按实际连接分配。坐标用双精度，镜像取选中序列的首样本，晶格和可选控制器共用几何样本。骨的基准角、镜像、方向继承、缩放单位和 Part 启用策略在求值时生效。第 3 批负责切换文档接线、文件边界和混合层级。
+
+- [采样测试](../../crates/zipzi-eval/src/shape.rs)覆盖 16 个骨属性、8 个 Warp 属性、五参数三表 21 格、缺列、共享等比缩放、拆列后的键间和范围外、局部外观、增量相消及限幅。
+- [表编辑测试](../../crates/zipzi-core/src/function/shape.rs)检查单列写入复用其他列、3 × 3 插点到 4 × 4、控制器缺失与不兼容的处理、坐标往返和保留原调用的有效域。
+- [方向测试](../../crates/zipzi-eval/src/direction.rs)检查父级镜像、负值与零缩放、非等比、剪切、Warp 局部支点和退化探测。[参考系测试](../../crates/zipzi-eval/src/skinning.rs)分别走静态、紧凑播放和局部形变路径，核对冻结平面的逆变换与实时父级各应用一次。
+- Spine 回归发现版本标签参与了骨架内容哈希。哈希现在按实际编码的版本生成，再写入用户指定的标签。独立播放的四个开发夹具按新逻辑记录从各自输入重新导出。
+
+本批复验通过 Core 单元 179 项、Eval 单元 36 项、Spine 47 项、Project 五个目标 110 项、SDK authoring 582 项、Editor Core 单元和集成 1,096 项、Rust 播放与共享内核 111 项。仅计实际通过的用例，各入口默认忽略的用例未计入。

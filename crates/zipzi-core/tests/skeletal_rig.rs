@@ -21,9 +21,10 @@ fn bone(n: u32, parent: Option<u32>, x: f32) -> Bone {
         motion_space: None,
         inherit: Inherit::Normal,
         setup: BoneLocal {
-            x,
+            x: x.into(),
             ..Default::default()
         },
+        ..Default::default()
     }
 }
 
@@ -37,7 +38,7 @@ fn two_bone_ik(
     use zipzi_core::skeleton::{BoneRecord, ConstraintChannel, ConstraintKind, RigConstraint};
 
     let mut target_bone = bone(42, None, target[0] as f32);
-    target_bone.setup.y = target[1] as f32;
+    target_bone.setup.y = target[1];
     DocumentState::from_owned(OwnedDocument {
         id: id(1),
         parts: vec![Part {
@@ -1083,7 +1084,7 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
     let mut frame = DrawableFrame::default();
     for angle in [0., 52., -114.] {
         locals[1].rotation = angle;
-        locals[2].y = angle * 0.1;
+        locals[2].y = f64::from(angle * 0.1);
         let pose = RigPoseInput {
             locals: Some(&locals),
             ..Default::default()
@@ -1202,7 +1203,7 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
             .map(|sample| BoneKeyform {
                 samples: vec![sample.id.clone()],
                 local: BoneLocal {
-                    y: setup.y + sample.value * 10.,
+                    y: setup.y + f64::from(sample.value) * 10.,
                     ..setup
                 },
                 ..Default::default()

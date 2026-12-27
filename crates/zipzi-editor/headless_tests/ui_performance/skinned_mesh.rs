@@ -47,6 +47,7 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
                         scale_x: 2.,
                         ..Default::default()
                     },
+                    ..Default::default()
                 },
             )?;
             if warp {

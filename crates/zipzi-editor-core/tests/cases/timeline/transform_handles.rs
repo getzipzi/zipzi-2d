@@ -36,6 +36,7 @@ fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)>
                     scale_y: if n == 3 { sy } else { 1. },
                     ..Default::default()
                 },
+                ..Default::default()
             };
             edit.create_bone(id(2).into(), bone.clone())?;
             edit.set_bone_properties(
@@ -776,7 +777,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
             let value = match channel {
                 BoneChannel::X => {
                     assert!((local.y - 7.).abs() < 0.001);
-                    local.x
+                    local.x as f32
                 }
                 BoneChannel::Rotation => local.rotation,
                 BoneChannel::ScaleX => local.scale_x,

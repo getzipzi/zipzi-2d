@@ -1249,7 +1249,7 @@ mod discrete_blend {
             upper.channels.sequences.insert("eye2".into(), 1);
             lower.blend(None, upper, weight, MixMode::Override);
             assert_eq!(lower.locals[0].x, 7.);
-            assert_eq!(lower.locals[0].y, 4. - 4. * weight);
+            assert_eq!(lower.locals[0].y, f64::from(4. - 4. * weight));
             assert_eq!(lower.channels.deforms["mesh"], [3., 4.]);
             assert_eq!(lower.channels.sequences["eye"], 0);
             assert_eq!(lower.channels.sequences.contains_key("eye2"), weight >= 0.5);

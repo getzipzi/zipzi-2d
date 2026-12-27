@@ -361,7 +361,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             let target = crate::properties::target(&view.editor).unwrap();
             let field = &view.authoring.property_forms.entries[&target].fields
                 [&zipzi_editor_core::property::bone::X.key];
-            assert!((field.parsed.as_ref().unwrap().number().unwrap() - f64::from(x)).abs() < 1e-3);
+            assert!((field.parsed.as_ref().unwrap().number().unwrap() - x).abs() < 1e-3);
             let expected_baseline = match input {
                 BoneInput::Keyboard
                 | BoneInput::SetupKeyboard
@@ -370,11 +370,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
                 | BoneInput::Scalar => x,
                 BoneInput::Properties | BoneInput::SetupProperties => original_x,
             };
-            assert!((field.baseline.number().unwrap() - f64::from(expected_baseline)).abs() < 1e-3);
+            assert!((field.baseline.number().unwrap() - expected_baseline).abs() < 1e-3);
             let displayed = properties
                 .read(cx)
                 .field_input(zipzi_editor_core::property::bone::X.key);
-            let displayed_x = displayed.read(cx).value().parse::<f32>().unwrap();
+            let displayed_x = displayed.read(cx).value().parse::<f64>().unwrap();
             assert!(
                 (displayed_x - x).abs() < 1e-3,
                 "X control did not follow the candidate"
@@ -479,7 +479,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         let field = properties
             .read(cx)
             .field_input(zipzi_editor_core::property::bone::X.key);
-        assert!((field.read(cx).value().parse::<f32>().unwrap() - original_x).abs() < 1e-3);
+        assert!((field.read(cx).value().parse::<f64>().unwrap() - original_x).abs() < 1e-3);
     });
     if keyboard {
         h.in_window(cx, |window, cx| {

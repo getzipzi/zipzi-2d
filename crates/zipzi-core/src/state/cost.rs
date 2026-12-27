@@ -132,6 +132,7 @@ no_extra!(
     crate::skeleton::MeshInfluenceOffset,
     f32,
     f64,
+    bool,
     i32,
     u32,
     u8,
@@ -232,7 +233,7 @@ fields! {
     crate::skeleton::MeshSkinInfluence => [bind];
     crate::skeleton::SequenceKey => [id];
     crate::skeleton::PhysicsResetKey => [id];
-    crate::skeleton::Bone => [id, name, parent_id, surface_anchor];
+    crate::skeleton::Bone => [id, runtime_id,name, parent_id, surface_anchor];
     crate::skeleton::SurfaceAnchor => [transform_id];
     crate::skeleton::Slot => [members, id, name, bone_id, placeholders, setup_placeholder_id];
     crate::skeleton::Placeholder => [id, name];
@@ -381,6 +382,7 @@ fields! {
  crate::WarpSkinning=>[setup,binding];
  crate::WarpTransform=>[points,bezier];
  crate::WarpBezier=>[nodes];
+ crate::function::WarpShape=>[positions,bezier];
  crate::DeformerOriginal=>[capture_error,snapshot];
  crate::DeformerOriginalSnapshot=>[shape];
  WarpKeyform=>[samples,keys,positions,bezier];
@@ -1368,6 +1370,9 @@ impl<F: Retained> Retained for ShapeFunction<F> {
 impl Retained for crate::function::Column {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::Coordinate { values } => values.retained(cost),
+            Self::Reflection { values } => values.retained(cost),
+            Self::WarpPoints { values, .. } => values.retained(cost),
             Self::Scalar { values, .. } => values.retained(cost),
             Self::OptionalOrder { values } => values.retained(cost),
             Self::Positions { vertex_ids, values } => {

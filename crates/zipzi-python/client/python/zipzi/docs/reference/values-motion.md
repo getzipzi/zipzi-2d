@@ -318,6 +318,15 @@ Animatable bone-local channel on a skeletal scalar track.
 | `SCALE_Y` | `'ScaleY'` | Bone-local Y scale multiplier (neutral 1.0). |
 | `SHEAR_X` | `'ShearX'` | Additive bone-local X shear offset in degrees (neutral 0.0). |
 | `SHEAR_Y` | `'ShearY'` | Additive bone-local Y shear offset in degrees (neutral 0.0). |
+| `REFLECT_X` | `'ReflectX'` |  |
+| `REFLECT_Y` | `'ReflectY'` |  |
+| `OPACITY` | `'Opacity'` |  |
+| `MULTIPLY_RED` | `'MultiplyRed'` |  |
+| `MULTIPLY_GREEN` | `'MultiplyGreen'` |  |
+| `MULTIPLY_BLUE` | `'MultiplyBlue'` |  |
+| `SCREEN_RED` | `'ScreenRed'` |  |
+| `SCREEN_GREEN` | `'ScreenGreen'` |  |
+| `SCREEN_BLUE` | `'ScreenBlue'` |  |
 
 <a id="zipzi-values-boneposemode"></a>
 

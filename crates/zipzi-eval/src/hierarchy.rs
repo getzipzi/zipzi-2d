@@ -343,6 +343,7 @@ mod tests {
                 x: 2.,
                 ..Default::default()
             },
+            ..Default::default()
         });
         let tree = BoneTree::from_geometry(&bones, g).unwrap();
         let worlds = tree.evaluate(tree.setup()).unwrap();

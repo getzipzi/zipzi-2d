@@ -27,6 +27,13 @@ impl Blend {
     pub fn bone(self, c: BoneChannel, x: f32, y: f32, raw: f32) -> f32 {
         let Self { weight: w, mode } = self;
         match c {
+            _ if c.discrete() => {
+                if self.discrete() {
+                    y
+                } else {
+                    x
+                }
+            }
             _ if mode.for_delta(Contribution::bone(c)) != MixMode::Override => {
                 c.compose_weighted(x, raw, w)
             }

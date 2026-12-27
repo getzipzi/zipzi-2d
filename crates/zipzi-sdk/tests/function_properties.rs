@@ -1319,6 +1319,7 @@ fn ordered_look_at_skips_only_unavailable_inputs_and_uses_the_published_paramete
                     rotation: if n == 2 { 23. } else { 0. },
                     ..Default::default()
                 },
+                ..Default::default()
             },
         });
     }
@@ -1786,6 +1787,7 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
                 motion_space: None,
                 inherit: Inherit::Normal,
                 setup: base,
+                ..Default::default()
             },
         )?;
         c.edit_function_batch(vec![
@@ -1851,7 +1853,7 @@ fn character_bone_units_weights_zero_scale_and_shared_exports_survive_reopen() {
         assert_eq!(
             pose,
             BoneLocal {
-                x: expected_x,
+                x: expected_x.into(),
                 y: 5.,
                 rotation: 16.,
                 scale_x: 3.,

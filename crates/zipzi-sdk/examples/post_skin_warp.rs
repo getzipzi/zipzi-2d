@@ -295,7 +295,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         length: 10.,
                         inherit: Default::default(),
                         setup: BoneLocal {
-                            x,
+                            x: x.into(),
                             y: 200.,
                             ..Default::default()
                         },
@@ -307,6 +307,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                                 orient: mode == "Tangent",
                             },
                         ),
+                        ..Default::default()
                     },
                 )?;
             }
@@ -331,7 +332,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         inherit: Default::default(),
                         setup: if j == 0 {
                             BoneLocal {
-                                x: if anchored { 0. } else { x },
+                                x: if anchored { 0. } else { x.into() },
                                 y: if anchored { 0. } else { 200. },
                                 rotation: -90.,
                                 ..Default::default()
@@ -342,6 +343,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                                 ..Default::default()
                             }
                         },
+                        ..Default::default()
                     },
                 )?;
             }
@@ -377,6 +379,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                             motion_space: None,
                             inherit: Default::default(),
                             setup: Default::default(),
+                            ..Default::default()
                         },
                     )?;
                 }

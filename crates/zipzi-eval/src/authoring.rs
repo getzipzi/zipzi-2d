@@ -60,16 +60,35 @@ impl BoneWorld {
             let degrees = degrees + 360. * ((f64::from(angle) - degrees) / 360.).round();
             Some(((length * sign) as f32, degrees as f32))
         };
-        let (scale_x, shear_x) = axis(self.x_axis, old.scale_x, old.shear_x, 0.)?;
-        let (scale_y, shear_y) = axis(self.y_axis, old.scale_y, old.shear_y, 90.)?;
+        let (scale_x, shear_x) = axis(
+            if old.reflect_x {
+                self.x_axis.map(|v| -v)
+            } else {
+                self.x_axis
+            },
+            old.scale_x,
+            old.shear_x,
+            0.,
+        )?;
+        let (scale_y, shear_y) = axis(
+            if old.reflect_y {
+                self.y_axis.map(|v| -v)
+            } else {
+                self.y_axis
+            },
+            old.scale_y,
+            old.shear_y,
+            90.,
+        )?;
         let local = BoneLocal {
-            x: x as f32,
-            y: y as f32,
+            x,
+            y,
             rotation: old.rotation,
             scale_x,
             scale_y,
             shear_x,
             shear_y,
+            ..old
         };
         (local.is_finite() && world(local, parent, inherit).matches_authoring_pose(self))
             .then_some(local)

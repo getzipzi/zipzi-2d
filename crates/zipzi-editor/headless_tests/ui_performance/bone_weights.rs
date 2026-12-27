@@ -88,6 +88,7 @@ fn enter_weight_tool(rigid: bool, preselect: bool, cx: &mut TestAppContext) -> W
                     } else {
                         BoneLocal::default()
                     },
+                    ..Default::default()
                 },
             )?;
         }
@@ -2604,6 +2605,7 @@ fn enter_skinned_warp(cx: &mut TestAppContext) -> (super::super::Harness, String
                     motion_space: None,
                     inherit: Default::default(),
                     setup: Default::default(),
+                    ..Default::default()
                 },
             )?;
         }

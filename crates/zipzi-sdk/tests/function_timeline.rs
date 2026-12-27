@@ -37,6 +37,7 @@ fn bone(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {
             motion_space: None,
             inherit: Inherit::Normal,
             setup: Default::default(),
+            ..Default::default()
         },
     )
 }
@@ -329,6 +330,7 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
                 motion_space: None,
                 inherit: Inherit::Normal,
                 setup: Default::default(),
+                ..Default::default()
             },
         )?;
         c.edit_function(FunctionEdit::Create {
@@ -1520,6 +1522,7 @@ fn constraint_input_ik_and_wind_follow_separate_units_and_repeat_after_reset() {
                 y: 10.,
                 ..Default::default()
             },
+            ..Default::default()
         },
     )
     .unwrap();

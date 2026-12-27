@@ -13,6 +13,7 @@ pub mod constraints;
 pub mod curve;
 pub mod deformation;
 pub mod deformers;
+mod direction;
 pub mod executor;
 pub mod function;
 pub mod grid;
@@ -25,6 +26,7 @@ pub mod physics;
 pub mod polygon_clip;
 pub mod range_events;
 pub mod scalar;
+pub mod shape;
 pub mod skin;
 pub mod skinning;
 pub mod surface;
@@ -50,6 +52,9 @@ pub fn ik_bend_positive(
 /// A column-vector affine transform. Model point = origin + x_axis * x + y_axis * y.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct BoneWorld {
+    /// Signed scale passed through direction-inheriting chains and Warp lattices.
+    #[serde(skip)]
+    pub direction_scale: Option<f32>,
     pub origin: [f64; 2],
     pub x_axis: [f64; 2],
     pub y_axis: [f64; 2],
@@ -58,6 +63,7 @@ pub struct BoneWorld {
 impl BoneWorld {
     pub fn skin_reference([x, y, a, b, c, d]: [f64; 6]) -> Self {
         Self {
+            direction_scale: None,
             origin: [x, y],
             x_axis: [a, b],
             y_axis: [c, d],
@@ -102,8 +108,7 @@ impl BoneWorld {
 
     pub fn apply_points(&self, points: &mut [crate::Vec2]) {
         for p in points {
-            let [x, y] = self.point([f64::from(p.x), f64::from(p.y)]);
-            *p = crate::Vec2::new(x as f32, y as f32);
+            *p = self.geometry_point(*p);
         }
     }
 
@@ -127,15 +132,18 @@ pub fn scaled([x, y]: [f64; 2], factor: f64) -> [f64; 2] {
 
 #[inline]
 fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneWorld {
+    if inherit == Inherit::Direction {
+        return direction::direction_world(local, 0., parent);
+    }
     let mut rotation = f64::from(local.rotation);
-    let position = [f64::from(local.x), f64::from(local.y)];
+    let position = [local.x, local.y];
     let origin = parent.map_or(position, |p| p.point(position));
     let basis = parent.and_then(|mut p| {
         let [a, c] = p.x_axis;
         let [b, d] = p.y_axis;
         let det = a * d - b * c;
         match inherit {
-            Inherit::OnlyTranslation => return None,
+            Inherit::OnlyTranslation | Inherit::Direction => return None,
             Inherit::Normal => {}
             Inherit::NoRotationOrReflection => {
                 // Remove the orientation of the parent's X axis and the sign of its area.
@@ -176,8 +184,23 @@ fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneW
     };
     BoneWorld {
         origin,
-        x_axis: axis(rotation + f64::from(local.shear_x), local.scale_x),
-        y_axis: axis(rotation + 90. + f64::from(local.shear_y), local.scale_y),
+        x_axis: axis(
+            rotation + f64::from(local.shear_x),
+            if local.reflect_x {
+                -local.scale_x
+            } else {
+                local.scale_x
+            },
+        ),
+        y_axis: axis(
+            rotation + 90. + f64::from(local.shear_y),
+            if local.reflect_y {
+                -local.scale_y
+            } else {
+                local.scale_y
+            },
+        ),
+        direction_scale: None,
     }
 }
 
@@ -189,6 +212,7 @@ pub struct BoneTree {
     skin_steps: Vec<(usize, Option<BoneWorld>)>,
     subtrees: Vec<std::ops::Range<usize>>,
     inherit: Vec<Inherit>,
+    base_angles: Vec<f32>,
     setup: Vec<BoneLocal>,
     setup_axes: Vec<[[f64; 2]; 2]>,
 }
@@ -219,7 +243,7 @@ impl BoneTree {
     fn from_geometry(bones: &[Bone], geometry: GeometryOrder) -> Result<Self, Status> {
         let mut parents = Vec::with_capacity(bones.len());
         for (i, bone) in bones.iter().enumerate() {
-            if !bone.length.is_finite() || !bone.setup.is_finite() {
+            if !bone.valid_setup() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
             parents.push(match geometry.parent(GeometryNode::Bone(i)) {
@@ -264,9 +288,13 @@ impl BoneTree {
             geometry: std::sync::Arc::new(geometry),
             subtrees,
             parents,
+            base_angles: bones.iter().map(|b| b.base_angle).collect(),
             inherit: bones.iter().map(|b| b.inherit).collect(),
             setup: bones.iter().map(|b| b.setup).collect(),
-            setup_axes: bones.iter().map(|b| Self::local_axes(b.setup)).collect(),
+            setup_axes: bones
+                .iter()
+                .map(|b| Self::local_axes(b.setup, b.base_angle))
+                .collect(),
         })
     }
 
@@ -316,14 +344,15 @@ impl BoneTree {
     }
 
     #[inline]
-    fn local_axes(local: BoneLocal) -> [[f64; 2]; 2] {
+    fn local_axes(mut local: BoneLocal, base: f32) -> [[f64; 2]; 2] {
+        local.rotation += base;
         let w = world(local, None, Inherit::Normal);
         [w.x_axis, w.y_axis]
     }
 
     pub fn set_setup(&mut self, index: usize, local: BoneLocal) {
         self.setup[index] = local;
-        self.setup_axes[index] = Self::local_axes(local);
+        self.setup_axes[index] = Self::local_axes(local, self.base_angles[index]);
     }
 
     /// Author-order input for evaluating an unanimated pose or copying to an animation workspace.
@@ -346,10 +375,17 @@ impl BoneTree {
     ) -> BoneWorld {
         let parent = self.parents[index].map(|p| worlds[p]);
         let inherit = self.inherit[index];
+        let base = self.base_angles[index];
+        if inherit == Inherit::Direction {
+            return direction::direction_world(local, base, parent);
+        }
+
         // For normal inheritance the local basis is independent of the
         // parent. Reuse setup axes on unanimated bones and translation tracks.
         let setup = self.setup[index];
         if inherit == Inherit::Normal
+            && local.reflect_x == setup.reflect_x
+            && local.reflect_y == setup.reflect_y
             && local.rotation == setup.rotation
             && local.shear_x == setup.shear_x
             && local.shear_y == setup.shear_y
@@ -357,23 +393,32 @@ impl BoneTree {
             && local.scale_y == setup.scale_y
         {
             let [x, y] = self.setup_axes[index];
-            let p = [f64::from(local.x), f64::from(local.y)];
+            let p = [local.x, local.y];
             return BoneWorld {
                 origin: parent.map_or(p, |m| m.point(p)),
                 x_axis: parent.map_or(x, |m| m.vector(x)),
                 y_axis: parent.map_or(y, |m| m.vector(y)),
+                direction_scale: None,
             };
         }
         if inherit == Inherit::Normal {
-            let [x, y] = Self::local_axes(local);
-            let p = [f64::from(local.x), f64::from(local.y)];
+            let [x, y] = Self::local_axes(local, self.base_angles[index]);
+            let p = [local.x, local.y];
             return BoneWorld {
                 origin: parent.map_or(p, |m| m.point(p)),
                 x_axis: parent.map_or(x, |m| m.vector(x)),
                 y_axis: parent.map_or(y, |m| m.vector(y)),
+                direction_scale: None,
             };
         }
-        world(local, parent, inherit)
+        world(
+            BoneLocal {
+                rotation: base + local.rotation,
+                ..local
+            },
+            parent,
+            inherit,
+        )
     }
 
     /// Returns author-order matrices. All temporary pose data belongs to this call.
@@ -400,6 +445,7 @@ impl BoneTree {
                 origin: [0.; 2],
                 x_axis: [1., 0.],
                 y_axis: [0., 1.],
+                direction_scale: None,
             },
         );
         for &i in self.preorder() {
@@ -450,6 +496,7 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
         inherit: Inherit::Normal,
         surface_anchor: None,
         motion_space: None,
+        ..Default::default()
     };
     let mut bones = [
         make("a", None),

@@ -536,7 +536,7 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
     assert_eq!(rig.bones.len(), 2);
     assert_eq!(rig.bones[1].parent_id.as_deref(), Some(root.id.as_str()));
     let length = rig.bones[0].length;
-    assert_eq!(rig.bones[1].setup.x, length);
+    assert_eq!(rig.bones[1].setup.x, f64::from(length));
     assert_eq!(doc.history_lengths(), (2, 0));
     let tree = doc.part_tree();
     let owner = tree
@@ -1369,6 +1369,7 @@ fn independent_bone_chains_under_one_part_survive_native_save() -> anyhow::Resul
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
         )
     })?;
@@ -2257,8 +2258,8 @@ fn bone_transform_nudges_use_one_baseline_and_only_the_primary_bone() -> anyhow:
         nudge.finish(&mut editor)?;
         let after = setup(&editor, &object);
         let values = [
-            after.x,
-            after.y,
+            after.x as f32,
+            after.y as f32,
             after.rotation,
             after.scale_x,
             after.scale_y,
@@ -2266,8 +2267,8 @@ fn bone_transform_nudges_use_one_baseline_and_only_the_primary_bone() -> anyhow:
             after.shear_y,
         ];
         let mut expected = [
-            original.x,
-            original.y,
+            original.x as f32,
+            original.y as f32,
             original.rotation,
             original.scale_x,
             original.scale_y,

@@ -131,6 +131,7 @@ fn writes_channel(step: &RigConstraint, bone: &str, channel: BoneChannel) -> boo
             ShearY => false,
             ScaleX => cfg.scale != 0.,
             ScaleY => cfg.scale != 0. && cfg.scale_y != ScaleYMode::None,
+            _ => false,
         },
         // These steps have explicit channel applications of their own.
         ConstraintKind::Function { .. } | ConstraintKind::Slider { .. } => false,

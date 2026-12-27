@@ -584,10 +584,19 @@ pub enum BoneChannel {
     ShearX,
     /// Additive bone-local Y shear offset in degrees (neutral 0.0).
     ShearY,
+    ReflectX,
+    ReflectY,
+    Opacity,
+    MultiplyRed,
+    MultiplyGreen,
+    MultiplyBlue,
+    ScreenRed,
+    ScreenGreen,
+    ScreenBlue,
 }
 
 impl BoneChannel {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 16] = [
         Self::X,
         Self::Y,
         Self::Rotation,
@@ -595,24 +604,72 @@ impl BoneChannel {
         Self::ScaleY,
         Self::ShearX,
         Self::ShearY,
+        Self::ReflectX,
+        Self::ReflectY,
+        Self::Opacity,
+        Self::MultiplyRed,
+        Self::MultiplyGreen,
+        Self::MultiplyBlue,
+        Self::ScreenRed,
+        Self::ScreenGreen,
+        Self::ScreenBlue,
     ];
 
+    pub fn appearance(self) -> Option<crate::document::MeshAppearanceChannel> {
+        use crate::document::MeshAppearanceChannel as A;
+        Some(match self {
+            Self::Opacity => A::Opacity,
+            Self::MultiplyRed => A::MultiplyRed,
+            Self::MultiplyGreen => A::MultiplyGreen,
+            Self::MultiplyBlue => A::MultiplyBlue,
+            Self::ScreenRed => A::ScreenRed,
+            Self::ScreenGreen => A::ScreenGreen,
+            Self::ScreenBlue => A::ScreenBlue,
+            _ => return None,
+        })
+    }
+    pub const fn discrete(self) -> bool {
+        matches!(self, Self::ReflectX | Self::ReflectY)
+    }
+    pub const fn port(self) -> &'static str {
+        match self {
+            Self::X => "x",
+            Self::Y => "y",
+            Self::Rotation => "rotation",
+            Self::ScaleX => "scale_x",
+            Self::ScaleY => "scale_y",
+            Self::ShearX => "shear_x",
+            Self::ShearY => "shear_y",
+            Self::ReflectX => "reflect_x",
+            Self::ReflectY => "reflect_y",
+            Self::Opacity => "opacity",
+            Self::MultiplyRed => "multiply_r",
+            Self::MultiplyGreen => "multiply_g",
+            Self::MultiplyBlue => "multiply_b",
+            Self::ScreenRed => "screen_r",
+            Self::ScreenGreen => "screen_g",
+            Self::ScreenBlue => "screen_b",
+        }
+    }
     pub fn value(self, local: BoneLocal) -> f32 {
         match self {
-            Self::X => local.x,
-            Self::Y => local.y,
+            Self::X => local.x as f32,
+            Self::Y => local.y as f32,
+            Self::ReflectX => f32::from(local.reflect_x),
+            Self::ReflectY => f32::from(local.reflect_y),
             Self::Rotation => local.rotation,
             Self::ScaleX => local.scale_x,
             Self::ScaleY => local.scale_y,
             Self::ShearX => local.shear_x,
             Self::ShearY => local.shear_y,
+            ch => ch.appearance().unwrap().get(local.appearance),
         }
     }
 
     fn mix_mode(self) -> crate::function::MixMode {
         crate::function::Contribution::bone(self)
             .mix_mode()
-            .expect("bone channels are continuous")
+            .expect("bone channel composition")
     }
 
     pub fn neutral(self) -> f32 {
@@ -624,6 +681,9 @@ impl BoneChannel {
     }
 
     pub fn compose_weighted(self, base: f32, contribution: f32, weight: f32) -> f32 {
+        if self.discrete() {
+            return if weight >= 0.5 { contribution } else { base };
+        }
         self.mix_mode().apply(base, contribution, weight)
     }
 
@@ -638,18 +698,25 @@ impl BoneChannel {
     }
 
     pub fn apply(self, local: &mut BoneLocal, value: f32) {
-        self.set(local, self.compose(self.value(*local), value));
+        match self {
+            Self::X => local.x += f64::from(value),
+            Self::Y => local.y += f64::from(value),
+            _ => self.set(local, self.compose(self.value(*local), value)),
+        }
     }
 
     pub fn set(self, local: &mut BoneLocal, value: f32) {
         let field = match self {
-            Self::X => &mut local.x,
-            Self::Y => &mut local.y,
+            Self::X => return local.x = f64::from(value),
+            Self::Y => return local.y = f64::from(value),
+            Self::ReflectX => return local.reflect_x = value != 0.,
+            Self::ReflectY => return local.reflect_y = value != 0.,
             Self::Rotation => &mut local.rotation,
             Self::ScaleX => &mut local.scale_x,
             Self::ScaleY => &mut local.scale_y,
             Self::ShearX => &mut local.shear_x,
             Self::ShearY => &mut local.shear_y,
+            ch => ch.appearance().unwrap().get_mut(&mut local.appearance),
         };
         *field = value;
     }

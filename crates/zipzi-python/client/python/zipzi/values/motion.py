@@ -92,6 +92,15 @@ class BoneChannel(StrEnum):
     SCALE_Y = 'ScaleY'
     SHEAR_X = 'ShearX'
     SHEAR_Y = 'ShearY'
+    REFLECT_X = 'ReflectX'
+    REFLECT_Y = 'ReflectY'
+    OPACITY = 'Opacity'
+    MULTIPLY_RED = 'MultiplyRed'
+    MULTIPLY_GREEN = 'MultiplyGreen'
+    MULTIPLY_BLUE = 'MultiplyBlue'
+    SCREEN_RED = 'ScreenRed'
+    SCREEN_GREEN = 'ScreenGreen'
+    SCREEN_BLUE = 'ScreenBlue'
 
 class BonePoseMode(StrEnum):
     """Set an absolute pose target or offset the pose sampled at this frame.

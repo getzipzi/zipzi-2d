@@ -23,9 +23,49 @@ pub struct SampleTable {
     pub outputs: BTreeMap<String, Column>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One absolute lattice. The optional authoring controller follows its
+/// geometry row through table edits, but is never interpolated for playback.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    Default,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+#[serde(deny_unknown_fields)]
+pub struct WarpShape {
+    pub positions: Vec<Vec2>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bezier: Option<crate::warp_bezier::WarpBezier>,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Column {
+    /// Bone-local X or Y. A native round trip must not narrow a translated pivot.
+    Coordinate {
+        values: Arc<Vec<f64>>,
+    },
+    /// Ordered selection, never a threshold applied to a continuous curve.
+    Reflection {
+        values: Arc<Vec<bool>>,
+    },
+    WarpPoints {
+        rows: u32,
+        columns: u32,
+        values: Arc<Vec<Arc<WarpShape>>>,
+    },
     Scalar {
         unit: Unit,
         values: Arc<Vec<f32>>,
@@ -43,8 +83,22 @@ pub enum Column {
 }
 
 impl Column {
+    pub fn clear(&mut self) {
+        match self {
+            Self::Coordinate { values } => *values = Arc::default(),
+            Self::Reflection { values } => *values = Arc::default(),
+            Self::WarpPoints { values, .. } => *values = Arc::default(),
+            Self::Scalar { values, .. } => *values = Arc::default(),
+            Self::Positions { values, .. } => *values = Arc::default(),
+            Self::VertexOffsets { values } => *values = Arc::default(),
+            Self::OptionalOrder { values } => *values = Arc::default(),
+        }
+    }
     pub fn cells(&self) -> usize {
         match self {
+            Self::Coordinate { values } => values.len(),
+            Self::Reflection { values } => values.len(),
+            Self::WarpPoints { values, .. } => values.len(),
             Self::Scalar { values, .. } => values.len(),
             Self::Positions { values, .. } => values.len(),
             Self::VertexOffsets { values } => values.len(),

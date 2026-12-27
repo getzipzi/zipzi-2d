@@ -289,7 +289,7 @@ impl PreparedSkeleton {
         let topology = Arc::make_mut(&mut next.topology);
         let rig = Arc::make_mut(&mut next.rig);
         for (i, bone) in edits {
-            if !bone.setup.is_finite() || !bone.length.is_finite() {
+            if !bone.valid_setup() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
             rig.bones[i].setup = bone.setup;

@@ -429,6 +429,7 @@ fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
                 motion_space: None,
                 inherit: Default::default(),
                 setup: Default::default(),
+                ..Default::default()
             },
         )
         .unwrap();

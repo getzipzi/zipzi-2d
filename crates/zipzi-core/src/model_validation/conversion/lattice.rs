@@ -246,7 +246,7 @@ pub(super) fn rotation(
     }
     Ok(out)
 }
-pub(super) fn bezier<'a>(
+pub(crate) fn bezier<'a>(
     weights: &[(usize, f32)],
     get: impl Fn(usize) -> Option<&'a WarpBezier>,
 ) -> Result<Option<WarpBezier>, Status> {

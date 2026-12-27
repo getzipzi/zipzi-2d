@@ -60,6 +60,7 @@ const IDENTITY: BoneWorld = BoneWorld {
     origin: [0.; 2],
     x_axis: [1., 0.],
     y_axis: [0., 1.],
+    direction_scale: None,
 };
 
 pub trait PropertyMix {
@@ -166,13 +167,14 @@ impl Pose<'_> {
         let r = angle(x);
         let reflected = cross(x, y) < 0.;
         self.locals[i] = BoneLocal {
-            x: xy[0] as f32,
-            y: xy[1] as f32,
+            x: xy[0],
+            y: xy[1],
             rotation: (rotation + r) as f32,
             scale_x: len(x) as f32,
             scale_y: (if reflected { -len(y) } else { len(y) }) as f32,
             shear_x: 0.,
             shear_y: wrap(angle(y) - r + if reflected { 90. } else { -90. }) as f32,
+            ..self.locals[i]
         };
     }
     fn recover_legacy_no_scale(&mut self, i: usize) {
@@ -198,13 +200,14 @@ impl Pose<'_> {
             (90. - angle(y), len(y), 0.)
         };
         self.locals[i] = BoneLocal {
-            x: xy[0] as f32,
-            y: xy[1] as f32,
+            x: xy[0],
+            y: xy[1],
             rotation: rotation as f32,
             scale_x: if scale_x > 0.0001 { scale_x as f32 } else { 0. },
             scale_y: scale_y as f32,
             shear_x: 0.,
             shear_y: shear_y as f32,
+            ..self.locals[i]
         };
     }
     pub fn property(&self, i: usize, k: TransformProperty, local: bool, off: &[f32; 6]) -> f64 {
@@ -214,14 +217,14 @@ impl Pose<'_> {
         let offset = f64::from(off[k as usize]);
         if local {
             return offset
-                + f64::from(match k {
-                    Rotate => l.rotation,
+                + match k {
+                    Rotate => f64::from(l.rotation),
                     X => l.x,
                     Y => l.y,
-                    ScaleX => l.scale_x,
-                    ScaleY => l.scale_y,
-                    ShearY => l.shear_y,
-                });
+                    ScaleX => f64::from(l.scale_x),
+                    ScaleY => f64::from(l.scale_y),
+                    ShearY => f64::from(l.shear_y),
+                };
         }
         match k {
             X | Y => w.point([off[1] as f64, off[2] as f64])[usize::from(k == Y)],
@@ -261,8 +264,8 @@ impl Pose<'_> {
             let l = &mut self.locals[i];
             let dst = match k {
                 Rotate => &mut l.rotation,
-                X => &mut l.x,
-                Y => &mut l.y,
+                X => return l.x = target(l.x),
+                Y => return l.y = target(l.y),
                 ScaleX => &mut l.scale_x,
                 ScaleY => &mut l.scale_y,
                 ShearY => &mut l.shear_y,

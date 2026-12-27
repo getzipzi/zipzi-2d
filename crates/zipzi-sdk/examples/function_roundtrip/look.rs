@@ -22,8 +22,8 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
     {
         let mut setup = BoneLocal::default();
         if n == 2 {
-            setup.x = x * 100.;
-            setup.y = y * 100.;
+            setup.x = f64::from(x) * 100.;
+            setup.y = f64::from(y) * 100.;
         }
         c.create_bone(
             id(0).into(),
@@ -36,6 +36,7 @@ pub fn create(c: &mut Commands) -> Result<(), Status> {
                 motion_space: None,
                 inherit: Inherit::Normal,
                 setup,
+                ..Default::default()
             },
         )?;
     }
