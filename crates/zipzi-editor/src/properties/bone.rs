@@ -6,7 +6,27 @@ pub(crate) const TRANSFORM_SECTION: &str = "skeletal.bone_transform";
 pub(crate) const DISPLAY_SECTION: &str = "skeletal.bone_display";
 
 pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
-    resolve_fields: Some(|target, _| definition(&target.scope)),
+    resolve_fields: Some(|target, editor| {
+        let mut form = definition(&target.scope);
+        if let Some(doc) = editor.document() {
+            let model = doc.skeletal_document();
+            if let Some(bone) = model.bone(&target.object.id) {
+                form.fields.retain_mut(|spec| {
+                    let key = spec.binding.key;
+                    if key == MOTION_SPACE.key {
+                        spec.binding.readonly =
+                            bone.parent_bone().is_none() || !model.is_solver_bone(&bone.id);
+                    } else if key == SURFACE.key {
+                        spec.binding.readonly = bone.parent_id.is_some();
+                    } else if [ANCHOR_X.key, ANCHOR_Y.key, ORIENT.key].contains(&key) {
+                        return bone.surface_anchor.is_some();
+                    }
+                    true
+                });
+            }
+        }
+        form
+    }),
     fields: |_| fields(),
     choices: parent_choices,
     type_name: scene::scene_type_name,
@@ -24,25 +44,15 @@ fn parent_choices(
             label: t!("skeletal.no_anchor").into(),
             value: String::new(),
         }];
-        for id in doc.transform_order() {
-            let t = doc.transform(id)?;
-            let mut node = t;
-            loop {
-                if node.warp_skinning.is_some()
-                    || matches!(node.parent_id, Some(zipzi_core::SpaceParentId::Bone(_)))
-                {
-                    break;
-                }
-                if let Some(parent) = doc.transform(node.parent()) {
-                    node = parent;
-                } else {
-                    choices.push(Choice {
-                        label: t.name.clone().into(),
-                        value: id.clone(),
-                    });
-                    break;
-                }
-            }
+        for source in doc.surface_anchor_sources(&object.id) {
+            let (name, space) = match &source {
+                zipzi_core::SpaceParentId::Warp(id) => (&doc.transform(id)?.name, "UV"),
+                zipzi_core::SpaceParentId::Bone(id) => (&doc.bone(id)?.name, "XY"),
+            };
+            choices.push(Choice {
+                label: format!("{name} · {space}").into(),
+                value: source.as_str().to_owned(),
+            });
         }
         return Some(choices);
     }

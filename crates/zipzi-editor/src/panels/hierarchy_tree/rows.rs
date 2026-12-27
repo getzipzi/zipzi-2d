@@ -472,6 +472,15 @@ fn row_label(node: &TreeNode, query: &str) -> (String, Vec<Range<usize>>) {
     } else {
         label
     };
+    let label = if let Some(name) = node.restricting_warp.as_deref() {
+        format!(
+            "{} · {}",
+            label,
+            t!("skeletal.restricted_bone_tree", name = name)
+        )
+    } else {
+        label
+    };
     (label, highlights)
 }
 

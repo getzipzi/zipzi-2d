@@ -558,6 +558,7 @@ impl Document {
                 if o.kind == ObjectKind::Bone && model.bone(&o.id).is_some() =>
             {
                 self.ensure_editable(selection)?;
+                model.require_solver_bone(&o.id, &o.id)?;
                 Ok(o.id.clone())
             }
             (SceneObjectType::Placeholder, [o])

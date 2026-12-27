@@ -10,6 +10,8 @@ pub enum ConstraintSelectionError {
     NoBones,
     #[error("A selected bone is locked")]
     LockedBone,
+    #[error("Select a bone outside all Warps")]
+    RestrictedBone,
     #[error("The physics solver requires one driven bone")]
     PhysicsBoneCount,
     #[error("An IK chain must be a parent and its direct child")]
@@ -115,6 +117,10 @@ impl Document {
     ) -> std::result::Result<(), ConstraintSelectionError> {
         use ConstraintSelectionError::*;
         let bones = &mut record.bones;
+        let model = self.skeletal_document();
+        if bones.iter().any(|id| model.restricting_warp(id).is_some()) {
+            return Err(RestrictedBone);
+        }
         if matches!(record.kind, ConstraintKind::Slider { .. }) && bones.is_empty() {
             return Ok(());
         }
@@ -142,6 +148,9 @@ impl Document {
     ) -> std::result::Result<(), ConstraintSelectionError> {
         use ConstraintSelectionError::IkChain;
         let model = self.skeletal_document();
+        if bones.iter().any(|id| model.restricting_warp(id).is_some()) {
+            return Err(ConstraintSelectionError::RestrictedBone);
+        }
         match bones {
             [id] if model.bone(id).is_some() => Ok(()),
             [a, b] => {
@@ -162,6 +171,9 @@ impl Document {
         record: &RigConstraint,
     ) -> std::result::Result<(), ConstraintSelectionError> {
         let model = self.skeletal_document();
+        if model.restricting_warp(&record.target).is_some() {
+            return Err(ConstraintSelectionError::RestrictedBone);
+        }
         let mut id = Some(record.target.as_str());
         while let Some(candidate) = id {
             if record.bones.iter().any(|bone| bone == candidate) {
@@ -207,8 +219,10 @@ impl Document {
                 y: w.origin[1] as f32,
             })
         });
+        let model = self.skeletal_document();
         for bone in &skeleton.bones {
-            if !states.state(&bone.object).visible()
+            if model.restricting_warp(&bone.object.id).is_some()
+                || !states.state(&bone.object).visible()
                 || !frame.geometry.in_isolation_scope(&bone.object)
             {
                 continue;
@@ -272,6 +286,9 @@ impl Document {
                 },
                 vec![action],
             );
+        }
+        for id in &constraint.bones {
+            model.require_solver_bone(&constraint.id, id)?;
         }
         let root = constraint
             .bones

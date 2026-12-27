@@ -73,6 +73,17 @@ pub(crate) fn constraint_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let Some(doc) = host.read(cx).editor.document() else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let disabled = model.solver_bone_ids().next().is_none()
+        || selection
+            .iter()
+            .any(|o| o.kind == ObjectKind::Bone && !model.is_solver_bone(&o.id));
     let menu = [Solver::Ik, Solver::Transform, Solver::Path, Solver::Physics]
         .into_iter()
         .fold(menu, |menu, solver| {
@@ -80,6 +91,7 @@ pub(crate) fn constraint_menu(
             let owner = owner.clone();
             menu.item(
                 PopupMenuItem::new(crate::properties::constraint_kind_label(&solver.kind()))
+                    .disabled(disabled)
                     .when(solver == Solver::Ik, |item| {
                         item.action(Box::new(crate::actions::RunCommand::new(
                             zipzi_editor_core::CommandId::StartIk,
@@ -92,18 +104,11 @@ pub(crate) fn constraint_menu(
                     }),
             )
         });
-    let Some(host) = owner.upgrade() else {
-        return menu;
-    };
-    let Some(doc) = host.read(cx).editor.document() else {
-        return menu;
-    };
-    let model = doc.skeletal_document();
     let menu = function::choices(menu, owner.clone(), context, &model, &selection);
     let mut drivers = selection.iter().filter(|o| o.kind == ObjectKind::Bone);
     let driver = drivers
         .next()
-        .filter(|_| drivers.next().is_none())
+        .filter(|d| drivers.next().is_none() && model.is_solver_bone(&d.id))
         .and_then(|d| model.bone(&d.id));
     let mut choices = vec![];
     for id in model.motion_order() {
@@ -377,6 +382,7 @@ fn constraint_selection_error(error: ConstraintSelectionError) -> anyhow::Error 
     let key = match error {
         NoBones => "skeletal.pick_bones",
         LockedBone => "skeletal.locked_pick",
+        RestrictedBone => "skeletal.restricted_bone_pick",
         PhysicsBoneCount => "skeletal.one_bone",
         IkChain => "skeletal.ik_chain",
         IkTargetCycle => "skeletal.target_cycle",
@@ -431,10 +437,10 @@ impl EditorView {
                         || (d.step == Step::Target
                             && matches!(d.record.kind, ConstraintKind::Path { .. })
                             && o.kind == ObjectKind::ControlShape))
-            }) && self
-                .editor
-                .document()
-                .is_some_and(|d| !d.object_state_index().is_locked(o))
+            }) && self.editor.document().is_some_and(|d| {
+                !d.object_state_index().is_locked(o)
+                    && (o.kind != ObjectKind::Bone || d.skeletal_document().is_solver_bone(&o.id))
+            })
         });
         if let Some(d) = &mut self.authoring.constraint_draft
             && d.hover != object
@@ -498,6 +504,10 @@ impl EditorView {
         let mut kind = solver.kind();
         let label = crate::properties::constraint_kind_label(&kind);
         let model = doc.skeletal_document();
+        if bones.iter().any(|id| !model.is_solver_bone(id)) {
+            self.set_edit_error(t!("skeletal.restricted_bone_pick").into_owned(), cx);
+            return;
+        }
         if solver == Solver::Path && bones.len() > 1 {
             // Only normalize a single unbranched chain. Independent selections keep click order.
             let selected: std::collections::HashSet<_> = bones.iter().map(String::as_str).collect();
@@ -670,6 +680,15 @@ impl EditorView {
             if let Some(object) =
                 object.filter(|o| !picking_bone || !d.record.bones.contains(&o.id))
             {
+                if object.kind == ObjectKind::Bone {
+                    let model = doc.skeletal_document();
+                    if let Some(warp) = model.restricting_warp(&object.id) {
+                        anyhow::bail!(
+                            "{}",
+                            t!("skeletal.restricted_bone_reason", name = warp.name.as_str())
+                        );
+                    }
+                }
                 anyhow::ensure!(
                     !doc.object_state_index().is_locked(object),
                     "{}",

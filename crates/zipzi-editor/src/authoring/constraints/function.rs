@@ -27,7 +27,7 @@ pub(super) fn choices(
     let Some(program) = model.function_program() else {
         return menu;
     };
-    if model.bone_order().is_empty() {
+    if model.solver_bone_ids().next().is_none() {
         return menu;
     }
     for (key, item) in model.function_catalog() {
@@ -131,8 +131,7 @@ pub(crate) fn open(
         .map(|(id, _)| id.to_owned())
         .collect::<Vec<_>>();
     let bones = model
-        .bone_order()
-        .iter()
+        .solver_bone_ids()
         .filter_map(|k| model.bone_record(k))
         .map(|r| {
             let label = model.part(r.part()).map_or_else(

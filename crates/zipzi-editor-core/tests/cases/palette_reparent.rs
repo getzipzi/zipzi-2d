@@ -277,7 +277,16 @@ fn whole_bone_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -> an
             d.object_details_json(&root).unwrap()["parent_id"],
             serde_json::json!({"kind":if target.kind==K::Bone{"bone"}else{"warp"},"value":target.id})
         );
-        assert_eq!(d.part_tree(), organization);
+        let mut expected = organization.clone();
+        if target.kind == K::Deformer {
+            // The new restriction is visible in every tree. Ownership, order
+            // and the rest of each row must remain exactly as before.
+            for id in [object(501).id, object(502).id] {
+                let row = expected.iter_mut().find(|node| node.id == id).unwrap();
+                row.restricting_warp = Some("Warp".into());
+            }
+        }
+        assert_eq!(d.part_tree(), expected);
         assert_eq!(d.object_details_json(&source).unwrap(), properties);
         let after = d.snapshot()?.runtime_frame;
         for before in &original.drawables {
@@ -293,6 +302,7 @@ fn whole_bone_and_mixed_parent_moves_preserve_child_meshes_and_roundtrip() -> an
     d.undo()?;
     d.undo()?;
     assert_eq!(d.deformer_tree(), tree);
+    assert_eq!(d.part_tree(), organization);
     d.redo()?;
     d.redo()?;
     let directory = tempfile::tempdir()?;

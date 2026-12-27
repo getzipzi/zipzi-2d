@@ -113,6 +113,15 @@ fn object_node(
     };
     let mut node = TreeNode::new(object.id.clone(), name, kind);
     node.region = region;
+    if object.kind == K::Bone {
+        node.restricting_warp = model.restricting_warp(&object.id).map(|w| {
+            if w.name.is_empty() {
+                w.id.clone()
+            } else {
+                w.name.clone()
+            }
+        });
+    }
     node.offscreen = kind == TreeNodeKind::Part && model.offscreen_for_part(&node.id).is_some();
     Some(node)
 }

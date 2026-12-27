@@ -2639,3 +2639,81 @@ fn warp_pivot_invalid_move_holds_the_candidate_and_resumes_or_cancels_without_ex
     }
     Ok(())
 }
+
+#[test]
+fn solver_actions_and_tree_follow_the_nearest_warp_for_the_entire_branch() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        Command, CommandId, CommandSource, CommandTarget, EditorCommand, PaletteProjection,
+        property::bone::MOTION_SPACE,
+    };
+    let mut doc = Document::new_blank()?;
+    let warp = create(&mut doc, T::Warp, &[])?;
+    let parent = create(&mut doc, T::Bone, std::slice::from_ref(&warp))?;
+    let child = create(&mut doc, T::Bone, std::slice::from_ref(&parent))?;
+    let before = doc.history_lengths();
+    assert!(
+        doc.set_object_property(&child, MOTION_SPACE.path, true.into())
+            .is_err()
+    );
+    assert!(
+        doc.plan_scene_object_creation_in(
+            PaletteProjection::Skeleton,
+            T::Slot,
+            "Slot".into(),
+            std::slice::from_ref(&child)
+        )
+        .is_err()
+    );
+    assert_eq!(doc.history_lengths(), before);
+    let mut editor = support::editor_from_document(doc);
+    let document = editor.active_id().unwrap();
+    let check = |editor: &mut zipzi_editor_core::Editor, eligible: bool| -> anyhow::Result<()> {
+        let ik = Command {
+            id: CommandId::StartIk,
+            source: CommandSource::Shortcut,
+            target: CommandTarget::Hierarchy {
+                document,
+                projection: PaletteProjection::Skeleton,
+            },
+        };
+        for bone in [&parent, &child] {
+            editor.execute(EditorCommand::SelectObject(bone.clone()))?;
+            assert_eq!(editor.command_available(ik), eligible);
+            let doc = editor.document().unwrap();
+            let state = doc.skeletal_document();
+            let info = state.bone_capabilities(&bone.id)?;
+            assert_eq!(info.solver, eligible);
+            assert_eq!(info.skinning, eligible);
+            assert_eq!(info.nearest_warp.as_ref(), (!eligible).then_some(&warp.id));
+            let label = (!eligible).then(|| state.transform(&warp.id).unwrap().name.clone());
+            for tree in [doc.bone_tree(), doc.deformer_tree(), doc.part_tree()] {
+                assert_eq!(node(&tree, &bone.id).unwrap().restricting_warp, label);
+            }
+        }
+        Ok(())
+    };
+    check(&mut editor, false)?;
+    let plan = editor
+        .document()
+        .unwrap()
+        .plan_bone_reparent(parent.clone(), None)?;
+    editor.execute_bone_reparent(document, &plan)?;
+    check(&mut editor, true)?;
+    assert!(
+        editor
+            .document()
+            .unwrap()
+            .plan_scene_object_creation_in(
+                PaletteProjection::Skeleton,
+                T::Slot,
+                "Slot".into(),
+                std::slice::from_ref(&child)
+            )
+            .is_ok()
+    );
+    editor.execute(EditorCommand::Undo)?;
+    check(&mut editor, false)?;
+    editor.execute(EditorCommand::Redo)?;
+    check(&mut editor, true)?;
+    Ok(())
+}

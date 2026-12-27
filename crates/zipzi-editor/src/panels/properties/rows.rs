@@ -62,6 +62,7 @@ impl Row {
 
 #[derive(PartialEq)]
 pub(super) struct RowProjectionKey {
+    restricting_warp: Option<String>,
     texture_revision: Option<u64>,
     texture_loading: bool,
     binding_revision: Option<u64>,
@@ -122,7 +123,20 @@ impl PropertiesPanel {
                 .owner
                 .upgrade()
                 .is_some_and(|owner| owner.read(cx).texture_loading(&target.object.id));
+        let restricting_warp = (target.object.kind == zipzi_editor_core::ObjectKind::Bone)
+            .then(|| {
+                let state = doc.skeletal_document();
+                state.restricting_warp(&target.object.id).map(|w| {
+                    if w.name.is_empty() {
+                        w.id.clone()
+                    } else {
+                        w.name.clone()
+                    }
+                })
+            })
+            .flatten();
         let key = RowProjectionKey {
+            restricting_warp: restricting_warp.clone(),
             focused_field,
             texture_revision: (role == R::Texture).then(|| doc.model_generation()),
             texture_loading,
@@ -168,6 +182,15 @@ impl PropertiesPanel {
         let index = view.object_index();
         let inspected = self.target.as_ref().unwrap().object.clone();
         let mut rows = Vec::new();
+        if let Some(name) = restricting_warp {
+            rows.push(Row::Value {
+                field: "bone-restriction".into(),
+                array_key: None,
+                item_index: None,
+                label: t!("skeletal.restricted_bone").into_owned(),
+                value: t!("skeletal.restricted_bone_reason", name = name).into_owned(),
+            });
+        }
         if target.context == zipzi_editor_core::EditingContext::Modeling
             && target.timeline().is_none()
             && view.model().slot(&inspected.id).is_some()

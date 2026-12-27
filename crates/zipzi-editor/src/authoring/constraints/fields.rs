@@ -192,6 +192,9 @@ impl FieldTarget {
         }
         ids.iter()
             .filter_map(|id| {
+                if kind == ObjectKind::Bone && !model.is_solver_bone(id) {
+                    return None;
+                }
                 let object = ObjectRef::new(kind, id);
                 let current = field.id(c) == Some(id.as_str());
                 if !current && (states.is_locked(&object) || target_ancestors.contains(id.as_str()))

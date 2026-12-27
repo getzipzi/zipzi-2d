@@ -232,6 +232,25 @@ impl DocumentState {
         })
     }
 
+    /// A surface reads an independent parameter pose, never solver output.
+    pub fn surface_anchor_sources(&self, driver: &str) -> Vec<crate::SpaceParentId> {
+        let (Some(rig), Ok(Some(prepared))) = (self.rig(), self.prepared_rig()) else {
+            return Vec::new();
+        };
+        zipzi_eval::surface::Surfaces::candidates(
+            driver,
+            rig,
+            prepared.bone_tree().geometry(),
+            |i| self.transform(self.transform_order().get(i)?),
+        )
+    }
+
+    pub fn restricting_warp(&self, id: &str) -> Option<&crate::Transform> {
+        let graph = self.prepared_rig().ok()??.bone_tree().geometry();
+        let slot = *graph.bone_indices().get(id)?;
+        self.transform(self.transform_order().get(graph.nearest_warp(slot)?)?)
+    }
+
     /// Query the same prepared topology used to admit constraints and weights.
     pub fn bone_capabilities(&self, id: &str) -> Result<crate::skeleton::BoneCapabilities, Status> {
         use crate::{skeleton::BoneCapabilities, SpaceParentId};

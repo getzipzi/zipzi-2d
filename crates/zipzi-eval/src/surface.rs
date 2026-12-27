@@ -9,7 +9,7 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 use zipzi_contract::{
     model::{SpaceParentId, Status, Transform, Vec2},
-    skeleton::{BoneLocal, Skeleton, SurfaceAnchor},
+    skeleton::{Bone, BoneLocal, Skeleton, SurfaceAnchor},
 };
 #[derive(Debug, Clone)]
 enum Source {
@@ -25,7 +25,80 @@ struct Driver {
 #[derive(Debug, Clone, Default)]
 pub struct Surfaces(Vec<Driver>);
 
+/// The same eligibility rules drive authoring choices and runtime admission.
+/// Only bone setup and ordinary parameter columns may affect this pass.
+struct Independent<'a> {
+    solved: HashSet<&'a str>,
+}
+impl<'a> Independent<'a> {
+    fn new(rig: &'a Skeleton) -> Self {
+        Self {
+            solved: rig
+                .constraints
+                .iter()
+                .flat_map(|c| c.bones.iter().map(String::as_str))
+                .collect(),
+        }
+    }
+
+    fn bone(&self, driver: &str, node: &Bone) -> bool {
+        node.id != driver
+            && node.surface_anchor.is_none()
+            && node.motion_space.is_none()
+            && !self.solved.contains(node.id.as_str())
+    }
+
+    fn warp(node: &Transform) -> bool {
+        node.warp_skinning.is_none()
+    }
+}
+
 impl Surfaces {
+    /// Walk the prepared hierarchy once. A dependency disqualifies its entire
+    /// subtree, even if a descendant would otherwise be an independent source.
+    pub fn candidates<'a>(
+        driver: &str,
+        rig: &Skeleton,
+        geometry: &crate::GeometryOrder,
+        warp: impl Fn(usize) -> Option<&'a Transform>,
+    ) -> Vec<SpaceParentId> {
+        use crate::GeometryNode as G;
+        if !geometry
+            .bone_indices()
+            .get(driver)
+            .and_then(|&i| rig.bones.get(i))
+            .is_some_and(|b| b.parent_id.is_none())
+        {
+            return Vec::new();
+        }
+        let independent = Independent::new(rig);
+        let mut admitted = HashSet::new();
+        let mut result = Vec::new();
+        for &node in geometry.order() {
+            if geometry
+                .parent(node)
+                .is_some_and(|p| !admitted.contains(&p))
+            {
+                continue;
+            }
+            let source = match node {
+                G::Bone(i) => rig
+                    .bones
+                    .get(i)
+                    .filter(|b| independent.bone(driver, b))
+                    .map(|b| SpaceParentId::Bone(b.id.clone())),
+                G::Warp(i) => warp(i)
+                    .filter(|w| Independent::warp(w))
+                    .map(|w| SpaceParentId::Warp(w.id.clone())),
+            };
+            if let Some(source) = source {
+                admitted.insert(node);
+                result.push(source);
+            }
+        }
+        result
+    }
+
     pub fn prepare<'a>(
         rig: &Skeleton,
         get: impl Fn(&str) -> Option<&'a Transform>,
@@ -39,11 +112,7 @@ impl Surfaces {
             .enumerate()
             .map(|(i, b)| (b.id.as_str(), i))
             .collect();
-        let solved: HashSet<_> = rig
-            .constraints
-            .iter()
-            .flat_map(|c| c.bones.iter().map(String::as_str))
-            .collect();
+        let independent = Independent::new(rig);
         let mut roots = Self::default();
         let mut remaining = zipzi_contract::binary_wire::MAX_ELEMENTS;
         for (slot, b) in rig.bones.iter().enumerate() {
@@ -70,7 +139,7 @@ impl Surfaces {
                 id = match source {
                     SpaceParentId::Warp(id) => {
                         let t = get(id).ok_or_else(missing)?;
-                        if t.warp_skinning.is_some() {
+                        if !Independent::warp(t) {
                             return Err(dependent());
                         }
                         path.push(Source::Warp(id.clone()));
@@ -79,11 +148,7 @@ impl Surfaces {
                     SpaceParentId::Bone(id) => {
                         let &i = bones.get(id.as_str()).ok_or_else(missing)?;
                         let node = &rig.bones[i];
-                        if i == slot
-                            || node.surface_anchor.is_some()
-                            || node.motion_space.is_some()
-                            || solved.contains(id.as_str())
-                        {
+                        if !independent.bone(&b.id, node) {
                             return Err(dependent());
                         }
                         path.push(Source::Bone(i));
@@ -278,6 +343,25 @@ mod tests {
             ..Default::default()
         });
         rig.bones[0].surface_anchor.as_mut().unwrap().source = SpaceParentId::Bone("source".into());
+        let candidates = |rig: &Skeleton, t: &Transform, driver: &str| {
+            let graph =
+                crate::GeometryOrder::from_model(rig.bones.iter(), std::iter::once(t)).unwrap();
+            Surfaces::candidates(driver, rig, &graph, |_| Some(t))
+        };
+        assert_eq!(
+            candidates(&rig, &t, "driver"),
+            vec![
+                SpaceParentId::Warp("warp".into()),
+                SpaceParentId::Bone("source".into())
+            ]
+        );
+        assert!(candidates(&rig, &t, "source").is_empty());
+        t.parent_id = SpaceParentId::bone("driver");
+        assert!(candidates(&rig, &t, "driver").is_empty());
+        let err = Surfaces::prepare(&rig, |_| Some(&t)).unwrap_err();
+        assert_eq!(err.code, "DEPENDENT_ANCHOR_SURFACE");
+        assert_eq!(err.message, "driver -> source -> warp -> driver");
+        t.parent_id = None;
         let moves = ShapeSamples::bone(
             "source".into(),
             false,

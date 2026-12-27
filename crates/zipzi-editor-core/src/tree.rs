@@ -45,6 +45,8 @@ pub struct TreeNode {
     pub name: String,
     pub kind: TreeNodeKind,
     pub diagnostic: Option<String>,
+    /// Display label of the nearest geometry Warp that excludes this bone from the solver.
+    pub restricting_warp: Option<String>,
     /// The drawable is an imported Region backed by native mesh geometry.
     pub region: bool,
     /// Setup selection from the rig evaluator, independent of editor visibility.
@@ -65,6 +67,7 @@ impl TreeNode {
             name,
             kind,
             diagnostic: None,
+            restricting_warp: None,
             region: false,
             slot_setup_active: false,
             bone_icon: None,

@@ -89,6 +89,7 @@ fn row(node: &TreeNode, depth: usize, context_only: bool) -> VisibleRow {
             name: node.name.clone(),
             kind: node.kind,
             diagnostic: node.diagnostic.clone(),
+            restricting_warp: node.restricting_warp.clone(),
             region: node.region,
             slot_setup_active: node.slot_setup_active,
             bone_icon: node.bone_icon.clone(),

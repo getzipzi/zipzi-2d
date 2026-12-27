@@ -1656,3 +1656,76 @@ fn inspection_lock_survives_save_and_transient_editing_barriers(cx: &mut TestApp
         assert_eq!(window.find("property-title-type").label(), Some("Document"));
     });
 }
+
+#[gpui_kit::test]
+fn bone_properties_offer_independent_xy_and_uv_sources_and_show_restrictions(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_editor_core::{ObjectKind, ObjectRef, SceneObjectType as Kind};
+    let (mut doc, assets, root) = bone_document();
+    let mut add = |name: &str, kind, parents: &[ObjectRef]| {
+        let plan = doc
+            .plan_scene_object_creation(kind, name.into(), parents)
+            .unwrap();
+        doc.execute_scene_object_creation(&plan)
+            .unwrap()
+            .suggested_selection[0]
+            .clone()
+    };
+    let child = add("Dependent", Kind::Bone, std::slice::from_ref(&root));
+    let surface = add("Ribbon", Kind::Warp, &[]);
+    let pivot = add("Tip pivot", Kind::Bone, std::slice::from_ref(&surface));
+    doc.navigate(root.clone()).unwrap();
+    let choices = (crate::properties::provider(ObjectKind::Bone).choices)(
+        &doc,
+        &root,
+        schema::bone::SURFACE.key,
+    )
+    .unwrap();
+    assert!(
+        !choices
+            .iter()
+            .any(|c| c.value == child.id || c.value == root.id)
+    );
+    assert!(
+        choices
+            .iter()
+            .any(|c| c.value == surface.id && c.label.contains("UV"))
+    );
+    assert!(
+        choices
+            .iter()
+            .any(|c| c.value == pivot.id && c.label.contains("XY"))
+    );
+    let h = setup_with_document(cx, doc, assets);
+    choose_reference(&h, "property-select-surface", "Tip pivot", cx);
+    let model = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().skeletal_document());
+    let anchor = model
+        .bone(&root.id)
+        .unwrap()
+        .surface_anchor
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        anchor.source,
+        zipzi_core::SpaceParentId::Bone(pivot.id.clone())
+    );
+    assert_eq!(anchor.point, [0.; 2]);
+    h.view.update(cx, |v, cx| {
+        v.editor
+            .execute(zipzi_editor_core::EditorCommand::SelectObject(pivot))
+            .unwrap();
+        cx.notify();
+    });
+    show(&h, "object-property-bone-restriction", cx);
+    h.in_window(cx, |w, _| {
+        assert!(w.find("object-property-bone-restriction").visible());
+        assert_eq!(
+            w.find("property-toggle-motion_space").disabled(),
+            Some(true)
+        );
+        assert_eq!(w.find("property-select-surface").disabled(), Some(true));
+    });
+}
