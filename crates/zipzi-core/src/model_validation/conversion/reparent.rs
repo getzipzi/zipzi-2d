@@ -224,6 +224,16 @@ impl Model<'_> {
         }
         Ok(Some(c))
     }
+    fn needs_fixed_parent_frames(&self, edit: &ReparentEdit, changing: &[String]) -> bool {
+        edit.strategy == ReparentStrategy::PreserveParameterDomain
+            && !changing.iter().all(|id| {
+                self.shares_parent_translation(
+                    self.scene_deformer_parent(id).unwrap(),
+                    &edit.parent_id,
+                )
+            })
+    }
+
     fn destination_map(
         &self,
         id: &str,
@@ -370,25 +380,13 @@ impl Model<'_> {
         }
         // A slider can write a descendant with no explicit entry in
         // RigConstraint::bones. Check both timeline and mapped outputs.
-        use crate::skeleton::{Channel, ConstraintKind};
+        use crate::skeleton::ConstraintKind;
         for c in &rig.constraints {
             if !matches!(c.kind, ConstraintKind::Slider { .. }) {
                 continue;
             }
-            if let Some(animation) = self
-                .get_motion(&c.target)
-                .and_then(|clip| clip.skeletal.as_ref())
-            {
-                for track in &animation.channels.scalars {
-                    if matches!(track.channel, Channel::Bone(_)) {
-                        graph.require_slider_output(&c.id, &c.target, &track.id, &track.target)?;
-                    }
-                }
-            }
-            for app in self.content.wiring.mapped_outputs(&c.target) {
-                if let Some((bone, Channel::Bone(_))) = app.target.skeletal_channel() {
-                    graph.require_slider_output(&c.id, &c.target, &app.id, bone)?;
-                }
+            for (output, bone, _) in self.bone_motion_outputs(&c.target) {
+                graph.require_slider_output(&c.id, &c.target, output, bone)?;
             }
         }
         for id in self.transform_order() {
@@ -564,7 +562,7 @@ impl Model<'_> {
         let context = self.validate_reparent_context(edit, &changing)?;
         if edit.strategy != ReparentStrategy::KeepLocalData && !changing.is_empty() {
             let context = context.as_ref().unwrap();
-            let domain = edit.strategy == ReparentStrategy::PreserveParameterDomain;
+            let domain = self.needs_fixed_parent_frames(edit, &changing);
             for id in &changing {
                 let support = self.reparent_parent_map(
                     self.scene_deformer_parent(id).unwrap(),
@@ -818,15 +816,10 @@ impl Model<'_> {
         let cost = self.conversion_report_cost(&affected, cost, limits)?;
         control.checkpoint()?;
         let mut per_bone = std::collections::HashMap::new();
+        let fixed_frames = self.needs_fixed_parent_frames(&edit, &changing);
         let destination = if verify_geometry {
             let ctx = context.as_ref().unwrap();
-            match self.destination_map(
-                &edit.parent_id,
-                ctx,
-                edit.strategy == ReparentStrategy::PreserveParameterDomain,
-                true,
-                &changing,
-            ) {
+            match self.destination_map(&edit.parent_id, ctx, fixed_frames, true, &changing) {
                 Ok(map) => Some(map),
                 Err(e) if self.can_invert_destination(&edit, &changing, &e) => {
                     per_bone =
@@ -860,7 +853,7 @@ impl Model<'_> {
                     let old_map = match self.reparent_parent_map(
                         m.parent(),
                         context.as_ref().unwrap(),
-                        edit.strategy == ReparentStrategy::PreserveParameterDomain,
+                        fixed_frames,
                         true,
                     ) {
                         Ok(map) => map,
@@ -986,7 +979,7 @@ impl Model<'_> {
                     let old = match self.reparent_parent_map(
                         record.bone.parent(),
                         ctx,
-                        edit.strategy == ReparentStrategy::PreserveParameterDomain,
+                        fixed_frames,
                         true,
                     ) {
                         Ok(map) => map,
@@ -1014,7 +1007,7 @@ impl Model<'_> {
                     let old_map = match self.reparent_parent_map(
                         self.get_transform(id).unwrap().parent(),
                         context.as_ref().unwrap(),
-                        edit.strategy == ReparentStrategy::PreserveParameterDomain,
+                        fixed_frames,
                         true,
                     ) {
                         Ok(map) => map,

@@ -5790,7 +5790,7 @@
           "rust_name": "ReparentBone"
         },
         {
-          "doc": "Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.",
+          "doc": "Duplicate a chain under its current parent, returning the copied root ID. Copies bones, connecting Warps, property tables and skin activation.",
           "fields": [
             {
               "doc": "Root of the bone chain to copy.",

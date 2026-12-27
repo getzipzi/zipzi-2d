@@ -56,6 +56,50 @@ impl ParentMap {
 }
 
 impl Model<'_> {
+    /// A static bone chain below the destination and its new parent can
+    /// share a parameter-driven world translation. Both origins gain the
+    /// same displacement, so the relative affine map remains constant.
+    /// A Warp, solved pose, separate driver or changing basis needs the
+    /// general domain proof instead.
+    pub(super) fn shares_parent_translation(&self, old: &str, new: &str) -> bool {
+        if new.is_empty()
+            || self
+                .content
+                .rig
+                .is_none_or(|rig| !rig.constraints.is_empty())
+        {
+            return false;
+        }
+        let mut at = old;
+        let mut common = false;
+        while !at.is_empty() {
+            let Some(record) = self.content.bones.get(at) else {
+                return false;
+            };
+            let bone = &record.bone;
+            common |= at == new;
+            if bone.surface_anchor.is_some()
+                || bone.motion_space.is_some()
+                || self
+                    .iter_active_blend_bindings_for_target(at)
+                    .next()
+                    .is_some()
+                || self.bindings_for_scene(at).any(|binding| {
+                    !common
+                        || binding.track.properties().is_none_or(|s| {
+                            s.ports
+                                .keys()
+                                .any(|port| port != C::X.port() && port != C::Y.port())
+                        })
+                })
+            {
+                return false;
+            }
+            at = bone.parent();
+        }
+        common
+    }
+
     pub(super) fn convert_bone_parent(
         &self,
         id: &str,
@@ -232,7 +276,6 @@ impl Model<'_> {
         new: ParentMap,
         control: &ConversionControl,
     ) -> Result<(), Status> {
-        use crate::skeleton::Channel;
         let constant = !old.residual.direction_unproven && !new.residual.direction_unproven;
         let angular = || {
             if bone.inherit == Inherit::Direction {
@@ -252,18 +295,10 @@ impl Model<'_> {
         };
         for clip in self.motion_order() {
             control.checkpoint()?;
-            let Some(motion) = &self.get_motion(clip).unwrap().skeletal else {
-                continue;
-            };
-            for track in motion
-                .channels
-                .scalars
-                .iter()
-                .filter(|t| t.target == bone.id)
-            {
-                let Channel::Bone(c) = track.channel else {
+            for (output, target, c) in self.bone_motion_outputs(clip) {
+                if target != bone.id {
                     continue;
-                };
+                }
                 let compatible = match c {
                     C::X => constant && old.basis[0] == new.basis[0],
                     C::Y => constant && old.basis[1] == new.basis[1],
@@ -273,7 +308,10 @@ impl Model<'_> {
                     _ => true,
                 };
                 if !compatible {
-                    return Err(Status::error("REPARENT_MOTION_SPACE",format!("{} · {}: motion {clip}, track {} uses the previous local axes. Move the track or choose Keep Local Data.", bone.id,c.port(), track.id)));
+                    return Err(Status::error("REPARENT_MOTION_SPACE",format!(
+                        "{} · {}: motion {clip}, track {output} uses the previous local axes. Move the track or choose Keep Local Data.",
+                        bone.id,c.port()
+                    )));
                 }
             }
         }

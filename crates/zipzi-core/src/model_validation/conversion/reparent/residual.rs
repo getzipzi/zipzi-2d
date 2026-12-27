@@ -226,7 +226,8 @@ impl Model<'_> {
                 continue;
             };
             let new_parent = candidate.scene_deformer_parent(id).unwrap();
-            if parent == new_parent {
+            // Both parents are affine Bone frames when they share only translation.
+            if parent == new_parent || self.shares_parent_translation(parent, new_parent) {
                 continue;
             }
             let old = self.reparent_parent_map(parent, context, true, true)?;

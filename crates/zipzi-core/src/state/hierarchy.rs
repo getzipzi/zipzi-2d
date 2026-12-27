@@ -292,6 +292,10 @@ impl<'a> HierarchyLayout<'a> {
     pub fn rank(&self, id: &str) -> Option<usize> {
         self.rows.get(id).map(|r| r.rank)
     }
+    pub(super) fn children(&self, id: &str) -> &[&'a str] {
+        self.groups.get(id).map_or(&[], Vec::as_slice)
+    }
+
     pub fn siblings(&self, id: &str) -> Option<&[&'a str]> {
         self.groups
             .get(self.rows.get(id)?.parent)
@@ -310,7 +314,7 @@ impl<'a> HierarchyLayout<'a> {
         let mut result = HashSet::new();
         let mut pending = roots.iter().copied().collect::<Vec<_>>();
         while let Some(owner) = pending.pop() {
-            for &child in self.groups.get(owner).into_iter().flatten() {
+            for &child in self.children(owner) {
                 if !roots.contains(child) && result.insert(child) {
                     pending.push(child);
                 }

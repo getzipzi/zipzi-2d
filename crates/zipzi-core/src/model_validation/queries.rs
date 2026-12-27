@@ -82,6 +82,31 @@ impl Model<'_> {
         self.content.motions.get(id)
     }
 
+    /// (Output identity, target bone, local channel) for both direct
+    /// timelines and applications of nested calls on the motion instance.
+    pub(crate) fn bone_motion_outputs(
+        &self,
+        id: &str,
+    ) -> impl Iterator<Item = (&str, &str, crate::skeleton::BoneChannel)> {
+        use crate::skeleton::Channel;
+        let direct = self
+            .get_motion(id)
+            .and_then(|m| m.skeletal.as_ref())
+            .into_iter()
+            .flat_map(|motion| &motion.channels.scalars)
+            .filter_map(|t| match t.channel {
+                Channel::Bone(channel) => Some((t.id.as_str(), t.target.as_str(), channel)),
+                _ => None,
+            });
+        let calls = self.content.wiring.mapped_outputs(id).filter_map(|app| {
+            let (bone, Channel::Bone(channel)) = app.target.skeletal_channel()? else {
+                return None;
+            };
+            Some((app.id.as_str(), bone.as_str(), channel))
+        });
+        direct.chain(calls)
+    }
+
     pub fn display_info(&self) -> &DisplayInfo {
         self.content.display_info
     }

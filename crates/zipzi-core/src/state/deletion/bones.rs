@@ -1,5 +1,4 @@
 use super::*;
-use crate::skeleton::Channel;
 use std::collections::HashSet;
 
 impl Model<'_> {
@@ -195,14 +194,19 @@ impl Model<'_> {
             if deletes(DeletionKind::Motion, id) {
                 continue;
             }
-            let Some(motion) = self.get_motion(id).and_then(|clip| clip.skeletal.as_ref()) else {
-                continue;
-            };
-            let name = &motion.binding_name;
-            if let Some(track) = motion.channels.scalars.iter().find(|track| {
-                matches!(track.channel, Channel::Bone(_)) && bones.contains(track.target.as_str())
-            }) {
-                block(id, format!("Action {name} animates bone {}", track.target));
+            if let Some((output, bone, _)) = self
+                .bone_motion_outputs(id)
+                .find(|(_, bone, _)| bones.contains(*bone))
+            {
+                let clip = self.get_motion(id).expect("ordered motion");
+                let name = clip
+                    .skeletal
+                    .as_ref()
+                    .map_or(&clip.name, |m| &m.binding_name);
+                block(
+                    id,
+                    format!("Action {name} ({id}) animates bone {bone} via {output}"),
+                );
             }
         }
         Ok(())

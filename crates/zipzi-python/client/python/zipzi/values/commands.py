@@ -644,7 +644,7 @@ class CommandReparentBone(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandDuplicateBoneSubtree(Command):
-    """Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+    """Duplicate a chain under its current parent, returning the copied root ID. Copies bones, connecting Warps, property tables and skin activation.
 
     Fields:
     id: Root of the bone chain to copy.

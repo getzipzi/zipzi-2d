@@ -1030,6 +1030,24 @@ fn slider_outputs_block_warp_ancestors_and_dependent_anchor_sources_at_zero_mix(
                 "{dependency} missing in {err:?}"
             );
         }
+        let report = doc
+            .analyze_deletion(
+                &DeletionRequest {
+                    roots: vec![DeletionTarget::RemoveBone(lid.clone())],
+                    ..Default::default()
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        assert!(
+            report
+                .structural_blockers
+                .iter()
+                .any(|b| b.object_id == motion && b.reason.contains(lid)),
+            "{:?}",
+            report.structural_blockers
+        );
         // In the opposite order the reparent is legal. Installing the
         // constraint later must still fail at document admission.
         let mut b = doc.builder();

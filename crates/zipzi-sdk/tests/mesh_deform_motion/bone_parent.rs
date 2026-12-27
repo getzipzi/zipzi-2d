@@ -251,3 +251,194 @@ fn delayed_pivots_cannot_enter_a_binding_by_auto_paint_or_a_zero_weight_record()
         }
     }
 }
+
+#[test]
+fn duplicate_chain_clones_connector_and_samples_while_leaving_external_influences_shared() {
+    let mut s = scene();
+    bind(&mut s);
+    let (root, _) = s
+        .edit("Duplicate mixed chain", |c| {
+            c.duplicate_bone_subtree(&id(5))
+        })
+        .unwrap();
+    let doc = s.snapshot().document();
+    assert_eq!(doc.bone_order().len(), 8);
+    assert_eq!(doc.transform_order().len(), 2);
+    assert_eq!(doc.mesh_order(), [id(3)]);
+    let warp = doc
+        .transform_order()
+        .iter()
+        .find(|w| w.as_str() != id(21))
+        .unwrap();
+    assert_eq!(doc.transform(warp).unwrap().parent(), root);
+    assert_eq!(doc.geometry_skinning(warp), doc.geometry_skinning(&id(21)));
+    assert_eq!(doc.scene_binding_ids(&root).len(), 1);
+    assert_ne!(doc.scene_binding_ids(&root), doc.scene_binding_ids(&id(5)));
+    let copied_child = doc
+        .bone_order()
+        .iter()
+        .find(|b| doc.bone(b).unwrap().parent() == warp)
+        .unwrap();
+    let pivot = doc
+        .bone_order()
+        .iter()
+        .find(|b| doc.bone(b).unwrap().parent() == copied_child)
+        .unwrap();
+    let reopened = AuthoringSession::new(crate::support::roundtrip(s.snapshot()));
+    for model in [&s, &reopened] {
+        for p in [0., 0.3, 1.] {
+            let f = frame(model, p);
+            let origin = |id: &str| f.bones.iter().find(|b| b.id == id).unwrap().origin;
+            assert_eq!(origin(pivot), origin(&id(9)));
+        }
+    }
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().transform_order(), [id(21)]);
+}
+
+#[test]
+fn part_move_follows_mixed_descendants_and_leaves_a_shared_lattice_in_its_part() {
+    for shared in [false, true] {
+        let mut s = scene();
+        if shared {
+            bind(&mut s);
+        }
+        let before = frame(&s, 0.7);
+        edit(&mut s, |c| {
+            c.create_part(zipzi_core::Part {
+                id: id(33),
+                runtime_id: "Other".into(),
+                ..Default::default()
+            })?;
+            c.move_bone_subtree(&id(5), id(33).into(), None)
+        });
+        let doc = s.snapshot().document();
+        for n in [5, 8, 9] {
+            assert_eq!(doc.bone_record(&id(n)).unwrap().part(), id(33));
+        }
+        assert_eq!(
+            doc.transform(&id(21)).unwrap().part(),
+            id(if shared { 2 } else { 33 })
+        );
+        assert_eq!(doc.mesh(&id(3)).unwrap().part_id, id(2));
+        assert_eq!(doc.bone(&id(8)).unwrap().parent(), id(21));
+        let reopened = AuthoringSession::new(crate::support::roundtrip(s.snapshot()));
+        assert_eq!(vertex(&before, 1), vertex(&frame(&reopened, 0.7), 1));
+        s.undo(s.version()).unwrap();
+        assert!(s
+            .snapshot()
+            .document()
+            .bone_record(&id(8))
+            .unwrap()
+            .part_id
+            .is_none());
+    }
+}
+
+#[test]
+fn dissolving_a_joint_promotes_a_warp_and_preserves_the_geometry_below_it() {
+    use zipzi_core::document::{HierarchyProjection, ReparentEdit, SceneEdit};
+    let mut s = scene();
+    edit(&mut s, |c| {
+        c.create_bone(
+            Some(id(2).into()),
+            Bone {
+                id: id(40),
+                name: "Middle".into(),
+                parent_id: SpaceParentId::bone(id(5)),
+                setup: BoneLocal {
+                    x: 3.,
+                    y: 1.5,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )?;
+        c.edit_scene(
+            SceneEdit::Reparent {
+                edit: ReparentEdit::keep_local(vec![id(21)], id(40)),
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let before = [0., 0.5, 1.].map(|p| frame(&s, p));
+    use zipzi_core::document::{DeletionRequest, DeletionTarget};
+    let report = s
+        .snapshot()
+        .document()
+        .builder()
+        .review_deletion(
+            &DeletionRequest {
+                roots: vec![DeletionTarget::RemoveBone(id(40))],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap()
+        .report;
+    assert!(report.decisions.is_empty(), "{:?}", report.decisions);
+    // Vary the intermediate joint itself. Its offset no longer cancels,
+    // and a different preservation strategy must be selected explicitly.
+    let mut independent = AuthoringSession::new(s.snapshot().clone());
+    let setup = s.snapshot().document().bone(&id(40)).unwrap().setup;
+    edit(&mut independent, |c| {
+        c.create_scene_binding(SceneBinding {
+            id: id(140),
+            axes: vec![BindingAxis::new(id(10), vec![0., 1.])],
+            track: SceneTrack::Properties(ShapeSamples::bone(
+                id(40),
+                false,
+                &[BoneChannel::X],
+                &[
+                    setup,
+                    BoneLocal {
+                        x: setup.x + 10.,
+                        ..setup
+                    },
+                ],
+            )),
+        })
+    });
+    let rejected = independent
+        .snapshot()
+        .document()
+        .builder()
+        .review_deletion(
+            &DeletionRequest {
+                roots: vec![DeletionTarget::RemoveBone(id(40))],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap()
+        .report;
+    assert!(rejected.decisions.iter().any(|d| d.object.id == id(21)));
+    edit(&mut s, |c| {
+        c.dissolve_bone(&id(40), Default::default(), &Default::default())
+    });
+    let reopened = AuthoringSession::new(crate::support::roundtrip(s.snapshot()));
+    for model in [&s, &reopened] {
+        let doc = model.snapshot().document();
+        assert!(doc.bone(&id(40)).is_none());
+        for projection in [HierarchyProjection::Bone, HierarchyProjection::Deformer] {
+            assert_eq!(
+                doc.hierarchy_layout(projection).parent(&id(21)),
+                Some(id(5).as_str())
+            );
+        }
+        for (prior, p) in before.iter().zip([0., 0.5, 1.]) {
+            let f = frame(model, p);
+            assert_eq!(prior.deformers[0].points, f.deformers[0].points);
+            assert_eq!(vertex(prior, 0), vertex(&f, 0));
+        }
+    }
+    s.undo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().transform(&id(21)).unwrap().parent(),
+        id(40)
+    );
+}

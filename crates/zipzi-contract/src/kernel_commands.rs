@@ -877,7 +877,7 @@ pub enum Command {
         #[serde(default)]
         parameter_values: crate::evaluation::PreviewValues,
     },
-    /// Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+    /// Duplicate a chain under its current parent, returning the copied root ID. Copies bones, connecting Warps, property tables and skin activation.
     DuplicateBoneSubtree {
         /// Root of the bone chain to copy.
         id: String,

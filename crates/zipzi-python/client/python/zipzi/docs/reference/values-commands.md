@@ -1328,7 +1328,7 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandDuplicateBoneSubtree(Command)
 ```
 
-Duplicate a chain under its current parent, returning the copied root ID. Copies bone records and skin activation.
+Duplicate a chain under its current parent, returning the copied root ID. Copies bones, connecting Warps, property tables and skin activation.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

@@ -1,112 +1,46 @@
 //! Structural edits on a bone and its descendants.
 use super::*;
 use crate::document::{
-    DeletionKind, DeletionObject, DeletionRequest, DeletionTarget, HierarchyProjection,
-    SceneCollection, SceneEdit,
+    DeletionRequest, DeletionTarget, HierarchyProjection, SceneCollection, SceneEdit,
 };
-use crate::skeleton::BoneRecord;
 use std::collections::HashSet;
 
-impl DocumentBuilder {
-    fn bone_subtree(&self, root: &str) -> Result<Vec<BoneRecord>, Status> {
-        let root = self
-            .content
-            .bones
-            .get(root)
-            .ok_or_else(|| Status::error("MISSING_BONE", root))?;
-        let mut children = HashMap::<&str, Vec<&BoneRecord>>::new();
-        for record in self.content.bones.ordered() {
-            if let Some(parent) = record.bone.parent_bone() {
-                children.entry(parent).or_default().push(record);
-            }
-        }
-        let mut result = Vec::new();
-        let mut pending = vec![root];
-        while let Some(record) = pending.pop() {
-            if let Some(children) = children.remove(record.bone.id.as_str()) {
-                pending.extend(children.into_iter().rev());
-            }
-            result.push(record.clone());
-        }
-        Ok(result)
+impl DocumentState {
+    /// A bone chain includes the Warp paths connecting its bones. Attachments,
+    /// artwork and Warp branches without bones remain separate objects.
+    pub fn bone_chain_descendants(&self, roots: &HashSet<&str>) -> Vec<String> {
+        let descendants = self
+            .hierarchy_layout(HierarchyProjection::Bone)
+            .descendants(roots);
+        self.bone_order()
+            .iter()
+            .chain(self.transform_order())
+            .filter(|id| descendants.contains(id.as_str()))
+            .cloned()
+            .collect()
     }
+}
 
-    /// Copy the bone records under the same parent. Geometry, constraints and motion targets keep their identities.
+impl DocumentBuilder {
+    /// Use the same membership, locks, sample tables, skin activation and
+    /// reference remapping as the editor's duplicate-chain command.
     pub fn duplicate_bone_subtree(&mut self, id: &str) -> Result<String, Status> {
-        let root = uuid::Uuid::new_v4().to_string();
         self.write(|this| {
-            let records = this.bone_subtree(id)?;
-            this.authoring_unlocked(records[0].part())?;
-            if let Some(parent) = &records[0].bone.parent_id {
-                this.authoring_unlocked(parent.as_str())?;
+            if this.bone(id).is_none() {
+                return Err(Status::error("MISSING_BONE", id));
             }
-            let mut copies = HashMap::new();
-            for mut record in records {
-                let original = record.bone.id.clone();
-                this.authoring_unlocked(&original)?;
-                let copy = if original == id {
-                    root.clone()
-                } else {
-                    uuid::Uuid::new_v4().to_string()
-                };
-                this.check_new_id(&copy)?;
-                if let Some(crate::SpaceParentId::Bone(parent)) = record.bone.parent_id.as_mut() {
-                    if let Some(replacement) = copies.get(parent) {
-                        *parent = String::clone(replacement);
-                    }
-                }
-                if original == id {
-                    record.bone.name = format!("{} copy", record.bone.name);
-                }
-                record.bone.id = copy.clone();
-                if !record.bone.runtime_id.is_empty() {
-                    record.bone.runtime_id = copy.clone()
-                }
-                copies.insert(original, copy);
-                this.put_bone_record(record);
-            }
-            let skins: Vec<_> = this
-                .content
-                .skins
-                .ordered()
-                .filter_map(|r| {
-                    let mut bones = r.bones.clone()?;
-                    let added: Vec<_> = bones
-                        .iter()
-                        .filter_map(|id| copies.get(id).cloned())
-                        .collect();
-                    if added.is_empty() {
-                        return None;
-                    }
-                    bones.extend(added);
-                    Some((
-                        r.skin.id.clone(),
-                        bones,
-                        r.constraints.clone().unwrap_or_default(),
-                    ))
-                })
-                .collect();
-            for (skin, bones, constraints) in skins {
-                this.set_skin_activation(&skin, bones, constraints)?;
-            }
-            for projection in [
-                HierarchyProjection::Part,
-                HierarchyProjection::Deformer,
-                HierarchyProjection::Bone,
-            ] {
-                let ranks = this.hierarchy_order().ranks(projection);
-                if ranks.iter().any(|id| copies.contains_key(id)) {
-                    let next = ranks
-                        .iter()
-                        .flat_map(|id| std::iter::once(id).chain(copies.get(id)))
-                        .cloned()
-                        .collect();
-                    *this.hierarchy_order_mut().ranks_mut(projection) = next;
-                }
-            }
-            Ok(())
-        })?;
-        Ok(root)
+            let source = this.preview()?;
+            let mut ids = vec![id.to_owned()];
+            ids.extend(source.bone_chain_descendants(&HashSet::from([id])));
+            let clipboard = source.capture_objects(&ids)?;
+            let copied = this.paste_objects(
+                &clipboard,
+                &PasteDestination::Original,
+                &BTreeMap::new(),
+                "copy",
+            )?;
+            Ok(copied.copied_ids[id].clone())
+        })
     }
 
     /// Move a chain, its Slot attachments and its exclusively local geometry.
@@ -117,8 +51,12 @@ impl DocumentBuilder {
         parent: Option<crate::SpaceParentId>,
     ) -> Result<(), Status> {
         self.write(|this| {
-            let records = this.bone_subtree(id)?;
-            if records[0].part_id.as_ref() == Some(&part) {
+            let root = this
+                .content
+                .bones
+                .get(id)
+                .ok_or_else(|| Status::error("MISSING_BONE", id))?;
+            if root.part_id.as_ref() == Some(&part) {
                 return this.reparent_bone(id, parent, Default::default());
             }
             let dest = part.as_str();
@@ -133,7 +71,15 @@ impl DocumentBuilder {
                     .into_result()?;
                 this.authoring_unlocked(parent.as_str())?;
             }
-            let moving: HashMap<_, _> = records
+            let source = this.preview()?;
+            let mut records = vec![root.clone()];
+            records.extend(
+                source
+                    .bone_chain_descendants(&HashSet::from([id]))
+                    .iter()
+                    .filter_map(|id| source.bone_record(id).cloned()),
+            );
+            let mut moving: HashMap<_, _> = records
                 .iter()
                 .map(|r| (r.bone.id.as_str(), r.part()))
                 .collect();
@@ -152,6 +98,42 @@ impl DocumentBuilder {
                 .collect();
             let mut geometry = Vec::new();
             let mut drawings = Vec::new();
+            // Test the geometric parent and every skinning influence in
+            // dependency order, including paths through several Warps.
+            let graph = source
+                .prepared_rig()
+                .map_err(Clone::clone)?
+                .expect("bone rig")
+                .bone_tree()
+                .geometry();
+            for &node in graph.order() {
+                let zipzi_eval::GeometryNode::Warp(i) = node else {
+                    continue;
+                };
+                let t = source
+                    .transform(&source.transform_order()[i])
+                    .expect("ordered Warp");
+                let mut owners = t
+                    .parent_id
+                    .iter()
+                    .map(crate::SpaceParentId::as_str)
+                    .chain(
+                        t.warp_skinning
+                            .iter()
+                            .flat_map(|skin| &skin.binding.vertices)
+                            .flat_map(|v| &v.influences)
+                            .map(|entry| entry.bind.bone_id.as_str()),
+                    )
+                    .peekable();
+                if owners.peek().is_some()
+                    && owners.all(|key| moving.get(key).copied() == Some(t.part()))
+                {
+                    moving.insert(&t.id, t.part());
+                    if t.part() != dest {
+                        geometry.push(t.id.clone());
+                    }
+                }
+            }
             for mesh in this.content.meshes.ordered() {
                 // Drawing membership follows the Slot, regardless of influences.
                 if let Some(bone) = slots.get(mesh.id.as_str()) {
@@ -175,10 +157,7 @@ impl DocumentBuilder {
                             .get(&mesh.id)
                             .map(String::as_str),
                     )
-                    .chain(mesh.parent_id.iter().filter_map(|p| match p {
-                        crate::SpaceParentId::Bone(id) => Some(id.as_str()),
-                        _ => None,
-                    }))
+                    .chain(mesh.parent_id.iter().map(crate::SpaceParentId::as_str))
                     .peekable();
                 if mesh.part_id != dest
                     && owners.peek().is_some()
@@ -187,15 +166,6 @@ impl DocumentBuilder {
                     geometry.push(mesh.id.clone());
                 }
             }
-            for transform in this
-                .content
-                .transforms
-                .ordered()
-                .filter(|t| moving.contains_key(t.parent()) && t.part() != dest)
-            {
-                geometry.push(transform.id.clone());
-            }
-            let source = this.preview()?;
             for mut record in records {
                 record.part_id = Some(part.clone());
                 this.put_bone_record(record);
@@ -272,39 +242,37 @@ impl DocumentBuilder {
             // Splice the promoted rows at the deleted row, including when its siblings are mixed.
             let state = this.preview()?;
             let mut orders = Vec::new();
-            if let Some(first) = children.first() {
-                let ids: HashSet<_> = children.iter().map(String::as_str).collect();
-                for projection in [HierarchyProjection::Bone, HierarchyProjection::Deformer] {
-                    let layout = state.hierarchy_layout(projection);
-                    let mut siblings = Vec::new();
-                    for &row in layout.siblings(id).expect("bone row") {
-                        if row == id {
-                            siblings.extend(
-                                layout
-                                    .siblings(first)
-                                    .expect("child row")
-                                    .iter()
-                                    .filter(|child| ids.contains(**child))
-                                    .map(|child| child.to_string()),
-                            );
-                        } else {
-                            siblings.push(row.to_owned());
-                        }
-                    }
-                    orders.push((projection, siblings));
+            for projection in [HierarchyProjection::Bone, HierarchyProjection::Deformer] {
+                let layout = state.hierarchy_layout(projection);
+                let promoted = layout
+                    .children(id)
+                    .iter()
+                    .copied()
+                    .filter(|child| state.scene_deformer_parent(child) == Some(id))
+                    .collect::<Vec<_>>();
+                if promoted.is_empty() {
+                    continue;
                 }
+                let mut siblings = Vec::new();
+                for &row in layout.siblings(id).expect("bone row") {
+                    if row == id {
+                        siblings.extend(promoted.iter().map(|id| id.to_string()));
+                    } else {
+                        siblings.push(row.to_owned());
+                    }
+                }
+                orders.push((projection, siblings));
             }
+            // Native bone children require the bind-pose checks in
+            // reparent_bone. The deletion planner converts Warp and Mesh
+            // children and still rejects outstanding constraints or weights.
             for child in children {
                 control.checkpoint()?;
                 this.reparent_bone(&child, parent.clone(), Default::default())?;
             }
             this.edit_deletion(
                 &DeletionRequest {
-                    roots: vec![DeletionTarget::Record(DeletionObject {
-                        kind: DeletionKind::Bone,
-                        id: id.into(),
-                        owner_id: None,
-                    })],
+                    roots: vec![DeletionTarget::RemoveBone(id.into())],
                     ..Default::default()
                 },
                 limits,
