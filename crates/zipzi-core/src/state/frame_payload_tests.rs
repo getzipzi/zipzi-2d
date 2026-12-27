@@ -1079,6 +1079,16 @@ fn admitted_deformer_keyform_edits_preserve_errors_and_recheck_dependencies() {
     let warp = shape_cell(b, 0, "points", ShapeValue::Lattice { shape });
     for (binding, form, code) in [
         (id(8), scale, "INVALID_GRID_VALUE"),
+        (
+            id(8),
+            shape_cell(
+                base.scene_binding(&id(8)).unwrap(),
+                0,
+                "scale_x",
+                ShapeValue::Scalar { value: 2. },
+            ),
+            "SHARED_FUNCTION_SOURCE",
+        ),
         (id(9), warp, "INVALID_LENGTH"),
     ] {
         let mut builder = base.builder();

@@ -163,6 +163,9 @@ impl DocumentBuilder {
                     let SceneKeyform::Property { value, key, .. } = form else {
                         unreachable!()
                     };
+                    // Validate the address, type and value on the detached candidate
+                    // before reporting a conflict with another reader.
+                    s.set(slot, &key, value)?;
                     // A property write is never implicit confirmation to update a
                     // second property (in particular the other uniform scale axis).
                     if let Some(port) = key.shape_field().and_then(|field| s.ports.get(field)) {
@@ -170,7 +173,6 @@ impl DocumentBuilder {
                             return Err(Status::error("SHARED_FUNCTION_SOURCE", id));
                         }
                     }
-                    s.set(slot, &key, value)?;
                     crate::function::validate_shape_samples(id, s, size)?;
                     preserve_validation = matches!(validation, CandidateValidation::Validated(_));
                 }
