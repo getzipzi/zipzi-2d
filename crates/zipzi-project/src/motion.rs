@@ -348,12 +348,9 @@ pub fn import_motion3(
 ) -> Result<MotionImport, MotionProjectError> {
     let (clip, diagnostics) = decode_motion_clip(document, id, name, text)?;
     let mut candidate = document.builder();
-    let result = if candidate.motion(id).is_some() {
-        candidate.replace_motion(clip)
-    } else {
-        candidate.create_authored_motion(clip)
-    };
-    result.map_err(|s| error(s.code, "$", s.message))?;
+    candidate
+        .import_registered_motion(clip)
+        .map_err(|s| error(s.code, "$", s.message))?;
     Ok(MotionImport {
         candidate: candidate
             .freeze()

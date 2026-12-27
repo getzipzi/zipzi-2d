@@ -703,6 +703,69 @@ fn hidden_mesh_phase_is_not_equivalent_under_motion_crossfade() {
 }
 
 #[test]
+fn imported_part_and_parameter_writers_keep_order_on_create_replace_and_reopen() {
+    let doc = prepare(&document(), |builder| {
+        builder.create_part(zipzi_core::Part {
+            id: uuid::Uuid::new_v4().to_string(),
+            runtime_id: "ParamX".into(),
+            ..Default::default()
+        })
+    });
+    let mut wire: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/minimal.motion3.json"
+    ))
+    .unwrap();
+    wire["Curves"][2]["Id"] = "ParamX".into();
+    wire["Curves"][3]["Id"] = "ParamX".into();
+    let created = import_motion3(&doc, MOTION, "Imported", &wire.to_string())
+        .unwrap()
+        .candidate;
+    let roots = created.motion_roots().clone();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0].clip_id, MOTION);
+    // Creating the same pair interactively must still reject the new alias.
+    let mut builder = doc.builder();
+    assert_eq!(
+        builder
+            .create_authored_motion(created.motion(MOTION).unwrap().clone())
+            .unwrap_err()
+            .code,
+        "BINDING_CONFLICT"
+    );
+    for replace in [false, true] {
+        let source = if replace {
+            wire["Curves"][3]["Segments"][1] = 0.25.into();
+            let locked = prepare(&created, |b| {
+                let mut editor = created.editor_state().clone();
+                editor.objects.entry(MOTION.into()).or_default().locked = true;
+                b.set_editor_state(editor)
+            });
+            let err = import_motion3(&locked, MOTION, "Replaced", &wire.to_string())
+                .err()
+                .expect("import must honor the motion lock");
+            assert_eq!(err.code, "OBJECT_LOCKED");
+            import_motion3(&created, MOTION, "Replaced", &wire.to_string())
+                .unwrap()
+                .candidate
+        } else {
+            created.clone()
+        };
+        let reopened = roundtrip(&source);
+        assert_eq!(reopened.motion_roots(), &roots);
+        let result: Value =
+            serde_json::from_str(&export_motion3(&reopened, MOTION).unwrap()).unwrap();
+        for i in 1..=3 {
+            assert_eq!(result["Curves"][i]["Target"], wire["Curves"][i]["Target"]);
+            assert_eq!(result["Curves"][i]["Id"], "ParamX");
+            assert_eq!(
+                result["Curves"][i]["Segments"][1].as_f64(),
+                wire["Curves"][i]["Segments"][1].as_f64()
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires ZIPZI_FRAMEWORK_ANIMATION_PROBE built with the official Cubism SDK"]
 fn grouped_motion3_matches_official_pose_with_duplicate_and_real_part_controls() {
     use std::{fs, path::Path, process::Command};

@@ -238,3 +238,9 @@ uv run --locked python tools/validation/compare_bone_exports.py "$out/probes/zip
 - [换父和保持子级位置](../../crates/zipzi-core/src/model_validation/conversion/reparent.rs)共用 Mesh 空间校验。子 Mesh 已有蒙皮参考系、序列帧位置或附件形变时拒绝改写，首次从模型空间绑定仍可建立参考系。需要改变局部轴或从非线性 Warp 烘焙时，逐一核对 Mesh 与 Warp 的动作位移。错误指出对象、动作、属性和轨道。平移保留原位移键。
 - [保持子级位置](../../crates/zipzi-core/src/model_validation/conversion/reparent/keep_children.rs)追溯父链，拒绝会改动基底的直接骨轨和 Warp 位移。父级的直接平移和外观轨道不影响局部轴。新增简中、日文、英文提示。
 - 在修复前重现了带权子级通过预检、局部位移在换轴后失真、父级旋转轨道漏检。修复后 [SDK 混合层级专项](../../crates/zipzi-sdk/tests/mesh_deform_motion/bone_parent.rs) 9 项通过，覆盖拒绝后历史不变、可保留的平移在动作中仍等价、祖先 Warp 位移。Core 与 Project 659 项、编辑器骨骼手势和本地化 16 项通过。
+
+## 第 4 批 Y · 独立动作文件与别名
+
+- 官方 Framework 测试在改造前和第 4 批 X 都重现了同一问题。独立导入一个已有的 `motion3`，当 Part 与参数共用 runtime ID 且文件同时写入两者时，首次导入被创作侧的冲突检查拒绝。Model3 整包导入允许这种源文件。
+- [文件导入](../../crates/zipzi-project/src/motion.rs)保留原曲线顺序，替换时保留原注册 ID，执行与编辑相同的锁校验并清理被移除的编辑对象。交互新增冲突写入仍报 `BINDING_CONFLICT`。对照新建、重导入、锁定拒绝、原生往返和曲线顺序。
+- Core 单元 177 项、动作文件 24 项、Model3 和创作格式 20 项通过。另用 `cmake --build target/bone-unification/probes --target zipzi_framework_animation_cpu_probe` 构建本地官方探针，将可执行文件绝对路径传给 `ZIPZI_FRAMEWORK_ANIMATION_PROBE`，运行 `cargo test --locked -p zipzi-project --test motion_tests -- --ignored`。同名参数、重复曲线、真实与虚拟 Part 控制、动作过渡两项通过。

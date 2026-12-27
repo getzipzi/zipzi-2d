@@ -516,45 +516,67 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Import the source order intact, including any PartOpacity and Parameter
+    /// tracks that already share a control. Interactive routing checks aliases
+    /// separately. Locks and registration still follow the same document rules.
+    pub fn import_registered_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
+        self.write(|this| {
+            if this.motion(&clip.id).is_some() {
+                this.replace_registered_motion(clip)
+            } else {
+                this.create_registered_motion(clip)
+            }
+        })
+    }
+
     pub fn create_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
             this.check_part_aliases(&clip)?;
-            this.content.model().validate_motion_unlocked(&clip)?;
-            let id = clip.id.clone();
-            this.create_motion(clip)?;
-            let mut roots = this.motion_roots().clone();
-            roots.push(MotionRegistration {
-                id: uuid::Uuid::new_v4().to_string(),
-                clip_id: id,
-                fade_in: None,
-                fade_out: None,
-                sound: None,
-                extensions: Default::default(),
-            });
-            this.set_motion_roots(roots)
+            this.create_registered_motion(clip)
         })
     }
+
+    fn create_registered_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
+        self.content.model().validate_motion_unlocked(&clip)?;
+        let id = clip.id.clone();
+        self.create_motion(clip)?;
+        let mut roots = self.motion_roots().clone();
+        roots.push(MotionRegistration {
+            id: uuid::Uuid::new_v4().to_string(),
+            clip_id: id,
+            fade_in: None,
+            fade_out: None,
+            sound: None,
+            extensions: Default::default(),
+        });
+        self.set_motion_roots(roots)
+    }
+
     pub fn replace_authored_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
         self.write(|this| {
-            let old = this
-                .motion(&clip.id)
-                .ok_or_else(|| Status::error("MISSING_MOTION", &clip.id))?;
             this.check_part_aliases(&clip)?;
-            this.content.model().validate_motion_unlocked(&clip)?;
-            if !this.editor_state().objects.is_empty() {
-                let mut candidates: HashSet<_> = clip_ids(old)
-                    .filter(|id| this.editor_state().objects.contains_key(*id))
-                    .collect();
-                if !candidates.is_empty() {
-                    for id in clip_ids(&clip) {
-                        candidates.remove(id);
-                    }
-                    let removed: Vec<_> = candidates.into_iter().map(str::to_owned).collect();
-                    this.clear_owned_editor_objects(&removed);
-                }
-            }
-            this.replace_motion(clip)
+            this.replace_registered_motion(clip)
         })
+    }
+
+    fn replace_registered_motion(&mut self, clip: MotionClipView) -> Result<(), Status> {
+        let old = self
+            .motion(&clip.id)
+            .ok_or_else(|| Status::error("MISSING_MOTION", &clip.id))?;
+        self.content.model().validate_motion_unlocked(&clip)?;
+        if !self.editor_state().objects.is_empty() {
+            let mut candidates: HashSet<_> = clip_ids(old)
+                .filter(|id| self.editor_state().objects.contains_key(*id))
+                .collect();
+            if !candidates.is_empty() {
+                for id in clip_ids(&clip) {
+                    candidates.remove(id);
+                }
+                let removed: Vec<_> = candidates.into_iter().map(str::to_owned).collect();
+                self.clear_owned_editor_objects(&removed);
+            }
+        }
+        self.replace_motion(clip)
     }
     pub fn edit_motion(&mut self, edit: MotionEdit) -> Result<(), Status> {
         // A timeline event drag only needs to read and validate its own clip.
