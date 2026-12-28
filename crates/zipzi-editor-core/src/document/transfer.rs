@@ -16,30 +16,6 @@ impl HostedExport {
         self.capture.snapshot().spine_issues()
     }
 
-    pub fn runtime_report(
-        &self,
-        control: &zipzi_sdk::ConversionControl,
-    ) -> Result<zipzi_contract::kernel_tasks::ExportPreflightReport> {
-        control.check()?;
-        let bytes = zipzi_project::package::runtime_inspection_workspace(
-            self.capture.snapshot().document(),
-        );
-        let _workspace = self.host.read().reserve_transfer(bytes)?;
-        Ok(zipzi_project::package::runtime_report(
-            self.capture.snapshot().document(),
-            self.capture.source(),
-            || !control.is_cancelled(),
-        )?)
-    }
-
-    pub fn spine_report(&self) -> zipzi_contract::kernel_tasks::ExportPreflightReport {
-        zipzi_project::spine::export::report(
-            self.capture.snapshot().document(),
-            self.capture.source(),
-            self.spine_issues(),
-        )
-    }
-
     pub fn prepare_spine(mut self, control: &zipzi_sdk::ConversionControl) -> Result<Self> {
         control.check()?;
         self.capture.prepare_spine(|| !control.is_cancelled())?;
@@ -119,11 +95,5 @@ impl Document {
             host: self.runtime_host(),
             capture: self.session.capture_export()?,
         })
-    }
-    pub fn capture_preflight(&self) -> Result<HostedExport> {
-        let source = self.sourced_model().source;
-        let host = self.runtime_host();
-        let capture = host.read().capture_export(host.client_id(), source)?;
-        Ok(HostedExport { host, capture })
     }
 }

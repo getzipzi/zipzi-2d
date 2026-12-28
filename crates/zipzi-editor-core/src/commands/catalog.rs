@@ -211,14 +211,10 @@ specs![
     (ImportSpine, "menu.import_spine", Window, false, []),
     #[serde(rename = "file.import-psd")]
     (ImportPsd, "menu.import_psd", Window, false, []),
-    #[serde(rename = "file.preflight-runtime")]
-    (PreflightRuntime, "menu.preflight_runtime", Document, false, []),
     #[serde(rename = "file.export-runtime")]
     (ExportRuntime, "menu.export_runtime", Document, false, []),
     #[serde(rename = "file.export-animation")]
     (ExportAnimation, "menu.export_animation", Document, false, []),
-    #[serde(rename = "file.preflight-spine")]
-    (PreflightSpine, "menu.preflight_spine", Document, false, []),
     #[serde(rename = "file.export-spine")]
     (ExportSpine, "menu.export_spine", Document, false, []),
     #[serde(rename = "file.export-psd")]

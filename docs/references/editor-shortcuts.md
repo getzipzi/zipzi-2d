@@ -1,6 +1,6 @@
 # Zipzi 编辑器快捷键清单
 
-**Zipzi 预设有 142 条可配置命令，其中 71 条有默认键，71 条默认留空**。默认共有 74 个「命令 × 按键」组合，Windows 另加一个重做键。清单还显示固定的局部操作和跟随工具改键的长按操作。
+**Zipzi 预设有 140 条可配置命令，其中 71 条有默认键，69 条默认留空**。默认共有 74 个「命令 × 按键」组合，Windows 另加一个重做键。清单还显示固定的局部操作和跟随工具改键的长按操作。
 
 [默认键](#默认键) · [骨骼和变形器](#骨骼和变形器) · [局部按键和手势](#局部按键和手势) · [可配置但未绑定](#可配置但未绑定) · [改键和排查](#改键和排查) · [设计与试用配置](../plans/editor-shortcuts.md)
 
@@ -178,7 +178,7 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 
 ## 可配置但未绑定
 
-以下按配置 ID 分组，覆盖默认没有按键的全部 71 条。命令是否能执行还要看编辑目标、选区和当前视图。相似名称有不同入口，例如从部件树创建网格与从骨骼树创建网格会选用不同的层级。
+以下按配置 ID 分组，覆盖默认没有按键的全部 69 条。命令是否能执行还要看编辑目标、选区和当前视图。相似名称有不同入口，例如从部件树创建网格与从骨骼树创建网格会选用不同的层级。
 
 ### 窗口与面板（21）
 
@@ -213,10 +213,8 @@ Alt 细调至 1/10，Shift 放大到 10 倍。同时按下取细调。按变换�
 | 回到开头 | `animation.rewind` | Document |
 | 清除表情 | `animation.clear-expression` | Document |
 | 重置预览 | `animation.reset` | Document |
-| 检查 MOC3 兼容性… | `file.preflight-runtime` | Document |
 | Live2D 运行时模型… | `file.export-runtime` | Document |
 | 导出动画… | `file.export-animation` | Document |
-| 检查 Spine 兼容性… | `file.preflight-spine` | Document |
 | Spine… | `file.export-spine` | Document |
 | 分层 PSD… | `file.export-psd` | Document |
 | 新建部件 | `scene.create-part` | Document |
