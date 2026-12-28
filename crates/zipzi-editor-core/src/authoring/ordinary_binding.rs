@@ -56,6 +56,7 @@ pub struct OrdinaryBindingPlan {
     control: zipzi_sdk::ConversionControl,
     version: zipzi_sdk::Version,
     preview: Vec<(String, f32)>,
+    part_axis: Option<String>,
     pub binding: ObjectRef,
     pub target: ObjectRef,
     pub selection: ObjectRef,
@@ -230,6 +231,19 @@ impl Document {
             .ok_or_else(|| anyhow::anyhow!("Select a stored keyform first"))?;
         Ok(keyforms[slot].clone())
     }
+    pub fn can_edit_part_draw_order_sample(&self, binding: &ObjectRef) -> bool {
+        self.character_axis_active()
+            && !self.linked_preview()
+            && self.parameter_timeline().is_some_and(|view| {
+                self.model().scene_binding(&binding.id).is_some_and(|b| {
+                    b.axes
+                        .iter()
+                        .any(|a| a.parameter_id == view.context.axis.id)
+                })
+            })
+            && self.ordinary_part_keyform(binding).is_ok()
+    }
+
     pub fn ordinary_part_draw_order(&self, binding: &ObjectRef) -> Result<f32> {
         Ok(self.ordinary_part_keyform(binding)?.draw_order)
     }
@@ -363,6 +377,12 @@ impl Document {
             A::PartDrawOrder { value, .. } => {
                 ensure!(value.is_finite(), "Invalid draw order");
                 self.ensure_editable(std::slice::from_ref(&binding))?;
+                ensure!(
+                    !self.in_setup()
+                        && (!self.character_axis_active()
+                            || self.can_edit_part_draw_order_sample(&binding)),
+                    "Select the Part's parameter axis"
+                );
                 let mut form = self.ordinary_part_keyform(&binding)?;
                 preview = self
                     .parameters()
@@ -371,6 +391,7 @@ impl Document {
                     .collect();
                 form.draw_order = *value;
                 return Ok(OrdinaryBindingPlan {
+                    part_axis: self.parameter_timeline().map(|v| v.context.axis.id),
                     native: Native::Part(crate::EditPreview::prepare(
                         &self.session,
                         "Edit Part keyform",
@@ -479,6 +500,7 @@ impl Document {
             report: None,
             cost: Default::default(),
             control: Default::default(),
+            part_axis: None,
             native: Native::Request {
                 source: captured_source.clone(),
                 edit: BindingAuthoringEdit::Grid(edit),
@@ -534,7 +556,17 @@ impl crate::Editor {
             self.editing_context() == Some(crate::EditingContext::Modeling),
             "Modeling context changed"
         );
-        self.ensure_authoring_target(document, "Binding")?;
+        if matches!(plan.native, Native::Part(_)) {
+            self.ensure_authoring_session(document, "Binding")?;
+            let doc = self.document().unwrap();
+            ensure!(
+                doc.can_edit_part_draw_order_sample(&plan.binding)
+                    && self.active_parameter_axis() == plan.part_axis.as_deref(),
+                "Select the Part's parameter axis"
+            );
+        } else {
+            self.ensure_authoring_target(document, "Binding")?;
+        }
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|d| d.execute_ordinary_binding(plan))

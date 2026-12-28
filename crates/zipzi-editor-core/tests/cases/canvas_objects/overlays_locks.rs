@@ -350,6 +350,7 @@ fn bezier_keyform_edit_preserves_other_shapes_and_explicit_density() -> anyhow::
             scale_factor: 2.,
         });
         reopened.execute(EditorCommand::SelectObject(object.clone()))?;
+        reopened.open_character_axis(reopened.active_id().unwrap(), &param)?;
         reopened.execute(EditorCommand::SetPreviewParameter {
             parameter_id: param,
             value: 0.,

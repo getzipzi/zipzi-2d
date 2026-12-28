@@ -1,5 +1,5 @@
 //! The ordered linear operations used by Glue, for authoring inverses.
-use super::{selection, PreviewValues};
+use super::{PreviewValues, selection};
 use crate::evaluation::EvaluationModel;
 use crate::{DeltaKeyforms, Vec2};
 
@@ -70,12 +70,12 @@ pub fn evaluated_glue_intensity(
     intensity
 }
 
-/// Values are the evaluated parameters of the displayed frame. Disabled scene
+/// Pass the displayed frame parameters, or None to use base strengths. Disabled scene
 /// relationships and inactive Slot endpoints are excluded as in forward evaluation.
 /// Pass the displayed frame's Slot members, or None for a parameter-only authoring pose.
 pub fn evaluated_glue_operations(
     doc: &crate::state::DocumentState,
-    values: &PreviewValues,
+    values: Option<&PreviewValues>,
     slot_members: Option<&[Option<usize>]>,
 ) -> Result<Vec<GlueOperation>, crate::Status> {
     if doc.glue_order().is_empty() {
@@ -115,7 +115,7 @@ pub fn evaluated_glue_operations(
         }) {
             continue;
         }
-        let intensity = evaluated_glue_intensity(doc, values, glue);
+        let intensity = values.map_or(glue.intensity, |v| evaluated_glue_intensity(doc, v, glue));
         if intensity <= 0. {
             continue;
         }

@@ -94,7 +94,7 @@ fn mesh_properties_revisit_interpolated_and_stored_meshes(cx: &mut TestAppContex
     .unwrap();
     crate::test_fixture::save_fixture(&mut session, &saved.path).unwrap();
     let doc = zipzi_editor_core::Document::open(&saved.path).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     command(
         &h,
         EditorCommand::SetPreviewParameter {
@@ -269,7 +269,11 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
                 .id
         })
         .collect();
-    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    let mut editor = zipzi_editor_core::Editor::from_document(doc);
+    editor
+        .open_character_axis(editor.active_id().unwrap(), &parameters[0])
+        .unwrap();
+    let h = super::setup_with_editor(cx, editor, tempfile::tempdir().unwrap());
     cx.simulate_window_resize(
         h.window,
         gpui_kit::size(gpui_kit::px(1600.), gpui_kit::px(1000.)),

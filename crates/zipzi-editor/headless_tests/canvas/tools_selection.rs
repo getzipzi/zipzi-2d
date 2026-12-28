@@ -1827,7 +1827,15 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
     document
         .set_preview_parameter(&uuid::Uuid::from_u128(904).to_string(), 0.5)
         .unwrap();
-    let harness = super::super::setup_with_document(cx, document, assets);
+    // Pose can auto-key on its own axis. On neutral Blend it needs a stored Pose.
+    let mut editor = zipzi_editor_core::Editor::from_document(document);
+    editor
+        .open_character_axis(
+            editor.active_id().unwrap(),
+            &uuid::Uuid::from_u128(906).to_string(),
+        )
+        .unwrap();
+    let harness = super::super::setup_with_editor(cx, editor, assets);
     harness.in_window(cx, |window, _| window.activate_window());
     cx.run_until_parked();
     present_canvas(&harness, cx);

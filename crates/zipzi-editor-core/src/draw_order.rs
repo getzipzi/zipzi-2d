@@ -39,6 +39,11 @@ impl Document {
         } else {
             PropertyScope::Object
         };
+        if self.character_axis_active()
+            && (self.linked_preview() || matches!(scope, PropertyScope::Object))
+        {
+            return None;
+        }
         if !scope.shape_editable() {
             return None;
         }
@@ -46,7 +51,7 @@ impl Document {
         let values = std::cell::LazyCell::new(|| self.property_parameter_values(&model));
         for binding in model
             .blend_bindings_for_target(&object.id)
-            .filter(|b| model.blend_binding_active(b))
+            .filter(|b| !self.in_setup() && model.blend_binding_active(b))
         {
             min = min.max(0.);
             max = max.min(1000.);

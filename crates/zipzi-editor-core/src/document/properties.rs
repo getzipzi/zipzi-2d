@@ -175,6 +175,19 @@ impl Document {
             );
             spec.validate(value)?;
             ensure!(!spec.readonly, "This property is read only");
+            if self.character_axis_active()
+                && matches!(
+                    patch.scope,
+                    PropertyScope::Shape { .. }
+                        | PropertyScope::MeshCell { .. }
+                        | PropertyScope::GlueKeyform { .. }
+                        | PropertyScope::GlueBlendShape { .. }
+                        | PropertyScope::OffscreenKeyform { .. }
+                        | PropertyScope::DeformerKeyform { .. }
+                )
+            {
+                ensure!(spec.keyframed, "Static fields require Setup");
+            }
             if spec.keyframed {
                 ensure!(
                     patch.scope.field_editable(*id),

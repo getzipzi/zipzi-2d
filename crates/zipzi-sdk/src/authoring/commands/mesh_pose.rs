@@ -1,13 +1,12 @@
 use super::*;
 use zipzi_contract::{document::ShapeTarget, kernel_commands::MeshPoseDisplacement};
 use zipzi_core::{
+    DeltaKeyforms, PreviewValues,
     evaluation::{
-        self,
-        pose_edit::{skin_edit_basis, GlueInverse, MIN_EDIT_GAIN},
-        MeshParentSpace,
+        self, MeshParentSpace,
+        pose_edit::{GlueInverse, MIN_EDIT_GAIN, skin_edit_basis},
     },
     state::DocumentState,
-    DeltaKeyforms, PreviewValues,
 };
 
 /// Verify the explicit write destination in the same parameter pose used for the inverse.
@@ -113,7 +112,7 @@ impl Commands<'_> {
                 .iter()
                 .map(|(_, v)| v.x.hypot(v.y))
                 .fold(0., f32::max);
-            let operations = evaluation::evaluated_glue_operations(&doc, &values, None)?;
+            let operations = evaluation::evaluated_glue_operations(&doc, Some(&values), None)?;
             let solved = GlueInverse::with_budget(&operations, limits.max_workspace_bytes, || {
                 control.check()
             })?

@@ -204,10 +204,14 @@ fn setup_edits_bound_objects_without_overwriting_their_samples(cx: &mut TestAppC
         let check_fields = |editor: &zipzi_editor_core::Editor, in_setup: bool| {
             let target = crate::properties::target(editor).unwrap();
             assert_eq!(target.object, object);
-            assert!(matches!(
-                target.scope,
-                PropertyScope::MeshCell { .. } | PropertyScope::Shape { .. }
-            ));
+            if in_setup {
+                assert_eq!(target.scope, PropertyScope::Object);
+            } else {
+                assert!(matches!(
+                    target.scope,
+                    PropertyScope::MeshCell { .. } | PropertyScope::Shape { .. }
+                ));
+            }
             assert!(target.editable(editor));
             let form = target.definition(editor);
             assert_eq!(
@@ -215,11 +219,7 @@ fn setup_edits_bound_objects_without_overwriting_their_samples(cx: &mut TestAppC
                 !in_setup,
                 "{kind:?}"
             );
-            assert_eq!(
-                form.field(pose.key).unwrap().binding.readonly,
-                in_setup,
-                "{kind:?}"
-            );
+            assert!(!form.field(pose.key).unwrap().binding.readonly, "{kind:?}");
         };
         let (before, history, original) = h.view.update(cx, |view, cx| {
             let editor = &mut view.editor;

@@ -62,7 +62,10 @@ impl PropertiesPanel {
                     .label(t!(label).into_owned())
                     .tooltip(t!(hint))
                     .disabled(
-                        !can_edit || (restore && info.as_ref().is_none_or(|i| i.source.is_none())),
+                        !can_edit
+                            || (restore
+                                && (!target.scope.can_restore_original(target.object.kind)
+                                    || info.as_ref().is_none_or(|i| i.source.is_none()))),
                     )
                     .on_click(move |_, window, cx| {
                         if window.has_active_dialog(cx)

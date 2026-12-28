@@ -21,6 +21,7 @@ fn initial_fit_is_once_and_parameter_preview_and_resize_keep_navigation() -> any
     let (document, _assets) = support::rectangle_document(true)?;
     let parameter = document.parameters()[0].id.clone();
     let mut editor = support::editor_from_document(document);
+    editor.open_character_axis(editor.active_id().unwrap(), &parameter)?;
     let binding = editor.primary_viewport_binding().unwrap();
     // Hidden/unmeasured previews must not consume the pending initial fit.
     assert!(editor.preview()?.canvas.is_none());

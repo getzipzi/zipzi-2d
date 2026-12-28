@@ -385,7 +385,11 @@ impl InspectorTarget {
             && matches!(self.subject, InspectorSubject::Object { .. })
             && matches!(
                 self.object.kind,
-                ObjectKind::Mesh | ObjectKind::Bone | ObjectKind::Deformer
+                ObjectKind::Mesh
+                    | ObjectKind::Bone
+                    | ObjectKind::Deformer
+                    | ObjectKind::Part
+                    | ObjectKind::Glue
             )
             && self.scope != PropertyScope::Object
     }

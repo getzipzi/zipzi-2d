@@ -434,7 +434,34 @@ fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> a
             let base = d.skeletal_document().part(&target.id).unwrap().draw_order;
             d.select_object(target.clone())?;
             let mut editor = support::editor_from_document(d);
-            editor.open_character_axis(editor.active_id().unwrap(), &parameter)?;
+            let id = editor.active_id().unwrap();
+            let change = A::PartDrawOrder {
+                binding: b.clone(),
+                value: 13.,
+            };
+            editor.enter_setup(id)?;
+            assert!(
+                editor
+                    .document()
+                    .unwrap()
+                    .plan_ordinary_binding(&change)
+                    .is_err()
+            );
+            editor.open_character_axis(id, &parameter)?;
+            let edit = editor.document().unwrap().plan_ordinary_binding(&change)?;
+            editor.enter_setup(id)?;
+            assert!(editor.execute_ordinary_binding(id, &edit).is_err());
+            editor.open_character_axis(id, &parameter)?;
+            let edit = editor.document().unwrap().plan_ordinary_binding(&change)?;
+            editor.execute_ordinary_binding(id, &edit)?;
+            assert_eq!(
+                editor.document().unwrap().ordinary_part_draw_order(&b)?,
+                13.
+            );
+            editor.execute(zipzi_editor_core::EditorCommand::Undo)?;
+            editor.execute(zipzi_editor_core::EditorCommand::SelectObject(
+                target.clone(),
+            ))?;
             let mut nudge = editor
                 .begin_draw_order_nudge(10)?
                 .expect("editable Part keyform");
@@ -631,5 +658,138 @@ fn offscreen_mapping_keeps_shared_and_neutral_slots_until_explicitly_detached() 
         reopened.skeletal_document().offscreen(&owner.id),
         Some(&expected)
     );
+    Ok(())
+}
+
+#[test]
+fn setup_baseform_mesh_switch_and_roundtrip() -> anyhow::Result<()> {
+    use zipzi_editor_core::{Editor, EditorCommand, ModelVector, ViewportMetrics};
+    let (mut doc, dir) = support::sample_document_with_binding(true)?;
+    let mesh = doc.selected_id().unwrap().to_string();
+    let axis = doc.parameters()[0].id.clone();
+    let base = doc.scene_content_address(
+        &mesh,
+        T::VertexPosition {
+            vertex_id: 0,
+            shape: ShapeTarget::Base,
+        },
+    )?;
+    let plan = doc.plan_scene_content_patch(&base, V::Point(zipzi_core::Vec2::new(120., 24.)))?;
+    doc.execute_scene_content(&plan)?;
+    let baseline = doc.skeletal_document();
+    let mut e = support::editor_from_document(doc);
+    let id = e.active_id().unwrap();
+    e.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    let x = |e: &mut Editor| -> anyhow::Result<f32> {
+        Ok(support::present_canvas(e)?
+            .geometry
+            .mesh(&mesh)
+            .unwrap()
+            .vertices[0]
+            .1
+            .x)
+    };
+    assert_eq!(x(&mut e)?, 120.);
+    e.nudge_selection(
+        e.primary_viewport_binding().unwrap(),
+        ModelVector { x: 3., y: 0. },
+    )?;
+    assert_eq!(x(&mut e)?, 123.);
+    e.open_character_axis(id, &axis)?;
+    assert_eq!(x(&mut e)?, 128.);
+    e.enter_setup(id)?;
+    assert_eq!(x(&mut e)?, 123.);
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(x(&mut e)?, 120.);
+    e.execute(EditorCommand::Redo)?;
+    let save = e.prepare_save(id, &dir.path().join("setup-copy.zipzi"), false)?;
+    let saved = e.finish_save(&mut save.run())?;
+    let after = Document::open(&saved.path)?.skeletal_document();
+    assert_eq!(after.mesh(&mesh).unwrap().base_positions[0].x, 123.);
+    assert_eq!(
+        after.binding_for_mesh(&mesh),
+        baseline.binding_for_mesh(&mesh)
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_baseform_partial_groups_never_redirect_character_writes() -> anyhow::Result<()> {
+    use zipzi_editor_core::{
+        EditorCommand, ParameterDraft, PropertyPatch, PropertyValue, SamplingAction,
+        SceneObjectType as T, property,
+    };
+    for (kind, member, key) in [
+        (T::Bone, "rotation", property::bone::MODEL_OPACITY.key),
+        (T::Warp, "points", property::deformer::OPACITY.key),
+    ] {
+        let mut doc = Document::new_blank()?;
+        let axis = doc.create_parameter(ParameterDraft {
+            name: "Drive".into(),
+            runtime_id: "Drive".into(),
+            minimum: -1.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
+        let create = doc.plan_scene_object_creation(kind, "Target".into(), &[])?;
+        let o = doc
+            .execute_scene_object_creation(&create)?
+            .suggested_selection[0]
+            .clone();
+        let mut e = support::editor_from_document(doc);
+        let id = e.active_id().unwrap();
+        e.open_character_axis(id, &axis)?;
+        e.execute(EditorCommand::SelectObject(o.clone()))?;
+        let d = e.document().unwrap();
+        let rows = d
+            .sampling_targets()
+            .into_iter()
+            .filter(|r| r.properties[0].shape_field() == Some(member))
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1);
+        let plan = d.plan_sampling_rows(
+            d.parameter_timeline().unwrap().source(),
+            &rows,
+            SamplingAction::Three,
+        )?;
+        e.execute_parameter_sampling(id, &plan)?;
+        let d = e.document().unwrap();
+        let before = d.skeletal_document();
+        let history = d.history_lengths();
+        let mut patch = PropertyPatch {
+            scope: d.property_scope(&o),
+            expected: [(key, PropertyValue::Float(1.))].into(),
+            changes: [(key, PropertyValue::Float(0.4))].into(),
+        };
+        assert_eq!(
+            patch.scope.can_restore_original(o.kind),
+            o.kind == K::Deformer
+        );
+        assert!(!patch.scope.field_editable(key));
+        assert!(
+            e.commit_properties(e.editing_context_token().unwrap(), o.clone(), patch.clone())
+                .is_err()
+        );
+        assert_eq!(e.document().unwrap().history_lengths(), history);
+        e.enter_setup(id)?;
+        assert!(
+            e.commit_properties(e.editing_context_token().unwrap(), o.clone(), patch.clone())
+                .is_err()
+        );
+        patch.scope = e.document().unwrap().property_scope(&o);
+        e.commit_properties(e.editing_context_token().unwrap(), o.clone(), patch)?;
+        let d = e.document().unwrap();
+        assert_eq!(d.property_values(&o)?[&key], PropertyValue::Float(0.4));
+        assert!(
+            d.skeletal_document()
+                .bindings_for_scene(&o.id)
+                .eq(before.bindings_for_scene(&o.id))
+        );
+    }
     Ok(())
 }

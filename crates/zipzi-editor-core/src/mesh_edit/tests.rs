@@ -279,6 +279,8 @@ fn fixture_with_setup(
     doc.select(&id(1))?;
     if blend {
         doc.tabs.activate_character(&id(5), "Smile");
+    } else {
+        doc.tabs.mode = crate::timeline::TargetMode::Setup;
     }
     Ok((doc, dir))
 }

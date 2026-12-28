@@ -503,6 +503,22 @@ mod tests {
     }
 
     #[test]
+    fn setup_baseform_glue_strength_ignores_ordinary_and_blend_samples() -> Result<()> {
+        let (mut document, object) = fixture(true)?;
+        for n in [40, 50] {
+            document.set_preview_parameter(&uuid::Uuid::from_u128(n).to_string(), 1.)?;
+        }
+        let intensity = |d: &Document| d.property_values(&object).unwrap()[&INTENSITY.key].clone();
+        document.tabs.mode = crate::timeline::TargetMode::Setup;
+        assert_eq!(intensity(&document), PropertyValue::Float(0.25));
+        document.set_object_property(&object, "intensity", json!(0.375))?;
+        assert_eq!(intensity(&document), PropertyValue::Float(0.375));
+        document.tabs.mode = crate::timeline::TargetMode::Function;
+        assert_eq!(intensity(&document), PropertyValue::Float(0.875));
+        Ok(())
+    }
+
+    #[test]
     fn glue_strength_writes_the_selected_ordinary_or_blend_sample() -> Result<()> {
         let (mut document, object) = fixture(true)?;
         let id = |n| uuid::Uuid::from_u128(n).to_string();

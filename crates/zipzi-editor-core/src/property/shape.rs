@@ -1,5 +1,4 @@
-//! Stable destinations for property-level ordinary samples. Unbound
-//! members write setup, independently of the other members' sample axes.
+//! Only explicitly addressed members of a sampled group can be written.
 use super::{PropertyKey, PropertyScope};
 use anyhow::{Result, anyhow, ensure};
 use zipzi_core::{
@@ -37,7 +36,7 @@ impl PropertyScope {
     pub fn member_editable(&self, field: &str) -> bool {
         if matches!(self, Self::Shape { .. }) {
             self.group(field)
-                .is_none_or(|g| g.samples.is_some() && !g.shared.iter().any(|f| f == field))
+                .is_some_and(|g| g.samples.is_some() && !g.shared.iter().any(|f| f == field))
         } else {
             self.shape_editable()
         }

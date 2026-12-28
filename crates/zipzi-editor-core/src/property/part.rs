@@ -190,6 +190,7 @@ pub(crate) fn values(
     let os = model.offscreen_for_part(id);
     let (slot, count) = slot(model, id, scope)?;
     let form = os
+        .filter(|_| count.is_none() || !matches!(scope, PropertyScope::Object))
         .map(|os| os.keyform_index(slot, count))
         .transpose()
         .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))?
@@ -230,7 +231,7 @@ pub(crate) fn values(
     .into();
     if let Some((_, form)) = order_keyform(model, id, scope)? {
         values.insert(DRAW_ORDER.key, V::Float(form.draw_order));
-    } else if count.is_none() {
+    } else if count.is_none() || matches!(scope, PropertyScope::Object) {
         values.insert(DRAW_ORDER.key, V::Float(part.draw_order));
     }
     Ok(values)
@@ -368,6 +369,10 @@ fn apply_offscreen(
             "Select a stored keyform or return BlendShapes to their base shape"
         );
         let (slot, count) = slot(&model, id, &patch.scope)?;
+        ensure!(
+            count.is_none() || matches!(patch.scope, PropertyScope::OffscreenKeyform { .. }),
+            "Select an Offscreen sample"
+        );
         let index = next
             .keyform_index(slot, count)
             .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))?;

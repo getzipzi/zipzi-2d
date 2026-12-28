@@ -800,6 +800,67 @@ fn tool_state_is_per_document_and_vertex_click_opens_no_candidate() -> anyhow::R
     Ok(())
 }
 #[test]
+fn setup_baseform_skips_interpolation_and_nonzero_blend_without_resetting_inputs()
+-> anyhow::Result<()> {
+    let (mut doc, _dir) = support::rectangle_document(true)?;
+    let mesh = doc.selected_id().unwrap().to_string();
+    let id = |n| uuid::Uuid::from_u128(n).to_string();
+    doc.set_preview_parameter(&id(904), 0.5)?;
+    doc.set_preview_parameter(&id(906), 1.)?;
+    let base = doc.skeletal_document().mesh(&mesh).unwrap().base_positions[1].x;
+    let mut editor = support::editor_from_document(doc);
+    let active = editor.active_id().unwrap();
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    // Vertex 1 is outside the seam. Pose contributes 5 and Blend contributes 2.
+    let x = |e: &mut Editor| -> anyhow::Result<f32> {
+        Ok(shown(e)?.geometry.mesh(&mesh).unwrap().vertices[1].1.x)
+    };
+    assert_eq!(x(&mut editor)?, base);
+    editor.open_character_axis(active, &id(904))?;
+    assert_eq!(x(&mut editor)?, base + 7.);
+    editor.enter_setup(active)?;
+    assert_eq!(x(&mut editor)?, base);
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn setup_baseform_warp_nudge_preserves_interpolated_lattice() -> anyhow::Result<()> {
+    let (mut editor, _dir, object, axis) = bound_deformer_editor(false, false)?;
+    let active = editor.active_id().unwrap();
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: axis.clone(),
+        value: 0.5,
+    })?;
+    let sampled = control_points(&mut editor, &object)?;
+    let baseline = editor.document().unwrap().skeletal_document();
+    editor.enter_setup(active)?;
+    let base = control_points(&mut editor, &object)?;
+    editor.nudge_selection(
+        editor.primary_viewport_binding().unwrap(),
+        ModelVector { x: 1., y: 0. },
+    )?;
+    let changed = control_points(&mut editor, &object)?;
+    assert_ne!(changed, base);
+    let after = editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        baseline.warp_binding(&object.id),
+        after.warp_binding(&object.id)
+    );
+    editor.open_character_axis(active, &axis)?;
+    assert_eq!(control_points(&mut editor, &object)?, sampled);
+    editor.enter_setup(active)?;
+    assert_eq!(control_points(&mut editor, &object)?, changed);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(control_points(&mut editor, &object)?, base);
+    Ok(())
+}
+
+#[test]
 fn bound_mesh_edits_and_inserts_the_current_keyform_atomically() -> anyhow::Result<()> {
     let (doc, _dir) = support::sample_document_with_binding(true)?;
     let base = doc.selected_vertex_positions();
@@ -1199,12 +1260,32 @@ fn assert_read_only_points_cannot_be_selected(editor: &mut Editor) -> anyhow::Re
 
 #[test]
 fn selection_tools_skip_read_only_warp_grid_and_bezier_points() -> anyhow::Result<()> {
-    let (mut editor, _dir, _object, parameter) = bound_deformer_editor(false, false)?;
+    let (mut editor, _dir, object, parameter) = bound_deformer_editor(false, false)?;
     editor.execute(EditorCommand::SetPreviewParameter {
         parameter_id: parameter.clone(),
         value: 0.5,
     })?;
-    editor.enter_setup(editor.active_id().unwrap())?;
+    let id = editor.active_id().unwrap();
+    editor.enter_setup(id)?;
+    shown(&mut editor)?;
+    assert!(editor.overlay().vertices.iter().any(|v| v.editable));
+    // Interpolated lattice on another axis cannot be auto-keyed here.
+    editor.execute(EditorCommand::CreateParameter(Default::default()))?;
+    let other = editor
+        .document()
+        .unwrap()
+        .parameters()
+        .into_iter()
+        .find(|p| p.id != parameter)
+        .unwrap()
+        .id;
+    editor.open_character_axis(id, &other)?;
+    editor.execute(EditorCommand::SelectObject(object))?;
+    let history = editor.document().unwrap().history_lengths();
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: parameter.clone(),
+        value: 0.5,
+    })?;
     shown(&mut editor)?;
     let vertex = editor.overlay().vertices[0].position;
     click(&mut editor, vertex, false)?;
@@ -1221,7 +1302,7 @@ fn selection_tools_skip_read_only_warp_grid_and_bezier_points() -> anyhow::Resul
     })?;
     shown(&mut editor)?;
     assert_read_only_points_cannot_be_selected(&mut editor)?;
-    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
 
     Ok(())
 }
@@ -1328,7 +1409,22 @@ fn glue_original_points_switch_refreshes_controls_and_keeps_final_artwork() -> a
     let (mut doc, _dir) = support::rectangle_document(true)?;
     let id = |n| uuid::Uuid::from_u128(n).to_string();
     doc.select(&id(909))?;
-    doc.set_preview_parameter(&id(904), 1.)?;
+    // Separate the two base endpoints without relying on a parameter pose.
+    let address = doc.scene_content_address(
+        &id(909),
+        zipzi_sdk::SceneContentTarget::VertexPosition {
+            vertex_id: 0,
+            shape: zipzi_sdk::ShapeTarget::Base,
+        },
+    )?;
+    let zipzi_sdk::SceneContentValue::Point(mut point) = address.value.1 else {
+        unreachable!()
+    };
+    point.x += 20.;
+    let plan =
+        doc.plan_scene_content_patch(&address, zipzi_sdk::SceneContentValue::Point(point))?;
+    doc.execute_scene_content(&plan)?;
+    let history = doc.history_lengths().0;
     let mut editor = crate::support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -1375,7 +1471,10 @@ fn glue_original_points_switch_refreshes_controls_and_keeps_final_artwork() -> a
     let after = editor.document().unwrap().selected_vertex_positions();
     let delta = 12. / raw_frame.transform.scale;
     assert!((after[0].1.x - before[0].1.x - delta).abs() < 0.003);
-    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    assert_eq!(
+        editor.document().unwrap().history_lengths(),
+        (history + 1, 0)
+    );
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
         editor.document().unwrap().selected_vertex_positions(),

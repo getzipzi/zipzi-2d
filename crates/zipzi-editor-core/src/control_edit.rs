@@ -386,6 +386,9 @@ fn resolve_target<'a>(
             let mesh = doc
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
+            if document.in_setup() {
+                return Ok(ResolvedControl::Mesh(mesh, MeshSource::Base));
+            }
             let view = if document.character_axis_active() {
                 ensure!(!document.linked_preview(), "Switch to Edit Shape");
                 document.parameter_timeline()
@@ -438,6 +441,9 @@ fn resolve_target<'a>(
             let transform = doc
                 .transform(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
+            if document.in_setup() {
+                return Ok(ResolvedControl::Deformer(transform, None));
+            }
             if let Some(hint) = deformer_blend_edit_hint(doc, scene, object) {
                 bail!(hint);
             }
@@ -799,11 +805,9 @@ impl ControlEdit {
         };
         let warp = if object.kind == ObjectKind::Deformer {
             let transform = doc.transform(&object.id).unwrap().clone();
-            // Keep undriven bindings in the write set; only the selected form
-            // determines whether this gesture edits a keyform or the base Warp.
             let binding = match &original {
                 EditOriginal::SceneBinding(binding) => Some(binding.clone()),
-                _ => doc.warp_binding(&object.id).cloned(),
+                _ => None,
             };
             let warp = &transform.warp;
             let stored = binding
@@ -1411,9 +1415,6 @@ impl ControlEdit {
             self.write_kept_children(edit, &transform.warp)?;
         } else {
             edit.replace_transform(transform)?;
-            if let Some(binding) = &original.binding {
-                edit.replace_scene_binding(binding.clone())?;
-            }
         }
         Ok(())
     }

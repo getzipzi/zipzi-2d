@@ -270,6 +270,14 @@ impl Document {
         }
     }
 
+    pub fn has_mapped_offscreen(&self, id: &str) -> bool {
+        let model = self.session.document();
+        model.offscreen_for_part(id).is_some()
+            && model
+                .part_binding(id)
+                .is_some_and(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+    }
+
     pub fn draw_order_owner(&self, object: &ObjectRef) -> ObjectRef {
         if object.kind == ObjectKind::DrawOrderGroup {
             return ObjectRef::new(ObjectKind::Part, &object.id);
@@ -296,6 +304,9 @@ impl PropertyAdapter {
         object: &ObjectRef,
     ) -> PropertyScope {
         let id = &object.id;
+        if document.in_setup() && !matches!(self.domain, PropertyDomain::Resource) {
+            return PropertyScope::Object;
+        }
         match self.domain {
             PropertyDomain::Resource => PropertyScope::Resource {
                 revision: document.model_generation(),

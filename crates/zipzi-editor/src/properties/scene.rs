@@ -222,6 +222,19 @@ pub(super) fn part_definition(target: &InspectorTarget, editor: &Editor) -> Form
                 || field.binding.key == part::OFFSCREEN.key
         });
     }
+    if editor.edit_target() == zipzi_editor_core::EditTarget::Setup
+        && editor
+            .document()
+            .is_some_and(|d| d.has_mapped_offscreen(&target.object.id))
+    {
+        for field in &mut definition.fields {
+            if [part::OPACITY.key, part::MULTIPLY.key, part::SCREEN.key]
+                .contains(&field.binding.key)
+            {
+                field.binding.readonly = true;
+            }
+        }
+    }
     definition
 }
 

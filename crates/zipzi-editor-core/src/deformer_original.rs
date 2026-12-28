@@ -103,6 +103,12 @@ impl Document {
             "Original shape target changed"
         );
         self.ensure_editable(std::slice::from_ref(&target.object))?;
+        if matches!(action, DeformerOriginalAction::Restore { .. }) {
+            ensure!(
+                target.scope.can_restore_original(target.object.kind),
+                "Select a stored deformer shape before updating or restoring its original"
+            );
+        }
         let shape = if matches!(action, DeformerOriginalAction::AutoUpdate { .. }) {
             OriginalShapeTarget::Base
         } else {
@@ -138,6 +144,16 @@ impl PropertyScope {
     pub fn can_edit_original(&self) -> bool {
         self.original_shape_target().is_ok()
     }
+    // A bone restore writes the whole pose, including any unsampled channels.
+    pub fn can_restore_original(&self, kind: ObjectKind) -> bool {
+        self.can_edit_original()
+            && (kind != ObjectKind::Bone
+                || zipzi_core::skeleton::BoneChannel::ALL
+                    .into_iter()
+                    .filter(|c| c.appearance().is_none())
+                    .all(|c| self.member_editable(c.port())))
+    }
+
     fn original_shape_target(&self) -> Result<OriginalShapeTarget> {
         Ok(match self {
             Self::Object => OriginalShapeTarget::Base,
@@ -153,6 +169,10 @@ impl PropertyScope {
                     if geometry.is_empty() {
                         continue;
                     }
+                    ensure!(
+                        geometry.iter().all(|f| self.member_editable(f)),
+                        "Select a stored deformer shape before updating or restoring its original"
+                    );
                     let address = group.samples.as_ref().ok_or_else(|| {
                         anyhow::anyhow!(
                             "Select a stored sample for {} ({})",
@@ -162,11 +182,11 @@ impl PropertyScope {
                     })?;
                     samples.insert(group.binding.clone(), address.clone());
                 }
-                if samples.is_empty() {
-                    OriginalShapeTarget::Base
-                } else {
-                    OriginalShapeTarget::Ordinary { samples }
-                }
+                ensure!(
+                    !samples.is_empty(),
+                    "Select a stored deformer shape before updating or restoring its original"
+                );
+                OriginalShapeTarget::Ordinary { samples }
             }
             _ => bail!("Select a stored deformer shape before updating or restoring its original"),
         })

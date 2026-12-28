@@ -112,6 +112,24 @@ fn part_offscreen_stored_form_edits_preserve_aliases_and_neutral_sentinels() -> 
         edit.replace_offscreen(os.clone())
     })?;
     doc.invalidate_projection(true);
+    doc.tabs.mode = crate::timeline::TargetMode::Setup;
+    assert_eq!(doc.snapshot()?.viewport_frame.offscreens[0].opacity, 1.);
+    assert_eq!(
+        doc.property_values(&part)?[&fields::OPACITY.key],
+        PropertyValue::Float(1.)
+    );
+    let before = doc.history_lengths();
+    assert!(
+        doc.set_object_property(&part, fields::OPACITY.path, json!(0.2))
+            .is_err()
+    );
+    assert_eq!(doc.history_lengths(), before);
+    doc.set_object_property(&part, fields::DRAW_ORDER.path, json!(3.))?;
+    assert_eq!(doc.model().part(&part.id).unwrap().draw_order, 3.);
+    assert_eq!(doc.model().part_binding(&part.id), Some(&binding));
+    assert_eq!(doc.model().offscreen_for_part(&part.id), Some(&os));
+    doc.tabs.mode = crate::timeline::TargetMode::Function;
+    assert_eq!(doc.snapshot()?.viewport_frame.offscreens[0].opacity, 0.8);
     assert!(matches!(
         doc.property_scope(&part),
         PropertyScope::OffscreenKeyform { .. }

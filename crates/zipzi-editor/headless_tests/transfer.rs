@@ -295,7 +295,7 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn function_fixtures_open_without_an_upgrade_prompt(cx: &mut TestAppContext) {
+fn function_fixtures_v53_upgrade_only_the_saved_copy(cx: &mut TestAppContext) {
     for bytes in [
         include_bytes!("../../../fixtures/function/calls/shared-v53.zipzi").as_slice(),
         include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi"),
@@ -303,18 +303,7 @@ fn function_fixtures_open_without_an_upgrade_prompt(cx: &mut TestAppContext) {
         include_bytes!("../../../fixtures/function/playback/strands-v53.zipzi"),
         include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi"),
     ] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("current.zipzi");
-        std::fs::write(&path, bytes).unwrap();
-        let h =
-            super::setup_with_document(cx, zipzi_editor_core::Document::open(&path).unwrap(), dir);
-        h.view.read_with(cx, |view, _| {
-            assert_eq!(
-                view.editor
-                    .pending_project_upgrade(view.editor.active_id().unwrap()),
-                None
-            );
-        });
+        check_function_upgrade(cx, 53, bytes);
     }
 }
 

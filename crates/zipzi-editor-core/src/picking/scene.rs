@@ -435,6 +435,7 @@ impl CanvasScene {
             source,
             previous,
             None,
+            document.in_setup(),
         )
     }
 
@@ -456,6 +457,7 @@ impl CanvasScene {
             source,
             previous,
             Some(skeleton),
+            false,
         )
     }
 
@@ -466,6 +468,7 @@ impl CanvasScene {
         source: SceneSnapshot,
         previous: Option<&Self>,
         skeleton: Option<Arc<CanvasSkeleton>>,
+        setup: bool,
     ) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.canvas_geometry_build");
@@ -597,7 +600,7 @@ impl CanvasScene {
         let parameter_values = Self::capture_parameter_values(&source, previous);
         let glue_operations = zipzi_core::evaluation::evaluated_glue_operations(
             model,
-            &parameter_values,
+            (!setup).then_some(&parameter_values),
             Some(&source.viewport_frame.slot_members),
         )
         .unwrap_or_default();
@@ -663,9 +666,11 @@ impl CanvasScene {
         };
         for c in &scene.controls {
             if c.kind == ControlKind::Warp {
-                if let Some(authoring) =
-                    crate::warp_bezier::authored(model, &c.object, &scene.parameter_values)
-                {
+                if let Some(authoring) = crate::warp_bezier::authored(
+                    model,
+                    &c.object,
+                    (!setup).then_some(&scene.parameter_values),
+                ) {
                     scene
                         .beziers
                         .insert(c.object.id.clone(), Arc::new(authoring));
@@ -687,7 +692,15 @@ impl CanvasScene {
         let topology = document.canvas_topology_for(view);
         let object_state = view.object_state_index();
         if !self.topology.same_geometry(&topology) {
-            return Self::build_from(view.model(), topology, &object_state, source, None, None);
+            return Self::build_from(
+                view.model(),
+                topology,
+                &object_state,
+                source,
+                None,
+                None,
+                document.in_setup(),
+            );
         }
         let mesh_picking = mesh_picking(&source, Some(self));
         let visible_meshes = visible_meshes(&source.viewport_frame, &mesh_picking);

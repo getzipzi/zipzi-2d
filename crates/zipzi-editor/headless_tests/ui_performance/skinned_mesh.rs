@@ -218,15 +218,20 @@ fn check_skinned_drag(warp: bool, cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn parameter_canvas_mesh_key_and_drag_at_interpolated_input(cx: &mut TestAppContext) {
-    check_parameter_mesh_drag(true, cx);
+    check_parameter_mesh_drag(true, false, cx);
 }
 
 #[gpui_kit::test]
 fn parameter_canvas_first_mesh_drag_stays_visible_off_key(cx: &mut TestAppContext) {
-    check_parameter_mesh_drag(false, cx);
+    check_parameter_mesh_drag(false, false, cx);
 }
 
-fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
+#[gpui_kit::test]
+fn setup_baseform_mesh_drag(cx: &mut TestAppContext) {
+    check_parameter_mesh_drag(true, true, cx);
+}
+
+fn check_parameter_mesh_drag(bound: bool, setup: bool, cx: &mut TestAppContext) {
     use super::super::{
         canvas::common::present_canvas,
         document_fixture, setup_with_document,
@@ -244,11 +249,17 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
     let h = setup_with_document(cx, doc, assets);
     h.view.update(cx, |v, cx| {
         let doc = v.editor.active_id().unwrap();
-        v.editor.open_character_axis(doc, &axis).unwrap();
+        if setup {
+            v.editor.enter_setup(doc).unwrap();
+        } else {
+            v.editor.open_character_axis(doc, &axis).unwrap();
+        }
         v.editor
             .inspect_authoring_object(doc, object.clone())
             .unwrap();
-        v.editor.locate_function_input(doc, 0.5).unwrap();
+        if !setup {
+            v.editor.locate_function_input(doc, 0.5).unwrap();
+        }
         v.redraw(cx);
     });
     present_canvas(&h, cx);
@@ -274,6 +285,12 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
                 grid(h.view.read(cx)).as_ref(),
                 baseline.binding_for_mesh(id)
             );
+            if setup {
+                assert_eq!(
+                    h.document(cx).skeletal_document().mesh(id),
+                    baseline.mesh(id)
+                );
+            }
         });
         for dx in [8., 16., 24.] {
             let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -298,10 +315,17 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
             h.view.read_with(cx, |v, _| {
                 assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
                 let binding = grid(v).unwrap();
-                assert_eq!(binding.axes[0].keys, vec![0., 0.5, 1.]);
+
                 let frame = &v.modeling_frame().unwrap().canvas;
                 let x = baseline.mesh(id).unwrap().base_positions[0].x + dx / frame.transform.scale;
-                assert!((binding.columns.positions(1).unwrap()[0].x - x).abs() < 0.001);
+                if setup {
+                    assert_eq!(&binding, baseline.binding_for_mesh(id).unwrap());
+                    let candidate = v.editor.document().unwrap().skeletal_document();
+                    assert!((candidate.mesh(id).unwrap().base_positions[0].x - x).abs() < 0.001);
+                } else {
+                    assert_eq!(binding.axes[0].keys, vec![0., 0.5, 1.]);
+                    assert!((binding.columns.positions(1).unwrap()[0].x - x).abs() < 0.001);
+                }
                 assert!((frame.geometry.mesh(id).unwrap().vertices[0].1.x - x).abs() < 0.001);
                 assert!(
                     (v.editor.overlay().vertices[0].position.x
@@ -325,16 +349,18 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
             if !cancel {
                 h.view.update(cx, |v, cx| {
                     let doc = v.editor.active_id().unwrap();
-                    for value in [0., 0.499, 0.501, 1.] {
-                        v.editor.locate_function_input(doc, value).unwrap();
-                        let frame = v.editor.preview().unwrap().scene.viewport_frame;
-                        let mesh = frame.drawables.iter().find(|d| d.id == *id).unwrap();
-                        assert!(
-                            mesh.visible && mesh.enabled && mesh.opacity > 0.,
-                            "hidden at {value}"
-                        );
+                    if !setup {
+                        for value in [0., 0.499, 0.501, 1.] {
+                            v.editor.locate_function_input(doc, value).unwrap();
+                            let frame = v.editor.preview().unwrap().scene.viewport_frame;
+                            let mesh = frame.drawables.iter().find(|d| d.id == *id).unwrap();
+                            assert!(
+                                mesh.visible && mesh.enabled && mesh.opacity > 0.,
+                                "hidden at {value}"
+                            );
+                        }
+                        v.editor.locate_function_input(doc, 0.5).unwrap();
                     }
-                    v.editor.locate_function_input(doc, 0.5).unwrap();
                     v.editor.execute(EditorCommand::Undo).unwrap();
                     v.redraw(cx);
                 });
@@ -356,9 +382,16 @@ fn check_parameter_mesh_drag(bound: bool, cx: &mut TestAppContext) {
             grid(h.view.read(cx)).as_ref(),
             baseline.binding_for_mesh(id)
         );
+        assert_eq!(h.document(cx).history_lengths().0, 0);
+        if setup {
+            assert_eq!(
+                h.document(cx).skeletal_document().mesh(id),
+                baseline.mesh(id)
+            );
+            return;
+        }
         use crate::headless_tests::shortcuts::{ignored_key_presses, set_keys};
         use zipzi_editor_core::CommandId::ViewportKeySelection;
-        assert_eq!(h.document(cx).history_lengths().0, 0);
         set_keys(cx, ViewportKeySelection, &[]);
         w.press("k", cx);
         set_keys(cx, ViewportKeySelection, &["alt-k"]);

@@ -309,7 +309,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
         d.execute_ordinary_binding(&plan).unwrap();
     }
     d.open_binding(b.clone()).unwrap();
-    let h = setup_with_document(cx, d, assets);
+    let h = super::setup_character_document(cx, d, assets);
     h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock

@@ -539,15 +539,16 @@ fn hiding_parent_deformer_hides_descendants_and_preserves_deformation() -> anyho
         &doc.snapshot()?.runtime_frame
     ));
     // Hidden parents still provide the coordinate space for edits to their children.
-    doc.adjust_deformer(
-        &child,
-        DeformerAdjustment {
+    let mut editor = support::editor_from_document(doc);
+    editor.execute(zipzi_editor_core::EditorCommand::AdjustDeformer {
+        object: child,
+        adjustment: DeformerAdjustment {
             translation: zipzi_editor_core::ModelVector { x: 3., y: 2. },
             angle: 0.,
             scale: 1.,
         },
-    )?;
-    let edited = doc.snapshot()?;
+    })?;
+    let edited = editor.preview()?.scene;
     assert_ne!(
         before.viewport_frame.deformers[1].points,
         edited.viewport_frame.deformers[1].points

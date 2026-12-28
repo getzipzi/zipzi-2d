@@ -78,13 +78,14 @@ impl LazyBezierGeometry {
 pub(crate) fn authored(
     model: &zipzi_core::state::DocumentState,
     object: &ObjectRef,
-    parameters: &zipzi_core::PreviewValues,
+    parameters: Option<&zipzi_core::PreviewValues>,
 ) -> Option<LazyBezierGeometry> {
     let transform = model.transform(&object.id)?;
     let warp = &transform.warp;
-    let (stored, positions) = if let Some(b) = model
-        .warp_binding(&object.id)
-        .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+    let (stored, positions) = if let Some(parameters) = parameters
+        && let Some(b) = model
+            .warp_binding(&object.id)
+            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
     {
         let keyforms = b.track.properties()?.lattices()?;
         let slot = zipzi_core::evaluation::stored_keyform_slot(model, parameters, &b.axes)?;

@@ -11,6 +11,26 @@ use zipzi_editor_core::{
 
 use super::super::canvas::common::present_motion;
 
+// These tests measure the angle from origin to tip. New bones start at length zero.
+fn set_forearm_length(editor: &mut zipzi_editor_core::Editor) {
+    use zipzi_editor_core::{PropertyPatch, PropertyScope, PropertyValue, property::bone::LENGTH};
+    let object = zipzi_editor_core::ObjectRef::new(
+        zipzi_editor_core::ObjectKind::Bone,
+        &editor.document().unwrap().skeletal_document().bone_order()[0],
+    );
+    editor
+        .commit_properties(
+            editor.editing_context_token().unwrap(),
+            object,
+            PropertyPatch {
+                scope: PropertyScope::Object,
+                expected: [(LENGTH.key, PropertyValue::Float(0.))].into(),
+                changes: [(LENGTH.key, PropertyValue::Float(32.))].into(),
+            },
+        )
+        .unwrap();
+}
+
 #[gpui_kit::test]
 fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
@@ -34,6 +54,7 @@ fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAp
         view.editor
             .execute_scene_object_creation(document, &plan)
             .unwrap();
+        set_forearm_length(&mut view.editor);
         view.editor
             .document()
             .unwrap()
@@ -774,6 +795,7 @@ fn check_motion_pose(cx: &mut TestAppContext, keyboard: bool) {
         view.editor
             .execute_scene_object_creation(document, &plan)
             .unwrap();
+        set_forearm_length(&mut view.editor);
     });
     let mut evaluator = AnimationEvaluator::default();
     let mut present = |view: &mut crate::EditorView, cx: &mut gpui_kit::Context<_>| {

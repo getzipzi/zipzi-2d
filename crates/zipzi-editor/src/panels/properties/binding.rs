@@ -40,7 +40,7 @@ pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &InspectorTarget) 
             Control::Delete,
             Control::Delete.label(),
         );
-        if b.target.kind == K::Part && b.axes.iter().any(|a| !a.parameter_id.is_empty()) {
+        if b.target.kind == K::Part && doc.can_edit_part_draw_order_sample(&b.reference) {
             add(
                 b.reference.clone(),
                 Control::PartDrawOrder,
