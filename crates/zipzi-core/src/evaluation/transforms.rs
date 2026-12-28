@@ -48,15 +48,25 @@ pub(super) fn evaluate(
     let rig = doc.rig();
     // Explicit poses and Motion can color a bone without any authored table.
     // Only skip the mixed hierarchy when this frame also has neutral colors.
-    if prepared.bone_visibility.is_none()
-        && locals.iter().all(|l| l.appearance == Default::default())
-    {
-        if let Some(rig) = rig {
-            for ((out, b), w) in state.frame.bones.iter_mut().zip(&rig.bones).zip(worlds) {
-                publish(out, &b.id, w, Branch::default());
+    if prepared.bone_visibility.is_none() {
+        let neutral = locals.iter().fold(true, |ok, local| {
+            let a = local.appearance;
+            ok & (a.opacity == 1.)
+                & (a.multiply[0] == 1.)
+                & (a.multiply[1] == 1.)
+                & (a.multiply[2] == 1.)
+                & (a.screen[0] == 0.)
+                & (a.screen[1] == 0.)
+                & (a.screen[2] == 0.)
+        });
+        if neutral {
+            if let Some(rig) = rig {
+                for ((out, b), w) in state.frame.bones.iter_mut().zip(&rig.bones).zip(worlds) {
+                    publish(out, &b.id, w, Branch::default());
+                }
             }
+            return Status::ok();
         }
-        return Status::ok();
     }
     for &node in graph.order() {
         let branch = |i: usize| {

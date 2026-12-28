@@ -347,7 +347,9 @@ impl BoneTree {
         self.inherit[bone]
     }
 
-    #[inline]
+    // Keep trigonometry and nonstandard inheritance out of the common
+    // setup-basis loop. Both animation and preview call world_for_local.
+    #[inline(never)]
     fn local_axes(mut local: BoneLocal, base: f32) -> [[f64; 2]; 2] {
         local.rotation += base;
         let w = world(local, None, Inherit::Normal);
@@ -377,43 +379,45 @@ impl BoneTree {
         local: BoneLocal,
         worlds: &[BoneWorld],
     ) -> BoneWorld {
-        let parent = self.parents[index].map(|p| worlds[p]);
+        let parent = self.parents[index].map(|p| &worlds[p]);
         let inherit = self.inherit[index];
+        if inherit != Inherit::Normal {
+            return self.inherited_world(index, local, parent.copied(), inherit);
+        }
+        // Position and appearance changes leave the setup basis intact.
+        let setup = &self.setup[index];
+        let same = (local.reflect_x == setup.reflect_x)
+            & (local.reflect_y == setup.reflect_y)
+            & (local.rotation == setup.rotation)
+            & (local.shear_x == setup.shear_x)
+            & (local.shear_y == setup.shear_y)
+            & (local.scale_x == setup.scale_x)
+            & (local.scale_y == setup.scale_y);
+        let [x, y] = if same {
+            self.setup_axes[index]
+        } else {
+            Self::local_axes(local, self.base_angles[index])
+        };
+        let p = [local.x, local.y];
+        BoneWorld {
+            origin: parent.map_or(p, |m| m.point(p)),
+            x_axis: parent.map_or(x, |m| m.vector(x)),
+            y_axis: parent.map_or(y, |m| m.vector(y)),
+            direction_scale: None,
+        }
+    }
+
+    #[inline(never)]
+    fn inherited_world(
+        &self,
+        index: usize,
+        local: BoneLocal,
+        parent: Option<BoneWorld>,
+        inherit: Inherit,
+    ) -> BoneWorld {
         let base = self.base_angles[index];
         if inherit == Inherit::Direction {
             return direction::direction_world(local, base, parent);
-        }
-
-        // For normal inheritance the local basis is independent of the
-        // parent. Reuse setup axes on unanimated bones and translation tracks.
-        let setup = self.setup[index];
-        if inherit == Inherit::Normal
-            && local.reflect_x == setup.reflect_x
-            && local.reflect_y == setup.reflect_y
-            && local.rotation == setup.rotation
-            && local.shear_x == setup.shear_x
-            && local.shear_y == setup.shear_y
-            && local.scale_x == setup.scale_x
-            && local.scale_y == setup.scale_y
-        {
-            let [x, y] = self.setup_axes[index];
-            let p = [local.x, local.y];
-            return BoneWorld {
-                origin: parent.map_or(p, |m| m.point(p)),
-                x_axis: parent.map_or(x, |m| m.vector(x)),
-                y_axis: parent.map_or(y, |m| m.vector(y)),
-                direction_scale: None,
-            };
-        }
-        if inherit == Inherit::Normal {
-            let [x, y] = Self::local_axes(local, self.base_angles[index]);
-            let p = [local.x, local.y];
-            return BoneWorld {
-                origin: parent.map_or(p, |m| m.point(p)),
-                x_axis: parent.map_or(x, |m| m.vector(x)),
-                y_axis: parent.map_or(y, |m| m.vector(y)),
-                direction_scale: None,
-            };
         }
         world(
             BoneLocal {
@@ -527,4 +531,94 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
     bones[2].motion_space = None;
     bones[1].motion_space.as_mut().unwrap().neutral = [0.; 6];
     assert!(BoneTree::runtime(&bones).is_err());
+}
+
+#[test]
+fn cached_and_changed_normal_bases_match_local_composition() {
+    let root = Bone {
+        id: "root".into(),
+        setup: BoneLocal {
+            rotation: 21.,
+            scale_x: -1.2,
+            shear_x: 2.,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let child = Bone {
+        id: "child".into(),
+        parent_id: Some(zipzi_contract::model::SpaceParentId::Bone(root.id.clone())),
+        base_angle: 11.,
+        setup: BoneLocal {
+            x: 2.5,
+            y: -1.125,
+            rotation: 339.,
+            shear_y: -5.,
+            reflect_x: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tree = BoneTree::runtime(&[child, root]).unwrap();
+    let mut locals = tree.setup().to_vec();
+    let original = locals[0];
+    let mut out = vec![];
+    for next in [
+        original,
+        BoneLocal { x: 0.5, ..original },
+        BoneLocal {
+            rotation: -721.,
+            ..original
+        },
+        BoneLocal {
+            reflect_x: false,
+            ..original
+        },
+        BoneLocal {
+            reflect_y: true,
+            ..original
+        },
+        BoneLocal {
+            scale_x: 0.,
+            ..original
+        },
+        BoneLocal {
+            scale_y: -0.5,
+            ..original
+        },
+        BoneLocal {
+            shear_x: 20.,
+            ..original
+        },
+        BoneLocal {
+            shear_y: 0.,
+            ..original
+        },
+    ] {
+        locals[0] = next;
+        tree.evaluate_into(&locals, &mut out).unwrap();
+        let parent = world(locals[1], None, Inherit::Normal);
+        let expected = world(
+            BoneLocal {
+                rotation: 11. + next.rotation,
+                ..next
+            },
+            Some(parent),
+            Inherit::Normal,
+        );
+        assert_eq!(out, [expected, parent]);
+    }
+    for axis in 0..7 {
+        locals[0] = original;
+        let a = &mut locals[0].appearance;
+        *std::iter::once(&mut a.opacity)
+            .chain(&mut a.multiply)
+            .chain(&mut a.screen)
+            .nth(axis)
+            .unwrap() = f32::NAN;
+        assert_eq!(
+            tree.evaluate_into(&locals, &mut out).unwrap_err().code,
+            "INVALID_BONE_POSE"
+        );
+    }
 }

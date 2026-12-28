@@ -753,25 +753,28 @@ impl Default for BoneLocal {
 }
 
 impl BoneLocal {
+    #[inline]
     pub fn is_finite(self) -> bool {
-        [
-            self.x as f32,
-            self.y as f32,
-            self.appearance.opacity,
-            self.rotation,
-            self.scale_x,
-            self.scale_y,
-            self.shear_x,
-            self.shear_y,
-        ]
-        .into_iter()
-        .all(f32::is_finite)
-            && self
+        // Validate the f32 conversion at the geometry boundary, including
+        // the local appearance. A straight reduction can check lanes together.
+        (self.x as f32).is_finite()
+            & (self.y as f32).is_finite()
+            & self.rotation.is_finite()
+            & self.shear_x.is_finite()
+            & self.shear_y.is_finite()
+            & self.scale_x.is_finite()
+            & self.scale_y.is_finite()
+            & self.appearance.opacity.is_finite()
+            & self
                 .appearance
                 .multiply
-                .into_iter()
-                .chain(self.appearance.screen)
-                .all(f32::is_finite)
+                .iter()
+                .fold(true, |ok, v| ok & v.is_finite())
+            & self
+                .appearance
+                .screen
+                .iter()
+                .fold(true, |ok, v| ok & v.is_finite())
     }
 }
 
