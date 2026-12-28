@@ -305,11 +305,6 @@ fn bone_properties_inputs_keep_precision_and_switch_concrete_forms(cx: &mut Test
             window.render_frame(cx);
         });
     }
-    show(&harness, "property-toggle-reflect_x", cx);
-    harness.in_window(cx, |window, cx| {
-        window.click("property-toggle-reflect_x", cx);
-        window.render_frame(cx);
-    });
     harness.view.read_with(cx, |view, _| {
         use schema::bone as fields;
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -330,8 +325,7 @@ fn bone_properties_inputs_keep_precision_and_switch_concrete_forms(cx: &mut Test
             values[&fields::MODEL_OPACITY.key],
             PropertyValue::Float(1.25005)
         );
-        assert_eq!(values[&fields::REFLECT_X.key], PropertyValue::Bool(true));
-        assert_eq!(doc.history_lengths(), (7, 0));
+        assert_eq!(doc.history_lengths(), (6, 0));
     });
     for object in [&warp, &bone] {
         harness.in_window(cx, |window, cx| {

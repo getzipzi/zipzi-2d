@@ -12,8 +12,8 @@ impl From<BoneLocal> for RotationPoseWire {
             origin: [p.x, p.y],
             angle: p.rotation,
             scale: p.scale_x,
-            reflect_x: p.reflect_x,
-            reflect_y: p.reflect_y,
+            reflect_x: false,
+            reflect_y: false,
         }
     }
 }
@@ -51,8 +51,8 @@ impl From<zipzi_core::DeformerOriginal> for old::Original {
                             origin: zipzi_core::PreciseVec2::new(p.x, p.y),
                             angle: p.rotation,
                             scale: p.scale_x,
-                            reflect_x: p.reflect_x,
-                            reflect_y: p.reflect_y,
+                            reflect_x: false,
+                            reflect_y: false,
                         },
                     },
                 },

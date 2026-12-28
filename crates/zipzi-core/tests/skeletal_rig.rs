@@ -1369,10 +1369,8 @@ fn matrix_and_direction_bones_agree_with_reflection_and_small_scale() {
                         (zipzi_core::PreciseVec2::new(parent.x.into(), parent.y.into())).y,
                     ),
                     rotation,
-                    scale_x: scale,
-                    scale_y: scale,
-                    reflect_x: mirror_x,
-                    reflect_y: mirror_y,
+                    scale_x: if mirror_x { -scale } else { scale },
+                    scale_y: if mirror_y { -scale } else { scale },
                     ..Default::default()
                 },
                 inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -2101,4 +2099,82 @@ fn cached_spring_offsets_compose_with_an_edited_pose() {
     assert_ne!(resumed[&id(80)], Default::default());
     let resumed = rig.advance_physics(fk, 2., &mut history).unwrap();
     assert_eq!(resumed[&id(80)], Default::default());
+}
+
+#[test]
+fn ik_solves_in_the_keyed_angle_space_of_each_link() {
+    for inherit in [Inherit::Normal, Inherit::Direction] {
+        for sx in [-1., 1.] {
+            let mut upper = bone(40, None, 0.);
+            upper.inherit = inherit;
+            upper.base_angle = 90.;
+            upper.setup.scale_x = sx;
+            let base = two_bone_ik(upper, bone(41, Some(40), 5.), [10., 0.], 1., true);
+            let mut b = base.builder();
+            let mut c = base.skeletal_constraint(&id(50)).unwrap().clone();
+            c.bones.truncate(1);
+            b.replace_skeletal_constraint(c).unwrap();
+            let doc = b.freeze().unwrap().state;
+            let [x, y] = doc.prepared_rig().unwrap().unwrap().setup_worlds()[0].x_axis;
+            assert!((x - 1.).hypot(y) < 1e-5);
+        }
+    }
+    for (a, b) in [(90., 0.), (0., 90.), (90., -30.)] {
+        let mut upper = bone(40, None, 0.);
+        let mut lower = bone(41, Some(40), 5.);
+        upper.base_angle = a;
+        lower.base_angle = b;
+        let doc = two_bone_ik(upper, lower, [6., 4.], 1., true);
+        let [x, y] = doc.prepared_rig().unwrap().unwrap().setup_worlds()[1].point([5., 0.]);
+        assert!((x - 6.).hypot(y - 4.) < 1e-5);
+    }
+}
+
+#[test]
+fn direction_children_follow_world_scale_constraints() {
+    use zipzi_core::skeleton::{
+        ConstraintChannel, ConstraintKind, TransformMapping, TransformProperty,
+    };
+    for sx in [1., -1.] {
+        let mut upper = bone(40, None, 0.);
+        upper.inherit = Inherit::Direction;
+        upper.setup.scale_x = sx;
+        upper.setup.scale_y = sx;
+        let mut lower = bone(41, Some(40), 5.);
+        lower.inherit = Inherit::Direction;
+        let base = two_bone_ik(upper, lower, [0., 0.], 1., true);
+        let mut b = base.builder();
+        let mut c = base.skeletal_constraint(&id(50)).unwrap().clone();
+        c.bones.truncate(1);
+        c.kind = ConstraintKind::Transform {
+            local_source: false,
+            local_target: false,
+            additive: false,
+            clamp: false,
+            offsets: [0.; 6],
+            mappings: [TransformProperty::ScaleX, TransformProperty::ScaleY]
+                .map(|axis| TransformMapping {
+                    from: axis,
+                    to: axis,
+                    origin: 0.,
+                    offset: 0.,
+                    scale: 2.,
+                    max: 10.,
+                })
+                .into(),
+        };
+        c.setup = [
+            (ConstraintChannel::MixScaleX, 1.),
+            (ConstraintChannel::MixScaleY, 1.),
+        ]
+        .into();
+        b.replace_skeletal_constraint(c).unwrap();
+        let doc = b.freeze().unwrap().state;
+        let w = doc.prepared_rig().unwrap().unwrap().setup_worlds();
+        assert_eq!(w[0].direction_scale, Some(sx * 2.));
+        assert_eq!(w[1].origin, [f64::from(sx) * 10., 0.]);
+        assert_eq!(w[1].direction_scale, Some(sx * 2.));
+        let [x, y] = w[1].x_axis;
+        assert!((x.hypot(y) - 2.).abs() < 1e-5);
+    }
 }

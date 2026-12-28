@@ -64,6 +64,7 @@ impl Slider {
                         if !data.bones.contains(target) {
                             data.bones.push(target.clone());
                         }
+                        appearance |= ch.appearance().is_some();
                         Write::Bone(i, *ch)
                     }
                     Channel::Constraint(
@@ -163,8 +164,6 @@ impl Slider {
                     BoneChannel::ScaleX => P::ScaleX,
                     BoneChannel::ScaleY => P::ScaleY,
                     BoneChannel::ShearY => P::ShearY,
-                    BoneChannel::ReflectX => P::ScaleX,
-                    BoneChannel::ReflectY => P::ScaleY,
                     _ => continue,
                 });
             }

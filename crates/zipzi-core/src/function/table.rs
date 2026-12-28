@@ -35,11 +35,6 @@ pub fn validate_table(id: &str, table: &SampleTable) -> Result<(), Status> {
                     return Err(Status::error("INVALID_COORDINATE", port));
                 }
             }
-            Column::Reflection { .. } => {
-                if table.sampling != Sampling::Ordinary {
-                    return Err(Status::error("INVALID_SAMPLING", port));
-                }
-            }
             Column::WarpPoints {
                 rows,
                 columns,
@@ -118,10 +113,6 @@ pub fn set_table_scalar(
         Column::Scalar { .. } => ShapeValue::Scalar {
             value: value as f32,
         },
-        Column::Reflection { .. } if matches!(value, 0. | 1.) => {
-            ShapeValue::Reflection { value: value == 1. }
-        }
-        Column::Reflection { .. } => return Err(Status::error("INVALID_GRID_VALUE", port)),
         _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_OUTPUT", port)),
     };
     if column.shape_value(slot) != Some(next.clone()) {
@@ -249,7 +240,6 @@ pub(crate) fn edit_table_with_orders(
     for c in table.outputs.values() {
         let width = match c {
             Column::Coordinate { .. } => size_of::<f64>(),
-            Column::Reflection { .. } => size_of::<bool>(),
             Column::WarpPoints {
                 rows,
                 columns,
@@ -311,9 +301,6 @@ pub(crate) fn resample_columns(
                 values: remap(plan, values, control, |w| {
                     Ok(w.iter().map(|&(i, k)| values[i] * f64::from(k)).sum())
                 })?,
-            },
-            Column::Reflection { values } => Column::Reflection {
-                values: remap(plan, values, control, |w| Ok(values[w[0].0]))?,
             },
             Column::WarpPoints {
                 rows,

@@ -84,22 +84,17 @@ mod tests {
     }
 
     #[test]
-    fn precise_coordinates_and_discrete_reflection_keep_column_identity() {
+    fn precise_coordinates_keep_column_identity() {
         let start = 100_000.000_000_001;
         let poses: Vec<_> = (0..9)
             .map(|i| BoneLocal {
                 x: start + i as f64,
                 y: 8.,
-                reflect_x: i % 2 == 1,
                 ..Default::default()
             })
             .collect();
-        let mut shape = ShapeSamples::bone(
-            id(42),
-            false,
-            &[BoneChannel::X, BoneChannel::Y, BoneChannel::ReflectX],
-            &poses,
-        );
+        let mut shape =
+            ShapeSamples::bone(id(42), false, &[BoneChannel::X, BoneChannel::Y], &poses);
         validate_shape_samples("bone", &shape, None).unwrap();
         let before = table(&shape);
         let x = shape.property("x").unwrap();
@@ -126,10 +121,6 @@ mod tests {
         assert_eq!(
             after.outputs["x"].shape_value(1),
             Some(ShapeValue::Coordinate { value: start + 0.5 })
-        );
-        assert_eq!(
-            after.outputs["reflect_x"].shape_value(1),
-            Some(ShapeValue::Reflection { value: false })
         );
         assert_eq!(after.axes[0].samples[2].id, id(12));
         assert_eq!(after.axes[1].samples[2].id, id(22));

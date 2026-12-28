@@ -124,15 +124,11 @@ impl Model<'_> {
         }
         let old_warp = self.get_transform(&parent).map(|t| &t.warp);
         // Keep signed direction inheritance intact when inserting a node in
-        // a direction chain. Reflection is local and would not propagate.
         let direction = self
             .content
             .bones
             .get(&parent)
             .is_some_and(|r| r.bone.inherit == Inherit::Direction);
-        if !warp && direction && self.mirrored_for_group(&parent) {
-            return Err(Status::error("BONE_GROUP_REFLECTION_UNPROVEN", &parent));
-        }
         let bone_coordinates = if !warp && old_warp.is_some() {
             Some(
                 self.bone_group_coordinates(&parent)
@@ -261,6 +257,9 @@ impl Model<'_> {
                 .validate_transform(&transform)
                 .into_result()?;
             candidate.transforms.insert(id.clone(), Arc::new(transform));
+        }
+        if let Some(Coordinates([_, _, width, height])) = coordinates {
+            self.check_group_motion_axes(&roots, [width, height], control)?;
         }
         let reparent = candidate.model().plan_scene_edit_with_control(
             SceneEdit::Reparent {
@@ -483,21 +482,6 @@ impl Model<'_> {
         ))
     }
 
-    fn mirrored_for_group(&self, id: &str) -> bool {
-        use crate::function::Column;
-        let reflected = self.content.bones.get(id).is_some_and(|record| {
-            let p = record.bone.setup;
-            p.reflect_x || p.reflect_y
-        });
-        reflected || self.bindings_for_scene(id).any(|b| {
-            b.track.properties().is_some_and(|samples| {
-                ["reflect_x", "reflect_y"].iter().any(|field| {
-                    matches!(samples.column(field), Some(Column::Reflection { values }) if values.iter().any(|v| *v))
-                })
-            })
-        })
-    }
-
     fn bone_group_coordinates(&self, parent: &str) -> Option<Coordinates> {
         let mut parent = parent;
         let (mut width, mut height) = (1f64, 1f64);
@@ -535,14 +519,6 @@ impl Model<'_> {
         }
         if !width.is_finite() || !height.is_finite() || width == 0. || height == 0. {
             return None;
-        }
-        let mut ancestor = parent;
-        while !ancestor.is_empty() {
-            let bone = &self.content.bones.get(ancestor)?.bone;
-            if self.mirrored_for_group(ancestor) {
-                return None;
-            }
-            ancestor = bone.parent();
         }
         // Keep the fixed lattice scale in the child inputs.
         Some(Coordinates([0., 0., 1. / width, 1. / height]))

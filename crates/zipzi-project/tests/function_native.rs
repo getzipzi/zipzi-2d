@@ -606,7 +606,6 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
     let points = vec![json!({"x":1.,"y":0.}); 4];
     functions["shape"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["axes"],"outputs":{
         "pivot":{"kind":"coordinate","values":vec![0.123456789012345f64;cells.len()]},
-        "mirror":{"kind":"reflection","values":vec![true;cells.len()]},
         "lattice":{"kind":"warp_points","rows":1,"columns":1,"values":vec![json!({"positions":points});cells.len()]}
     }});
     functions["dormant"] = json!({"kind":"table","sampling":"ordinary","axes":scalar["axes"],"outputs":{"draw":{"kind":"optional_order","values":vec![None::<f32>;cells.len()]}}});

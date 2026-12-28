@@ -88,7 +88,6 @@ impl Contribution {
     pub fn bone(channel: BoneChannel) -> Self {
         match channel {
             BoneChannel::ScaleX | BoneChannel::ScaleY => Self::Factor,
-            BoneChannel::ReflectX | BoneChannel::ReflectY => Self::Selection,
             _ => Self::Offset,
         }
     }
@@ -280,15 +279,6 @@ pub struct SceneScalar {
     pub label: &'static str,
 }
 impl PropertyKey {
-    pub fn is_reflection(&self) -> bool {
-        matches!(
-            self,
-            Self::Bone {
-                channel: BoneChannel::ReflectX | BoneChannel::ReflectY,
-                ..
-            }
-        )
-    }
     pub fn is_scene_output(&self) -> bool {
         matches!(self, Self::ModelOpacity) || self.scene_scalar().is_some()
     }

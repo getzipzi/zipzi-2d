@@ -79,7 +79,6 @@ fn direction_bone(s: &mut AuthoringSession, scale: f32) {
                     rotation: 23.0,
                     scale_x: scale,
                     scale_y: scale,
-                    reflect_x: true,
                     ..Default::default()
                 },
                 inherit: zipzi_core::skeleton::Inherit::Direction,

@@ -318,8 +318,6 @@ Animatable bone-local channel on a skeletal scalar track.
 | `SCALE_Y` | `'ScaleY'` | Bone-local Y scale multiplier (neutral 1.0). |
 | `SHEAR_X` | `'ShearX'` | Additive bone-local X shear offset in degrees (neutral 0.0). |
 | `SHEAR_Y` | `'ShearY'` | Additive bone-local Y shear offset in degrees (neutral 0.0). |
-| `REFLECT_X` | `'ReflectX'` | Select X reflection with a stepped 0 or 1. |
-| `REFLECT_Y` | `'ReflectY'` | Select Y reflection with a stepped 0 or 1. |
 | `OPACITY` | `'Opacity'` | Local opacity before ancestor composition. |
 | `MULTIPLY_RED` | `'MultiplyRed'` | Red component of the local multiply color. |
 | `MULTIPLY_GREEN` | `'MultiplyGreen'` | Green component of the local multiply color. |

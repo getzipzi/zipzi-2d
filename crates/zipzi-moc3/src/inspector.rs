@@ -378,6 +378,38 @@ fn inspect_moc3_internal(
 
     // Collect all unsupported features in a single pass without failing on the first one
     let mut unsupported_features = Vec::new();
+    // Only ordinary Rotation windows carry axis switches. The backing pools
+    // also contain padding and BlendShape deltas. All ranges are validated above.
+    let cell = |field: usize, i: usize| read_i32(bytes, section_offsets[field] as usize + 4 * i);
+    let mut reflected = 0;
+    let mut first = String::new();
+    for rotation in 0..counts.rotations as usize {
+        let start = cell(section::ROTATION_SRC_KEYFORM_OFF, rotation)? as usize;
+        let len = cell(section::ROTATION_SRC_KEY_LEN, rotation)? as usize;
+        for key in 0..len {
+            let axes = match (
+                cell(section::ROTATION_KEY_SRC_REFLECT_X, start + key)? != 0,
+                cell(section::ROTATION_KEY_SRC_REFLECT_Y, start + key)? != 0,
+            ) {
+                (false, false) => continue,
+                (true, false) => "X",
+                (false, true) => "Y",
+                (true, true) => "X/Y",
+            };
+            if reflected == 0 {
+                first = format!("Rotation #{rotation}, keyform #{key} uses {axes} reflection. Disable reflection in the source model and export again.");
+            }
+            reflected += 1;
+            break;
+        }
+    }
+    if reflected != 0 {
+        unsupported_features.push(UnsupportedFeature {
+            category: "rotation_reflection".into(),
+            count: reflected,
+            detail: first,
+        });
+    }
 
     if version_raw >= 4 && section_offsets.len() > 114 {
         for p in 0..counts.parameters as usize {
@@ -418,7 +450,10 @@ pub fn inspect_moc3_safety(bytes: &[u8]) -> Result<Moc3InspectionReport, Status>
 }
 
 pub fn inspect_moc3(bytes: &[u8]) -> Result<Moc3InspectionReport, Status> {
-    let report = inspect_moc3_safety(bytes)?;
+    supported(inspect_moc3_safety(bytes)?)
+}
+
+fn supported(report: Moc3InspectionReport) -> Result<Moc3InspectionReport, Status> {
     if !report.unsupported_features.is_empty() {
         let details: Vec<String> = report
             .unsupported_features
@@ -437,5 +472,5 @@ pub fn inspect_moc3(bytes: &[u8]) -> Result<Moc3InspectionReport, Status> {
 }
 
 pub(crate) fn inspect_structure(bytes: &[u8]) -> Result<Moc3InspectionReport, Status> {
-    inspect_moc3_internal(bytes, false)
+    supported(inspect_moc3_internal(bytes, false)?)
 }

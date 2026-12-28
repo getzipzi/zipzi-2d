@@ -207,7 +207,6 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                 track: zipzi_core::SceneTrack::Properties(zipzi_core::ShapeSamples::uniform_bone(
                     id(4),
                     &[-30., 0., 30.].map(|v| zipzi_core::skeleton::BoneLocal {
-                        reflect_x: case == "M4" && v < 0.,
                         x: 0.,
                         y: 175.,
                         rotation: v,

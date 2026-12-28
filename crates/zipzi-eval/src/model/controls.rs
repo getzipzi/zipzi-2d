@@ -1040,17 +1040,15 @@ impl Values {
                 .iter()
                 .zip(&plan.curves)
                 .filter_map(|(t, b)| {
-                    let property = t.target.property();
                     if l.time < t.initial.time
-                        && (t.before_first == zipzi_contract::function::BeforeFirst::Inactive
-                            || property.is_some_and(PropertyKey::is_reflection))
+                        && t.before_first == zipzi_contract::function::BeforeFirst::Inactive
                     {
                         return None;
                     }
                     Some(Input {
                         target: b.target,
                         record: t.id.as_str(),
-                        property,
+                        property: t.target.property(),
                         source: Source::Track((t, b)),
                     })
                 });

@@ -1345,7 +1345,6 @@ impl Retained for crate::function::Column {
     fn retained(&self, cost: &mut Footprint) {
         match self {
             Self::Coordinate { values } => values.retained(cost),
-            Self::Reflection { values } => values.retained(cost),
             Self::WarpPoints { values, .. } => values.retained(cost),
             Self::Scalar { values, .. } => values.retained(cost),
             Self::OptionalOrder { values } => values.retained(cost),

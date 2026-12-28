@@ -188,8 +188,6 @@ impl RotationPoseWire {
             rotation: self.angle,
             scale_x: self.scale,
             scale_y: self.scale,
-            reflect_x: self.reflect_x,
-            reflect_y: self.reflect_y,
             appearance,
             ..Default::default()
         }
@@ -201,6 +199,13 @@ pub(super) struct Parents {
     rotations: HashSet<String>,
     warps: HashMap<String, (u32, u32)>,
 }
+fn unsupported_mirror(id: &str, location: &str) -> Status {
+    Status::error(
+        "UNSUPPORTED_FEATURE",
+        format!("Rotation {id} uses unsupported reflection in {location}"),
+    )
+}
+
 impl Parents {
     fn resolve(&self, parent: &mut SpaceParentId) -> Result<(), Status> {
         let id = parent.as_str();
@@ -270,6 +275,21 @@ impl Parents {
                 ids.resolve(p)?;
             }
             let part_id = PartId::optional(t.part_id);
+            if t.kind == 1 {
+                if t.rotation.reflect_x || t.rotation.reflect_y {
+                    return Err(unsupported_mirror(&t.id, "setup"));
+                }
+                if let Some(Shape::Rotation { pose }) = t
+                    .original_shape
+                    .as_ref()
+                    .and_then(|o| o.snapshot.as_ref())
+                    .map(|s| &s.shape)
+                {
+                    if pose.reflect_x || pose.reflect_y {
+                        return Err(unsupported_mirror(&t.id, "original shape"));
+                    }
+                }
+            }
             let original_shape = t.original_shape.map(Into::into);
             if t.kind == 1 {
                 if t.warp_authoring.is_some() || t.bezier.is_some() {
@@ -335,6 +355,11 @@ impl Parents {
         }
         let mut ordered: Vec<_> = (0..b.keyforms.len()).map(|_| None).collect();
         for form in b.keyforms {
+            if self.rotations.contains(&b.target_id)
+                && (form.rotation.reflect_x || form.rotation.reflect_y)
+            {
+                return Err(unsupported_mirror(&b.target_id, "keyform"));
+            }
             if form.bone_local.is_some() != native {
                 return Err(Status::error(
                     "INVALID_PROJECT",
@@ -381,7 +406,7 @@ impl Parents {
             SceneTrack::Properties(ShapeSamples::bone(
                 b.target_id,
                 false,
-                &BoneChannel::ALL[..7],
+                &BoneChannel::TRANSFORM,
                 &poses,
             ))
         } else {

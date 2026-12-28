@@ -38,8 +38,7 @@ fn mixed(bone_parent: Option<u8>) -> AuthoringSession {
                             base_angle: -12.,
                             inherit: skeleton::Inherit::Direction,
                             setup: skeleton::BoneLocal {
-                                reflect_x: true,
-                                scale_x: 1.5,
+                                scale_x: -1.5,
                                 scale_y: 1.5,
                                 ..Default::default()
                             },
@@ -58,11 +57,10 @@ fn mixed(bone_parent: Option<u8>) -> AuthoringSession {
                     parent_id,
                     inherit: skeleton::Inherit::Direction,
                     setup: skeleton::BoneLocal {
-                        reflect_x: parent == 3,
                         x: 0.2,
                         y: 0.4,
                         rotation: 23.,
-                        scale_x: 1.2,
+                        scale_x: if parent == 3 { -1.2 } else { 1.2 },
                         scale_y: 1.2,
                         ..Default::default()
                     },

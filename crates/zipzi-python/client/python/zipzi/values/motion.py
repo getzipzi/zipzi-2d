@@ -92,8 +92,6 @@ class BoneChannel(StrEnum):
     SCALE_Y = 'ScaleY'
     SHEAR_X = 'ShearX'
     SHEAR_Y = 'ShearY'
-    REFLECT_X = 'ReflectX'
-    REFLECT_Y = 'ReflectY'
     OPACITY = 'Opacity'
     MULTIPLY_RED = 'MultiplyRed'
     MULTIPLY_GREEN = 'MultiplyGreen'

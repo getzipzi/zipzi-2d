@@ -173,8 +173,6 @@ Translation in model units, angles in counterclockwise degrees, scales as factor
 | --- | --- | --- | --- |
 | `x` | `float` | Required | Local pivot X, or U directly below a Warp. |
 | `y` | `float` | Required | Local pivot Y, or V directly below a Warp. |
-| `reflect_x` | `bool` | `false` | Mirror the X axis independently of the signed scale. |
-| `reflect_y` | `bool` | `false` | Mirror the Y axis independently of the signed scale. |
 | `appearance` | `common.Appearance` | `{"multiply": [1.0, 1.0, 1.0], "opacity": 1.0, "screen": [0.0, 0.0, 0.0]}` | Local appearance, before geometry ancestors are composed. |
 | `rotation` | `float` | Required | Counterclockwise rotation in degrees. |
 | `scale_x` | `float` | Required | Scale factor along the local X axis. |
@@ -489,7 +487,7 @@ How a child bone composes its local axes with its parent transform.
 | `NO_ROTATION_OR_REFLECTION` | `'NoRotationOrReflection'` | Remove parent rotation and reflection from the inherited axes. |
 | `NO_SCALE` | `'NoScale'` | Remove parent scale while retaining reflection. |
 | `NO_SCALE_OR_REFLECTION` | `'NoScaleOrReflection'` | Remove both parent scale and reflection. |
-| `DIRECTION` | `'Direction'` | Map the pivot through the parent, following its negative Y direction<br>and signed uniform scale without inheriting its reflection switches. |
+| `DIRECTION` | `'Direction'` | Map the pivot through the parent, following its negative Y direction<br>and signed uniform scale. |
 
 <a id="zipzi-values-pathrotation"></a>
 

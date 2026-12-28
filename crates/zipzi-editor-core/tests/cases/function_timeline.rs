@@ -3655,7 +3655,7 @@ fn joint_bone_and_lattice_candidates_create_one_property_at_a_time() -> anyhow::
             (k.object() == Some(bone.as_str()) || k.object() == Some(warp.id.as_str())).then_some(c)
         })
         .collect::<Vec<_>>();
-    assert_eq!(choices.len(), 24);
+    assert_eq!(choices.len(), 22);
     for c in choices.drain(..) {
         let n = view(&editor).rows.len();
         let before = editor.document().unwrap().history_lengths();

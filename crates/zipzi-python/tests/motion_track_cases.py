@@ -440,38 +440,8 @@ class MotionTrackCases:
             self.assertEqual(session.model.motions["tint"].tracks.by_id(track.id).data().content,
                              change.content)
 
-    def test_group_preserves_first_reflection_error_and_rolls_back(self):
-        with self.factory() as runtime:
-            session = runtime.sessions.create()
-            bone, clip, key = uid(), uid(), uid()
-            track = v.TrackData(
-                id=uid(), extensions={}, binding=v.TrackBindingProperty(
-                    key=v.PropertyKeyBone(bone=bone, channel=v.BoneChannel.REFLECT_X),
-                    contribution=v.Contribution.SELECTION,
-                ), content=v.TrackContentNumeric(
-                    before_first=v.BeforeFirst.EVALUATE, initial=v.MotionKey(id=key, time=0, value=0),
-                    segments=(v.MotionSegment(end=v.MotionKey(id=uid(), time=1, value=1),
-                                               curve=v.MotionCurveStepped(), frame_step=v.MotionFrameStepOff()),),
-                ),
-            )
-            other = replace(track, id=uid(), binding=v.TrackBindingProperty(
-                key=v.PropertyKeyModelOpacity(), contribution=v.Contribution.ABSOLUTE,
-            ), content=replace(track.content, initial=replace(track.content.initial, id=uid()), segments=()))
-            before = v.MotionClip(id=clip, name="Reflect", skeletal_binding="Reflect", duration=1, fps=30, looping=False,
-                                  restricted_beziers=False, events=(), track_order=(), tracks=(track, other),
-                                  extensions={}, meta_extensions={})
-            with session.draft("Reflection") as draft:
-                draft.apply(v.CommandScene(edit=v.SceneEditCreate(
-                    id=bone, name="Bone", object=v.SceneCreateBone(),
-                )), v.CommandCreateMotion(value=before))
-            linear = v.MotionCurveEditInterpolation(
-                keys=(v.MotionKeyRef(track_id=track.id, key_id=key),), kind=v.MotionInterpolation.LINEAR,
-            )
-            stepped = replace(linear, kind=v.MotionInterpolation.STEPPED)
-            insert = v.MotionCurveEditInsertKey(track=other.id, id=uid(), time=0.75, value=0.25)
-            for edits in ((linear,), (linear, stepped, insert), (insert, linear, stepped, insert)):
-                self.assert_rejected(session, "INVALID_REFLECTION_KEYS", *(curve(clip, e) for e in edits))
-            self.assert_rejected(session, "INVALID_REFLECTION_KEYS", tracks(
-                clip, *(v.TrackChangePatch(edit=e) for e in (insert, linear, stepped)),
-            ))
-            self.assertEqual(read(session, clip), before)
+    def test_bone_channels_cover_only_transform_and_appearance(self):
+        self.assertEqual([c.value for c in v.BoneChannel], [
+            "X", "Y", "Rotation", "ScaleX", "ScaleY", "ShearX", "ShearY", "Opacity",
+            "MultiplyRed", "MultiplyGreen", "MultiplyBlue", "ScreenRed", "ScreenGreen", "ScreenBlue",
+        ])

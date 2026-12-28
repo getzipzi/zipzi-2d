@@ -709,7 +709,13 @@ impl Workspace {
     }
     fn finish_direct_bones(&mut self, p: &Program) {
         for i in self.direct_bones.drain(..) {
-            crate::shape::finish_direct(&p.rig.bones[i], &mut self.locals[i]);
+            crate::shape::finish_motion(&p.rig.bones[i], &mut self.locals[i], || {
+                self.output
+                    .controls
+                    .as_ref()
+                    .and_then(|v| v.scene.local_base(i))
+                    .unwrap_or(p.topology.tree.setup()[i])
+            });
         }
     }
     fn solve(

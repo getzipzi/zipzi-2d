@@ -2708,10 +2708,8 @@ fn manual_mesh_model_edits_invert_small_rotations_at_large_origins() -> anyhow::
                         x: f64::from((Vec2::new(10_000., 10_000.)).x),
                         y: f64::from((Vec2::new(10_000., 10_000.)).y),
                         rotation: angle,
-                        scale_x: 0.1,
-                        scale_y: 0.1,
-                        reflect_x,
-                        reflect_y,
+                        scale_x: if reflect_x { -0.1 } else { 0.1 },
+                        scale_y: if reflect_y { -0.1 } else { 0.1 },
                         ..Default::default()
                     },
                     inherit: zipzi_core::skeleton::Inherit::Direction,

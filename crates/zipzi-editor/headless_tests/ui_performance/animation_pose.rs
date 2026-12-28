@@ -1101,7 +1101,7 @@ fn check_motion_pose(cx: &mut TestAppContext, keyboard: bool) {
             });
             assert_eq!(
                 view.editor.motion_field_key_at_head(&field),
-                Some(true),
+                channel.appearance().is_none().then_some(true),
                 "{:?}",
                 view.feedback.error
             );
@@ -1110,6 +1110,22 @@ fn check_motion_pose(cx: &mut TestAppContext, keyboard: bool) {
             view.editor.document().unwrap().history_lengths().0,
             history.0
         );
+        h.view.update(cx, |v, _| {
+            v.editor
+                .execute(zipzi_editor_core::EditorCommand::Undo)
+                .unwrap();
+            for channel in zipzi_core::skeleton::BoneChannel::ALL {
+                let field = zipzi_editor_core::TimelineChannelId::Property(StateProperty::Bone {
+                    bone: bone.clone(),
+                    channel,
+                });
+                assert_eq!(
+                    v.editor.motion_field_key_at_head(&field),
+                    None,
+                    "{channel:?}"
+                );
+            }
+        });
     });
 }
 

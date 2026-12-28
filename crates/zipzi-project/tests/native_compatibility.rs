@@ -221,8 +221,7 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
     }
 }
 
-#[test]
-fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_lengths() {
+fn mixed_bone_fixture() -> (DocumentState, zipzi_project::ResourceView, String) {
     use zipzi_core::{
         skeleton::{Bone, BoneChannel, BoneLocal},
         BindingAxis, BindingAxisEditing, Parameter, SceneBinding, SceneTrack, ShapeSamples,
@@ -239,7 +238,6 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
     let bone = base.document.bone(&pivot).unwrap();
     let mut pose = bone.setup;
     pose.x += 12.125;
-    pose.reflect_x = true;
     pose.appearance.opacity = 0.45;
     // Legacy native coordinates were serialized as the shortest decimal for
     // each f32. The neighboring direction pivot was already double precision.
@@ -274,7 +272,7 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
                 ShapeSamples::bone(
                     native.clone(),
                     false,
-                    &BoneChannel::ALL[..7],
+                    &BoneChannel::TRANSFORM,
                     &[
                         native_setup,
                         BoneLocal {
@@ -319,6 +317,119 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
         }
         Ok(())
     });
+    (source, base.resources, pivot)
+}
+
+#[test]
+fn legacy_bone_mirrors_require_disabled_poses_and_columns() {
+    let (source, resources, pivot, ..) = mixed_bone_fixture();
+    let bytes = native_bytes_with_resources(&source, &resources);
+    let current = bytes.as_slice();
+    let old = legacy_wire::v48(current);
+    let reject = |wire: &Value| {
+        let err = load_native(&replace_project_json(current, wire))
+            .err()
+            .unwrap();
+        assert_eq!(err.code, "UNSUPPORTED_FEATURE", "{err:?}");
+    };
+    let mut legacy = old.clone();
+    let rotation = legacy["document"]["transforms"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| t["id"] == pivot)
+        .unwrap();
+    rotation["rotation"]["reflect_x"] = true.into();
+    reject(&legacy);
+    let mut legacy = old.clone();
+    let rotation = legacy["document"]["transforms"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| t["id"] == pivot)
+        .unwrap();
+    rotation["original_shape"] = json!({"auto_update":false,"first_key_seen":true,"snapshot":{"source":"manual","shape":{"kind":"rotation","pose":{"origin":{"x":0.0,"y":0.0},"angle":0.0,"scale":1.0,"reflect_x":false,"reflect_y":true}}}});
+    reject(&legacy);
+    let mut legacy = old.clone();
+    let binding = legacy["document"]["scene_bindings"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|t| t["target_id"] == pivot)
+        .unwrap();
+    binding["keyforms"][1]["rotation"]["reflect_y"] = true.into();
+    reject(&legacy);
+
+    let mut wire = project_json(current);
+    let bones = wire["document"]["scene"]["skeletal"]["bones"]
+        .as_array_mut()
+        .unwrap();
+    let bone = &mut bones.iter_mut().find(|r| r["bone"]["id"] == pivot).unwrap()["bone"];
+    bone["setup"]["reflect_x"] = false.into();
+    bone["setup"]["reflect_y"] = true.into();
+    reject(&wire);
+    let bone = &mut wire["document"]["scene"]["skeletal"]["bones"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["bone"]["id"] == pivot)
+        .unwrap()["bone"];
+    bone["setup"]["reflect_y"] = false.into();
+    let mut original = wire.clone();
+    let bone = &mut original["document"]["scene"]["skeletal"]["bones"][0]["bone"];
+    let mut pose = bone["setup"].clone();
+    pose["reflect_x"] = true.into();
+    bone["original_shape"] = json!({"auto_update":false,"first_key_seen":true,"snapshot":{"source":"manual","shape":{"kind":"bone","pose":pose}}});
+    reject(&original);
+    let doc = &mut wire["document"];
+    let character = doc["character_instance"].as_str().unwrap().to_owned();
+    let graph = &mut doc["function_graph"];
+    let instance = &graph["instances"][&character];
+    let root = instance["function_id"].as_str().unwrap().to_owned();
+    let app = instance["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["target"]["key"]["bone"] == pivot)
+        .unwrap();
+    let composite = &graph["functions"][&root];
+    let out = composite["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == app["output_id"])
+        .unwrap();
+    let call = composite["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == out["call_id"])
+        .unwrap();
+    let table = call["function_id"].as_str().unwrap().to_owned();
+    let call_id = call["id"].clone();
+    graph["functions"][&table]["outputs"]["reflect_x"] =
+        json!({"kind":"reflection","values":[false,false]});
+    graph["functions"][&root]["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"mirror","call_id":call_id,"output_id":"reflect_x"}));
+    graph["instances"][&character]["applications"].as_array_mut().unwrap().push(json!({"id":"mirror","output_id":"mirror","target":{"kind":"property","key":{"kind":"bone","bone":pivot,"channel":"ReflectX"},"contribution":"selection"}}));
+    let loaded = load_native_with_resources(&replace_project_json(current, &wire)).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    assert_eq!(project_json(&saved), project_json(current));
+    load_native(&saved).unwrap();
+    wire["document"]["function_graph"]["functions"][&table]["outputs"]["reflect_x"]["values"][1] =
+        true.into();
+    reject(&wire);
+}
+
+#[test]
+fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_lengths() {
+    let (source, resources, pivot) = mixed_bone_fixture();
+    let id = |n| uuid::Uuid::from_u128(n).to_string();
+    let native = id(8000);
+    let param = id(8001);
+    let native_setup = source.bone(&native).unwrap().setup;
     let playback = |doc: &DocumentState| {
         [0., 0.25, 0.5, 0.75, 1.].map(|v| {
             let mut frame = zipzi_core::DrawableFrame::default();
@@ -341,7 +452,7 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
     };
     let expected = playback(&source);
     assert_ne!(expected[0].3, expected[4].3);
-    let current = native_bytes_with_resources(&source, &base.resources);
+    let current = native_bytes_with_resources(&source, &resources);
     let old = legacy_wire::v48(&current);
     assert_eq!(old["document"]["bones"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -387,7 +498,7 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
                 let binding = reopened.scene_binding(&id(n)).unwrap();
                 assert_eq!(binding, source.scene_binding(&id(n)).unwrap());
                 let samples = binding.track.properties().unwrap();
-                assert_eq!(samples.outputs.len(), [7, 13, 8][(n - 8002) as usize]);
+                assert_eq!(samples.outputs.len(), [7, 11, 8][(n - 8002) as usize]);
                 if n == 8003 {
                     assert_eq!(samples.ports["scale_x"], samples.ports["scale_y"]);
                 }
@@ -1594,6 +1705,144 @@ fn sequence_has_one_owner_in_v48_and_v53_and_rejects_duplicate_tables() {
             project_json(&bytes)["document"]["scene"]["skeletal"]["slots"][0]["members"][0]["Mesh"]
                 ["sequence"],
             table
+        );
+    }
+}
+
+#[test]
+fn v53_discards_only_disabled_bone_mirror_tracks() {
+    let archive = include_bytes!("../../../fixtures/function/playback/slider-v53.zipzi");
+    let expected = load_native_with_resources(archive).unwrap();
+    let mut wire = project_json(archive);
+    let doc = &mut wire["document"];
+    let motion = doc["motion_instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|id| {
+            doc["function_graph"]["instances"][*id]["applications"][0]["target"]["key"]["kind"]
+                == "bone"
+        })
+        .unwrap()
+        .to_owned();
+    let graph = &mut doc["function_graph"];
+    let instance = &mut graph["instances"][&motion];
+    let root = instance["function_id"].as_str().unwrap().to_owned();
+    let mut app = instance["applications"][0].clone();
+    let track = "cca30000-0000-4000-8000-000000000011";
+    app["id"] = track.into();
+    app["output_id"] = track.into();
+    app["target"]["key"]["channel"] = "ReflectY".into();
+    app["target"]["contribution"] = "selection".into();
+    instance["applications"]
+        .as_array_mut()
+        .unwrap()
+        .push(app.clone());
+    let slider = graph["functions"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(id, f)| id.starts_with("slider/") && f["calls"][0]["function_id"] == root)
+        .unwrap()
+        .0
+        .clone();
+    graph["instances"][&slider]["applications"]
+        .as_array_mut()
+        .unwrap()
+        .push(app);
+    graph["functions"][&slider]["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":track,"call_id":"sample","output_id":track}));
+    let curve = format!("curve/{track}");
+    let f = &mut graph["functions"][&root];
+    f["calls"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":track,"function_id":curve,"arguments":{"t":"time"}}));
+    f["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":track,"call_id":track,"output_id":"value"}));
+    graph["functions"][&curve] = json!({"kind":"curve","input_id":"t","output_id":"value","before_first":"inactive",
+        "initial":{"id":"cca30000-0000-4000-8000-000000000012","time":0.0,"value":0.0},
+        "segments":[{"end":{"id":"cca30000-0000-4000-8000-000000000013","time":1.0,"value":0.0},"curve":{"kind":"stepped"},"frame_step":{"kind":"off"}}]});
+    let props = &mut doc["motion_properties"][&motion];
+    props["track_order"]
+        .as_array_mut()
+        .unwrap()
+        .push(track.into());
+    props["track_properties"][track] = json!({});
+    let loaded = load_native_with_resources(&replace_project_json(archive, &wire)).unwrap();
+    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+    let clean = native_bytes_with_resources(&expected.document, &expected.resources);
+    assert_eq!(project_json(&saved), project_json(&clean));
+    load_native(&saved).unwrap();
+    for (path, value) in [
+        ("/segments/0/end/value", json!(1.)),
+        ("/segments/0/curve/kind", json!("bezier")),
+    ] {
+        let mut bad = wire.clone();
+        *bad["document"]["function_graph"]["functions"][&curve]
+            .pointer_mut(path)
+            .unwrap() = value;
+        let err = load_native(&replace_project_json(archive, &bad))
+            .err()
+            .unwrap();
+        assert_eq!(err.code, "UNSUPPORTED_FEATURE");
+    }
+}
+
+#[test]
+fn v53_disabled_reflection_survives_shared_and_nested_wiring() {
+    // Generated by the v53 writer at 20dbc9d16. The two callers differ only
+    // in the parent UUID, to exercise both instance traversal orders.
+    for name in [
+        "direct",
+        "nested",
+        "split",
+        "caller-before-child",
+        "caller-after-child",
+        "graph-only",
+        "graph-shared",
+        "graph-constant",
+    ] {
+        let bytes = fs::read(format!(
+            "{}/../../fixtures/function/v53-disabled-reflection/{name}.zipzi",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let loaded = load_native_with_resources(&bytes).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let doc = project_json(&saved);
+        let graph = &doc["document"]["function_graph"];
+        let text = doc.to_string();
+        for token in ["ReflectX", "ReflectY", "reflect_x", "reflect_y"] {
+            assert!(!text.contains(token), "{name}: {token}");
+        }
+        if name == "graph-shared" {
+            let app = &graph["instances"]["character"]["applications"][0];
+            assert_eq!(app["weight"]["call_id"], "switch");
+            assert!(graph["functions"]["character"]["calls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == "switch"));
+        }
+        if name == "nested" {
+            assert!(
+                !doc["document"]["function_catalog"]["poses"]["applications"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let reopened = load_native_with_resources(&saved).unwrap();
+        assert_eq!(
+            loaded.document.function_data().unwrap(),
+            reopened.document.function_data().unwrap(),
+            "{name}"
         );
     }
 }

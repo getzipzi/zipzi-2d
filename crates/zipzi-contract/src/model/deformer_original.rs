@@ -41,7 +41,7 @@ pub enum DeformerOriginalShape {
     },
     /// Store a bone pose in canvas space.
     Bone {
-        /// Canvas origin, absolute direction (including reference angle), inherited scale and reflections.
+        /// Canvas origin, absolute direction (including reference angle), inherited scale.
         pose: crate::skeleton::BoneLocal,
     },
 }

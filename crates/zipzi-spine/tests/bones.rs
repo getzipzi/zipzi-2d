@@ -2338,7 +2338,7 @@ fn preflight_identifies_each_non_spine_bone_track_before_encoding() {
     let tracks =
         &mut std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels).scalars;
     let mut expected = Vec::new();
-    for channel in [BoneChannel::ReflectX, BoneChannel::Opacity] {
+    for channel in [BoneChannel::MultiplyRed, BoneChannel::Opacity] {
         let mut t = tracks[0].clone();
         t.id = uuid::Uuid::new_v4().to_string();
         t.initial_key_id = uuid::Uuid::new_v4().to_string();

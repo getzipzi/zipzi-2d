@@ -626,7 +626,7 @@ impl OriginalParentSpace {
             let mut local = BoneLocal {
                 x: xy.x,
                 y: xy.y,
-                // Keep the stored rotation, reflection and scale branches. Using the
+                // Keep the stored rotation and signed scale branches. Using the
                 // edited pose here would fold an angle change into both shears.
                 ..pose
             };

@@ -123,7 +123,7 @@ impl FunctionEditor {
                         K::Bone { channel, .. } if channel.appearance().is_some() => {
                             Field::Number(value as f32, 0., 1.)
                         }
-                        K::Bone { .. } | K::PartOrder { .. } if !property.is_reflection() => {
+                        K::Bone { .. } | K::PartOrder { .. } => {
                             Field::Number(value as f32, f32::MIN, f32::MAX)
                         }
                         _ => Field::Number(value as f32, 0., 1.),

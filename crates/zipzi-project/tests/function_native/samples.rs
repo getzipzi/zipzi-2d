@@ -989,7 +989,7 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
     let edited = prepare(&state, |b| {
         b.edit_function_batch(vec![
             write(rotation(R::X), x),
-            write(rotation(R::ReflectX), 1.),
+            write(rotation(R::Rotation), 1.),
             write(opacity.clone(), 0.25),
         ])
     });
@@ -1002,7 +1002,7 @@ fn shape_fields_keep_rotations_precise_and_address_only_one_member() {
             x
         );
         assert_eq!(
-            doc.shape_scalar(&id, &rotation(R::ReflectX), &address(0))
+            doc.shape_scalar(&id, &rotation(R::Rotation), &address(0))
                 .unwrap(),
             1.
         );

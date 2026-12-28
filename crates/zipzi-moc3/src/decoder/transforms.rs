@@ -175,8 +175,6 @@ impl Moc3DecoderContext<'_> {
                             y: p.y,
                             rotation: self
                                 .import_angle(scalar(section::ROTATION_KEY_SRC_ANGLE, i)?),
-                            reflect_x: integer(section::ROTATION_KEY_SRC_REFLECT_X, i)? != 0,
-                            reflect_y: integer(section::ROTATION_KEY_SRC_REFLECT_Y, i)? != 0,
                             scale_x: scale,
                             scale_y: scale,
                             appearance,

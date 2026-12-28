@@ -9,9 +9,6 @@ use zipzi_core::{
 
 pub(super) fn scalar_value(channel: Channel, id: &str, value: f32) -> Result<(), Status> {
     let valid = match channel {
-        Channel::Bone(c) if c.discrete() && !matches!(value, 0. | 1.) => {
-            return Err(error("INVALID_REFLECTION_KEYS", id))
-        }
         Channel::Bone(_) => value.is_finite(),
         Channel::Constraint(c) => c.accepts_key_value(value),
         _ => (0.0..=1.0).contains(&value),

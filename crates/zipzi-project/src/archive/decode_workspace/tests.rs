@@ -920,3 +920,54 @@ fn native_open_releases_decode_scratch_but_preserves_the_reservation_floor() {
     io.load(&path, || true).unwrap();
     assert_eq!(memory.reserved_bytes(), floor);
 }
+
+#[test]
+fn v53_legacy_switches_do_not_buffer_geometry() {
+    use zipzi_core::skeleton::Bone;
+    let state = v53_geometry_state(1, 8193, 0);
+    let bytes = crate::codec::encode_functions(&state, vec![]).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    doc["document"]["scene"]["meshes"][0]["name"] = "reflection".into();
+    calibrate(
+        "mesh_named_reflection",
+        &serde_json::to_vec(&doc).unwrap(),
+        None,
+    );
+
+    let mut b = state.builder();
+    b.create_bone(
+        None,
+        Bone {
+            id: id(10001),
+            runtime_id: "Test".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let bytes = crate::codec::encode_functions(&b.freeze().unwrap().state, vec![]).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let setup = &mut doc["document"]["scene"]["skeletal"]["bones"][0]["bone"]["setup"];
+    setup["reflect_x"] = false.into();
+    setup["reflect_y"] = false.into();
+    calibrate(
+        "disabled_switches",
+        &serde_json::to_vec(&doc).unwrap(),
+        None,
+    );
+
+    // A retired column must not materialize neighboring large position arrays.
+    let bytes = crate::codec::encode_functions(&v53_geometry_state(1, 8193, 2), vec![]).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let table = doc["document"]["function_graph"]["functions"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .find(|v| v["kind"] == "table")
+        .unwrap();
+    table["outputs"]["reflect_x"] = json!({"kind":"reflection","values":[false,false]});
+    calibrate(
+        "disabled_column_with_positions",
+        &serde_json::to_vec(&doc).unwrap(),
+        None,
+    );
+}

@@ -2186,7 +2186,7 @@ fn parameter_relations_include_standalone_channels_without_ordinary_bindings() -
             &rotation,
             P::Bone {
                 bone: rotation.id.clone(),
-                channel: zipzi_core::skeleton::BoneChannel::ReflectX,
+                channel: zipzi_core::skeleton::BoneChannel::ShearX,
             },
         ),
         (

@@ -602,7 +602,6 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
                     rotation: 23.,
                     scale_x: 1.2,
                     scale_y: 1.2,
-                    reflect_x: true,
                     ..Default::default()
                 },
                 inherit: zipzi_core::skeleton::Inherit::Direction,

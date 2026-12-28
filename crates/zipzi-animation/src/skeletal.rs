@@ -470,7 +470,7 @@ impl SkeletalClip {
         observation: Option<(&mut crate::FunctionTrace, usize, f32)>,
     ) -> Result<SkeletalSample<'_>, Status> {
         let mut sample = self.sample_layer(rig, time, base, observation)?;
-        sample.finish_direct(rig);
+        sample.finish_direct(rig, base);
         Ok(sample)
     }
     fn sample_layer(
@@ -1026,10 +1026,10 @@ impl<'a> SkeletalSample<'a> {
             channels: Default::default(),
         }
     }
-    fn finish_direct(&mut self, rig: Option<&Skeleton>) {
+    fn finish_direct(&mut self, rig: Option<&Skeleton>, base: &[BoneLocal]) {
         if let Some(rig) = rig {
             for &(i, _, _) in &self.written {
-                zipzi_eval::shape::finish_direct(&rig.bones[i], &mut self.locals[i]);
+                zipzi_eval::shape::finish_motion(&rig.bones[i], &mut self.locals[i], || base[i]);
             }
         }
     }
@@ -1225,7 +1225,7 @@ impl SkeletalLibrary {
                 }
             }
         }
-        result.finish_direct(rig);
+        result.finish_direct(rig, base);
         Ok(Some(result))
     }
 }

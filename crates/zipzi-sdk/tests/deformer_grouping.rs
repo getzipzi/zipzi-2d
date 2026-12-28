@@ -803,7 +803,9 @@ fn mesh_moves_into_and_out_of_rectangular_warp_preserve_ordinary_and_blend_shape
                     .bone(&fixture::id(3))
                     .unwrap()
                     .clone();
-                rotation.setup.reflect_x = nested;
+                if nested {
+                    rotation.setup.scale_x *= -1.;
+                }
                 e.set_bone_definition(rotation)?;
                 crate::support::insert_transform(
                     e,
@@ -942,10 +944,8 @@ fn mesh_moves_between_nested_bones_preserve_shapes_with_scale_pivots_and_reflect
                                     x: f64::from((origin).x),
                                     y: f64::from((origin).y),
                                     rotation: angle,
-                                    scale_x: scale,
-                                    scale_y: scale,
-                                    reflect_x: rx,
-                                    reflect_y: ry,
+                                    scale_x: if rx { -scale } else { scale },
+                                    scale_y: if ry { -scale } else { scale },
                                     ..Default::default()
                                 },
                                 inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -1027,8 +1027,6 @@ fn whole_bone_reparent_preserves_animated_subtree_with_nested_warp_and_bone() {
                                 rotation: angle,
                                 scale_x: scale,
                                 scale_y: scale,
-                                reflect_x: reflect,
-                                reflect_y: if id == 550 { reflect } else { clamped_angle },
                                 ..Default::default()
                             },
                             inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -1076,8 +1074,7 @@ fn whole_bone_reparent_preserves_animated_subtree_with_nested_warp_and_bone() {
                             y: f64::from(0.4f32),
                             rotation: 17.,
                             scale_x: 0.5,
-                            scale_y: 0.5,
-                            reflect_y: reflect,
+                            scale_y: if reflect { -0.5 } else { 0.5 },
                             ..Default::default()
                         },
                         inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -1163,8 +1160,6 @@ fn whole_bone_reparent_preserves_animated_subtree_with_nested_warp_and_bone() {
                             &[0., 1.]
                                 .into_iter()
                                 .map(|v| zipzi_core::skeleton::BoneLocal {
-                                    reflect_x: reflect,
-                                    reflect_y: v == 1. && reflect,
                                     x: f64::from((Vec2::new(11. + 2. * v, 7. - v)).x),
                                     y: f64::from((Vec2::new(11. + 2. * v, 7. - v)).y),
                                     rotation: if clamped_angle {
@@ -1411,99 +1406,6 @@ fn bone_scale_clamp_conflict_rejects_only_the_incompatible_conversion() {
         .unwrap();
     preserving_move(&mut s, &[3], 500);
     same(&before, &samples(&mut s));
-}
-
-#[test]
-fn bone_group_rejects_static_and_keyframed_reflections_without_consuming_redo() {
-    for animated in [false, true] {
-        for reflect_x in [false, true] {
-            let mut s = setup();
-            let reflected = zipzi_core::skeleton::BoneLocal {
-                reflect_x: reflect_x,
-                reflect_y: !reflect_x,
-                ..Default::default()
-            };
-            s.edit("Mirror parent", |edit| {
-                if animated {
-                    edit.create_scene_binding(SceneBinding {
-                        id: fixture::id(501),
-                        axes: vec![BindingAxis {
-                            parameter_id: fixture::id(5),
-                            keys: vec![0., 1.],
-                            ..Default::default()
-                        }],
-                        track: zipzi_core::SceneTrack::Properties(
-                            zipzi_core::ShapeSamples::uniform_bone(
-                                fixture::id(3),
-                                &[zipzi_core::skeleton::BoneLocal::default(), reflected],
-                            ),
-                        ),
-                    })
-                } else {
-                    let mut parent = edit
-                        .read_document()
-                        .unwrap()
-                        .bone(&fixture::id(3))
-                        .unwrap()
-                        .clone();
-                    parent.setup = reflected;
-                    edit.set_bone_definition(parent)
-                }
-            })
-            .unwrap();
-            s.edit("Redo sentinel", |edit| {
-                edit.edit_scene(creation(600, true), Default::default(), &Default::default())
-            })
-            .unwrap();
-            s.undo(s.version()).unwrap();
-            let history = {
-                let history = s.history_state();
-                (history.undo_steps, history.redo_steps)
-            };
-            let before = samples(&mut s);
-            let mesh = s
-                .snapshot()
-                .document()
-                .mesh(&fixture::id(2))
-                .unwrap()
-                .clone();
-            let error = crate::support::prepared(&s, |c| {
-                c.group_deformer(
-                    creation(400, false),
-                    vec![fixture::id(2)],
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .unwrap_err();
-            assert!(
-                error.to_string().contains("BONE_GROUP_REFLECTION_UNPROVEN"),
-                "{error}"
-            );
-            assert_eq!(
-                {
-                    let history = s.history_state();
-                    (history.undo_steps, history.redo_steps)
-                },
-                history
-            );
-            assert!(s.snapshot().document().bone(&fixture::id(400)).is_none());
-            assert_eq!(s.snapshot().document().mesh(&fixture::id(2)), Some(&mesh));
-            same(&before, &samples(&mut s));
-            // A Warp still carries the reflected mapping and remains supported.
-            let plan = crate::support::prepared(&s, |c| {
-                c.group_deformer(
-                    creation(400, true),
-                    vec![fixture::id(2)],
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .unwrap();
-            s.publish(plan.1).unwrap();
-            same(&before, &samples(&mut s));
-        }
-    }
 }
 
 #[path = "deformer_grouping/bone_parent.rs"]

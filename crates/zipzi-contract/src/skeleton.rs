@@ -697,7 +697,7 @@ pub enum Inherit {
     /// Remove both parent scale and reflection.
     NoScaleOrReflection,
     /// Map the pivot through the parent, following its negative Y direction
-    /// and signed uniform scale without inheriting its reflection switches.
+    /// and signed uniform scale.
     Direction,
 }
 
@@ -717,12 +717,6 @@ pub struct BoneLocal {
     pub x: f64,
     /// Local pivot Y, or V directly below a Warp.
     pub y: f64,
-    /// Mirror the X axis independently of the signed scale.
-    #[serde(default)]
-    pub reflect_x: bool,
-    /// Mirror the Y axis independently of the signed scale.
-    #[serde(default)]
-    pub reflect_y: bool,
     /// Local appearance, before geometry ancestors are composed.
     #[serde(default)]
     pub appearance: crate::model::Appearance,
@@ -743,8 +737,6 @@ impl Default for BoneLocal {
         Self {
             x: 0.,
             y: 0.,
-            reflect_x: false,
-            reflect_y: false,
             appearance: Default::default(),
             rotation: 0.,
             scale_x: 1.,

@@ -153,11 +153,6 @@ impl Model<'_> {
                     format!("{}.tracks[{index}].initial", clip.id),
                 );
             }
-            if let MotionTrackTarget::Property { key } = &track.target {
-                if key.is_reflection() && !reflection_curve(track.initial.value, &track.segments) {
-                    return Status::error("INVALID_REFLECTION_KEYS", &track.id);
-                }
-            }
             // A preset also depends on the first point, which is stored
             // outside the shared array. Target, fade and initial-point
             // validation above still run for every candidate track.
@@ -383,13 +378,6 @@ pub(crate) fn time_range(clip: &MotionClipView, duration: f32) -> Result<(f32, f
         source_range.map_or(0., |r| r.start),
         source_range.map_or(duration, |r| r.end.max(duration)),
     ))
-}
-
-pub(crate) fn reflection_curve(initial: f32, segments: &[MotionSegment]) -> bool {
-    matches!(initial, 0. | 1.)
-        && segments
-            .iter()
-            .all(|s| matches!(s.curve, MotionCurve::Stepped {}) && matches!(s.end.value, 0. | 1.))
 }
 
 pub(crate) fn channel_error(

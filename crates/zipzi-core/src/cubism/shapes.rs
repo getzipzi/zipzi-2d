@@ -70,7 +70,7 @@ impl<'a> ShapeLayout<'a> {
                 let index = if let Some(i) =
                     plan.axes.iter().position(|a| a.parameter_id == *parameter)
                 {
-                    // An extra breakpoint can change snapping and discrete reflection
+                    // An extra breakpoint can change snapping
                     // anywhere in its epsilon band. Never infer equivalent samples.
                     if plan.axes[i].keys != axis.keys {
                         return Err(conflict(

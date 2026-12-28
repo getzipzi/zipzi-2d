@@ -25,8 +25,6 @@ fn local(x: f32, y: f32, child: bool) -> BoneLocal {
         scale_y: 0.5 + y,
         shear_x: y * 30.,
         shear_y: -x * 40.,
-        reflect_x: x == 1.,
-        reflect_y: y == 1.,
         appearance: tint(x, y, if child { 1. - y / 4. } else { x }),
     }
 }
@@ -126,12 +124,12 @@ fn scene() -> (Snapshot, Snapshot) {
             })
             .unwrap();
     }
-    assert_eq!(edits.len(), 40);
+    assert_eq!(edits.len(), 36);
     let original = draft.freeze().unwrap().state;
     let mut split = original.builder();
     split.edit_function_batch(edits).unwrap();
     let split = split.freeze().unwrap().state;
-    for (n, count) in [(20, 16), (21, 8), (22, 16)] {
+    for (n, count) in [(20, 14), (21, 8), (22, 14)] {
         let bindings = split.bindings_for_scene(&id(n)).collect::<Vec<_>>();
         assert_eq!(
             bindings
@@ -317,7 +315,6 @@ fn remapped_columns_and_direct_bone_tracks_contribute_once_in_the_same_motion() 
                 (BoneChannel::X, 0.25),
                 (BoneChannel::Rotation, 45.),
                 (BoneChannel::ScaleX, 1.5),
-                (BoneChannel::ReflectY, 1.),
             ]
             .into_iter()
             .enumerate()
@@ -347,7 +344,6 @@ fn remapped_columns_and_direct_bone_tracks_contribute_once_in_the_same_motion() 
     assert_eq!(pose.locals[1].y, 0.75);
     assert_eq!(pose.locals[1].rotation, base.rotation + 45.);
     assert_eq!(pose.locals[1].scale_x, base.scale_x * 1.5);
-    assert!(pose.locals[1].reflect_y);
     assert_eq!(frame.deformers[0].appearance.opacity, 0.25 * 0.75);
     let package = Model::from_snapshot(&snap)
         .bake(&Default::default())
@@ -367,6 +363,127 @@ fn remapped_columns_and_direct_bone_tracks_contribute_once_in_the_same_motion() 
                 assert_eq!(draw.positions, frame.drawables[0].positions);
                 assert_eq!(actor.worlds(), pose.worlds);
             }
+        }
+    }
+}
+
+#[test]
+fn slider_appearance_and_neutral_scale_keys_match_preview_and_baked_playback() {
+    use zipzi_core::{
+        document::{MotionContainer, MotionEdit},
+        skeleton::{
+            BoneRecord, ConstraintChannel, ConstraintKind, Inherit, RigConstraint, SliderSource,
+        },
+    };
+    use zipzi_sdk::MotionCurveEdit;
+    let mut s = session_with_artwork(|a| {
+        a.skeletal.bones.push(BoneRecord {
+            bone: Bone {
+                id: id(20),
+                name: "Root".into(),
+                inherit: Inherit::Direction,
+                setup: BoneLocal {
+                    scale_x: -1.,
+                    scale_y: 0.,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            part_id: Some(id(2).into()),
+            skin_required: false,
+            display: None,
+        });
+        a.meshes[0].parent_id = SpaceParentId::bone(id(20));
+    });
+    image(&mut s, &ResourceStore::default(), [255; 4]);
+    s.edit("Pose", |c| {
+        c.edit_motion(MotionEdit::Create {
+            id: id(50),
+            name: "Pose".into(),
+            registration_id: id(51),
+            destination: MotionContainer::Root,
+        })?;
+        for (n, (channel, value)) in [
+            (BoneChannel::ScaleX, None),
+            (BoneChannel::ScaleY, None),
+            (BoneChannel::Opacity, Some(-0.75)),
+            (BoneChannel::MultiplyRed, Some(-0.5)),
+            (BoneChannel::ScreenBlue, Some(0.25)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let track = 60 + 2 * n as u32;
+            c.edit_motion_curve(
+                &id(50),
+                MotionCurveEdit::WriteBoneKey {
+                    bone: id(20),
+                    channel,
+                    track_id: id(track),
+                    key_id: id(track + 1),
+                    time: 0.,
+                    value,
+                },
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (direct, mix) in [(true, 1.), (false, 0.), (false, 0.25), (false, 1.)] {
+        let mut builder = s.snapshot().document().builder();
+        if !direct {
+            builder
+                .create_skeletal_constraint(RigConstraint {
+                    id: id(80),
+                    name: "Scrub".into(),
+                    target: id(50),
+                    bones: vec![],
+                    kind: ConstraintKind::Slider {
+                        source: SliderSource::Manual,
+                        looping: false,
+                        additive: false,
+                    },
+                    globals: vec![],
+                    setup: [(ConstraintChannel::Mix, mix), (ConstraintChannel::Time, 0.)].into(),
+                    skin_required: false,
+                    legacy_spine_42: false,
+                })
+                .unwrap();
+        }
+        let snap = Snapshot::new(
+            builder.freeze().unwrap().state,
+            s.snapshot().resources().clone(),
+        )
+        .unwrap();
+        let expected = Appearance {
+            opacity: 1. - 0.75 * mix,
+            multiply: [1. - 0.5 * mix, 1., 1.],
+            screen: [0., 0., 0.25 * mix],
+        };
+        let mut preview = MotionEditingPreview::new(snap.document());
+        let clip = id(50);
+        preview.sample(direct.then_some(clip.as_str()), 0.).unwrap();
+        let (f, p) = preview.evaluate_drawables_with_pose().unwrap();
+        assert_eq!(p.locals[0].appearance, expected);
+        assert_eq!(f.bones[0].appearance, expected);
+        assert_eq!(f.drawables[0].opacity, expected.opacity);
+        assert_eq!(f.bones[0].x_axis, [-1., 0.]);
+        assert_eq!(f.bones[0].y_axis, [0., 0.]);
+        let package = Model::from_snapshot(&snap)
+            .bake(&Default::default())
+            .unwrap();
+        let game = GameModel::from_bytes(&package.bytes).unwrap();
+        for model in [snap.compile_playback().unwrap(), game.model] {
+            let mut actor = model.instance();
+            let frame = if direct {
+                actor.select(model.motion(&clip).unwrap()).unwrap();
+                actor.sample(0.).unwrap()
+            } else {
+                actor.seek(0.).unwrap()
+            };
+            assert_eq!(frame.draws().next().unwrap().appearance, expected);
+            assert_eq!(actor.worlds()[0].x_axis, [-1., 0.]);
+            assert_eq!(actor.worlds()[0].y_axis, [0., 0.]);
         }
     }
 }

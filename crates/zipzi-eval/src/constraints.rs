@@ -246,8 +246,8 @@ impl Pose<'_> {
         k: TransformProperty,
         value: f64,
         mix: f64,
-        local: bool,
         add: bool,
+        world_scale_factors: Option<&mut [f64; 2]>,
     ) {
         use TransformProperty::*;
         let scale = matches!(k, ScaleX | ScaleY);
@@ -260,7 +260,7 @@ impl Pose<'_> {
                 old + (value - old) * mix
             }
         };
-        if local {
+        let Some(scale_factors) = world_scale_factors else {
             let l = &mut self.locals[i];
             let dst = match k {
                 Rotate => &mut l.rotation,
@@ -274,7 +274,7 @@ impl Pose<'_> {
                 *dst = target(f64::from(*dst)) as f32;
             }
             return;
-        }
+        };
         let w = &mut self.worlds[i];
         match k {
             X => w.origin[0] = target(w.origin[0]),
@@ -292,7 +292,9 @@ impl Pose<'_> {
                 };
                 let l = len(*axis);
                 if l > 0. {
-                    *axis = scaled(*axis, target(l) / l);
+                    let factor = target(l) / l;
+                    scale_factors[usize::from(k == ScaleY)] *= factor;
+                    *axis = scaled(*axis, factor);
                 }
             }
             ShearY => {
@@ -301,7 +303,10 @@ impl Pose<'_> {
                 } else {
                     wrap(value + 90. - angle(w.y_axis) + angle(w.x_axis))
                 };
-                w.y_axis = turn(w.y_axis, delta * mix);
+                if delta * mix != 0. {
+                    w.direction_scale = None;
+                    w.y_axis = turn(w.y_axis, delta * mix);
+                }
             }
         }
     }
@@ -330,8 +335,8 @@ fn ik_one(s: &mut Pose<'_>, i: usize, target: V, mix: f64, v: &Values<'_>, mode:
         Inherit::NoScale | Inherit::NoScaleOrReflection => inv(parent, direction),
         _ => inv(basis, direction),
     };
-    let target_angle =
-        angle(desired) - f64::from(l.shear_x) + if l.scale_x < 0. { 180. } else { 0. };
+    let target_angle = angle(desired) - f64::from(s.tree.base_angles[i]) - f64::from(l.shear_x)
+        + if l.scale_x < 0. { 180. } else { 0. };
     let local = &mut s.locals[i];
     local.rotation += (wrap(target_angle - f64::from(l.rotation)) * mix) as f32;
     let distance = match s.tree.inherit[i] {
@@ -379,7 +384,7 @@ fn ik_two(
     let first = len(inv(grandparent, elbow));
     let direction = inv(grandparent, sub(target, s.worlds[upper].origin));
     if first < 1e-5 {
-        s.locals[lower].rotation = 0.;
+        s.locals[lower].rotation = -s.tree.base_angles[lower];
         ik_one(s, upper, target, mix, v, ScaleYMode::None);
         return;
     }
@@ -447,10 +452,13 @@ fn ik_two(
     let base = angle(direction) - angle([first + a * cos, b * elbow_angle.sin()]);
     let mirror = if p.scale_x * p.scale_y < 0. { -1. } else { 1. };
     let offset = angle([c.x.into(), c.y.into()]) * mirror;
-    let rotation = base - offset + if p.scale_x < 0. { 180. } else { 0. };
+    let rotation = base - offset - f64::from(s.tree.base_angles[upper])
+        + if p.scale_x < 0. { 180. } else { 0. };
     // Convert the elbow direction back into the upper bone's local basis
     // before removing the lower bone's local X-axis shear.
-    let flex = (elbow_angle.to_degrees() + offset) * mirror - f64::from(c.shear_x)
+    let flex = (elbow_angle.to_degrees() + offset) * mirror
+        - f64::from(s.tree.base_angles[lower])
+        - f64::from(c.shear_x)
         + if c.scale_x < 0. { 180. } else { 0. };
     s.locals[upper].rotation += (wrap(rotation - f64::from(p.rotation)) * mix) as f32;
     s.locals[lower].rotation += (wrap(flex - f64::from(c.rotation)) * mix) as f32;
@@ -508,6 +516,7 @@ pub fn apply_transform(
     };
     let mut applied = false;
     for &b in bones {
+        let mut scale_factors = [1.; 2];
         for m in mappings {
             let mix = values.get(m.to.mix(), 1.);
             if mix == 0. {
@@ -524,7 +533,19 @@ pub fn apply_transform(
             } else {
                 v
             };
-            s.write(b, m.to, v, mix, *local_target, *additive);
+            s.write(
+                b,
+                m.to,
+                v,
+                mix,
+                *additive,
+                (!local_target).then_some(&mut scale_factors),
+            );
+        }
+        // A uniform signed scale is meaningful only after both axes are written.
+        if let Some(scale) = s.worlds[b].direction_scale {
+            let [x, y] = scale_factors.map(|v| v as f32);
+            s.worlds[b].direction_scale = (x == y).then_some(scale * x);
         }
         if !applied {
             continue;

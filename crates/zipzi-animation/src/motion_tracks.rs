@@ -24,26 +24,6 @@ pub(crate) fn motion_calls<'a>(
     )>,
     zipzi_core::Status,
 > {
-    // Reflection is a selection. Use the leaf's clock even if the curve
-    // also drives a continuous output before its first key.
-    let active = |(_, app, sample): &(
-        usize,
-        &zipzi_core::function::Application,
-        Cow<'_, zipzi_core::function::FunctionSample>,
-    )| {
-        if matches!(&app.target, Target::Property{key,..} if key.is_reflection()) {
-            if let Some(zipzi_core::function::FunctionDef::Curve(curve)) = document
-                .function_program()
-                .and_then(|p| p.definition(&sample.definition))
-            {
-                return !sample
-                    .arguments
-                    .get(&curve.input_id)
-                    .is_some_and(|t| *t < curve.initial.time);
-            }
-        }
-        true
-    };
     if let Some(samples) = overrides {
         return Ok(document
             .function_applications(clip)
@@ -51,7 +31,6 @@ pub(crate) fn motion_calls<'a>(
             // an earlier output from the same motion.
             .enumerate()
             .filter_map(|(i, app)| Some((i, app, Cow::Borrowed(samples.get(&app.output_id)?))))
-            .filter(active)
             .collect());
     }
     Ok(document
@@ -59,7 +38,6 @@ pub(crate) fn motion_calls<'a>(
         .into_iter()
         .enumerate()
         .map(|(i, (app, sample))| (i, app, Cow::Owned(sample)))
-        .filter(active)
         .collect())
 }
 

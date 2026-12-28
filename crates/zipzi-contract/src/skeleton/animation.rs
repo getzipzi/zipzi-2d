@@ -96,7 +96,6 @@ impl Channel {
     /// Switches use stepped segments, even when a key is inserted between equal values.
     pub fn is_discrete(self) -> bool {
         match self {
-            Self::Bone(channel) => channel.discrete(),
             Self::Constraint(channel) => channel.is_discrete(),
             _ => false,
         }
@@ -595,10 +594,6 @@ pub enum BoneChannel {
     ShearX,
     /// Additive bone-local Y shear offset in degrees (neutral 0.0).
     ShearY,
-    /// Select X reflection with a stepped 0 or 1.
-    ReflectX,
-    /// Select Y reflection with a stepped 0 or 1.
-    ReflectY,
     /// Local opacity before ancestor composition.
     Opacity,
     /// Red component of the local multiply color.
@@ -616,7 +611,7 @@ pub enum BoneChannel {
 }
 
 impl BoneChannel {
-    pub const ALL: [Self; 16] = [
+    pub const TRANSFORM: [Self; 7] = [
         Self::X,
         Self::Y,
         Self::Rotation,
@@ -624,8 +619,15 @@ impl BoneChannel {
         Self::ScaleY,
         Self::ShearX,
         Self::ShearY,
-        Self::ReflectX,
-        Self::ReflectY,
+    ];
+    pub const ALL: [Self; 14] = [
+        Self::X,
+        Self::Y,
+        Self::Rotation,
+        Self::ScaleX,
+        Self::ScaleY,
+        Self::ShearX,
+        Self::ShearY,
         Self::Opacity,
         Self::MultiplyRed,
         Self::MultiplyGreen,
@@ -648,9 +650,6 @@ impl BoneChannel {
             _ => return None,
         })
     }
-    pub const fn discrete(self) -> bool {
-        matches!(self, Self::ReflectX | Self::ReflectY)
-    }
     pub const fn port(self) -> &'static str {
         match self {
             Self::X => "x",
@@ -660,8 +659,6 @@ impl BoneChannel {
             Self::ScaleY => "scale_y",
             Self::ShearX => "shear_x",
             Self::ShearY => "shear_y",
-            Self::ReflectX => "reflect_x",
-            Self::ReflectY => "reflect_y",
             Self::Opacity => "opacity",
             Self::MultiplyRed => "multiply_r",
             Self::MultiplyGreen => "multiply_g",
@@ -675,8 +672,6 @@ impl BoneChannel {
         match self {
             Self::X => local.x as f32,
             Self::Y => local.y as f32,
-            Self::ReflectX => f32::from(local.reflect_x),
-            Self::ReflectY => f32::from(local.reflect_y),
             Self::Rotation => local.rotation,
             Self::ScaleX => local.scale_x,
             Self::ScaleY => local.scale_y,
@@ -693,11 +688,7 @@ impl BoneChannel {
     }
 
     pub fn neutral(self) -> f32 {
-        if self.discrete() {
-            0.
-        } else {
-            self.mix_mode().neutral()
-        }
+        self.mix_mode().neutral()
     }
 
     pub fn compose(self, base: f32, contribution: f32) -> f32 {
@@ -705,17 +696,11 @@ impl BoneChannel {
     }
 
     pub fn compose_weighted(self, base: f32, contribution: f32, weight: f32) -> f32 {
-        if self.discrete() {
-            return if weight >= 0.5 { contribution } else { base };
-        }
         self.mix_mode().apply(base, contribution, weight)
     }
 
     pub fn contribution(self, base: f32, local: f32) -> Option<f32> {
         use crate::function::MixMode;
-        if self.discrete() {
-            return (local == 0. || local == 1.).then_some(local);
-        }
         let raw = match self.mix_mode() {
             MixMode::Multiply => local / base,
             MixMode::Additive => local - base,
@@ -736,8 +721,6 @@ impl BoneChannel {
         let field = match self {
             Self::X => return local.x = f64::from(value),
             Self::Y => return local.y = f64::from(value),
-            Self::ReflectX => return local.reflect_x = value != 0.,
-            Self::ReflectY => return local.reflect_y = value != 0.,
             Self::Rotation => &mut local.rotation,
             Self::ScaleX => &mut local.scale_x,
             Self::ScaleY => &mut local.scale_y,

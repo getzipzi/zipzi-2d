@@ -713,8 +713,6 @@ pub(in crate::timeline) fn skeletal_channel_label(
         Channel::Bone(Bone::ScaleY) => "Scale Y".into(),
         Channel::Bone(Bone::ShearX) => "Shear X".into(),
         Channel::Bone(Bone::ShearY) => "Shear Y".into(),
-        Channel::Bone(Bone::ReflectX) => "Reflect X".into(),
-        Channel::Bone(Bone::ReflectY) => "Reflect Y".into(),
         Channel::Bone(channel) => channel.appearance().unwrap().label().into(),
         Channel::Constraint(channel) => format!("{channel:?}"),
         Channel::SlotRed => "Red".into(),

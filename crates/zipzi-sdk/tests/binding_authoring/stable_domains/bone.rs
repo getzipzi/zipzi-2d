@@ -142,7 +142,7 @@ fn pending_axis_activation_reads_current_bone_base_and_keeps_identity() {
 }
 
 #[test]
-fn bone_reflection_resampling_keeps_the_first_selected_sample() {
+fn bone_angle_resampling_interpolates_the_inserted_sample() {
     let mut s = base();
     let t = id(1610);
     let b = id(1611);
@@ -173,16 +173,16 @@ fn bone_reflection_resampling_keeps_the_first_selected_sample() {
     let binding = s.snapshot().document().scene_binding(&b).unwrap();
     let axis = binding.axes[0].id.clone();
     let samples = GridLayout::new(&binding.axes).sample_ids(1).unwrap();
-    s.edit("reflect", |e| {
+    s.edit("Rotate", |e| {
         e.set_scene_keyform(
             &b,
             SceneKeyform::Property {
                 samples,
                 key: PropertyKey::Bone {
                     bone: t,
-                    channel: C::ReflectX,
+                    channel: C::Rotation,
                 },
-                value: ShapeValue::Reflection { value: true },
+                value: ShapeValue::Scalar { value: 60. },
             },
         )
     })
@@ -199,8 +199,8 @@ fn bone_reflection_resampling_keeps_the_first_selected_sample() {
     );
     let binding = s.snapshot().document().scene_binding(&b).unwrap();
     let table = binding.track.properties().unwrap();
-    let values = [0, 1, 2].map(|i| table.bone_local(i, Default::default()).unwrap().reflect_x);
-    assert_eq!(values, [false, false, true]);
+    let values = [0, 1, 2].map(|i| table.bone_local(i, Default::default()).unwrap().rotation);
+    assert_eq!(values, [0., 30., 60.]);
     assert_eq!(roundtrip(&s).scene_binding(&b), Some(binding));
     s.undo(s.version()).unwrap();
     assert_eq!(

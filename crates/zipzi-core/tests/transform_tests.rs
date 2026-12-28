@@ -93,8 +93,6 @@ fn hierarchical_transforms_and_warp(flag: u8) {
             rotation: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
-            reflect_x: false,
-            reflect_y: false,
             ..Default::default()
         },
         inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -246,9 +244,12 @@ fn bone_axes_preserve_direction_for_tiny_nested_scales_and_large_origins() {
                             x: f64::from((origin).x),
                             y: f64::from((origin).y),
                             rotation: angle,
-                            scale_x: 0.0001,
+                            scale_x: if number == 81 && reflect_x {
+                                -0.0001
+                            } else {
+                                0.0001
+                            },
                             scale_y: 0.0001,
-                            reflect_x: number == 81 && reflect_x,
                             ..Default::default()
                         },
                         inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -290,7 +291,7 @@ fn bone_axes_preserve_direction_for_tiny_nested_scales_and_large_origins() {
 }
 
 #[test]
-fn direction_inheritance_keeps_reflection_and_signed_scale_separate() {
+fn direction_inheritance_handles_signed_axis_scales() {
     for (reflect_x, reflect_y, scale, origin_x, axis_x) in [
         (false, false, 1., 1., 1.),
         (true, false, 1., -1., 1.),
@@ -314,10 +315,8 @@ fn direction_inheritance_keeps_reflection_and_signed_scale_separate() {
             use zipzi_core::skeleton::{Bone, BoneLocal, BoneRecord, Inherit};
             let setup = if n == 2 {
                 BoneLocal {
-                    reflect_x,
-                    reflect_y,
-                    scale_x: scale,
-                    scale_y: scale,
+                    scale_x: if reflect_x { -scale } else { scale },
+                    scale_y: if reflect_y { -scale } else { scale },
                     ..Default::default()
                 }
             } else {

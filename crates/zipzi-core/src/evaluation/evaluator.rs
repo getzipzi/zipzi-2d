@@ -733,12 +733,16 @@ fn evaluate_into(
         doc,
         layout,
         worlds,
-        pose.locals.unwrap_or_else(|| {
-            prepared
-                .rig
-                .as_ref()
-                .map_or(&[][..], |r| r.bone_tree().setup())
-        }),
+        if rig_workspace.solver.locals.is_empty() {
+            pose.locals.unwrap_or_else(|| {
+                prepared
+                    .rig
+                    .as_ref()
+                    .map_or(&[][..], |r| r.bone_tree().setup())
+            })
+        } else {
+            &rig_workspace.solver.locals
+        },
         skin_worlds,
         prepared.rig.as_ref().map_or(&[][..], |r| r.skin_bind()),
         target,
@@ -906,6 +910,11 @@ fn evaluate_into(
             capture
                 .locals
                 .extend_from_slice(pose.locals.unwrap_or_else(|| rig.bone_tree().setup()));
+            // Editing uses the pre-constraint transforms, but appearance is
+            // composed from the final slider writes.
+            for (local, solved) in capture.locals.iter_mut().zip(&rig_workspace.solver.locals) {
+                local.appearance = solved.appearance;
+            }
             capture.constraint_values = {
                 let mut values = pose
                     .character_inputs

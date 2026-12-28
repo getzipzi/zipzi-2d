@@ -853,8 +853,8 @@ impl PreparedRig {
         let base = input.locals.unwrap_or(self.topology().tree.setup());
         let topology = self.topology();
         if self.layout.solvers.is_empty() {
+            scratch.locals.clear();
             if topology.tree.has_motion_spaces() {
-                scratch.locals.clear();
                 scratch.locals.extend_from_slice(base);
             }
             return topology.tree.evaluate_into(base, worlds);
@@ -1017,6 +1017,7 @@ impl PreparedRig {
             )
         {
             worlds.clear();
+            scratch.solver.locals.clear();
             worlds.extend_from_slice(self.setup_worlds());
             return Ok(worlds);
         }

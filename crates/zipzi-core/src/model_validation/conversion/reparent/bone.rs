@@ -180,7 +180,7 @@ impl Model<'_> {
             Ok(pose)
         };
         let setup = convert(initial)?;
-        self.check_bone_tracks(&bone, setup, old, new, control)?;
+        self.check_bone_tracks(&bone, old, new, control)?;
         let mut axes = 0;
         let mut bindings = Vec::new();
         for original in self.bindings_for_scene(id) {
@@ -265,13 +265,47 @@ impl Model<'_> {
         })
     }
 
+    // Grouping remaps setup positions and shape samples. Motion displacements
+    // retain their old units, so only unchanged axes can keep their tracks.
+    pub(crate) fn check_group_motion_axes(
+        &self,
+        roots: &[String],
+        [width, height]: [f64; 2],
+        control: &ConversionControl,
+    ) -> Result<(), Status> {
+        if width == 1. && height == 1. {
+            return Ok(());
+        }
+        let bones: HashSet<_> = roots
+            .iter()
+            .map(String::as_str)
+            .filter(|id| self.content.bones.contains_key(*id))
+            .collect();
+        if bones.is_empty() {
+            return Ok(());
+        }
+        for clip in self.motion_order() {
+            control.checkpoint()?;
+            for (output, target, channel) in self.bone_motion_outputs(clip) {
+                let changed = match channel {
+                    C::X => width != 1.,
+                    C::Y => height != 1.,
+                    _ => false,
+                };
+                if changed && bones.contains(target) {
+                    return Err(motion_space_error(target, channel.port(), clip, output));
+                }
+            }
+        }
+        Ok(())
+    }
+
     // Direct translation keys are displacements, not absolute poses. Applying
     // a change of basis to stored poses alone cannot convert those keys. An
     // angular offset also fails to commute with anisotropic axis inheritance.
     fn check_bone_tracks(
         &self,
         bone: &Bone,
-        setup: BoneLocal,
         old: ParentMap,
         new: ParentMap,
         control: &ConversionControl,
@@ -303,8 +337,6 @@ impl Model<'_> {
                     C::X => constant && old.basis[0] == new.basis[0],
                     C::Y => constant && old.basis[1] == new.basis[1],
                     C::Rotation | C::ShearX | C::ShearY => angular(),
-                    C::ReflectX => bone.setup.reflect_x == setup.reflect_x,
-                    C::ReflectY => bone.setup.reflect_y == setup.reflect_y,
                     _ => true,
                 };
                 if !compatible {

@@ -95,10 +95,8 @@ impl Moc3EncoderContext<'_> {
                     self.l.scalar("rotation_key_src.angle", p.rotation)?;
                     self.l
                         .scalar("rotation_key_src.scale", p.scale_x / b.scale_unit)?;
-                    self.l
-                        .integer("rotation_key_src.reflect_x", i32::from(p.reflect_x))?;
-                    self.l
-                        .integer("rotation_key_src.reflect_y", i32::from(p.reflect_y))?;
+                    self.l.integer("rotation_key_src.reflect_x", 0)?;
+                    self.l.integer("rotation_key_src.reflect_y", 0)?;
                     p.appearance
                 };
                 self.l

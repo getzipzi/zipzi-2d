@@ -424,12 +424,6 @@ mod tests {
                     },
                 ),
                 (
-                    "reflection",
-                    crate::function::Column::Reflection {
-                        values: vec![false; cells.len()].into(),
-                    },
-                ),
-                (
                     "warp",
                     crate::function::Column::WarpPoints {
                         rows: 1,

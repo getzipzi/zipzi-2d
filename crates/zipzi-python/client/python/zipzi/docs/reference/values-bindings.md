@@ -24,7 +24,6 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.BindingSample](values-bindings.md#zipzi-values-bindingsample)
 - [zipzi.values.Column](values-bindings.md#zipzi-values-column)
 - [zipzi.values.ColumnCoordinate](values-bindings.md#zipzi-values-columncoordinate)
-- [zipzi.values.ColumnReflection](values-bindings.md#zipzi-values-columnreflection)
 - [zipzi.values.ColumnWarpPoints](values-bindings.md#zipzi-values-columnwarppoints)
 - [zipzi.values.ColumnScalar](values-bindings.md#zipzi-values-columnscalar)
 - [zipzi.values.ColumnPositions](values-bindings.md#zipzi-values-columnpositions)
@@ -84,7 +83,6 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
 - [zipzi.values.ShapeValueCoordinate](values-bindings.md#zipzi-values-shapevaluecoordinate)
 - [zipzi.values.ShapeValueScalar](values-bindings.md#zipzi-values-shapevaluescalar)
-- [zipzi.values.ShapeValueReflection](values-bindings.md#zipzi-values-shapevaluereflection)
 - [zipzi.values.ShapeValueLattice](values-bindings.md#zipzi-values-shapevaluelattice)
 
 <a id="zipzi-values-axisreduction"></a>
@@ -314,7 +312,7 @@ class Column(Value)
 
 One typed output of a sampled table. The first active axis varies fastest.
 
-Variants: [ColumnCoordinate](values-bindings.md#zipzi-values-columncoordinate), [ColumnReflection](values-bindings.md#zipzi-values-columnreflection), [ColumnWarpPoints](values-bindings.md#zipzi-values-columnwarppoints), [ColumnScalar](values-bindings.md#zipzi-values-columnscalar), [ColumnPositions](values-bindings.md#zipzi-values-columnpositions), [ColumnVertexOffsets](values-bindings.md#zipzi-values-columnvertexoffsets), [ColumnOptionalOrder](values-bindings.md#zipzi-values-columnoptionalorder)
+Variants: [ColumnCoordinate](values-bindings.md#zipzi-values-columncoordinate), [ColumnWarpPoints](values-bindings.md#zipzi-values-columnwarppoints), [ColumnScalar](values-bindings.md#zipzi-values-columnscalar), [ColumnPositions](values-bindings.md#zipzi-values-columnpositions), [ColumnVertexOffsets](values-bindings.md#zipzi-values-columnvertexoffsets), [ColumnOptionalOrder](values-bindings.md#zipzi-values-columnoptionalorder)
 
 <a id="zipzi-values-columncoordinate"></a>
 
@@ -329,22 +327,6 @@ Bone-local X or Y. A native round trip must not narrow a translated pivot.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `values` | `tuple[float, ...]` | Required | Full-precision local pivot values in table order. |
-
-Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column)
-
-<a id="zipzi-values-columnreflection"></a>
-
-## zipzi.values.ColumnReflection
-
-```python
-class ColumnReflection(Column)
-```
-
-Ordered selection, never a threshold applied to a continuous curve.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `values` | `tuple[bool, ...]` | Required | One reflection switch per cell. |
 
 Related: [zipzi.values.Column](values-bindings.md#zipzi-values-column)
 
@@ -1249,10 +1231,9 @@ Related: [zipzi.values.ShapeTarget](values-bindings.md#zipzi-values-shapetarget)
 class ShapeValue(Value)
 ```
 
-A cell edit always names just one column. Coordinates and reflection
-switches keep their own representations up to the evaluation boundary.
+ShapeValue variants; inspect subclasses for constructors.
 
-Variants: [ShapeValueCoordinate](values-bindings.md#zipzi-values-shapevaluecoordinate), [ShapeValueScalar](values-bindings.md#zipzi-values-shapevaluescalar), [ShapeValueReflection](values-bindings.md#zipzi-values-shapevaluereflection), [ShapeValueLattice](values-bindings.md#zipzi-values-shapevaluelattice)
+Variants: [ShapeValueCoordinate](values-bindings.md#zipzi-values-shapevaluecoordinate), [ShapeValueScalar](values-bindings.md#zipzi-values-shapevaluescalar), [ShapeValueLattice](values-bindings.md#zipzi-values-shapevaluelattice)
 
 <a id="zipzi-values-shapevaluecoordinate"></a>
 
@@ -1283,22 +1264,6 @@ Set a continuous property.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `value` | `float` | Required | Absolute sample in the property’s unit. |
-
-Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
-
-<a id="zipzi-values-shapevaluereflection"></a>
-
-## zipzi.values.ShapeValueReflection
-
-```python
-class ShapeValueReflection(ShapeValue)
-```
-
-Set a discrete axis reflection.
-
-| Field | Type | Constructor default (wire JSON) | Description |
-| --- | --- | --- | --- |
-| `value` | `bool` | Required | True mirrors the corresponding local axis. |
 
 Related: [zipzi.values.ShapeValue](values-bindings.md#zipzi-values-shapevalue)
 

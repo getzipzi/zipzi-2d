@@ -1167,7 +1167,7 @@ fn check_weighted_shape(warp: bool) {
 }
 
 #[test]
-fn nested_scene_uses_child_time_for_reflection_and_warp() {
+fn nested_scene_uses_child_time_for_translation_and_warp() {
     nested_direction_track(None);
 }
 
@@ -1242,13 +1242,13 @@ fn nested_direction_track(multiplier: Option<f32>) {
     };
     use zipzi_core::skeleton::{BoneChannel, BoundChannel, Channel, NumericCurve};
     let mut channels = SkeletalChannels::default();
-    let reflect = &child.tracks[0];
+    let source = &child.tracks[0];
     channels.scalars.push(BoundChannel {
-        id: reflect.id.clone(),
-        initial_key_id: reflect.initial.id.clone(),
+        id: source.id.clone(),
+        initial_key_id: source.initial.id.clone(),
         target: id(20),
-        channel: Channel::Bone(BoneChannel::ReflectX),
-        before_first: reflect.before_first,
+        channel: Channel::Bone(BoneChannel::X),
+        before_first: zipzi_core::function::BeforeFirst::Inactive,
         curve: NumericCurve {
             initial: zipzi_core::document::MotionPoint {
                 time: 0.5,
@@ -1296,7 +1296,7 @@ fn nested_direction_track(multiplier: Option<f32>) {
     builder.create_authored_motion(child).unwrap();
     builder.create_authored_motion(parent).unwrap();
     let base = builder.freeze().unwrap().state;
-    for (child_time, x) in [(0.25, 0.25), (0.5, -0.5)] {
+    for (child_time, x) in [(0.25, 0.25), (0.5, 0.5)] {
         let doc = bind_child(&base, &id(10), &id(9), child_time);
         let mut preview = MotionEditingPreview::new(&doc);
         preview.sample(Some(&id(10)), 0.75).unwrap();
@@ -1307,7 +1307,10 @@ fn nested_direction_track(multiplier: Option<f32>) {
         } else {
             multiplier.unwrap_or(1.).clamp(0.0001, 100.)
         };
-        assert_eq!(expected.positions[0].x, x * scale);
+        assert_eq!(
+            expected.positions[0].x,
+            x * scale + if child_time >= 0.5 { 1. } else { 0. }
+        );
         assert_eq!(expected.opacity, 0.75);
         let snapshot = Snapshot::new(doc, snap.resources().clone()).unwrap();
         let package = Model::from_snapshot(&snapshot)

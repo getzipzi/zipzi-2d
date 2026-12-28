@@ -221,7 +221,7 @@ Store a bone pose in canvas space.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `pose` | `rig.BoneLocal` | Required | Canvas origin, absolute direction (including reference angle), inherited scale and reflections. |
+| `pose` | `rig.BoneLocal` | Required | Canvas origin, absolute direction (including reference angle), inherited scale. |
 
 Related: [zipzi.values.BoneLocal](values-rig.md#zipzi-values-bonelocal), [zipzi.values.DeformerOriginalShape](values-scene.md#zipzi-values-deformeroriginalshape)
 

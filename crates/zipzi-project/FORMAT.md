@@ -94,12 +94,21 @@ selects one output. Several properties can read the same port. An unbound
 property takes its setup value.
 
 A Bone table can store pivot X and Y as f64 coordinates, rotation in degrees,
-two scales, two shears, two boolean reflections and seven appearance
+two scales, two shears and seven appearance
 components. A Warp stores its entire local lattice in one `warp_points`
 column with fixed `rows` and `columns`. Each cell has row-major positions
 and an optional Bezier controller. Its seven appearance components occupy
-independent scalar columns. Discrete reflection values follow ordered sample
-selection. Direct motion reflects through a stepped `selection` track.
+independent scalar columns.
+
+The reader accepts disabled X/Y reflection switches on older Rotation poses,
+original shapes and keyforms. For earlier v53 documents it also removes
+all-false reflection columns and Bone switches driven by zero constants or
+identically zero curves. It follows nested exports, including motion calls
+and catalog templates, and preserves sources still in use by other outputs,
+call arguments or application weights. Active switches and drivers that
+cannot be verified as disabled fail
+with `UNSUPPORTED_FEATURE`. Saving omits these fields, columns and tracks.
+Signed scales remain supported.
 The SDK command and query fields are independent of this archive layout.
 
 A `property` target pairs a typed `key` with a `contribution`. Parameter
@@ -109,7 +118,7 @@ application can supply a `weight` argument. Omission gives full strength.
 The same key addresses a local motion track. Its channel determines the
 motion contribution. Warp keys carry the lattice dimensions, row-major
 local offsets, time, key ID and optional Bezier controller. The lattice
-must match the receiving Warp. Reflection uses stepped keys.
+must match the receiving Warp.
 
 Delta bindings store the constraint mix, with historical inputs converted to Minimum.
 A Slider owns an instance whose root calls the motion definition. The reader

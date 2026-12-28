@@ -106,8 +106,6 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
         (X, "skeletal.origin_x", Number),
         (Y, "skeletal.origin_y", Number),
         (ROTATION, "skeletal.angle", Number),
-        (REFLECT_X, "skeletal.reflect_x", Toggle),
-        (REFLECT_Y, "skeletal.reflect_y", Toggle),
         (SCALE_X, "skeletal.scale_x", Number),
         (SCALE_Y, "skeletal.scale_y", Number),
         (SHEAR_X, "skeletal.shear_x", Number),

@@ -121,7 +121,7 @@ class DeformerOriginalShapeBone(DeformerOriginalShape):
     """Store a bone pose in canvas space.
 
     Fields:
-    pose: Canvas origin, absolute direction (including reference angle), inherited scale and reflections.
+    pose: Canvas origin, absolute direction (including reference angle), inherited scale.
     """
     _variant = 'bone'
     pose: rig.BoneLocal

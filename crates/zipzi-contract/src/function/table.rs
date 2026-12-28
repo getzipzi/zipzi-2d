@@ -61,11 +61,6 @@ pub enum Column {
         /// Full-precision local pivot values in table order.
         values: Arc<Vec<f64>>,
     },
-    /// Ordered selection, never a threshold applied to a continuous curve.
-    Reflection {
-        /// One reflection switch per cell.
-        values: Arc<Vec<bool>>,
-    },
     /// Absolute lattice and optional controller per cell.
     WarpPoints {
         /// Vertical cell count shared by all samples.
@@ -105,7 +100,6 @@ impl Column {
     pub fn clear(&mut self) {
         match self {
             Self::Coordinate { values } => *values = Arc::default(),
-            Self::Reflection { values } => *values = Arc::default(),
             Self::WarpPoints { values, .. } => *values = Arc::default(),
             Self::Scalar { values, .. } => *values = Arc::default(),
             Self::Positions { values, .. } => *values = Arc::default(),
@@ -116,7 +110,6 @@ impl Column {
     pub fn cells(&self) -> usize {
         match self {
             Self::Coordinate { values } => values.len(),
-            Self::Reflection { values } => values.len(),
             Self::WarpPoints { values, .. } => values.len(),
             Self::Scalar { values, .. } => values.len(),
             Self::Positions { values, .. } => values.len(),

@@ -64,7 +64,6 @@ fn curved(folded: bool) -> AuthoringSession {
                 rotation: 735.,
                 scale_x: 1.5,
                 scale_y: 1.5,
-                reflect_x: true,
                 ..Default::default()
             };
             e.create_bone(
@@ -436,4 +435,39 @@ fn failed_warp_inverse_rolls_back_earlier_targets_but_local_uv_remains_editable(
         .unwrap();
     let uv = animated(&s).locals[index];
     assert!((uv.x - 0.42).hypot(uv.y - 0.7) < 1e-6, "{uv:?}");
+}
+
+#[test]
+fn warp_group_rejects_changed_translation_axes_before_publication() {
+    use zipzi_core::skeleton::BoneChannel as C;
+    for channel in [C::X, C::Y, C::Rotation] {
+        let mut s = curved(false);
+        add_motion(&mut s, Some(channel));
+        let before = s.snapshot().clone();
+        let history = s.history_state();
+        let result = s.edit("Group", |c| {
+            c.group_deformer(
+                creation(400, true),
+                vec![id(502), id(503)],
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        });
+        if channel == C::Rotation {
+            result.unwrap();
+            assert_eq!(
+                s.snapshot().document().motion(&id(600)),
+                before.document().motion(&id(600))
+            );
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, "REPARENT_MOTION_SPACE");
+            for key in [id(600), id(601), id(502)] {
+                assert!(error.message.contains(&key));
+            }
+            assert_eq!(s.snapshot().content_id(), before.content_id());
+            assert_eq!(s.history_state(), history);
+        }
+    }
 }

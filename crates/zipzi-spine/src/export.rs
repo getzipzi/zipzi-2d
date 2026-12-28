@@ -562,7 +562,7 @@ fn encode(
                     ))
                 }
             };
-            let mut v = json!({"name":b.name,"length":b.length,"x":p.x,"y":p.y,"rotation":b.base_angle+p.rotation,"scaleX":if p.reflect_x{-p.scale_x}else{p.scale_x},"scaleY":if p.reflect_y{-p.scale_y}else{p.scale_y},"shearX":p.shear_x,"shearY":p.shear_y,"inherit":inherit,"skin":rig.skin_required.contains(&b.id)});
+            let mut v = json!({"name":b.name,"length":b.length,"x":p.x,"y":p.y,"rotation":b.base_angle+p.rotation,"scaleX":p.scale_x,"scaleY":p.scale_y,"shearX":p.shear_x,"shearY":p.shear_y,"inherit":inherit,"skin":rig.skin_required.contains(&b.id)});
             if let Some(parent) = b
                 .parent_bone()
                 .map(|id| doc.bone(id).unwrap().name.as_str())

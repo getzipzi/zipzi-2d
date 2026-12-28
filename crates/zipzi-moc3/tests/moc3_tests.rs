@@ -615,8 +615,6 @@ fn scene_fixture(warp_root: bool, quad: bool) -> DocumentState {
                 rotation,
                 scale_x: scale,
                 scale_y: scale,
-                reflect_x: root,
-                reflect_y: !root,
                 appearance,
                 ..Default::default()
             };
@@ -904,7 +902,7 @@ fn independent_scene(warp_root: bool, range: f32) -> DocumentState {
     } else {
         (sid(6), sid(5))
     };
-    for (binding, field) in [(&bone, "reflect_x"), (&bone, "x"), (&warp, "opacity")] {
+    for (binding, field) in [(&bone, "rotation"), (&bone, "x"), (&warp, "opacity")] {
         let application = format!("{binding}/{field}");
         let old = doc.scene_binding(binding).unwrap();
         let key = old.track.properties().unwrap().property(field).unwrap();
@@ -931,7 +929,7 @@ fn independent_scene(warp_root: bool, range: f32) -> DocumentState {
             )
             .map(|_| ())
         });
-        if field == "reflect_x" {
+        if field == "rotation" {
             let g = doc.binding_for_property(&key).unwrap();
             let samples = GridLayout::new(&g.axes).address(1).unwrap();
             doc = prepare(&doc, |b| {
@@ -947,7 +945,7 @@ fn independent_scene(warp_root: bool, range: f32) -> DocumentState {
 }
 
 #[test]
-fn independent_axes_recombine_with_mirrors_in_either_parent_order() {
+fn independent_axes_recombine_with_angles_in_either_parent_order() {
     for warp_root in [true, false] {
         let doc = independent_scene(warp_root, 1.);
         let ids = doc.scene_binding_order().to_owned();
@@ -1024,7 +1022,7 @@ fn independent_axis_budget_checks_the_product_before_export() {
     use zipzi_core::BindingAxisEditing;
     let mut doc = independent_scene(true, 1.);
     // Each independent column has only 300 rows. The full table would have 90,000.
-    for (n, field) in [(31, "x"), (32, "reflect_x")] {
+    for (n, field) in [(31, "x"), (32, "rotation")] {
         let mut parameter = doc.parameter(&id(6)).unwrap().clone();
         parameter.id = sid(n);
         parameter.runtime_id = format!("Extra{n}");
@@ -1079,4 +1077,57 @@ fn cubism_checks_all_bone_properties_when_conflicts_occur_in_different_cells() {
             "{field}"
         );
     }
+}
+
+#[test]
+fn rotation_reflection_rejected_by_all_import_paths() {
+    use zipzi_moc3::{
+        decode_moc3, import_from_bare_moc3, import_from_model3_json, inspect_moc3,
+        inspect_moc3_safety, schema::section::*,
+    };
+    let bytes = encode_moc3(&scene_fixture(true, true)).unwrap().bytes;
+    let clean = inspect_moc3(&bytes).unwrap();
+    let at = |col: usize, i: usize| clean.section_offsets[col] as usize + 4 * i;
+    let int =
+        |col| u32::from_le_bytes(bytes[at(col, 0)..at(col, 0) + 4].try_into().unwrap()) as usize;
+    let start = int(ROTATION_SRC_KEYFORM_OFF);
+    let len = int(ROTATION_SRC_KEY_LEN);
+    assert!(len > 1);
+    for col in [ROTATION_KEY_SRC_REFLECT_X, ROTATION_KEY_SRC_REFLECT_Y] {
+        assert!(
+            bytes[at(col, 0)..at(col, clean.counts.rotation_keyforms as usize)]
+                .iter()
+                .all(|&v| v == 0)
+        );
+    }
+    let dir = std::env::temp_dir().join(format!("zipzi-reflection-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    for (x, y, key, axis) in [
+        (true, false, 0, "X"),
+        (false, true, len - 1, "Y"),
+        (true, true, len - 1, "X/Y"),
+    ] {
+        let mut bad = bytes.clone();
+        bad[at(ROTATION_KEY_SRC_REFLECT_X, start + key)] = x as u8;
+        bad[at(ROTATION_KEY_SRC_REFLECT_Y, start + key)] = y as u8;
+        let report = inspect_moc3_safety(&bad).unwrap();
+        assert_eq!(
+            report.unsupported_features[0].category,
+            "rotation_reflection"
+        );
+        assert_eq!(report.unsupported_features[0].count, 1);
+        std::fs::write(dir.join("test.moc3"), &bad).unwrap();
+        for error in [
+            inspect_moc3(&bad).unwrap_err(),
+            decode_moc3(&bad, &clean, &[]).unwrap_err(),
+            import_from_bare_moc3(&bad, &HashMap::new()).unwrap_err(),
+            import_from_model3_json(r#"{"FileReferences":{"Moc":"test.moc3"}}"#, &dir).unwrap_err(),
+        ] {
+            assert_eq!(error.code, "UNSUPPORTED_FEATURE", "{error:?}");
+            assert!(error
+                .message
+                .contains(&format!("keyform #{key} uses {axis} reflection")));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

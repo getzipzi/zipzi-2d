@@ -203,7 +203,6 @@ impl Scene {
                                 Column::Coordinate { values } => {
                                     values.iter().all(|&n| (n as f32).is_finite())
                                 }
-                                Column::Reflection { .. } => true,
                                 Column::WarpPoints {
                                     values,
                                     rows,

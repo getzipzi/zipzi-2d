@@ -140,8 +140,6 @@ fn build_initial_document() -> (DocumentState, ResourceView) {
                     rotation: 0.0,
                     scale_x: 1.0,
                     scale_y: 1.0,
-                    reflect_x: false,
-                    reflect_y: false,
                     ..Default::default()
                 },
                 inherit: zipzi_core::skeleton::Inherit::Direction,

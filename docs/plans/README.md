@@ -12,6 +12,8 @@
 
 ## 已实施计划的后续工作
 
+- [移除 Bone 的独立 X/Y 镜像](remove-bone-reflection.md)（已实施）。删除镜像通道，保留有符号缩放。拒绝启用镜像的 Live2D Rotation，列明[原生工程的兼容范围](remove-bone-reflection.md#原生工程)。
+
 - [Bone 统一](../archive/plans/bone-unification.md)已完成。[复验记录](../archive/plans/bone-unification-verification.md)列出对照结果和未测范围。零长度骨沿用现有交互。
 - [绑定交互](../archive/plans/bone-binding-interaction.md#第一阶段实际入口)保留悬停范围描边和页签恢复等目标。[Warp 蒙皮样例](../archive/plans/warp-skinning-examples.md#逐项交付)与[表面锚定](../archive/plans/surface-anchor-review.md)仍待美术审阅。
 - [Assets 首版验收](../archive/plans/assets-panel.md#交付顺序与验收)与[参数关键点的剩余目标](../archive/plans/parameter-key-markers.md#实施结果)分别跟踪。函数端口路径见[显示经 Function 驱动的属性](../archive/plans/editor-parameter-keyforms.md#待办在参数面板显示经-function-驱动的属性)。

@@ -233,9 +233,7 @@ fn switch_source(graph: &FunctionGraph, source: &str) -> bool {
         return false;
     };
     root.applications.iter().any(|app| {
-        if !crate::function::constraint_input(app).is_some_and(|(_, ch)| ch.is_discrete())
-            && !matches!(&app.target,Target::Property{key,..} if key.is_reflection())
-        {
+        if !crate::function::constraint_input(app).is_some_and(|(_, ch)| ch.is_discrete()) {
             return false;
         }
         let mut function = &root.function_id;

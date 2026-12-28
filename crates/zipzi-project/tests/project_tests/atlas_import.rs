@@ -359,3 +359,28 @@ fn single_mesh_atlas_is_unpacked_for_runtime_import() {
     let session = session.unwrap();
     assert_appearance(&raw.document, &atlas, &session);
 }
+
+#[test]
+fn mirrored_rotation_import_returns_no_project_and_leaves_source_intact() {
+    use zipzi_moc3::schema::section::{ROTATION_KEY_SRC_REFLECT_Y, ROTATION_SRC_KEYFORM_OFF};
+    let tmp = TestDirectory::new();
+    let doc = super::helpers::fixture_doc();
+    let model = runtime_package(&tmp, &doc);
+    let moc = tmp.0.join("model.moc3");
+    let mut bytes = fs::read(&moc).unwrap();
+    let info = zipzi_moc3::inspect_moc3(&bytes).unwrap();
+    assert!(info.counts.rotations > 0);
+    let offset = info.section_offsets[ROTATION_SRC_KEYFORM_OFF] as usize;
+    let first = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    bytes[info.section_offsets[ROTATION_KEY_SRC_REFLECT_Y] as usize + 4 * first] = 1;
+    fs::write(&moc, &bytes).unwrap();
+    let importer = ProjectImporter::default();
+    for (result, project, report) in [
+        importer.import_model3(&model),
+        importer.import_bare_moc3(&moc, &HashMap::new()),
+    ] {
+        assert_eq!(result.status.code, "UNSUPPORTED_FEATURE");
+        assert!(project.is_none() && report.is_none());
+        assert_eq!(fs::read(&moc).unwrap(), bytes);
+    }
+}

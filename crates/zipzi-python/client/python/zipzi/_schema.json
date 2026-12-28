@@ -2103,20 +2103,6 @@
           "rust_name": "ShearY"
         },
         {
-          "doc": "Select X reflection with a stepped 0 or 1.",
-          "fields": [],
-          "form": "unit",
-          "name": "ReflectX",
-          "rust_name": "ReflectX"
-        },
-        {
-          "doc": "Select Y reflection with a stepped 0 or 1.",
-          "fields": [],
-          "form": "unit",
-          "name": "ReflectY",
-          "rust_name": "ReflectY"
-        },
-        {
           "doc": "Local opacity before ancestor composition.",
           "fields": [],
           "form": "unit",
@@ -2319,26 +2305,6 @@
           "rust_name": "y",
           "shape": {
             "kind": "f64"
-          },
-          "skip": false
-        },
-        {
-          "default": false,
-          "doc": "Mirror the X axis independently of the signed scale.",
-          "name": "reflect_x",
-          "rust_name": "reflect_x",
-          "shape": {
-            "kind": "bool"
-          },
-          "skip": false
-        },
-        {
-          "default": false,
-          "doc": "Mirror the Y axis independently of the signed scale.",
-          "name": "reflect_y",
-          "rust_name": "reflect_y",
-          "shape": {
-            "kind": "bool"
           },
           "skip": false
         },
@@ -3649,29 +3615,6 @@
           "form": "record",
           "name": "coordinate",
           "rust_name": "Coordinate"
-        },
-        {
-          "doc": "Ordered selection, never a threshold applied to a continuous curve.",
-          "fields": [
-            {
-              "doc": "One reflection switch per cell.",
-              "name": "values",
-              "rust_name": "values",
-              "shape": {
-                "item": {
-                  "item": {
-                    "kind": "bool"
-                  },
-                  "kind": "sequence"
-                },
-                "kind": "shared"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "reflection",
-          "rust_name": "Reflection"
         },
         {
           "doc": "Absolute lattice and optional controller per cell.",
@@ -6912,7 +6855,7 @@
           "doc": "Store a bone pose in canvas space.",
           "fields": [
             {
-              "doc": "Canvas origin, absolute direction (including reference angle), inherited scale and reflections.",
+              "doc": "Canvas origin, absolute direction (including reference angle), inherited scale.",
               "name": "pose",
               "rust_name": "pose",
               "shape": {
@@ -13630,7 +13573,7 @@
           "rust_name": "NoScaleOrReflection"
         },
         {
-          "doc": "Map the pivot through the parent, following its negative Y direction\nand signed uniform scale without inheriting its reflection switches.",
+          "doc": "Map the pivot through the parent, following its negative Y direction\nand signed uniform scale.",
           "fields": [],
           "form": "unit",
           "name": "Direction",
@@ -34264,7 +34207,6 @@
     },
     "ShapeValue": {
       "content": null,
-      "doc": "A cell edit always names just one column. Coordinates and reflection\nswitches keep their own representations up to the evaluation boundary.",
       "kind": "serde_enum",
       "name": "zipzi_contract::function::shape::ShapeValue",
       "tag": "kind",
@@ -34302,23 +34244,6 @@
           "form": "record",
           "name": "scalar",
           "rust_name": "Scalar"
-        },
-        {
-          "doc": "Set a discrete axis reflection.",
-          "fields": [
-            {
-              "doc": "True mirrors the corresponding local axis.",
-              "name": "value",
-              "rust_name": "value",
-              "shape": {
-                "kind": "bool"
-              },
-              "skip": false
-            }
-          ],
-          "form": "record",
-          "name": "reflection",
-          "rust_name": "Reflection"
         },
         {
           "doc": "Replace one sampled lattice.",

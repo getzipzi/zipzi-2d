@@ -173,27 +173,10 @@ impl Commands<'_> {
         {
             return Ok(true);
         }
-        // Reflection accepts stepped intervals only. A later interpolation
-        // can erase an invalid intermediate curve before final validation.
-        let reflections: HashSet<_> = clip
-            .skeletal
-            .iter()
-            .flat_map(|s| &s.channels.scalars)
-            .filter(|t| matches!(t.channel,Channel::Bone(channel) if channel.discrete()))
-            .map(|t| t.id.as_str())
-            .collect();
         let mut added = HashSet::new();
         let mut tracks = HashMap::new();
         for edit in edits {
             let (key, write) = match edit {
-                E::Interpolation { keys, .. } | E::EasingPreset { keys, .. }
-                    if !reflections.is_empty()
-                        && keys
-                            .iter()
-                            .any(|k| reflections.contains(k.track_id.as_str())) =>
-                {
-                    return Ok(true);
-                }
                 E::InsertKey { id, .. } => (id, None),
                 E::WriteBoneKey {
                     track_id,

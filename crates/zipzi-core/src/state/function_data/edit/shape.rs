@@ -58,7 +58,6 @@ impl DocumentState {
             SceneTrack::Properties(s) => match s.column(key.shape_field().unwrap()).unwrap() {
                 Column::Coordinate { values } => Ok(values[slot]),
                 Column::Scalar { values, .. } => Ok(values[slot].into()),
-                Column::Reflection { values } => Ok(f64::from(values[slot])),
                 _ => Err(Status::error("INVALID_PROPERTY_ADDRESS", binding)),
             },
         }
@@ -111,7 +110,7 @@ impl DocumentBuilder {
             {
                 return Err(Status::error("CONFLICTING_FUNCTION_EDIT", &binding));
             }
-            if !value.is_finite() || key.is_reflection() && !matches!(value, 0. | 1.) {
+            if !value.is_finite() {
                 return Err(Status::error("INVALID_PROPERTY_VALUE", &binding));
             }
             let v = value as f32;
@@ -132,7 +131,6 @@ impl DocumentBuilder {
                     let value = match s.column(key.shape_field().unwrap()).unwrap() {
                         Column::Coordinate { .. } => ShapeValue::Coordinate { value },
                         Column::Scalar { .. } => ShapeValue::Scalar { value: v },
-                        Column::Reflection { .. } => ShapeValue::Reflection { value: value != 0. },
                         _ => return Err(Status::error("INVALID_PROPERTY_VALUE", &binding)),
                     };
                     let samples = GridLayout::new(&b.axes)

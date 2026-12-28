@@ -337,7 +337,7 @@ fn add_bone_track(
     std::sync::Arc::make_mut(&mut motion.channels)
         .scalars
         .push(BoundChannel {
-            before_first: zipzi_contract::function::BeforeFirst::Evaluate,
+            before_first: zipzi_contract::function::BeforeFirst::Inactive,
             id: id(track),
             initial_key_id: id(key),
             target: id(21),
@@ -350,7 +350,7 @@ fn add_bone_track(
 }
 
 #[test]
-fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
+fn called_rotation_waits_for_the_first_key_in_the_child_clock() {
     use zipzi_core::{
         function::{FunctionArgument, FunctionEdit, FunctionValue, Unit},
         skeleton::{Bone, BoneChannel as R},
@@ -377,11 +377,11 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
     parent.id = id(30);
     parent.name = "Caller".into();
     builder.create_motion(parent).unwrap();
-    add_bone_track(&mut child, 31, 32, R::ReflectX, 0.5, 1.);
+    add_bone_track(&mut child, 31, 32, R::Rotation, 0.5, 1.);
     builder.replace_authored_motion(child).unwrap();
     let doc = builder.freeze().unwrap().state;
     let owner = &doc.motion_source(&id(30)).unwrap().function_id;
-    for (seconds, expected) in [(0.25, false), (0.5, true)] {
+    for (seconds, expected) in [(0.25, 0.), (0.5, 1.)] {
         let mut builder = doc.builder();
         builder
             .edit_function_batch(vec![
@@ -409,12 +409,12 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
         let mut editing = MotionEditingPreview::new(&state);
         editing.sample(Some(&id(6)), seconds).unwrap();
         assert_eq!(
-            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x,
+            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].rotation,
             expected
         );
         editing.sample(Some(&id(30)), 0.75).unwrap();
         assert_eq!(
-            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x,
+            editing.evaluate_drawables_with_pose().unwrap().1.locals[0].rotation,
             expected
         );
         let mut playback = MotionPreview::new(&state);
@@ -426,7 +426,7 @@ fn called_reflection_waits_for_the_first_key_in_the_child_clock() {
                 playback.evaluate_drawables_with_pose(&mut pose).unwrap();
                 pose.locals[0]
             }
-            .reflect_x,
+            .rotation,
             expected
         );
     }
@@ -534,7 +534,6 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
         (bone(R::X), 2.),
         (bone(R::Rotation), 90.),
         (bone(R::ScaleX), 2.),
-        (bone(R::ReflectX), 1.),
         (order, 4.),
         (glue, 1.),
     ];
@@ -551,7 +550,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
                 100 + n as u32,
                 200 + n as u32,
                 channel,
-                if channel.discrete() { 0.5 } else { 0. },
+                0.,
                 value,
             );
             continue;
@@ -575,10 +574,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     draft.replace_authored_motion(clip).unwrap();
     let state = draft.freeze().unwrap().state;
     let mut editing = MotionEditingPreview::new(&state);
-    editing.sample(Some(&id(6)), 0.25).unwrap();
-    assert!(!editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x);
     editing.sample(Some(&id(6)), 0.5).unwrap();
-    assert!(editing.evaluate_drawables_with_pose().unwrap().1.locals[0].reflect_x);
     let full = editing.evaluate_drawables().unwrap();
     assert_eq!(full.part_draw_orders[2], 14);
     assert!((full.drawables[0].opacity - 0.4).abs() < 1e-5);
@@ -614,8 +610,7 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     );
     assert!(zipzi_project::export_motion3(&state, &id(6)).is_err());
 
-    // Two activations overlap at full weight. Offsets add, scales compose,
-    // and reflection still waits for its first key.
+    // Two activations overlap at full weight. Offsets add and scales compose.
     use zipzi_core::{function::MixMode, state::PropertyHost};
     let mut draft = state.builder();
     let mut clip = state.motion(&id(6)).unwrap().clone();
@@ -660,5 +655,4 @@ fn scene_properties_mix_after_local_shapes_before_children_and_glue() {
     assert_eq!(local.rotation, 180.);
     assert_eq!(local.scale_x, 4.);
     assert_eq!(local.x, 4.);
-    assert!(!local.reflect_x);
 }

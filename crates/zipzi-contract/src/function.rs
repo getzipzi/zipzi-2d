@@ -354,7 +354,6 @@ impl crate::skeleton::BoneChannel {
             Self::X | Self::Y => Unit::Distance,
             Self::ScaleX | Self::ScaleY => Unit::Ratio,
             Self::Rotation | Self::ShearX | Self::ShearY => Unit::Degrees,
-            Self::ReflectX | Self::ReflectY => Unit::Weight,
             _ => Unit::Ratio,
         }
     }

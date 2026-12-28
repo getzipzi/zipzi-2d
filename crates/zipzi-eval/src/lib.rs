@@ -184,22 +184,8 @@ fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneW
     };
     BoneWorld {
         origin,
-        x_axis: axis(
-            rotation + f64::from(local.shear_x),
-            if local.reflect_x {
-                -local.scale_x
-            } else {
-                local.scale_x
-            },
-        ),
-        y_axis: axis(
-            rotation + 90. + f64::from(local.shear_y),
-            if local.reflect_y {
-                -local.scale_y
-            } else {
-                local.scale_y
-            },
-        ),
+        x_axis: axis(rotation + f64::from(local.shear_x), local.scale_x),
+        y_axis: axis(rotation + 90. + f64::from(local.shear_y), local.scale_y),
         direction_scale: None,
     }
 }
@@ -381,9 +367,7 @@ impl BoneTree {
         }
         // Position and appearance changes leave the setup basis intact.
         let setup = &self.setup[index];
-        let same = (local.reflect_x == setup.reflect_x)
-            & (local.reflect_y == setup.reflect_y)
-            & (local.rotation == setup.rotation)
+        let same = (local.rotation == setup.rotation)
             & (local.shear_x == setup.shear_x)
             & (local.shear_y == setup.shear_y)
             & (local.scale_x == setup.scale_x)
@@ -564,7 +548,7 @@ fn cached_and_changed_normal_bases_match_local_composition() {
             y: -1.125,
             rotation: 339.,
             shear_y: -5.,
-            reflect_x: true,
+            scale_x: -1.,
             ..Default::default()
         },
         ..Default::default()
@@ -578,14 +562,6 @@ fn cached_and_changed_normal_bases_match_local_composition() {
         BoneLocal { x: 0.5, ..original },
         BoneLocal {
             rotation: -721.,
-            ..original
-        },
-        BoneLocal {
-            reflect_x: false,
-            ..original
-        },
-        BoneLocal {
-            reflect_y: true,
             ..original
         },
         BoneLocal {
@@ -666,7 +642,7 @@ fn consecutive_parent_forwarding_agrees_with_indexed_fk_in_forests() {
     let mut out = Vec::new();
     for i in 0..20 {
         locals[2].rotation = i as f32 * 57.;
-        locals[0].reflect_y = i % 2 == 1;
+        locals[0].scale_y = if i % 2 == 1 { -1. } else { 1. };
         locals[5].shear_x = -(i as f32);
         tree.evaluate_into(&locals, &mut out).unwrap();
         let mut indexed = vec![BoneWorld::skin_reference([0.; 6]); locals.len()];

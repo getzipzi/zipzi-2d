@@ -452,8 +452,7 @@ fn same_scene_track_layout(old: &SceneTrack, new: &SceneTrack) -> bool {
                                         ..
                                     },
                                 ) => (r, c) == (y, x),
-                                (Reflection { .. }, Reflection { .. })
-                                | (Coordinate { .. }, Coordinate { .. }) => true,
+                                (Coordinate { .. }, Coordinate { .. }) => true,
                                 _ => false,
                             }
                     })

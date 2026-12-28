@@ -265,7 +265,11 @@ impl Workspace {
             v.scene.spaces(
                 c,
                 p,
-                &self.locals,
+                if p.sliders {
+                    &self.scratch.locals
+                } else {
+                    &self.locals
+                },
                 &mut out.worlds,
                 &self.skin_worlds,
                 &mut v.meshes,

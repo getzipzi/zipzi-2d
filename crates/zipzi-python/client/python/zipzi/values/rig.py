@@ -92,8 +92,6 @@ class BoneLocal(Value):
     Fields:
     x: Local pivot X, or U directly below a Warp.
     y: Local pivot Y, or V directly below a Warp.
-    reflect_x: Mirror the X axis independently of the signed scale.
-    reflect_y: Mirror the Y axis independently of the signed scale.
     appearance: Local appearance, before geometry ancestors are composed.
     rotation: Counterclockwise rotation in degrees.
     scale_x: Scale factor along the local X axis.
@@ -104,8 +102,6 @@ class BoneLocal(Value):
     _type = 'BoneLocal'
     x: float
     y: float
-    reflect_x: bool = field(default_factory=lambda: _default(BoneLocal, 'reflect_x'))
-    reflect_y: bool = field(default_factory=lambda: _default(BoneLocal, 'reflect_y'))
     appearance: common.Appearance = field(default_factory=lambda: _default(BoneLocal, 'appearance'))
     rotation: float
     scale_x: float

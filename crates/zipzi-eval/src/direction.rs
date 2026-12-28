@@ -84,8 +84,6 @@ fn compose(local: BoneLocal, base_angle: f32, origin: Vec2, adjust: f32, scale: 
     let x = local.scale_x * scale;
     let y = local.scale_y * scale;
     let uniform = x == y && local.shear_x == local.shear_y;
-    let x = if local.reflect_x { -x } else { x };
-    let y = if local.reflect_y { -y } else { y };
     BoneWorld {
         origin: [f64::from(origin.x), f64::from(origin.y)],
         x_axis: [f64::from(x * cx), f64::from(x * sx)],
@@ -112,10 +110,8 @@ mod tests {
                 id: "a".into(),
                 inherit: Inherit::Direction,
                 setup: BoneLocal {
-                    scale_x: s,
-                    scale_y: s,
-                    reflect_x: rx,
-                    reflect_y: ry,
+                    scale_x: if rx { -s } else { s },
+                    scale_y: if ry { -s } else { s },
                     ..Default::default()
                 },
                 ..Default::default()

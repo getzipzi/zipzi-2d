@@ -995,29 +995,6 @@ impl<'a> FunctionPlan<'a> {
                         }
                     }
                 }
-                if let Target::Property { key, .. } = &app.target {
-                    if key.is_reflection()
-                        && !match leaf {
-                            FunctionDef::Table(t)
-                                if matches!(
-                                    t.outputs.get(route.port),
-                                    Some(Column::Reflection { .. })
-                                ) =>
-                            {
-                                true
-                            }
-                            FunctionDef::Curve(c) => {
-                                motions::reflection_curve(c.initial.value, &c.segments)
-                            }
-                            FunctionDef::ScalarOp(ScalarOp::Constant { value, .. }) => {
-                                matches!(*value, 0. | 1.)
-                            }
-                            _ => false,
-                        }
-                    {
-                        return Err(Status::error("INVALID_REFLECTION_KEYS", &app.id));
-                    }
-                }
                 let output = match (leaf, &app.target) {
                     (FunctionDef::Table(table), Target::ShapeDomain { target, enable })
                         if id == character

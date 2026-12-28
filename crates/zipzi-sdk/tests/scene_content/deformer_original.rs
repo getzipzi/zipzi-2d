@@ -657,7 +657,6 @@ fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_a
                     rotation: 721.25,
                     scale_x: 0.75,
                     scale_y: 0.75,
-                    reflect_x: true,
                     ..Default::default()
                 },
                 inherit: zipzi_core::skeleton::Inherit::Direction,
@@ -692,7 +691,7 @@ fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_a
         r.original_shape.as_ref().unwrap(),
         &captured
     ));
-    assert!(r.setup.reflect_x);
+    assert_eq!(r.setup.scale_x, 0.75);
     assert_eq!(original(&s, 2), record);
 }
 
@@ -940,12 +939,12 @@ fn split_bone_original_uses_all_geometry_groups_without_changing_other_keys_or_a
                     BoneLocal { y: 11., ..setup },
                     BoneLocal {
                         y,
-                        reflect_y: true,
+                        shear_y: 12.,
                         ..setup
                     },
                     BoneLocal { y: 33., ..setup },
                 ],
-                vec![C::Y, C::ReflectY],
+                vec![C::Y, C::ShearY],
             ),
             (
                 5,
@@ -994,7 +993,7 @@ fn split_bone_original_uses_all_geometry_groups_without_changing_other_keys_or_a
         BoneLocal {
             x,
             y,
-            reflect_y: true,
+            shear_y: 12.,
             ..setup
         }
     );

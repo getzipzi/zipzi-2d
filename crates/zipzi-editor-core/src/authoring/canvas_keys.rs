@@ -431,7 +431,7 @@ impl Editor {
         let objects = self.workspace_selection();
         match (self.edit_target(), binding.kind) {
             (EditTarget::Motion, ViewportKind::Animation) => {
-                self.key_motion_objects(binding, objects.to_vec(), &BoneChannel::ALL)
+                self.key_motion_objects(binding, objects.to_vec(), &BoneChannel::TRANSFORM)
             }
             (EditTarget::Character, ViewportKind::Modeling) => {
                 let view = doc

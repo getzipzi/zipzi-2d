@@ -27,12 +27,6 @@ impl ShapeValue {
         match channel {
             Channel::X => Self::Coordinate { value: local.x },
             Channel::Y => Self::Coordinate { value: local.y },
-            Channel::ReflectX => Self::Reflection {
-                value: local.reflect_x,
-            },
-            Channel::ReflectY => Self::Reflection {
-                value: local.reflect_y,
-            },
             _ => Self::Scalar {
                 value: channel.value(local),
             },
@@ -40,8 +34,6 @@ impl ShapeValue {
     }
 }
 
-/// A cell edit always names just one column. Coordinates and reflection
-/// switches keep their own representations up to the evaluation boundary.
 #[derive(
     Debug,
     Clone,
@@ -62,11 +54,6 @@ pub enum ShapeValue {
     Scalar {
         /// Absolute sample in the property’s unit.
         value: f32,
-    },
-    /// Set a discrete axis reflection.
-    Reflection {
-        /// True mirrors the corresponding local axis.
-        value: bool,
     },
     /// Replace one sampled lattice.
     Lattice {
@@ -128,20 +115,6 @@ impl ShapeSamples {
                         poses
                             .iter()
                             .map(|p| if c == Channel::X { p.x } else { p.y })
-                            .collect(),
-                    ),
-                },
-                Channel::ReflectX | Channel::ReflectY => Column::Reflection {
-                    values: Arc::new(
-                        poses
-                            .iter()
-                            .map(|p| {
-                                if c == Channel::ReflectX {
-                                    p.reflect_x
-                                } else {
-                                    p.reflect_y
-                                }
-                            })
                             .collect(),
                     ),
                 },
@@ -261,12 +234,6 @@ impl ShapeSamples {
             let v = match c {
                 Channel::X => ShapeValue::Coordinate { value: pose.x },
                 Channel::Y => ShapeValue::Coordinate { value: pose.y },
-                Channel::ReflectX => ShapeValue::Reflection {
-                    value: pose.reflect_x,
-                },
-                Channel::ReflectY => ShapeValue::Reflection {
-                    value: pose.reflect_y,
-                },
                 _ => ShapeValue::Scalar {
                     value: c.value(pose),
                 },
@@ -301,10 +268,7 @@ impl ShapeSamples {
             match col.shape_value(index) {
                 Some(ShapeValue::Coordinate { value }) if c == Channel::X => base.x = value,
                 Some(ShapeValue::Coordinate { value }) if c == Channel::Y => base.y = value,
-                Some(ShapeValue::Reflection { value }) if c.discrete() => {
-                    c.set(&mut base, f32::from(value))
-                }
-                Some(ShapeValue::Scalar { value }) if !c.discrete() => c.set(&mut base, value),
+                Some(ShapeValue::Scalar { value }) => c.set(&mut base, value),
                 _ => return Err(Status::error("INVALID_BONE_KEYFORM", c.port())),
             }
         }
@@ -345,9 +309,6 @@ impl Column {
             Self::Coordinate { values } => ShapeValue::Coordinate {
                 value: *values.get(i)?,
             },
-            Self::Reflection { values } => ShapeValue::Reflection {
-                value: *values.get(i)?,
-            },
             Self::WarpPoints { values, .. } => ShapeValue::Lattice {
                 shape: values.get(i)?.as_ref().clone(),
             },
@@ -362,9 +323,6 @@ impl Column {
             (Self::Coordinate { values }, ShapeValue::Coordinate { value })
                 if (value as f32).is_finite() =>
             {
-                Arc::make_mut(values)[i] = value
-            }
-            (Self::Reflection { values }, ShapeValue::Reflection { value }) => {
                 Arc::make_mut(values)[i] = value
             }
             (Self::Scalar { unit, values }, ShapeValue::Scalar { value })

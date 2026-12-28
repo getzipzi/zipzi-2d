@@ -59,10 +59,9 @@ impl<'a> ShapeColumns<'a> {
                     .iter()
                     .zip(&s.weights)
                     .fold(0., |acc, (&i, &w)| acc + values[i] as f32 * w),
-                Column::Scalar { values, unit } if !ch.discrete() && *unit == ch.unit() => {
+                Column::Scalar { values, unit } if *unit == ch.unit() => {
                     grid::scalar_cell(s, values, false)
                 }
-                Column::Reflection { values } if ch.discrete() => f32::from(values[s.indices[0]]),
                 _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", ch.port())),
             };
             ch.set(local, v);
@@ -153,6 +152,26 @@ pub fn finish_direct(bone: &Bone, local: &mut BoneLocal) {
     grid::clamp_blend(&mut local.appearance);
 }
 
+/// Neutral motion keys must preserve the incoming pose, including signed
+/// and zero scales. Limit only components changed by the motion.
+pub fn finish_motion(bone: &Bone, local: &mut BoneLocal, base: impl FnOnce() -> BoneLocal) {
+    let (angle, x, y) = (local.rotation, local.scale_x, local.scale_y);
+    finish_direct(bone, local);
+    // Looking up the character pose can require a scan in the player.
+    if (angle, x, y) != (local.rotation, local.scale_x, local.scale_y) {
+        let base = base();
+        if angle == base.rotation {
+            local.rotation = angle;
+        }
+        if x == base.scale_x {
+            local.scale_x = x;
+        }
+        if y == base.scale_y {
+            local.scale_y = y;
+        }
+    }
+}
+
 fn clamp_uniform(bone: &Bone, local: &mut BoneLocal) {
     local.rotation = local.rotation.clamp(-3600., 3600.);
     let (lo, hi) = bone.scale_bounds();
@@ -216,13 +235,8 @@ pub fn validate_shape_column(
             },
             Column::Coordinate { .. },
         ) => return Ok(()),
-        (PropertyKey::Bone { channel, .. }, Column::Reflection { .. }) if channel.discrete() => {
-            return Ok(())
-        }
         (PropertyKey::Bone { channel, .. }, Column::Scalar { unit, .. })
-            if !matches!(channel, BoneChannel::X | BoneChannel::Y)
-                && !channel.discrete()
-                && *unit == channel.unit() =>
+            if !matches!(channel, BoneChannel::X | BoneChannel::Y) && *unit == channel.unit() =>
         {
             channel.appearance()
         }
@@ -288,7 +302,7 @@ mod tests {
         result
     }
     #[test]
-    fn absolute_columns_are_local_and_discrete_switches_follow_the_first_cell() {
+    fn absolute_columns_are_local() {
         let poses = [
             BoneLocal {
                 x: 10.,
@@ -296,7 +310,6 @@ mod tests {
                 scale_x: -1.,
                 scale_y: -1.,
                 rotation: -720.,
-                reflect_x: true,
                 appearance: Appearance {
                     opacity: 0.,
                     ..Default::default()
@@ -309,18 +322,16 @@ mod tests {
                 scale_x: 1.,
                 scale_y: 1.,
                 rotation: 720.,
-                reflect_y: true,
                 shear_x: 40.,
                 shear_y: 45.,
                 ..Default::default()
             },
         ];
         let table = ShapeSamples::bone("b".into(), true, &Channel::ALL, &poses);
-        assert_eq!(table.ports.len(), 16);
+        assert_eq!(table.ports.len(), 14);
         let cols = ShapeColumns::from(&table);
         let mut pose = BoneLocal::default();
         cols.sample_bone(&select(0.75), &mut pose).unwrap();
-        assert!(pose.reflect_x && !pose.reflect_y);
         assert_eq!(
             (pose.x, pose.y, pose.rotation, pose.shear_x, pose.shear_y),
             (17.5, 7., 360., 30., 33.75)

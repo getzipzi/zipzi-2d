@@ -179,7 +179,6 @@ fn bone_fields_preserve_origin_precision_and_definition_scope() -> Result<()> {
         value: -0.125,
     })?;
     doc.execute_function(&plan)?;
-    doc.set_object_property(&object, b::REFLECT_X.path, json!(true))?;
     let model = doc.model();
     assert_eq!(model.bone(&object.id), Some(&base));
     let edited_binding = binding(&model, &object).unwrap().clone();
@@ -189,7 +188,6 @@ fn bone_fields_preserve_origin_precision_and_definition_scope() -> Result<()> {
     assert_eq!(first.y, base.setup.y);
     assert_eq!(first.rotation, 1080.);
     assert_eq!([first.scale_x, first.scale_y], [-0.125; 2]);
-    assert!(first.reflect_x);
     assert_eq!(
         s.bone_local(1, base.setup)?,
         original_binding
@@ -324,7 +322,6 @@ fn imported_opacity_and_precise_base_origin_survive_noop_and_other_field_edits()
     let history = doc.history_lengths();
     doc.set_object_property(&object, b::X.path, json!(x))?;
     assert_eq!(doc.history_lengths(), history);
-    doc.set_object_property(&object, b::REFLECT_Y.path, json!(true))?;
     doc.set_object_property(&object, b::MULTIPLY.path, json!([0.25, 0.5, 0.75]))?;
     let after = doc.property_values(&object)?;
     assert_eq!(after[&b::X.key], values[&b::X.key]);

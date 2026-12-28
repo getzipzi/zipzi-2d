@@ -92,7 +92,6 @@ impl Fixture {
                     x: 0.01 + i as f64 * 0.03,
                     y: 0.5,
                     rotation: i as f32 * 15.,
-                    reflect_x: i == 2,
                     ..Default::default()
                 })
                 .collect::<Vec<_>>();

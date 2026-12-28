@@ -135,22 +135,6 @@ pub const BASE_ANGLE: PropertySpec = PropertySpec::new(
     PropertyEffect::Properties,
     PreviewRefresh::Bone,
 );
-pub const REFLECT_X: PropertySpec = PropertySpec::new(
-    ObjectKind::Bone,
-    "reflect_x",
-    "setup.reflect_x",
-    PropertyType::Bool,
-)
-.motion_channel(super::PropertyMotionChannel::Bone(C::ReflectX))
-.keyframed();
-pub const REFLECT_Y: PropertySpec = PropertySpec::new(
-    ObjectKind::Bone,
-    "reflect_y",
-    "setup.reflect_y",
-    PropertyType::Bool,
-)
-.motion_channel(super::PropertyMotionChannel::Bone(C::ReflectY))
-.keyframed();
 pub const MODEL_OPACITY: PropertySpec = PropertySpec::new(
     ObjectKind::Bone,
     "model_opacity",
@@ -208,8 +192,6 @@ pub const FIELDS: &[PropertySpec] = &[
     SHEAR_X,
     SHEAR_Y,
     BASE_ANGLE,
-    REFLECT_X,
-    REFLECT_Y,
     MODEL_OPACITY,
     MULTIPLY,
     SCREEN,
@@ -381,8 +363,6 @@ pub(crate) fn values(
         (SHEAR_Y.key, V::Float(pose.shear_y)),
         (INHERIT.key, V::Text(inherit.into())),
         (BASE_ANGLE.key, V::Float(bone.base_angle)),
-        (REFLECT_X.key, V::Bool(pose.reflect_x)),
-        (REFLECT_Y.key, V::Bool(pose.reflect_y)),
         (MODEL_OPACITY.key, V::Float(pose.appearance.opacity)),
         (MULTIPLY.key, V::Color(pose.appearance.multiply)),
         (SCREEN.key, V::Color(pose.appearance.screen)),
@@ -458,8 +438,6 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                     .ok_or_else(|| anyhow!("Unknown Bone inheritance mode: {value}"))?;
             }
             (key, V::Float(v)) if key == BASE_ANGLE.key => bone.base_angle = *v,
-            (key, V::Bool(v)) if key == REFLECT_X.key => pose.reflect_x = *v,
-            (key, V::Bool(v)) if key == REFLECT_Y.key => pose.reflect_y = *v,
             (key, V::Float(v)) if key == MODEL_OPACITY.key => pose.appearance.opacity = *v,
             (key, V::Color(v)) if key == MULTIPLY.key => pose.appearance.multiply = *v,
             (key, V::Color(v)) if key == SCREEN.key => pose.appearance.screen = *v,

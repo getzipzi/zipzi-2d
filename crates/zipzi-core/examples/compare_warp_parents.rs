@@ -103,10 +103,8 @@ fn compare_warp_vertices() {
                     x: origin.x.into(),
                     y: origin.y.into(),
                     rotation: angle,
-                    scale_x: scale,
-                    scale_y: scale,
-                    reflect_x: rx,
-                    reflect_y: ry,
+                    scale_x: if rx { -scale } else { scale },
+                    scale_y: if ry { -scale } else { scale },
                     ..Default::default()
                 };
                 let root = directional(4, None, base, pose);
@@ -169,7 +167,7 @@ fn compare_warp_vertices() {
 
 fn compare_mirrored_chain() {
     let mirrored = BoneLocal {
-        reflect_x: true,
+        scale_x: -1.,
         ..Default::default()
     };
     let frame = evaluate(

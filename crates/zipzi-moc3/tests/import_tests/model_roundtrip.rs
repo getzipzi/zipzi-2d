@@ -932,7 +932,6 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
                                 rotation: -29.,
                                 scale_x: 0.8,
                                 scale_y: 0.8,
-                                reflect_x: depth == 0,
                                 ..Default::default()
                             },
                             ..Default::default()
