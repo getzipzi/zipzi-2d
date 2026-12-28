@@ -2,7 +2,7 @@
 //! Run with --release, excluding file I/O and synthetic scene construction.
 #[path = "support/allocations.rs"]
 mod allocations;
-use allocations::{CALLS, PEAK, RESIDENT};
+use allocations::{BYTES, CALLS, PEAK, RESIDENT};
 use std::{fs, path::Path, sync::atomic::Ordering::Relaxed, time::Instant};
 use zipzi_core::{
     skeleton::*,
@@ -132,6 +132,10 @@ fn report(name: &str, d: &DocumentState) {
         run(i);
     }
     let mut times = [0; 600];
+    // Both frame buffers have now been populated. Count the bytes requested by
+    // subsequent captures separately from the memory still held after a frame.
+    let warm = RESIDENT.load(Relaxed) - start;
+    let before = BYTES.load(Relaxed);
     CALLS.store(0, Relaxed);
     for (i, t) in times.iter_mut().enumerate() {
         let clock = Instant::now();
@@ -139,9 +143,11 @@ fn report(name: &str, d: &DocumentState) {
         *t = clock.elapsed().as_nanos();
     }
     let allocations = CALLS.load(Relaxed);
+    let requested = BYTES.load(Relaxed) - before;
+    let final_bytes = RESIDENT.load(Relaxed) - start;
     times.sort_unstable();
     println!(
-        "{name},{cold},{peak},{resident},{},{},{allocations}",
+        "{name},{cold},{peak},{resident},{},{},{allocations},{warm},{final_bytes},{requested}",
         times[300], times[569]
     );
 }
@@ -159,7 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scratch.path().join("tile.png"),
     )?;
     let spine = zipzi_rust::Model::import_spine(&path)?;
-    println!("scene,cold_us,peak_bytes,retained_bytes,p50_ns,p95_ns,hot_allocations_600");
+    println!("scene,cold_us,peak_bytes,retained_bytes,p50_ns,p95_ns,hot_allocations_600,warm_bytes,final_bytes,hot_requested_bytes_600");
     report("fk128", &chain(false));
     report("weighted_spine", spine.document());
     report("warp33x33", &chain(true));
