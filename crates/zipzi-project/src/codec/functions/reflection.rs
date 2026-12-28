@@ -1,4 +1,4 @@
-//! Only the v53 reader knows about retired Bone reflection switches.
+//! The Function reader knows about retired Bone reflection switches.
 //! Borrow the affected records so geometry still goes through the typed decoder.
 use super::{invalid, stages, MotionProperties, Project, Status};
 use serde::Deserialize;

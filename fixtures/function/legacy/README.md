@@ -27,3 +27,11 @@ cargo test --locked -p zipzi-project --test native_compatibility
 cargo test --locked -p zipzi-project --test function_native
 cargo test --locked -p zipzi-project --lib archive::decode_workspace::
 ```
+
+## 骨骼重构前后的固定样本
+
+[rotated-warp-v53.zipzi](rotated-warp-v53.zipzi) 来自重构前的写入器，
+输入为 `fixtures/observe_inspection/projects/rotated-warp.zipzi`。
+[rotated-warp-v54.zipzi](rotated-warp-v54.zipzi) 由首次支持 v54 的写入器
+打开上述 v53 样本后另存。两者保留相同的旋转中心、25 度旋转和子网格。
+后续版本应追加样本，保留这两份文件的原始字节。

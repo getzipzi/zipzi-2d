@@ -576,7 +576,7 @@ pub(super) fn document_decode_workspace(
     let typed_motions = match version {
         Some(23 | 24) => !flat_motions && !function_graph,
         Some(47 | 48) => !grouped_assets && !function_graph,
-        Some(crate::codec::CURRENT_DOCUMENT_VERSION) => {
+        Some(53 | crate::codec::CURRENT_DOCUMENT_VERSION) => {
             !grouped_assets && !flat_motions && function_graph
         }
         _ => false,
@@ -584,7 +584,7 @@ pub(super) fn document_decode_workspace(
     Ok(if typed_motions && workspace != usize::MAX {
         let skeletal_savings = if matches!(
             version,
-            Some(47 | 48 | crate::codec::CURRENT_DOCUMENT_VERSION)
+            Some(47 | 48 | 53 | crate::codec::CURRENT_DOCUMENT_VERSION)
         ) {
             skeletal_savings
         } else {

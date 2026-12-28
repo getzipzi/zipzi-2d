@@ -65,7 +65,7 @@ fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
         include_bytes!("../../../../fixtures/function/properties/soften-v53.zipzi"),
     ] {
         let loaded = load_native_with_resources(source).unwrap();
-        assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
+        assert_eq!(loaded.document_version, 53);
         check_copy(&loaded);
     }
 }

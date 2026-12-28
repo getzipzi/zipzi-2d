@@ -168,7 +168,7 @@ fn diamond_binary() {
 fn manual_time_roundtrips_and_rejects_duplicate_writers() {
     let bytes = include_bytes!("../../../../fixtures/function/scalar/slider-v53.zipzi");
     let doc = load_native_with_resources(bytes).unwrap();
-    assert_eq!(doc.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(doc.document_version, 53);
     verify_function_archive(&doc.document, &doc.resources);
     let mut wire = project_json(bytes);
     let apps = wire["document"]["function_graph"]["instances"]["character"]["applications"]

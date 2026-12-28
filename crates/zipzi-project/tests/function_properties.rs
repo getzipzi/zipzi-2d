@@ -145,7 +145,7 @@ fn scalar_operations_and_labels_roundtrip_and_reject_malformed_records() {
 #[test]
 fn intermediate_headers_cannot_open_a_function_graph() {
     let mut wire = project_json(JOY);
-    for version in 54..=61 {
+    for version in 55..=61 {
         wire["format_version"] = json!(version);
         assert_eq!(
             load_native(&replace_project_json(JOY, &wire))
@@ -208,7 +208,7 @@ fn flat_exports_report_both_lerp_paths_before_writing() {
 fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
     let bytes = include_bytes!("../../../fixtures/function/scalar/grid-v53.zipzi");
     let loaded = load_native_with_resources(bytes).unwrap();
-    assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(loaded.document_version, 53);
     support::verify_function_archive(&loaded.document, &loaded.resources);
     let original = project_json(bytes);
     for key in ["order", "length", "value", "id"] {

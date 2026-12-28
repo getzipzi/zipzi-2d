@@ -28,6 +28,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     let decoded = match version {
         super::CURRENT_DOCUMENT_VERSION => super::functions::decode(text),
+        53 => super::v53::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23 | 24 => super::legacy_layout::decode::<super::legacy_motion::Clip>(text),
         47 | 48 => decode_wire(
@@ -39,7 +40,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
             "Unsupported project document version",
         )),
     }?;
-    if version != super::CURRENT_DOCUMENT_VERSION
+    if version < 53
         && (decoded.model.editor_state.breath_preset.is_some()
             || decoded.model.editor_state.blink_timing.is_some())
     {

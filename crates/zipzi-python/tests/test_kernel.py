@@ -2360,7 +2360,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
             import json
             from zipfile import ZipFile
             with ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 53)
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 54)
             self.assertEqual(path.read_bytes(), original)
 
     def test_slider_step_source_and_consumption(self):

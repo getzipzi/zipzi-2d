@@ -181,7 +181,7 @@ impl From<Original> for DeformerOriginal {
     }
 }
 impl RotationPoseWire {
-    fn local(self, appearance: Appearance) -> BoneLocal {
+    pub(super) fn local(self, appearance: Appearance) -> BoneLocal {
         BoneLocal {
             x: self.origin[0],
             y: self.origin[1],

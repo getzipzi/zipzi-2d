@@ -255,31 +255,55 @@ fn graph_only_key_edit_preserves_unreferenced_definitions_and_has_no_legacy_fall
     );
 }
 
+// Append only. Keep this independent of the production decoder and writer so
+// changing either cannot silently change the compatibility contract.
+const PROTECTED_DOCUMENT_VERSIONS: &[u64] = &[22, 23, 24, 47, 48, 53, 54];
+
 #[test]
 fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
-    // Both seeds are frozen pre-Function files, independent of the current writer.
+    assert_eq!(
+        PROTECTED_DOCUMENT_VERSIONS.last(),
+        Some(&CURRENT_DOCUMENT_VERSION),
+        "A new write version needs a documented incompatibility and a frozen fixture"
+    );
     let oldest = include_bytes!("../../../fixtures/observe_inspection/projects/rotated-warp.zipzi");
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("historical.zipzi");
     let copy = dir.path().join("upgraded.zipzi");
     let io = ProjectIo::new(dir.path(), ResourceStore::default());
-    for version in [22, 23, 24, 47, 48] {
-        let seed: &[u8] = if version <= 24 { oldest } else { BLINK };
-        let mut wire = project_json(seed);
-        wire["format_version"] = version.into();
-        let original = replace_project_json(seed, &wire);
+    for &version in PROTECTED_DOCUMENT_VERSIONS {
+        let original =
+            match version {
+                // These pre-Function layouts share the fields exercised by each seed.
+                22..=24 | 47..=48 => {
+                    let seed: &[u8] = if version <= 24 { oldest } else { BLINK };
+                    let mut wire = project_json(seed);
+                    wire["format_version"] = version.into();
+                    replace_project_json(seed, &wire)
+                }
+                53 => include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi")
+                    .to_vec(),
+                54 => include_bytes!("../../../fixtures/function/legacy/rotated-warp-v54.zipzi")
+                    .to_vec(),
+                _ => panic!("Missing frozen project for v{version}"),
+            };
+        let wire = project_json(&original);
+        assert_eq!(wire["format_version"], version);
         std::fs::write(&input, &original).unwrap();
         let old = io
             .load(&input, || true)
             .unwrap_or_else(|e| panic!("v{version} {e:?}"));
         assert_eq!(old.document_version, version);
-        for mesh in wire["document"]["meshes"].as_array().unwrap() {
-            let opened = old.document.mesh(mesh["id"].as_str().unwrap()).unwrap();
-            let uvs = mesh["uvs"].as_array().unwrap();
-            assert_eq!(uvs.len(), opened.uvs.len());
-            for (source, uv) in uvs.iter().zip(&opened.uvs) {
-                assert_eq!(uv.x, source[0].as_f64().unwrap() as f32);
-                assert_eq!(uv.y, 1. - source[1].as_f64().unwrap() as f32);
+        // Only the pre-Function wire stores bottom-left UVs.
+        if version <= 48 {
+            for mesh in wire["document"]["meshes"].as_array().unwrap() {
+                let opened = old.document.mesh(mesh["id"].as_str().unwrap()).unwrap();
+                let uvs = mesh["uvs"].as_array().unwrap();
+                assert_eq!(uvs.len(), opened.uvs.len());
+                for (source, uv) in uvs.iter().zip(&opened.uvs) {
+                    assert_eq!(uv.x, source[0].as_f64().unwrap() as f32);
+                    assert_eq!(uv.y, 1. - source[1].as_f64().unwrap() as f32);
+                }
             }
         }
         let data = old.document.function_data().unwrap();
@@ -637,7 +661,10 @@ fn grid_v53_validates_unused_columns_and_ordinary_rows() {
         let project = load_native_with_resources(&bytes).unwrap();
         bytes = upgrade(&project.document, &project.resources);
         let wire = project_json(&bytes);
-        assert_eq!(wire["format_version"], 53);
+        assert_eq!(
+            wire["format_version"],
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
         for name in &names {
             let expected = &raw["document"]["function_graph"]["functions"][*name];
             let actual = &wire["document"]["function_graph"]["functions"][*name];

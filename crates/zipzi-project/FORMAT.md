@@ -21,14 +21,14 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22, 23, 24, 47, 48 and 53.
+`zipzi-project` and document versions 22, 23, 24, 47, 48, 53 and 54.
 Alpha releases from 0.1.0-alpha.9 through 0.5.0-alpha.1 wrote v22.
 The 0.6, 0.7, 0.8 and 0.9 alphas wrote v23, v24, v47 and v48 respectively.
 Opening a historical file leaves it unchanged and allows immediate editing. Save
-and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
+and Save As atomically write v54. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
-The v53 header requires `"texture_origin": "top_left"`. Texture coordinates
+Both v53 and v54 require `"texture_origin": "top_left"`. Texture coordinates
 increase rightward and downward. Pixel centers are at
 `((x + 0.5) / width, (y + 0.5) / height)`. Model coordinates remain Y-up.
 The historical reader reflects V for each mesh and sequence frame and reverses
@@ -36,10 +36,13 @@ the manual UV boundary after its first vertex to preserve positive signed UV
 area. Vertex IDs, triangle indices and Warp parameters remain unchanged.
 Unmarked development v53 files require offline conversion.
 
-All Function data uses the same native document layout. The [v53 codec](src/codec/functions.rs)
+The [v53 reader](src/codec/v53.rs) converts Rotation transforms to direction
+Bones, resolves typed parents and expands shape grids into property columns.
+It also accepts v53 projects saved with unified Bones before the version bump.
+The [v54 codec](src/codec/functions.rs)
 reads the complete layout, including the required `function_catalog` and
 stage registrations. Intermediate development layouts have no reader.
-The legacy reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)
+The pre-Function reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)
 only constructs test inputs.
 
 The `function_graph` stores definitions and instances. The character exposes
@@ -141,7 +144,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v24 reader handles grouped Mesh `properties` and `animation_assets`.
 The v47–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v53 writer stores these samples in the corresponding functions.
+`keyforms`. The v54 writer stores these samples in the corresponding functions.
 
 The flat layout persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.
@@ -170,7 +173,7 @@ Slots store their numeric setup draw order. Stepped keys store priorities by Slo
 `values` and by independent Mesh ID in `mesh_values`. Each key replaces both
 override maps. A Mesh with no override uses its ordinary evaluated priority.
 For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its
-Bone Tree owner separately from geometry. In v53, Mesh, Bone and Warp
+Bone Tree owner separately from geometry. In v54, Mesh, Bone and Warp
 use `parent_id` with `{"kind":"warp","value":"…"}` or
 `{"kind":"bone","value":"…"}`. A missing or null parent places the object
 in model space. A Bone directly below a Warp stores its pivot in UV space.
@@ -249,7 +252,7 @@ Native load and save project resource keys into archive entries at the file boun
 
 ## Image sequences
 
-In memory each Mesh owns its optional image sequence. Native v53 stores
+In memory each Mesh owns its optional image sequence. Native v54 stores
 `sequence` on the Mesh record for a standalone Mesh. For a slotted Mesh it
 continues to store the table on the corresponding Slot member, including
 when reading historical projects with members. A slotted Mesh record cannot
@@ -326,7 +329,7 @@ verified PNG hash. Estimates do not verify external resource contents.
 Focused checks: `cargo test --locked -p zipzi-project --lib texture::tests` and
 `cargo test --locked -p zipzi-project --lib resource_budget`.
 
-### Bone motion space (v53)
+### Bone motion space (v54)
 
 An optional `bone.motion_space.neutral` stores six finite f64 components
 (origin XY, X axis XY, Y axis XY) of a nonsingular parent frame.
@@ -335,7 +338,7 @@ and no nested boundaries can opt in. Simulation, slots and rigid attachments
 keep their live matrices. Each weighted influence uses its own recomposed
 matrix, including when a vertex spans two chains. Reflections keep their sign.
 
-### Bone surface anchors (v53)
+### Bone surface anchors (v54)
 
 A root bone can carry an optional `surface_anchor` with a typed `source`,
 a finite f32 pair (`point`) and a boolean (`orient`). A Warp source uses UV

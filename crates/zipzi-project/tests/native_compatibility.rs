@@ -1846,3 +1846,34 @@ fn v53_disabled_reflection_survives_shared_and_nested_wiring() {
         );
     }
 }
+
+#[test]
+fn v53_rotated_warp_opens_and_saves_as_v54() {
+    let bytes = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi");
+    let source = project_json(bytes);
+    let transforms = &source["document"]["scene"]["transforms"];
+    let opened = load_native_with_resources(bytes).unwrap();
+    assert_eq!(opened.document_version, 53);
+    let saved = native_bytes_with_resources(&opened.document, &opened.resources);
+    let wire = project_json(&saved);
+    assert_eq!(wire["format_version"], 54);
+    let scene = &wire["document"]["scene"];
+    let bone = &scene["skeletal"]["bones"][0]["bone"];
+    assert_eq!(bone["id"], transforms[0]["id"]);
+    assert_eq!(bone["setup"]["rotation"], 25.0);
+    assert_eq!(
+        scene["transforms"][0]["parent_id"],
+        json!({"kind":"bone","value":bone["id"]})
+    );
+    assert_eq!(
+        scene["transforms"][0]["warp"],
+        transforms[1]["data"]["Warp"]
+    );
+    let reopened = load_native_with_resources(&saved).unwrap();
+    assert_eq!(reopened.document_version, 54);
+    assert_eq!(opened.document.rig(), reopened.document.rig());
+    assert_eq!(
+        opened.document.function_data().unwrap(),
+        reopened.document.function_data().unwrap()
+    );
+}

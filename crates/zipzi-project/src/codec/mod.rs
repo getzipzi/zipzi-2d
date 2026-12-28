@@ -1,6 +1,6 @@
-/// The entire Function feature uses a single native layout. Versions 49–52
-/// were used by unrelated experiments and remain unsupported.
-pub const CURRENT_DOCUMENT_VERSION: u64 = 53;
+/// v53 stores separate rotation deformers. v54 unifies them with Bones.
+pub const CURRENT_DOCUMENT_VERSION: u64 = 54;
+mod v53;
 
 mod decode;
 mod functions;
