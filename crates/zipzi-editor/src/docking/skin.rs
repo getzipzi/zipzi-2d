@@ -436,7 +436,7 @@ impl EditorTabGroupSkin {
             let color = cx.theme().accent;
             move |style| style.bg(color)
         })
-        .child(Icon::new(panel_icon(name)).xsmall())
+        .child(panel_icon(name).xsmall())
         .when(multiple, |button| {
             button.child(Icon::new(IconName::ChevronDown).xsmall())
         })
@@ -793,12 +793,12 @@ fn panel_label(name: &str) -> SharedString {
     )
 }
 
-pub(super) fn panel_icon(name: &str) -> IconName {
+pub(super) fn panel_icon(name: &str) -> Icon {
     use PanelKind::*;
-    match PanelKind::from_name(name) {
+    Icon::new(match PanelKind::from_name(name) {
         Some(ModelingViewport | AnimationViewport) => IconName::Image,
         Some(PartsTree) => IconName::Layers,
-        Some(BoneTree) => IconName::Bone,
+        Some(BoneTree | Pose | AnimationPose) => return crate::ui::object_reference::bone_icon(),
         Some(Deformers) => IconName::Network,
         Some(DrawOrder) => IconName::ListOrdered,
         Some(Properties) => IconName::Settings,
@@ -809,12 +809,11 @@ pub(super) fn panel_icon(name: &str) -> IconName {
         Some(Constraints) => IconName::Link,
         Some(BlendShapes) => IconName::Blend,
         Some(Glue) => IconName::Link,
-        Some(Pose | AnimationPose) => IconName::Bone,
         Some(Assets) => IconName::FolderOpen,
         Some(Resources) => IconName::Folder,
         Some(FunctionEditor) => IconName::ChartLine,
         None => IconName::LayoutGrid,
-    }
+    })
 }
 
 #[cfg(test)]

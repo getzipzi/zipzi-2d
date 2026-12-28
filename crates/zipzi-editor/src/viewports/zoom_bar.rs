@@ -173,7 +173,7 @@ fn deformer_toggle(
         ControlLayer::Bones => (
             "btn_bones",
             "editor.show_bone_controls",
-            Icon::new(IconName::Bone),
+            crate::ui::object_reference::bone_icon(),
         ),
     };
     compact::header_button(compact::toggle(Button::new(id), visible))

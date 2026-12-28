@@ -2,8 +2,6 @@ use super::*;
 use crate::viewports::toolbar::{SECONDARY, attached_button, secondary_icon_button};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
-const BONE_ICON: &[u8] = include_bytes!("../../../assets/icons/weight-bone.svg");
-
 impl BrushSelectionBar {
     fn weight_command(&self, command: EditorCommand, cx: &mut Context<Self>) {
         if let Some(owner) = self.owner.upgrade() {
@@ -261,11 +259,7 @@ impl BrushSelectionBar {
             .map(|b| b.1.clone())
             .unwrap_or_default();
         let bone = compact::button(Button::new("weight-bone"))
-            .icon(
-                Icon::default()
-                    .data(BONE_ICON)
-                    .text_color(rgb(active_color)),
-            )
+            .icon(crate::ui::object_reference::bone_icon().text_color(rgb(active_color)))
             .label(label.clone())
             .dropdown_caret(true)
             .map(|button| attached_button(button, SECONDARY, cx))
@@ -281,8 +275,7 @@ impl BrushSelectionBar {
                     menu = menu.item(
                         PopupMenuItem::new(name.clone())
                             .icon(
-                                Icon::default()
-                                    .data(BONE_ICON)
+                                crate::ui::object_reference::bone_icon()
                                     .text_color(rgb(controls.colors[&id])),
                             )
                             .checked(id == active)

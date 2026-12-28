@@ -24,9 +24,13 @@ pub(crate) fn target_kinds(key: PropertyKey) -> &'static [K] {
     }
 }
 
+pub(crate) fn bone_icon() -> Icon {
+    Icon::default().data(include_bytes!("../../assets/icons/bone.svg"))
+}
+
 pub(crate) fn object_icon(kind: K) -> Icon {
     Icon::new(match kind {
-        K::Bone => IconName::Bone,
+        K::Bone => return bone_icon(),
         K::Slot => IconName::CircleDot,
         K::Part | K::ParameterGroup => IconName::Folder,
         K::Mesh => IconName::Grid2x2,

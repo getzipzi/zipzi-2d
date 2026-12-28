@@ -121,7 +121,7 @@ fn timeline(id: &TimelineRowId, channel_id: Option<&TimelineChannelId>) -> Icon 
         R::Group(_) | R::Category(C::Parts) => Icon::new(IconName::Folder),
         R::Category(C::Model) => Icon::new(IconName::Layers),
         R::Category(C::Unresolved) => Icon::new(IconName::TriangleAlert),
-        R::Category(C::Skeletal) => Icon::new(IconName::Bone),
+        R::Category(C::Skeletal) => crate::ui::object_reference::bone_icon(),
         R::Category(C::MeshDeforms) => svg!("mesh-edit"),
         R::Channel(c) => channel(c),
         R::Track(_) => channel_id.map_or_else(curve, channel),
@@ -135,7 +135,7 @@ pub(super) fn channel(id: &TimelineChannelId) -> Icon {
         C::Property(key) => property(key),
         C::PhysicsReset(_) => Solver::Physics.icon(),
         C::Model(_) => Icon::new(IconName::Layers),
-        C::Skeletal(_) => Icon::new(IconName::Bone),
+        C::Skeletal(_) => crate::ui::object_reference::bone_icon(),
         C::ObjectTrack { owner, .. } => object_icon(owner.kind),
         C::Unresolved { .. } => Icon::new(IconName::TriangleAlert),
     }

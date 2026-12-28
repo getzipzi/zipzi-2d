@@ -13,7 +13,7 @@ fn candidate_icon(kind: ObjectKind) -> Icon {
         ObjectKind::Mesh => Icon::new(IconName::Grid2x2),
         ObjectKind::Part => Icon::new(IconName::Folder),
         ObjectKind::Offscreen => Icon::new(IconName::Layers),
-        ObjectKind::Bone => Icon::new(IconName::Bone),
+        ObjectKind::Bone => crate::ui::object_reference::bone_icon(),
         ObjectKind::Deformer => {
             Icon::default().data(include_bytes!("../../assets/icons/warp-visible.svg"))
         }
