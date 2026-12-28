@@ -148,7 +148,7 @@ struct Content {
     skins: Records<crate::skeleton::SkinRecord>,
     skeletal_constraints: Records<FunctionRecord<crate::skeleton::RigConstraint>>,
     skin_settings: Arc<crate::skeleton::SkinSettings>,
-    rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Skeleton>>,
+    rig_projection: Arc<std::sync::OnceLock<Arc<crate::skeleton::Skeleton>>>,
     drawing_groups: Records<DrawOrderGroup>,
     drawing_enabled: bool,
     drawing_projection: Arc<std::sync::OnceLock<Option<Vec<DrawOrderGroup>>>>,

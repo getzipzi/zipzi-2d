@@ -883,6 +883,8 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
         assert!(Arc::ptr_eq(&mesh.uvs, &baseline.drawables[0].uvs));
         let rig = candidate.prepared_rig().unwrap().unwrap();
         let clean = full.prepared_rig().unwrap().unwrap();
+        assert!(std::ptr::eq(rig.binding().rig(), candidate.rig().unwrap()));
+        assert!(std::ptr::eq(clean.binding().rig(), full.rig().unwrap()));
         assert_eq!(rig.bind_worlds(), clean.bind_worlds());
         // The drag reads unconstrained bind matrices from the live builder.
         // Each iteration changed the bone setup after the previous lookup.

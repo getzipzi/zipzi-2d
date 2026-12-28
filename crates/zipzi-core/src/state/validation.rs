@@ -4,7 +4,7 @@ use std::collections::HashSet;
 impl Content {
     pub(super) fn model(&self) -> Model<'_> {
         Model::new(ModelContent {
-            rig: self.rig(),
+            rig: self.shared_rig(),
             bones: RecordView::Shared(self.bones.shared_map()),
             slots: RecordView::Shared(self.slots.shared_map()),
             slot_owner_ids: &self.slots.cache,

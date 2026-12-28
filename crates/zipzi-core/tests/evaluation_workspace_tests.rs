@@ -469,6 +469,9 @@ fn bone_visibility_uses_current_parts_tables_exclusions_and_parents() {
     })
     .unwrap();
     let original = b.freeze().unwrap().state;
+    let rig = original.prepared_rig().unwrap().unwrap();
+    assert!(std::ptr::eq(rig.binding().rig(), original.rig().unwrap()));
+    assert!(std::ptr::eq(rig.bind_worlds(), rig.setup_worlds()));
     let mut preview = PreviewState::with_rig_pose();
     let check = |p: &mut PreviewState, doc: &DocumentState, value: f32, root: bool, child: bool| {
         p.replace(doc, 1, [(id(10), value)].into()).unwrap();
@@ -781,7 +784,12 @@ fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
         }],
         ..Default::default()
     };
-    let binding = PreparedSkeleton::new(&rig, std::iter::empty(), std::iter::empty()).unwrap();
+    let binding = PreparedSkeleton::new(
+        &std::sync::Arc::new(rig),
+        std::iter::empty(),
+        std::iter::empty(),
+    )
+    .unwrap();
     let point = |time, value| MotionPoint { time, value };
     let segment = |i: usize, curve| {
         MotionSegment::new(

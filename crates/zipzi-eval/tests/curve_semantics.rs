@@ -287,7 +287,7 @@ fn interval_sampling_cost() {
             Bone, BoneChannel, BoundChannel, Channel, SkeletalChannels, Skeleton,
         };
         use zipzi_eval::model::{PreparedSkeleton, ScalarPlan};
-        let rig = Skeleton {
+        let rig = Arc::new(Skeleton {
             bones: (0..60)
                 .map(|n| Bone {
                     id: format!("00000000-0000-4000-8000-{n:012}"),
@@ -302,7 +302,7 @@ fn interval_sampling_cost() {
                 })
                 .collect(),
             ..Default::default()
-        };
+        });
         let source = Arc::new(SkeletalChannels {
             scalars: sources
                 .into_iter()

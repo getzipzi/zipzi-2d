@@ -154,6 +154,9 @@ impl DocumentState {
             })
             .collect())
     }
+    pub(crate) fn shared_rig(&self) -> Option<&Arc<crate::skeleton::Skeleton>> {
+        self.content.shared_rig()
+    }
     pub fn prepared_rig(&self) -> Result<Option<&crate::skeleton::PreparedRig>, &Status> {
         self.prepared_evaluation().map(|p| p.rig.as_deref())
     }

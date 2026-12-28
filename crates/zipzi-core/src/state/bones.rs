@@ -133,6 +133,10 @@ impl DocumentBuilder {
 
 impl Content {
     pub(super) fn rig(&self) -> Option<&Skeleton> {
+        self.shared_rig().map(Arc::as_ref)
+    }
+
+    pub(super) fn shared_rig(&self) -> Option<&Arc<Skeleton>> {
         if self.bones.order().is_empty()
             && self.skins.order().is_empty()
             && self.slots.order().is_empty()
@@ -166,7 +170,7 @@ impl Content {
                 }
             }
             self.project_rig_records(&mut view);
-            view
+            Arc::new(view)
         }))
     }
 
@@ -747,8 +751,11 @@ impl DocumentBuilder {
             .iter()
             .enumerate()
             .filter(|(_, id)| ids.contains(*id))
-            .map(|(slot, id)| (slot, self.bone(id).expect("checked bone record")));
-        Ok(Some(prepared.with_rig(rig.with_setup_edits(edits)?)))
+            .map(|(slot, _)| slot);
+        let skeleton = self.content.shared_rig().expect("checked bone records");
+        Ok(Some(
+            prepared.with_rig(rig.with_setup_edits(skeleton, edits)?),
+        ))
     }
 
     pub(super) fn bone_presentation_only(&self, id: &str) -> bool {

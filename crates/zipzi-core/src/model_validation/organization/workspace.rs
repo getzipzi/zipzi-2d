@@ -8,7 +8,7 @@ pub(crate) struct SceneWorkspace<'a> {
     pub meshes: HashMap<String, Arc<Mesh>>,
     mesh_order: Vec<String>,
     bones: Option<HashMap<String, Arc<crate::skeleton::BoneRecord>>>,
-    rig: Option<crate::skeleton::Skeleton>,
+    rig: Option<Arc<crate::skeleton::Skeleton>>,
     pub transforms: HashMap<String, Arc<Transform>>,
     transform_order: Vec<String>,
     pub offscreens: HashMap<String, Arc<Offscreen>>,
@@ -131,6 +131,7 @@ impl<'a> SceneWorkspace<'a> {
             let rig = self
                 .rig
                 .get_or_insert_with(|| self.source.rig.cloned().unwrap_or_default());
+            let rig = Arc::make_mut(rig);
             if !removed.is_empty() {
                 rig.bones.retain(|b| !removed.contains(&b.id));
                 rig.skin_required.retain(|id| !removed.contains(id));

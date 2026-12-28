@@ -128,7 +128,8 @@ pub struct PreparedRig {
     pub(crate) surfaces: zipzi_eval::surface::Surfaces,
     layout: Arc<RigLayout>,
     binding: PreparedSkeleton,
-    setup_worlds: Vec<BoneWorld>,
+    // No solver means the immutable bind pose already is the setup pose.
+    solved_setup: Option<Vec<BoneWorld>>,
 }
 
 #[derive(Debug)]
@@ -159,7 +160,9 @@ impl PreparedRig {
 
     /// Setup-pose matrices in the author order of the rig bones.
     pub fn setup_worlds(&self) -> &[BoneWorld] {
-        &self.setup_worlds
+        self.solved_setup
+            .as_deref()
+            .unwrap_or_else(|| self.bind_worlds())
     }
 
     /// Unconstrained reference matrices in the author order of the rig bones.
@@ -179,34 +182,36 @@ impl PreparedRig {
 
     /// The caller has verified that bone identities, order and other rig inputs
     /// match the admitted rig. Recompute both unconstrained and constrained setup.
-    pub(crate) fn with_setup_edits<'a>(
+    pub(crate) fn with_setup_edits(
         &self,
-        edits: impl IntoIterator<Item = (usize, &'a super::Bone)>,
+        rig: &Arc<Skeleton>,
+        edits: impl IntoIterator<Item = usize>,
     ) -> Result<Self, Status> {
         Self::from_setup(
             self.surfaces.clone(),
             self.layout.clone(),
-            self.binding.with_setup_edits(edits)?,
+            self.binding.with_setup_edits(rig, edits)?,
         )
     }
 
     pub(crate) fn with_slot_setup<'a>(
         &self,
-        edits: impl IntoIterator<Item = &'a super::Slot>,
+        rig: &Arc<Skeleton>,
+        edits: impl IntoIterator<Item = &'a str>,
     ) -> Result<Self, Status> {
-        let (binding, selection_changed) = self.binding.with_slot_setup(edits)?;
+        let (binding, selection_changed) = self.binding.with_slot_setup(rig, edits)?;
         let mut next = Self {
             binding,
             ..self.clone()
         };
         // A path constraint can follow a different member at setup.
         if selection_changed && !self.layout.solvers.is_empty() {
-            next.setup_worlds = next.pose_worlds(RigPoseInput::default())?;
+            next.solved_setup = Some(next.pose_worlds(RigPoseInput::default())?);
         }
         Ok(next)
     }
 
-    pub(crate) fn new(doc: &impl EvaluationModel, rig: &Skeleton) -> Result<Self, Status> {
+    pub(crate) fn new(doc: &impl EvaluationModel, rig: &Arc<Skeleton>) -> Result<Self, Status> {
         let invalid =
             |detail: &str, id: &str| Status::error("INVALID_RIG", format!("{detail}: {id}"));
         for bone in &rig.bones {
@@ -389,19 +394,14 @@ impl PreparedRig {
         layout: Arc<RigLayout>,
         binding: PreparedSkeleton,
     ) -> Result<Self, Status> {
-        let setup_worlds = if layout.solvers.is_empty() {
-            binding.topology().bind_worlds.clone()
-        } else {
-            Vec::new()
-        };
         let mut prepared = Self {
             surfaces,
             layout,
             binding,
-            setup_worlds,
+            solved_setup: None,
         };
         if !prepared.layout.solvers.is_empty() {
-            prepared.setup_worlds = prepared.pose_worlds(RigPoseInput::default())?;
+            prepared.solved_setup = Some(prepared.pose_worlds(RigPoseInput::default())?);
         }
         Ok(prepared)
     }
@@ -924,7 +924,7 @@ impl PreparedRig {
         let mut paths = Vec::new();
         let mut scratch = zipzi_eval::constraints::Workspace::default();
         let worlds = if self.can_use_setup_worlds(input, false, true) {
-            std::borrow::Cow::Borrowed(self.setup_worlds.as_slice())
+            std::borrow::Cow::Borrowed(self.setup_worlds())
         } else {
             let mut worlds = Vec::new();
             self.solve(
@@ -1003,7 +1003,8 @@ impl PreparedRig {
                 paths.is_some(),
             )
         {
-            worlds.clone_from(&self.setup_worlds);
+            worlds.clear();
+            worlds.extend_from_slice(self.setup_worlds());
             return Ok(worlds);
         }
         self.solve(

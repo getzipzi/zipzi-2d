@@ -223,7 +223,7 @@ impl PreparedEvaluation {
             })
             .collect();
         let rig = doc
-            .rig()
+            .shared_rig()
             .map(|rig| crate::skeleton::PreparedRig::new(doc, rig).map(Arc::new))
             .transpose()?;
         let bone_slots = rig

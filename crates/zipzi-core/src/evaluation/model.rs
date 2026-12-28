@@ -121,8 +121,10 @@ pub trait EvaluationModel {
                 .any(super::bones::is_bone_application)
         })
     }
+    /// Share the immutable authoring projection with the prepared skeleton.
+    fn shared_rig(&self) -> Option<&Arc<crate::skeleton::Skeleton>>;
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-        None
+        self.shared_rig().map(Arc::as_ref)
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
         std::iter::empty()
@@ -370,7 +372,7 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClipView> {
         self.get_motion(id)
     }
-    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
+    fn shared_rig(&self) -> Option<&Arc<crate::skeleton::Skeleton>> {
         self.content.rig
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
@@ -527,8 +529,8 @@ impl EvaluationModel for crate::state::DocumentState {
     fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
         self.offscreen_view(id)
     }
-    fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-        self.rig()
+    fn shared_rig(&self) -> Option<&Arc<crate::skeleton::Skeleton>> {
+        self.shared_rig()
     }
     fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
         self.motion_order()
@@ -660,8 +662,8 @@ macro_rules! forward_evaluation_model {
         fn character_calls(&self) -> Option<&crate::state::DocumentState> {
             self.as_ref().character_calls()
         }
-        fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-            self.as_ref().rig()
+        fn shared_rig(&self) -> Option<&Arc<crate::skeleton::Skeleton>> {
+            self.as_ref().shared_rig()
         }
         fn skeletal_motions(&self) -> impl Iterator<Item = &crate::skeleton::SkeletalMotion> {
             self.as_ref().skeletal_motions()

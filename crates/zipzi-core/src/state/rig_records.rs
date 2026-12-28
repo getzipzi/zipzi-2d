@@ -366,7 +366,7 @@ impl DocumentBuilder {
                 return Ok(None);
             }
             order_changed |= old.draw_order != new.draw_order;
-            edits.push(new);
+            edits.push(id.as_str());
         }
         let Ok(base) = self.base.prepared_evaluation() else {
             return Ok(None);
@@ -374,7 +374,8 @@ impl DocumentBuilder {
         let Some(rig) = &base.rig else {
             return Ok(None);
         };
-        let mut prepared = base.with_rig(rig.with_slot_setup(edits)?);
+        let skeleton = self.content.shared_rig().expect("checked slot records");
+        let mut prepared = base.with_rig(rig.with_slot_setup(skeleton, edits)?);
         if order_changed {
             prepared.refresh_draw_group_bounds(&self.content.model());
         }

@@ -197,7 +197,7 @@ pub struct PreparedSkeleton {
 
 impl PreparedSkeleton {
     pub fn new<'a>(
-        rig: &'a Skeleton,
+        rig: &'a Arc<Skeleton>,
         warps: impl ExactSizeIterator<Item = &'a zipzi_contract::model::Transform> + Clone,
         meshes: impl ExactSizeIterator<Item = &'a Mesh>,
     ) -> Result<Self, Status> {
@@ -239,7 +239,7 @@ impl PreparedSkeleton {
                 }
             })?;
         Ok(Self {
-            rig: Arc::new(rig.clone()),
+            rig: rig.clone(),
             topology: Arc::new(topology),
             meshes: bindings.into(),
             scalars: Default::default(),
@@ -294,19 +294,22 @@ impl PreparedSkeleton {
     pub fn shares_topology(&self, model: &CompiledModel) -> bool {
         Arc::ptr_eq(&self.topology, &model.0.topology)
     }
-    pub fn with_setup_edits<'a>(
+    /// The caller checked that only the listed setup fields changed.
+    pub fn with_setup_edits(
         &self,
-        edits: impl IntoIterator<Item = (usize, &'a Bone)>,
+        rig: &Arc<Skeleton>,
+        edits: impl IntoIterator<Item = usize>,
     ) -> Result<Self, Status> {
-        let mut next = self.clone();
+        let mut next = Self {
+            rig: rig.clone(),
+            ..self.clone()
+        };
         let topology = Arc::make_mut(&mut next.topology);
-        let rig = Arc::make_mut(&mut next.rig);
-        for (i, bone) in edits {
+        for i in edits {
+            let bone = &rig.bones[i];
             if !bone.valid_setup() {
                 return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
             }
-            rig.bones[i].setup = bone.setup;
-            rig.bones[i].length = bone.length;
             topology.tree.set_setup(i, bone.setup);
             topology.lengths[i] = bone.length;
         }
@@ -320,14 +323,18 @@ impl PreparedSkeleton {
     }
     pub fn with_slot_setup<'a>(
         &self,
-        edits: impl IntoIterator<Item = &'a Slot>,
+        rig: &Arc<Skeleton>,
+        edits: impl IntoIterator<Item = &'a str>,
     ) -> Result<(Self, bool), Status> {
-        let mut next = self.clone();
+        let mut next = Self {
+            rig: rig.clone(),
+            ..self.clone()
+        };
         let topology = Arc::make_mut(&mut next.topology);
-        let rig = Arc::make_mut(&mut next.rig);
         let mut changed = false;
-        for slot in edits {
-            let i = topology.slot_indices[&slot.id];
+        for id in edits {
+            let i = topology.slot_indices[id];
+            let slot = &rig.slots[i];
             let binding = &mut topology.slots[i];
             let setup = slot
                 .setup_placeholder_id
@@ -343,12 +350,6 @@ impl PreparedSkeleton {
             changed |= setup != binding.setup;
             binding.setup = setup;
             topology.colors[i] = slot_color(slot)?;
-            let s = &mut rig.slots[i];
-            s.color = slot.color;
-            s.dark_color = slot.dark_color;
-            s.draw_order = slot.draw_order;
-            s.setup_placeholder_id
-                .clone_from(&slot.setup_placeholder_id);
         }
         Ok((next, changed))
     }
