@@ -56,26 +56,32 @@ impl SpineSource {
                 "UnityFS AssetBundle. Select a Spine .json, .skel or .skel.bytes skeleton instead.",
             ));
         }
-        let stem = binary_skeleton_stem(&source)
-            .or_else(|| source.file_stem())
-            .and_then(|s| s.to_str())
+        let file_stem = source
+            .file_stem()
+            .and_then(OsStr::to_str)
             .ok_or_else(|| Status::error("INVALID_SPINE", "Missing file stem"))?;
+        let stem = binary_skeleton_stem(&source)
+            .and_then(OsStr::to_str)
+            .unwrap_or(file_stem);
         let name = stem.strip_suffix(".4.3").unwrap_or(stem);
         let expected_atlas = parent.join(format!("{name}.atlas"));
-        let atlas_names = [
-            Some(stem),
-            Some(name),
+        // A Unity text atlas must match the skeleton itself. Directory and
+        // edition names are only hints for the original .atlas lookup.
+        let matching = ["atlas", "atlas.txt"]
+            .into_iter()
+            .map(|ext| parent.join(format!("{stem}.{ext}")));
+        let alternatives = [
+            (file_stem != stem).then_some(file_stem),
+            (name != stem).then_some(name),
             name.strip_suffix("-ui"),
             name.strip_suffix("-pro"),
             name.strip_suffix("-ess"),
             parent.file_name().and_then(|n| n.to_str()),
-        ];
-        let atlas_path = if let Some(path) = atlas_names
-            .into_iter()
-            .flatten()
-            .flat_map(|n| ["atlas", "atlas.txt"].map(|ext| parent.join(format!("{n}.{ext}"))))
-            .find(|p| p.is_file())
-        {
+        ]
+        .into_iter()
+        .flatten()
+        .map(|n| parent.join(format!("{n}.atlas")));
+        let atlas_path = if let Some(path) = matching.chain(alternatives).find(|p| p.is_file()) {
             Some(path)
         } else {
             let mut candidates = fs::read_dir(parent)
@@ -207,6 +213,55 @@ mod tests {
         fs::write(dir.join("page.png"), []).unwrap();
         let source = SpineSource::open(&path).unwrap();
         assert!(source.atlas.unwrap().0.ends_with("hero.atlas"));
+    }
+
+    #[test]
+    fn text_atlases_never_match_directory_or_shortened_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("characters");
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let page = dir.join("images/tile.png");
+        fs::write(&page, []).unwrap();
+        let mut data: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../fixtures/spine_compat/source-3.7.json"
+        ))
+        .unwrap();
+        data["skeleton"]["images"] = "images/".into();
+        let path = dir.join("hero-pro.json");
+        fs::write(&path, data.to_string()).unwrap();
+
+        for atlas in ["characters.atlas.txt", "hero.atlas.txt"] {
+            fs::write(dir.join(atlas), "missing.png").unwrap();
+            let source = SpineSource::open(&path).unwrap();
+            assert!(source.atlas.is_none());
+            assert_eq!(
+                source.pages,
+                [("tile".into(), page.canonicalize().unwrap())]
+            );
+            fs::remove_file(dir.join(atlas)).unwrap();
+        }
+    }
+
+    #[test]
+    fn compound_extension_retains_the_original_file_stem_for_atlas_lookup() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let path = dir.join("hero.v2.skel.bytes");
+        fs::write(
+            &path,
+            include_bytes!("../../../fixtures/spine_compat/reach-4.2.skel"),
+        )
+        .unwrap();
+        fs::write(dir.join("other.atlas"), "missing.png").unwrap();
+        fs::write(dir.join("hero.v2.skel.atlas"), "page.png\nsize: 16,16").unwrap();
+        fs::write(dir.join("page.png"), []).unwrap();
+        let source = SpineSource::open(&path).unwrap();
+        assert_eq!(source.name, "hero.v2");
+        assert!(source.atlas.unwrap().0.ends_with("hero.v2.skel.atlas"));
+
+        fs::write(dir.join("hero.v2.atlas.txt"), "page.png\nsize: 16,16").unwrap();
+        let source = SpineSource::open(&path).unwrap();
+        assert!(source.atlas.unwrap().0.ends_with("hero.v2.atlas.txt"));
     }
 
     #[test]

@@ -177,6 +177,12 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
     let loose = dir.join("unpacked");
     let images = loose.join("images/hand");
     fs::create_dir_all(&images).unwrap();
+    // A Unity atlas named after this directory belongs to a different skeleton.
+    fs::copy(
+        dir.join("unity.atlas.txt"),
+        loose.join("unpacked.atlas.txt"),
+    )
+    .unwrap();
     fs::copy(dir.join("page.png"), images.join("tile.png")).unwrap();
     let mut json: serde_json::Value =
         serde_json::from_slice(&fs::read(spine.join("source-3.7.json")).unwrap()).unwrap();
