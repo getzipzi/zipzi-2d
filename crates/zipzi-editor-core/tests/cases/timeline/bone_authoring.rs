@@ -598,11 +598,14 @@ fn sleeve_fixture(
         if anchored {
             edit.create_bone(
                 Some(id(2).into()),
-                bone(Some(zipzi_core::skeleton::SurfaceAnchor {
-                    source: zipzi_core::SpaceParentId::Warp(id(5)),
-                    point: [0.5, 0.5],
-                    orient: false,
-                })),
+                bone(Some(
+                    zipzi_core::skeleton::SurfaceAnchor {
+                        source: zipzi_core::SpaceParentId::Warp(id(5)),
+                        point: [0.5, 0.5],
+                        orient: false,
+                    }
+                    .into(),
+                )),
             )?;
             edit.bind_meshes(
                 vec![id(6)],
@@ -1758,7 +1761,7 @@ fn surface_dependencies_follow_independent_pose_inputs_through_a_warp_but_exclud
             },
         )?;
         let mut root = edit.read_document()?.bone(&id(3)).unwrap().clone();
-        let anchor = root.surface_anchor.as_mut().unwrap();
+        let anchor = std::sync::Arc::make_mut(root.surface_anchor.as_mut().unwrap());
         anchor.source = SpaceParentId::Bone(id(12));
         anchor.point = [0., 0.];
         edit.set_bone_properties(root, None)?;

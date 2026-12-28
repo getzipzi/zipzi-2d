@@ -527,9 +527,12 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
         make("c", Some("b")),
         make("d", Some("a")),
     ];
-    let boundary = Some(MotionSpace {
-        neutral: [10., 0., -1., 0., 0., 1.],
-    });
+    let boundary = Some(
+        MotionSpace {
+            neutral: [10., 0., -1., 0., 0., 1.],
+        }
+        .into(),
+    );
     bones[1].motion_space = boundary.clone();
     let tree = BoneTree::runtime(&bones).unwrap();
     let mut locals = tree.setup().to_vec();
@@ -544,7 +547,7 @@ fn motion_space_isolates_chain_without_modifying_physical_or_sibling_worlds() {
     bones[2].motion_space = boundary;
     assert!(BoneTree::runtime(&bones).is_err());
     bones[2].motion_space = None;
-    bones[1].motion_space.as_mut().unwrap().neutral = [0.; 6];
+    std::sync::Arc::make_mut(bones[1].motion_space.as_mut().unwrap()).neutral = [0.; 6];
     assert!(BoneTree::runtime(&bones).is_err());
 }
 

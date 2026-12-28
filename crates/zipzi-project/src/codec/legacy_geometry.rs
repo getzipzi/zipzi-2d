@@ -102,11 +102,14 @@ impl TryFrom<Record> for BoneRecord {
                 parent_id: b.parent_id.map(SpaceParentId::Bone),
                 length: b.length,
                 inherit: b.inherit,
-                motion_space: b.motion_space,
-                surface_anchor: b.surface_anchor.map(|a| SurfaceAnchor {
-                    source: SpaceParentId::Warp(a.transform_id),
-                    point: a.point,
-                    orient: a.orient,
+                motion_space: b.motion_space.map(Into::into),
+                surface_anchor: b.surface_anchor.map(|a| {
+                    SurfaceAnchor {
+                        source: SpaceParentId::Warp(a.transform_id),
+                        point: a.point,
+                        orient: a.orient,
+                    }
+                    .into()
                 }),
                 setup: b.setup.into(),
                 ..Bone::default()
@@ -253,7 +256,7 @@ impl Parents {
                 ids.resolve(parent)?;
             }
             if let Some(a) = &mut r.bone.surface_anchor {
-                ids.resolve(&mut a.source)?;
+                ids.resolve(&mut std::sync::Arc::make_mut(a).source)?;
             }
         }
         for m in &mut input.meshes {

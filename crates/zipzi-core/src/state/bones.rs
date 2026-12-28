@@ -91,7 +91,7 @@ pub(super) fn rebase_motion_space(
             .inverse_vector(new_parent.y_axis)
             .ok_or_else(invalid)?,
     );
-    space.neutral = [x, y, a, b, c, d];
+    Arc::make_mut(space).neutral = [x, y, a, b, c, d];
     BoneWorld::validate_skin_reference(space.neutral, &bone.id).map_err(|_| invalid())
 }
 

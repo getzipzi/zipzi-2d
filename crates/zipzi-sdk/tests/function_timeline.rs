@@ -1078,11 +1078,14 @@ fn slider_outputs_block_warp_ancestors_and_dependent_anchor_sources_at_zero_mix(
         assert!(!doc.surface_anchor_sources(&driver).contains(&source));
         let mut b = doc.builder();
         let mut anchor = doc.bone(&driver).unwrap().clone();
-        anchor.surface_anchor = Some(SurfaceAnchor {
-            source,
-            point: [0.; 2],
-            orient: false,
-        });
+        anchor.surface_anchor = Some(
+            SurfaceAnchor {
+                source,
+                point: [0.; 2],
+                orient: false,
+            }
+            .into(),
+        );
         b.replace_bone(anchor, None).unwrap();
         let err = b
             .freeze()

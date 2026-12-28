@@ -487,9 +487,12 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                     let [x, y] = w.origin;
                     let [a, b] = w.x_axis;
                     let [c, d] = w.y_axis;
-                    bone.motion_space = Some(zipzi_core::skeleton::MotionSpace {
-                        neutral: [x, y, a, b, c, d],
-                    });
+                    bone.motion_space = Some(
+                        zipzi_core::skeleton::MotionSpace {
+                            neutral: [x, y, a, b, c, d],
+                        }
+                        .into(),
+                    );
                 }
             }
             (key, V::Text(id)) if key == SURFACE.key => {
@@ -507,22 +510,27 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &PropertyPatch) -> Re
                     } else {
                         bail!("Unknown anchor surface")
                     };
-                    Some(zipzi_core::skeleton::SurfaceAnchor {
-                        source,
-                        point,
-                        orient: false,
-                    })
+                    Some(
+                        zipzi_core::skeleton::SurfaceAnchor {
+                            source,
+                            point,
+                            orient: false,
+                        }
+                        .into(),
+                    )
                 }
             }
             (key, V::Float(v)) if key == ANCHOR_X.key || key == ANCHOR_Y.key => {
                 bone.surface_anchor
                     .as_mut()
+                    .map(std::sync::Arc::make_mut)
                     .ok_or_else(|| anyhow!("Select an anchor surface first"))?
                     .point[usize::from(key == ANCHOR_Y.key)] = *v;
             }
             (key, V::Bool(v)) if key == ORIENT.key => {
                 bone.surface_anchor
                     .as_mut()
+                    .map(std::sync::Arc::make_mut)
                     .ok_or_else(|| anyhow!("Select an anchor surface first"))?
                     .orient = *v;
             }

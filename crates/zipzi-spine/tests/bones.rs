@@ -2372,9 +2372,12 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     let mut edit = doc.builder();
     let mut arm = doc.rig().unwrap().bones[1].clone();
     let id = arm.id.clone();
-    arm.motion_space = Some(zipzi_core::skeleton::MotionSpace {
-        neutral: [10., 0., 1., 0., 0., 1.],
-    });
+    arm.motion_space = Some(
+        zipzi_core::skeleton::MotionSpace {
+            neutral: [10., 0., 1., 0., 0., 1.],
+        }
+        .into(),
+    );
     edit.replace_bone(arm, None).unwrap();
     let mut other = doc.rig().unwrap().bones[0].clone();
     other.id = "00000000-0000-4000-8000-000000000099".into();
@@ -2404,16 +2407,11 @@ fn motion_space_blocks_strict_export_and_preserves_skin_on_reparent() {
     .unwrap();
     let after = edit.freeze().unwrap().state;
     assert_eq!(sample(&after), before);
-    assert_eq!(
-        after
-            .bone(&id)
-            .unwrap()
-            .motion_space
-            .as_ref()
-            .unwrap()
-            .neutral[0],
-        30.
-    );
+    let neutral_x =
+        |d: &DocumentState| d.bone(&id).unwrap().motion_space.as_ref().unwrap().neutral[0];
+    assert_eq!(neutral_x(&after), 30.);
+    assert_eq!(neutral_x(&doc), 10.);
+    assert_eq!(sample(&doc), before);
 }
 
 #[test]
@@ -2473,11 +2471,14 @@ fn preflight_follows_animated_warp_parents_and_surface_anchors_without_meshes() 
     for anchor in [true, false] {
         let mut edit = base.builder();
         let reason = if anchor {
-            root.surface_anchor = Some(zipzi_core::skeleton::SurfaceAnchor {
-                source: zipzi_core::SpaceParentId::Warp(surface.into()),
-                point: [0.; 2],
-                orient: false,
-            });
+            root.surface_anchor = Some(
+                zipzi_core::skeleton::SurfaceAnchor {
+                    source: zipzi_core::SpaceParentId::Warp(surface.into()),
+                    point: [0.; 2],
+                    orient: false,
+                }
+                .into(),
+            );
             edit.replace_bone(root.clone(), None).unwrap();
             "SPINE_SURFACE_ANCHOR"
         } else {

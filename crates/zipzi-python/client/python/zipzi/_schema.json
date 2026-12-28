@@ -2003,8 +2003,11 @@
           "rust_name": "motion_space",
           "shape": {
             "item": {
-              "kind": "ref",
-              "name": "MotionSpace"
+              "item": {
+                "kind": "ref",
+                "name": "MotionSpace"
+              },
+              "kind": "shared"
             },
             "kind": "optional"
           },
@@ -2017,8 +2020,11 @@
           "rust_name": "surface_anchor",
           "shape": {
             "item": {
-              "kind": "ref",
-              "name": "SurfaceAnchor"
+              "item": {
+                "kind": "ref",
+                "name": "SurfaceAnchor"
+              },
+              "kind": "shared"
             },
             "kind": "optional"
           },

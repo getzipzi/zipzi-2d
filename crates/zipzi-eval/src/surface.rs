@@ -19,7 +19,7 @@ enum Source {
 #[derive(Debug, Clone)]
 struct Driver {
     slot: usize,
-    anchor: SurfaceAnchor,
+    anchor: std::sync::Arc<SurfaceAnchor>,
     path: Vec<Source>,
 }
 #[derive(Debug, Clone, Default)]
@@ -298,11 +298,14 @@ mod tests {
         let mut rig = Skeleton::default();
         rig.bones.push(Bone {
             id: "driver".into(),
-            surface_anchor: Some(SurfaceAnchor {
-                source: SpaceParentId::Warp(t.id.clone()),
-                point: [0.5, 0.5],
-                orient: true,
-            }),
+            surface_anchor: Some(
+                SurfaceAnchor {
+                    source: SpaceParentId::Warp(t.id.clone()),
+                    point: [0.5, 0.5],
+                    orient: true,
+                }
+                .into(),
+            ),
             ..Default::default()
         });
         let samples = ShapeSamples::warp(
@@ -349,7 +352,13 @@ mod tests {
             parent_id: SpaceParentId::warp(t.id.clone()),
             ..Default::default()
         });
-        rig.bones[0].surface_anchor.as_mut().unwrap().source = SpaceParentId::Bone("source".into());
+        let original = rig.bones[0].clone();
+        std::sync::Arc::make_mut(rig.bones[0].surface_anchor.as_mut().unwrap()).source =
+            SpaceParentId::Bone("source".into());
+        assert_eq!(
+            original.surface_anchor.unwrap().source,
+            SpaceParentId::Warp(t.id.clone())
+        );
         let candidates = |rig: &Skeleton, t: &Transform, driver: &str| {
             let graph =
                 crate::GeometryOrder::from_model(rig.bones.iter(), std::iter::once(t)).unwrap();

@@ -2250,8 +2250,11 @@ fn check_warp_driver(cut: bool) {
                 length: 10.,
                 parent_id: (cut.then(|| id(6))).map(zipzi_core::SpaceParentId::Bone),
                 surface_anchor: None,
-                motion_space: cut.then_some(zipzi_core::skeleton::MotionSpace {
-                    neutral: [0., 0., 1., 0., 0., 1.],
+                motion_space: cut.then(|| {
+                    zipzi_core::skeleton::MotionSpace {
+                        neutral: [0., 0., 1., 0., 0., 1.],
+                    }
+                    .into()
                 }),
                 inherit: Default::default(),
                 setup: Default::default(),
@@ -2460,13 +2463,19 @@ fn surface_motion_is_sampled_before_fk_and_never_twice_on_skin() {
                     parent_id: ((!driver).then(|| id(5))).map(zipzi_core::SpaceParentId::Bone),
                     setup: Default::default(),
                     inherit: Default::default(),
-                    motion_space: (!driver).then_some(MotionSpace {
-                        neutral: [0., 0., 1., 0., 0., 1.],
+                    motion_space: (!driver).then(|| {
+                        MotionSpace {
+                            neutral: [0., 0., 1., 0., 0., 1.],
+                        }
+                        .into()
                     }),
-                    surface_anchor: driver.then_some(SurfaceAnchor {
-                        source: zipzi_core::SpaceParentId::Warp(id(7)),
-                        point: [0.5, 0.5],
-                        orient: true,
+                    surface_anchor: driver.then(|| {
+                        SurfaceAnchor {
+                            source: zipzi_core::SpaceParentId::Warp(id(7)),
+                            point: [0.5, 0.5],
+                            orient: true,
+                        }
+                        .into()
                     }),
                     ..Default::default()
                 },

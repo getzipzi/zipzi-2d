@@ -306,7 +306,7 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                             ..Default::default()
                         },
                         motion_space: None,
-                        surface_anchor: (mode != "Static").then_some(
+                        surface_anchor: (mode != "Static").then(|| {
                             zipzi_core::skeleton::SurfaceAnchor {
                                 source: parent.clone(),
                                 point: if clip_parent {
@@ -315,8 +315,9 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                                     [0.5 + x / 100., 1.]
                                 },
                                 orient: mode == "Tangent",
-                            },
-                        ),
+                            }
+                            .into()
+                        }),
                         ..Default::default()
                     },
                 )?;
@@ -335,11 +336,12 @@ fn build(root: &Path, case: &str, mode: &str, stage_two: bool) {
                         .map(zipzi_core::SpaceParentId::Bone),
                         length: if j == 0 { 60. } else { 70. },
                         surface_anchor: None,
-                        motion_space: (j == 0 && anchored).then_some(
+                        motion_space: (j == 0 && anchored).then(|| {
                             zipzi_core::skeleton::MotionSpace {
                                 neutral: [x.into(), 200., 1., 0., 0., 1.],
-                            },
-                        ),
+                            }
+                            .into()
+                        }),
                         inherit: Default::default(),
                         setup: if j == 0 {
                             BoneLocal {

@@ -1,6 +1,7 @@
 //! In-memory authoring data for a single skeleton.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 mod animation;
 mod constraints;
 mod relations;
@@ -523,20 +524,21 @@ pub struct Bone {
     pub name: String,
     /// The geometric parent may be in any Part. Absent in model space.
     pub parent_id: Option<crate::model::SpaceParentId>,
-    // Share captured originals across snapshots until an edit replaces the record.
+    // Store sparse editing and driving data out of line. Document snapshots
+    // and the prepared skeleton can share these values until the next edit.
     /// Optional original canvas pose, used only for editing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub original_shape: Option<std::sync::Arc<crate::model::DeformerOriginal>>,
+    pub original_shape: Option<Arc<crate::model::DeformerOriginal>>,
     /// Setup length from the origin to the tip along local positive X, in model units.
     pub length: f32,
     /// Selects which components of the parent transform affect the bone axes.
     pub inherit: Inherit,
     /// Frozen model-space parent for skinning only. Constraints keep the live parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub motion_space: Option<MotionSpace>,
+    pub motion_space: Option<Arc<MotionSpace>>,
     /// Optional independent surface driver on a root bone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface_anchor: Option<SurfaceAnchor>,
+    pub surface_anchor: Option<Arc<SurfaceAnchor>>,
     /// Local transform before parameter bindings, motion and constraints are evaluated.
     pub setup: BoneLocal,
 }

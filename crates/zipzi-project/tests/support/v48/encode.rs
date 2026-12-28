@@ -90,7 +90,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
                 parent_id: b.parent_id.map(|p| p.as_str().to_owned()),
                 length: b.length,
                 inherit: b.inherit,
-                motion_space: b.motion_space,
+                motion_space: b.motion_space.as_deref().cloned(),
                 surface_anchor: b.surface_anchor.map(|a| old::Anchor {
                     transform_id: a.source.as_str().to_owned(),
                     point: a.point,

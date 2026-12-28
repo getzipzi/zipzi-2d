@@ -1689,9 +1689,12 @@ fn terminal_path_updates_motion_space_skinning() {
     let mut edit = d.builder();
     let mut bone = d.rig().unwrap().bones[2].clone();
     assert_eq!(bone.name, "a");
-    bone.motion_space = Some(zipzi_core::skeleton::MotionSpace {
-        neutral: [0., 0., 1., 0., 0., 1.],
-    });
+    bone.motion_space = Some(
+        zipzi_core::skeleton::MotionSpace {
+            neutral: [0., 0., 1., 0., 0., 1.],
+        }
+        .into(),
+    );
     edit.replace_bone(bone, None).unwrap();
     let doc = edit.freeze().unwrap().state;
     let source = Model::new(doc.clone(), m.resources().clone());

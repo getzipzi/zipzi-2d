@@ -328,7 +328,7 @@ impl Model<'_> {
                     parent.remap(map);
                 }
                 if let Some(anchor) = &mut bone.surface_anchor {
-                    anchor.source.remap(map);
+                    std::sync::Arc::make_mut(anchor).source.remap(map);
                 }
                 record.part_id = if roots.contains(id) && parent.is_some() {
                     parent
