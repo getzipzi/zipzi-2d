@@ -100,7 +100,8 @@ pub(super) struct EvaluationLayout {
     pub(super) graph: Arc<zipzi_eval::GeometryOrder>,
     pub(super) shape_selections: HashMap<String, Vec<(String, usize)>>,
     pub(super) bone_slots: Arc<HashMap<String, usize>>,
-    pub(super) bone_visibility: Vec<BoneVisibility>,
+    /// Absent for an all-enabled bone forest with no Warp or visibility inputs.
+    pub(super) bone_visibility: Option<Box<[BoneVisibility]>>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
     /// Active delta applications in authoring order. Only IDs and weight
@@ -476,6 +477,13 @@ impl PreparedEvaluation {
                 .or_default()
                 .push((id.clone(), slot));
         }
+        let spatial_only = transforms.is_empty()
+            && doc
+                .rig()
+                .is_none_or(|rig| rig.bones.iter().all(|b| b.enabled))
+            && bone_visibility
+                .iter()
+                .all(|v| v.part.is_none() && v.domains.is_empty());
         let layout = EvaluationLayout {
             geometry_targets: Default::default(),
             scene: doc.scene_projection(),
@@ -514,7 +522,7 @@ impl PreparedEvaluation {
             shape_selections,
             graph,
             bone_slots,
-            bone_visibility,
+            bone_visibility: (!spatial_only).then(|| bone_visibility.into_boxed_slice()),
             bone_selections,
             blend_selections,
             delta_targets,

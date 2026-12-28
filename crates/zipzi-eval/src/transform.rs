@@ -85,12 +85,12 @@ impl<'a> Space<'a> {
     pub fn resolve(
         parent: Option<GeometryNode<usize>>,
         worlds: &[BoneWorld],
-        branches: &[Branch],
+        branch: impl FnOnce(usize) -> Branch,
         warps: &'a [TransformState],
     ) -> Self {
         match parent {
             None => Self::Model,
-            Some(GeometryNode::Bone(i)) => Self::Bone(worlds[i], branches[i]),
+            Some(GeometryNode::Bone(i)) => Self::Bone(worlds[i], branch(i)),
             Some(GeometryNode::Warp(i)) => Self::Warp(&warps[i]),
         }
     }

@@ -974,3 +974,57 @@ fn pose_capture_reuses_buffers_and_only_publishes_complete_worlds() {
     assert_eq!(frame, before);
     assert_eq!(pose.worlds, previous.worlds);
 }
+
+#[test]
+fn spatial_frames_reset_identity_and_follow_live_appearance_without_tables() {
+    use zipzi_core::skeleton::RigPoseInput;
+    let a = ordinary_chain(3, 10);
+    let b = ordinary_chain(3, 20);
+    let mut evaluator = FrameEvaluator::default();
+    let mut frame = DrawableFrame::default();
+    for (i, doc) in [&a, &a, &b, &b, &a, &a, &a].into_iter().enumerate() {
+        let rig = doc.rig().unwrap();
+        let mut locals = rig.bones.iter().map(|b| b.setup).collect::<Vec<_>>();
+        let color = matches!(i, 1 | 2 | 4);
+        if color {
+            locals[0].appearance.opacity = 0.5;
+            locals[1].appearance.opacity = 0.25;
+            locals[0].appearance.multiply = [0.5; 3];
+            locals[2].appearance.multiply = [0.5; 3];
+            locals[1].appearance.screen = [0.5; 3];
+            locals[2].appearance.screen = [0.5; 3];
+        }
+        evaluator
+            .evaluate_rig(
+                doc,
+                &Default::default(),
+                RigPoseInput {
+                    locals: Some(&locals),
+                    ..Default::default()
+                },
+                &mut frame,
+            )
+            .into_result()
+            .unwrap();
+        assert_eq!(frame.bones.len(), 3);
+        for (out, bone) in frame.bones.iter().zip(&rig.bones) {
+            assert_eq!(out.id, bone.id);
+            assert!(out.enabled);
+            if !color {
+                assert_eq!(out.appearance, Default::default());
+            }
+        }
+        let tip = &mut frame.bones[2];
+        if color {
+            assert_eq!(tip.appearance.opacity, 0.125);
+            assert_eq!(tip.appearance.multiply, [0.25; 3]);
+            assert_eq!(tip.appearance.screen, [0.75; 3]);
+        }
+        assert_eq!(tip.origin, [3., 0.]);
+        // Even a foreign value in a previously published frame must be reset.
+        tip.enabled = false;
+        tip.appearance.opacity = 0.;
+        tip.origin = [99., 99.];
+        tip.id = id(42);
+    }
+}

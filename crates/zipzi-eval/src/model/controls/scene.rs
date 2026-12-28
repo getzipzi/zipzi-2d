@@ -638,10 +638,14 @@ impl Frame {
             .resize_with(s.parents.len(), Default::default);
         self.branches.resize(worlds.len(), Branch::default());
         for &node in graph.order() {
-            let parent =
-                Space::resolve(graph.parent(node), worlds, &self.branches, &self.transforms);
             match node {
                 GeometryNode::Bone(i) => {
+                    let parent = Space::resolve(
+                        graph.parent(node),
+                        worlds,
+                        |i| self.branches[i],
+                        &self.transforms,
+                    );
                     let b = &p.rig.bones[i];
                     if graph.nearest_warp(i).is_some() {
                         worlds[i] = parent.child(b, locals[i])?;
@@ -676,7 +680,7 @@ impl Frame {
                     let parent = Space::resolve(
                         graph.parent(node),
                         worlds,
-                        &self.branches,
+                        |i| self.branches[i],
                         &self.transforms,
                     );
                     transform::evaluate(
@@ -699,7 +703,7 @@ impl Frame {
         for (a, &parent) in appearance.iter_mut().zip(&s.mesh_parents) {
             if parent.is_some() {
                 let branch =
-                    Space::resolve(parent, worlds, &self.branches, &self.transforms).branch();
+                    Space::resolve(parent, worlds, |i| self.branches[i], &self.transforms).branch();
                 grid::inherit_appearance(a, &branch.appearance);
                 if !branch.enabled {
                     a.opacity = 0.;

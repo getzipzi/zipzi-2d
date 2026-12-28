@@ -1,4 +1,4 @@
-use super::{evaluator::EvalContext, prepared::EvaluationLayout};
+use super::{evaluator::EvalContext, prepared::EvaluationLayout, EvaluatedBone};
 use crate::{
     evaluation::EvaluationModel,
     skeleton::{BoneLocal, BoneWorld},
@@ -6,6 +6,21 @@ use crate::{
 };
 pub(super) use zipzi_eval::transform::TransformState;
 use zipzi_eval::{shape::Branch, transform::Space, GeometryNode};
+
+#[inline]
+fn publish(out: &mut EvaluatedBone, id: &String, w: &BoneWorld, branch: Branch) {
+    // The caller owns the other frame buffer. Its slots may have been edited
+    // or used by another document, even with the same number of bones.
+    if out.id != *id {
+        out.id.clone_from(id);
+    }
+    out.enabled = branch.enabled;
+    out.appearance = branch.appearance;
+    out.origin = w.origin;
+    out.x_axis = w.x_axis;
+    out.y_axis = w.y_axis;
+    out.direction_scale = w.direction_scale;
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate(
@@ -29,48 +44,62 @@ pub(super) fn evaluate(
         .frame
         .bones
         .resize_with(worlds.len(), Default::default);
-    state.branches.resize_with(worlds.len(), Default::default);
     let graph = &prepared.graph;
     let rig = doc.rig();
+    // Explicit poses and Motion can color a bone without any authored table.
+    // Only skip the mixed hierarchy when this frame also has neutral colors.
+    if prepared.bone_visibility.is_none()
+        && locals.iter().all(|l| l.appearance == Default::default())
+    {
+        if let Some(rig) = rig {
+            for ((out, b), w) in state.frame.bones.iter_mut().zip(&rig.bones).zip(worlds) {
+                publish(out, &b.id, w, Branch::default());
+            }
+        }
+        return Status::ok();
+    }
     for &node in graph.order() {
+        let branch = |i: usize| {
+            let b = &state.frame.bones[i];
+            Branch {
+                enabled: b.enabled,
+                appearance: b.appearance,
+            }
+        };
         match node {
             GeometryNode::Bone(i) => {
-                let rig = rig.unwrap();
-                let b = &rig.bones[i];
-                let parent =
-                    Space::resolve(graph.parent(node), worlds, state.branches, state.transforms);
+                let parent = Space::resolve(graph.parent(node), worlds, branch, state.transforms);
+                let b = &rig.unwrap().bones[i];
                 if graph.nearest_warp(i).is_some() {
                     worlds[i] = match parent.child(b, locals[i]) {
                         Ok(w) => w,
                         Err(e) => return e,
                     };
                 }
-                let w = worlds[i];
-                let visibility = &prepared.bone_visibility[i];
-                let enabled = visibility.part.is_none_or(|slot| state.enabled_parts[slot]);
-                let domain = visibility
-                    .domains
-                    .iter()
-                    .all(|&slot| state.selections[slot].enabled)
-                    || !state.exclusions.includes_shape(&b.id);
+                let (enabled, domain) =
+                    prepared
+                        .bone_visibility
+                        .as_ref()
+                        .map_or((true, true), |rows| {
+                            let visibility = &rows[i];
+                            let enabled =
+                                visibility.part.is_none_or(|slot| state.enabled_parts[slot]);
+                            let domain = visibility
+                                .domains
+                                .iter()
+                                .all(|&slot| state.selections[slot].enabled)
+                                || !state.exclusions.includes_shape(&b.id);
+                            (enabled, domain)
+                        });
                 let branch =
                     Branch::bone(b, locals[i].appearance, enabled, domain, parent.branch());
-                state.branches[i] = branch;
-                let out = &mut state.frame.bones[i];
-                out.id.clone_from(&b.id);
-                out.enabled = branch.enabled;
-                out.appearance = branch.appearance;
-                out.origin = w.origin;
-                out.x_axis = w.x_axis;
-                out.y_axis = w.y_axis;
-                out.direction_scale = w.direction_scale;
+                publish(&mut state.frame.bones[i], &b.id, &worlds[i], branch);
             }
             GeometryNode::Warp(i) => {
                 let id = &prepared.transforms[i];
                 let t = doc.get_transform(id).unwrap();
                 let mut next = std::mem::take(&mut state.transforms[i]);
-                let parent =
-                    Space::resolve(graph.parent(node), worlds, state.branches, state.transforms);
+                let parent = Space::resolve(graph.parent(node), worlds, branch, state.transforms);
                 let skin = prepared.warp_skins[i].as_ref().map(|plan| {
                     let data = t.warp_skinning.as_ref().unwrap();
                     plan.pose(

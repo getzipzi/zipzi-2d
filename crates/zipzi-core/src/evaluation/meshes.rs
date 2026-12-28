@@ -87,7 +87,7 @@ pub(super) fn evaluate(
                 super::prepared::SpaceParent::Transform(slot) => {
                     state.transforms[slot].branch.enabled
                 }
-                super::prepared::SpaceParent::Bone(slot) => state.branches[slot].enabled,
+                super::prepared::SpaceParent::Bone(slot) => state.frame.bones[slot].enabled,
                 super::prepared::SpaceParent::Model => true,
             };
 
@@ -307,7 +307,7 @@ pub(super) fn evaluate(
             }
             if let super::prepared::SpaceParent::Bone(slot) = parent {
                 bone_worlds[slot].apply_points(&mut d.positions);
-                inherit_appearance(&mut appearance, &state.branches[slot].appearance);
+                inherit_appearance(&mut appearance, &state.frame.bones[slot].appearance);
             }
             if let Some(parent) = parent.transform() {
                 let parent = &state.transforms[parent];
