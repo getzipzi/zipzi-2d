@@ -329,7 +329,8 @@ fn interval_sampling_cost() {
         for round in 0..8 {
             let binding =
                 PreparedSkeleton::new(&rig, std::iter::empty(), std::iter::empty()).unwrap();
-            let compile = |input| ScalarPlan::for_clip(Some(&binding), "bench", input).unwrap();
+            let compile =
+                |input| ScalarPlan::for_clip(Some(&binding), "bench", input, 30.).unwrap();
             let start = Instant::now();
             let original = compile(&source);
             let build = start.elapsed().as_nanos();

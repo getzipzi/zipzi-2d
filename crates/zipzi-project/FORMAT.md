@@ -28,7 +28,7 @@ Opening a historical file leaves it unchanged and allows immediate editing. Save
 and Save As atomically write v54. `ProjectIo::for_upgrade_copy` requires an
 unused path so the original remains available to older builds.
 
-Both v53 and v54 require `"texture_origin": "top_left"`. Texture coordinates
+Versions 53 and 54 require `"texture_origin": "top_left"`. Texture coordinates
 increase rightward and downward. Pixel centers are at
 `((x + 0.5) / width, (y + 0.5) / height)`. Model coordinates remain Y-up.
 The historical reader reflects V for each mesh and sequence frame and reverses
@@ -38,10 +38,30 @@ Unmarked development v53 files require offline conversion.
 
 The [v53 reader](src/codec/v53.rs) converts Rotation transforms to direction
 Bones, resolves typed parents and expands shape grids into property columns.
-It also accepts v53 projects saved with unified Bones before the version bump.
-The [v54 codec](src/codec/functions.rs)
-reads the complete layout, including the required `function_catalog` and
-stage registrations. Intermediate development layouts have no reader.
+Only the released v53 layout is accepted. Rotation and Warp live under
+`Transform.data`. A Rotation carries its saved handle offset into
+`BoneDisplay.icon_rotation`, defaulting to zero. A new Cubism import stores
++90 degrees explicitly. This offset leaves base angles, motion samples and
+geometry unchanged. Surface anchors resolve the original Transform ID to
+either a Bone or a Warp. The conversion covers both instances and catalog
+templates. The two scale channels read one factor and share its fade timing.
+Unused shape grids keep their row-major samples. For an unbound Warp grid
+v53 stored no dimensions. Use the unique matching scene layout when possible,
+otherwise use the closest rectangular factorization with width at least height.
+An empty, unbound grid has no points and uses a single cell.
+
+The [Function codec](src/codec/functions.rs) reads the complete layout,
+including the required `function_catalog` and stage registrations. Version 54
+unifies Rotation deformers and Bones. This changes the scene layout and
+property targets, so the released v53 reader cannot open v54 files.
+Bone channels in v54 accept ordinary numeric motion curves with automatic
+smoothing, inverse steps and frame sampling. A shared definition owns the
+keys. Each call keeps its own key aliases, fades and extensions in
+`track_properties`. Frame steps use the owning clock's FPS.
+
+Versions 55 through 61 are unassigned and available for future formats,
+starting with v55. The abandoned Function experiments reserve no numbers.
+
 The pre-Function reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)
 only constructs test inputs.
 
@@ -104,13 +124,10 @@ and an optional Bezier controller. Its seven appearance components occupy
 independent scalar columns.
 
 The reader accepts disabled X/Y reflection switches on older Rotation poses,
-original shapes and keyforms. For earlier v53 documents it also removes
-all-false reflection columns and Bone switches driven by zero constants or
-identically zero curves. It follows nested exports, including motion calls
-and catalog templates, and preserves sources still in use by other outputs,
-call arguments or application weights. Active switches and drivers that
-cannot be verified as disabled fail
-with `UNSUPPORTED_FEATURE`. Saving omits these fields, columns and tracks.
+original shapes and keyforms. An enabled switch or any v53 Rotation reflection
+target fails with `UNSUPPORTED_FEATURE`, including constant zero, all-zero
+tracks and unused templates. Unified Bone poses reject reflection fields
+both in setup and in original snapshots. The writer omits these fields.
 Signed scales remain supported.
 The SDK command and query fields are independent of this archive layout.
 
@@ -144,7 +161,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v24 reader handles grouped Mesh `properties` and `animation_assets`.
 The v47–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v54 writer stores these samples in the corresponding functions.
+`keyforms`. The current writer stores these samples in the corresponding functions.
 
 The flat layout persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.
@@ -173,7 +190,7 @@ Slots store their numeric setup draw order. Stepped keys store priorities by Slo
 `values` and by independent Mesh ID in `mesh_values`. Each key replaces both
 override maps. A Mesh with no override uses its ordinary evaluated priority.
 For a merged weighted Mesh, `hierarchy_order.mesh_bone_owners` records its
-Bone Tree owner separately from geometry. In v54, Mesh, Bone and Warp
+Bone Tree owner separately from geometry. Since v54, Mesh, Bone and Warp
 use `parent_id` with `{"kind":"warp","value":"…"}` or
 `{"kind":"bone","value":"…"}`. A missing or null parent places the object
 in model space. A Bone directly below a Warp stores its pivot in UV space.
@@ -183,8 +200,9 @@ Opening v22–v24 reads the historical Mesh `deformer_id` and Transform
 `parent_id`. The v47–v48 reader resolves tagged `geometry_parent` records
 in the source namespaces first. In all five versions, each Rotation becomes
 a length-zero direction-inheriting Bone. Its uniform scale column drives
-both axes. The old length, reference-scale and display-angle maps are
-discarded. Existing skeletal bones retain their lengths. Their old pose
+both axes. An explicit handle angle becomes the Bone display rotation.
+Without a stored angle these older projects keep their original X-axis
+reference. Length and reference-scale settings are discarded. Existing skeletal bones retain their lengths. Their old pose
 samples become seven columns on one shared layout. Original binding IDs,
 axis order and sample IDs survive both conversions.
 
@@ -252,7 +270,7 @@ Native load and save project resource keys into archive entries at the file boun
 
 ## Image sequences
 
-In memory each Mesh owns its optional image sequence. Native v54 stores
+In memory each Mesh owns its optional image sequence. The native format since v54 stores
 `sequence` on the Mesh record for a standalone Mesh. For a slotted Mesh it
 continues to store the table on the corresponding Slot member, including
 when reading historical projects with members. A slotted Mesh record cannot

@@ -202,16 +202,17 @@ impl AnimationPlayback {
         let mut capture = None;
         let scene = if inspect {
             let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
-            let weight = match &self.clock {
-                PlaybackClock::Local(_) => 1.,
-                PlaybackClock::Scheduled(timeline) => {
-                    timeline.layers().first().map_or(0., |l| l.weight)
-                }
+            use zipzi_animation::playback::Envelope;
+            let envelope = match &self.clock {
+                PlaybackClock::Local(_) => Envelope::fixed(1.),
+                PlaybackClock::Scheduled(timeline) => timeline
+                    .layer_envelope(0)
+                    .unwrap_or_else(|| Envelope::fixed(0.)),
             };
             let inspector = self
                 .inspector
                 .get_or_insert_with(|| Box::new(zipzi_animation::PlaybackInspector::new(model)));
-            let frame = Arc::new(inspector.inspect(&snapshot, &[weight], view, &mut pose)?);
+            let frame = Arc::new(inspector.inspect(&snapshot, &[envelope], view, &mut pose)?);
             if request.capture_pose {
                 capture = Some(pose);
             }

@@ -86,7 +86,7 @@ impl BoundSource {
                             return Err(Status::error("INVALID_DEFORM", &key.id));
                         }
                         for segment in curve.segments.iter() {
-                            if !segment.channel_compatible()
+                            if !segment.has_basic_interpolation()
                                 || !segment.curve.valid_samples()
                                 || !segment.end.time.is_finite()
                                 || !segment.end.value.is_finite()

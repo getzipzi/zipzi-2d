@@ -50,6 +50,13 @@ fn scalar(t: &BoundChannel) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
     for (i, s) in t.curve.segments.iter().enumerate() {
+        if !s.has_basic_interpolation() && !s.continuous() {
+            return Err(problem(
+                &t.id,
+                "Spine cannot represent this motion interpolation or frame step",
+            )
+            .at_segment(i));
+        }
         if s.continuous() {
             return Err(continuous_curve(
                 &t.id,
@@ -94,7 +101,12 @@ enum GroupKind {
 }
 
 /// Spine stores one key grid for all components of a constraint or color.
-fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Value, EncodeError> {
+fn grouped(
+    id: &str,
+    components: &[Component<'_>],
+    kind: GroupKind,
+    fps: f32,
+) -> Result<Value, EncodeError> {
     let grid = times(
         components
             .iter()
@@ -111,7 +123,10 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
     );
     let compiled: Vec<_> = components
         .iter()
-        .map(|c| c.track.map(zipzi_animation::CompiledCurve::from_channel))
+        .map(|c| {
+            c.track
+                .map(|t| zipzi_animation::CompiledCurve::from_channel(t, fps))
+        })
         .collect();
     let mut keys = Vec::new();
     for (i, &time) in grid.iter().enumerate() {
@@ -226,6 +241,7 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
 fn constraint_tracks(
     c: &RigConstraint,
     tracks: &[&BoundChannel],
+    fps: f32,
     out: &mut Value,
 ) -> Result<(), EncodeError> {
     use ConstraintChannel::*;
@@ -246,7 +262,7 @@ fn constraint_tracks(
                 .collect();
             if fields.iter().any(|c| c.track.is_some()) {
                 let dest = &mut out[kind][&c.name];
-                let keys = grouped(&c.id, &fields, GroupKind::Fields)?;
+                let keys = grouped(&c.id, &fields, GroupKind::Fields, fps)?;
                 if key.is_empty() {
                     *dest = keys;
                 } else {
@@ -608,7 +624,12 @@ fn clip(
             }
         }
         for (id, tracks) in constraints {
-            constraint_tracks(map.doc.skeletal_constraint(id).unwrap(), &tracks, &mut out)?;
+            constraint_tracks(
+                map.doc.skeletal_constraint(id).unwrap(),
+                &tracks,
+                clip.fps,
+                &mut out,
+            )?;
         }
         for (id, tracks) in slots {
             let s = map.doc.slot(id).unwrap();
@@ -654,9 +675,9 @@ fn clip(
                         track: tracks.iter().copied().find(|t| t.channel == *c),
                     }),
                 );
-                out["slots"][&s.name]["rgba2"] = grouped(id, &fields, GroupKind::Rgba2)?;
+                out["slots"][&s.name]["rgba2"] = grouped(id, &fields, GroupKind::Rgba2, clip.fps)?;
             } else {
-                out["slots"][&s.name]["rgba"] = grouped(id, &fields, GroupKind::Rgba)?;
+                out["slots"][&s.name]["rgba"] = grouped(id, &fields, GroupKind::Rgba, clip.fps)?;
             }
         }
         for t in ch.attachments.iter().filter(|t| !t.keys.is_empty()) {

@@ -86,6 +86,7 @@ pub struct MotionInput {
     pub looping: bool,
     pub fade_in: Option<f32>,
     pub fade_out: Option<f32>,
+    pub bone_fades: crate::mixing::BoneFades,
     pub scalar_tracks: Vec<zipzi_contract::document::MotionTrack>,
     pub restricted: bool,
     pub events: Vec<MotionEvent>,

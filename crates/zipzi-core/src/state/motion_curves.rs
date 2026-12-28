@@ -34,11 +34,19 @@ impl TrackUse {
         }
     }
 
+    fn shareable_curve(&self) -> bool {
+        self.curve().is_some() && Self::supports_curve_properties(&self.application.target)
+    }
+
+    pub(super) fn supports_curve_properties(target: &Target) -> bool {
+        matches!(
+            target.skeletal_channel(),
+            None | Some((_, crate::skeleton::Channel::Bone(_)))
+        )
+    }
+
     pub(crate) fn motion_channel_curve(&self) -> &Curve {
-        match self.definition.as_ref() {
-            FunctionDef::Curve(c) if self.is_motion_channel() => c,
-            _ => unreachable!("standard curve use"),
-        }
+        self.curve().expect("numeric track")
     }
 
     pub fn export(&self) -> Export {
@@ -54,12 +62,9 @@ impl TrackUse {
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.motion_channel_curve().initial.id.as_str()).chain(
-            self.motion_channel_curve()
-                .segments
-                .iter()
-                .map(|s| s.end.id.as_str()),
-        )
+        let curve = self.motion_channel_curve();
+        std::iter::once(curve.initial.id.as_str())
+            .chain(curve.segments.iter().map(|s| s.end.id.as_str()))
     }
 
     pub(super) fn local_key<'a>(&'a self, key: &'a str) -> &'a str {
@@ -243,6 +248,10 @@ impl MotionTracks {
         self.uses.iter().map(Arc::as_ref)
     }
 
+    pub(super) fn shareable_curves(&self) -> impl Iterator<Item = &TrackUse> {
+        self.iter().filter(|u| u.shareable_curve())
+    }
+
     pub fn standard(&self) -> impl Iterator<Item = &TrackUse> {
         self.iter().filter(|u| u.is_motion_channel())
     }
@@ -293,11 +302,15 @@ impl MotionTracks {
                     .get(track.id())
                     .copied()
                     .filter(|u| !u.is_motion_channel());
-                uses.push(TrackUse::from_data(
-                    track.try_into().expect("validated channel"),
-                    private_owner,
-                    prior,
-                ));
+                let mut data: TrackData = track.try_into().expect("validated channel");
+                // The sampling projection only contains the local keys. Keep
+                // call metadata when rebuilding it after a pose edit.
+                if let Some(old) = prior {
+                    data.fade_in = old.fade_in;
+                    data.fade_out = old.fade_out;
+                    data.extensions.clone_from(&old.extensions);
+                }
+                uses.push(TrackUse::from_data(data, private_owner, prior));
             }
         }
         if !execution_order.is_empty() {
@@ -539,7 +552,7 @@ impl DocumentState {
             .motions
             .ordered()
             .filter_map(FunctionRecord::source)
-            .flat_map(|m| m.tracks.standard())
+            .flat_map(|m| m.tracks.shareable_curves())
             .any(|u| !seen.insert(&u.call.function_id))
     }
 
@@ -561,7 +574,7 @@ impl DocumentState {
                 .motions
                 .ordered()
                 .filter_map(FunctionRecord::source)
-                .flat_map(|m| m.tracks.standard())
+                .flat_map(|m| m.tracks.shareable_curves())
         };
         let source = users()
             .find(|u| u.call.id == track)
@@ -578,14 +591,14 @@ impl DocumentBuilder {
         let id = self
             .content
             .model()
-            .get_motion_track(track)
+            .track_view(track)
             .map(|(clip, _)| clip.id.clone())
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
         let motion = self.motion_source_for_edit(&id)?;
         let index = motion
             .tracks
             .iter()
-            .position(|u| u.call.id == track && u.is_motion_channel())
+            .position(|u| u.call.id == track && u.shareable_curve())
             .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
         Ok((motion, index))
     }
@@ -652,7 +665,6 @@ impl DocumentBuilder {
             }
             let mut uses = motion.tracks.uses.clone();
             let target = Arc::make_mut(&mut uses[index]);
-            let local = target.project();
             if let Some(source_track) = source_track {
                 let (source, i) = this.locate_curve(source_track)?;
                 if this.motion(&source.id).unwrap().has_extensions() {
@@ -690,14 +702,8 @@ impl DocumentBuilder {
                 }
                 // Materialize the local identity space without changing any selection.
                 target.call.function_id = format!("curve/{}", uuid::Uuid::new_v4());
-                target.definition = Arc::new(FunctionDef::Curve(Curve {
-                    before_first: target.motion_channel_curve().before_first,
-                    signature: target.motion_channel_curve().signature,
-                    input_id: target.motion_channel_curve().input_id.clone(),
-                    output_id: target.motion_channel_curve().output_id.clone(),
-                    initial: local.initial,
-                    segments: local.segments,
-                }));
+                let local = target.data().expect("direct numeric curve");
+                target.definition = Arc::new(local.content.into_definition(target.curve()));
                 target.key_aliases.clear();
             }
             this.content.model().motion_unlocked(track)?;
@@ -717,11 +723,11 @@ impl MotionSource {
         old: &Self,
         changed: &mut BTreeMap<String, Arc<FunctionDef>>,
     ) -> Result<(), Status> {
-        for usage in self.tracks.standard() {
+        for usage in self.tracks.shareable_curves() {
             let Some(before) = old
                 .tracks
                 .get(&usage.call.id)
-                .filter(|u| u.is_motion_channel())
+                .filter(|u| u.shareable_curve())
             else {
                 continue;
             };
@@ -756,11 +762,18 @@ impl MotionTrackDraft {
         }
         let target = Target::from(track.binding.clone());
         if matches!(track.content, TrackContent::Numeric { .. })
-            && target.skeletal_channel().is_none()
+            && TrackUse::supports_curve_properties(&target)
         {
-            target
-                .motion_channel()
-                .ok_or_else(|| Status::error("INCOMPATIBLE_FUNCTION_TARGET", id))?;
+            if target.skeletal_channel().is_none() && target.motion_channel().is_none() {
+                return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", id));
+            }
+            if [track.fade_in, track.fade_out]
+                .into_iter()
+                .flatten()
+                .any(|v| !v.is_finite() || v < 0.)
+            {
+                return Err(Status::error("INVALID_MOTION_TRACK", id));
+            }
         } else if track.fade_in.is_some()
             || track.fade_out.is_some()
             || !track.extensions.is_empty()

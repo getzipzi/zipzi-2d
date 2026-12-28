@@ -219,7 +219,19 @@ impl MotionTracks {
         for usage in self.iter().filter(|u| !u.is_motion_channel()) {
             let app = &usage.application;
             match usage.definition.as_ref() {
-                FunctionDef::Curve(c) => bind_channel_curve(&mut channels, &app.id, &app.target, c),
+                FunctionDef::Curve(c) => {
+                    bind_channel_curve(&mut channels, &app.id, &app.target, c)?;
+                    if !usage.key_aliases.is_empty() {
+                        let track = channels.scalars.last_mut().unwrap();
+                        track.initial_key_id = usage.local_key(&c.initial.id).to_owned();
+                        for segment in Arc::make_mut(&mut track.curve.segments) {
+                            if let Some(alias) = usage.key_aliases.get(&segment.end.id) {
+                                segment.end.id.clone_from(alias);
+                            }
+                        }
+                    }
+                    Ok(())
+                }
                 FunctionDef::Timeline(t) => apply_timeline(&mut channels, &app.id, &app.target, t),
                 _ => unreachable!("validated motion track"),
             }?;

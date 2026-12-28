@@ -582,6 +582,12 @@ impl MotionSegment {
 
 impl MotionSegment {
     pub fn channel_compatible(&self) -> bool {
+        self.frame_step.normalized().is_some()
+    }
+
+    /// Deform progress, slot colors, constraints and legacy native rig
+    /// tracks use only this subset, without presets or frame sampling.
+    pub fn has_basic_interpolation(&self) -> bool {
         matches!(
             self.frame_step,
             crate::motion_curve::MotionFrameStep::Off {}

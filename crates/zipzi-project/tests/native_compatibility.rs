@@ -321,7 +321,7 @@ fn mixed_bone_fixture() -> (DocumentState, zipzi_project::ResourceView, String) 
 }
 
 #[test]
-fn legacy_bone_mirrors_require_disabled_poses_and_columns() {
+fn legacy_rotation_mirrors_rejected_in_setup_snapshot_and_keyforms() {
     let (source, resources, pivot, ..) = mixed_bone_fixture();
     let bytes = native_bytes_with_resources(&source, &resources);
     let current = bytes.as_slice();
@@ -359,68 +359,6 @@ fn legacy_bone_mirrors_require_disabled_poses_and_columns() {
         .unwrap();
     binding["keyforms"][1]["rotation"]["reflect_y"] = true.into();
     reject(&legacy);
-
-    let mut wire = project_json(current);
-    let bones = wire["document"]["scene"]["skeletal"]["bones"]
-        .as_array_mut()
-        .unwrap();
-    let bone = &mut bones.iter_mut().find(|r| r["bone"]["id"] == pivot).unwrap()["bone"];
-    bone["setup"]["reflect_x"] = false.into();
-    bone["setup"]["reflect_y"] = true.into();
-    reject(&wire);
-    let bone = &mut wire["document"]["scene"]["skeletal"]["bones"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|r| r["bone"]["id"] == pivot)
-        .unwrap()["bone"];
-    bone["setup"]["reflect_y"] = false.into();
-    let mut original = wire.clone();
-    let bone = &mut original["document"]["scene"]["skeletal"]["bones"][0]["bone"];
-    let mut pose = bone["setup"].clone();
-    pose["reflect_x"] = true.into();
-    bone["original_shape"] = json!({"auto_update":false,"first_key_seen":true,"snapshot":{"source":"manual","shape":{"kind":"bone","pose":pose}}});
-    reject(&original);
-    let doc = &mut wire["document"];
-    let character = doc["character_instance"].as_str().unwrap().to_owned();
-    let graph = &mut doc["function_graph"];
-    let instance = &graph["instances"][&character];
-    let root = instance["function_id"].as_str().unwrap().to_owned();
-    let app = instance["applications"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["target"]["key"]["bone"] == pivot)
-        .unwrap();
-    let composite = &graph["functions"][&root];
-    let out = composite["outputs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|o| o["id"] == app["output_id"])
-        .unwrap();
-    let call = composite["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == out["call_id"])
-        .unwrap();
-    let table = call["function_id"].as_str().unwrap().to_owned();
-    let call_id = call["id"].clone();
-    graph["functions"][&table]["outputs"]["reflect_x"] =
-        json!({"kind":"reflection","values":[false,false]});
-    graph["functions"][&root]["outputs"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":"mirror","call_id":call_id,"output_id":"reflect_x"}));
-    graph["instances"][&character]["applications"].as_array_mut().unwrap().push(json!({"id":"mirror","output_id":"mirror","target":{"kind":"property","key":{"kind":"bone","bone":pivot,"channel":"ReflectX"},"contribution":"selection"}}));
-    let loaded = load_native_with_resources(&replace_project_json(current, &wire)).unwrap();
-    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    assert_eq!(project_json(&saved), project_json(current));
-    load_native(&saved).unwrap();
-    wire["document"]["function_graph"]["functions"][&table]["outputs"]["reflect_x"]["values"][1] =
-        true.into();
-    reject(&wire);
 }
 
 #[test]
@@ -477,6 +415,16 @@ fn mixed_v47_v48_upgrade_separates_columns_discards_gizmos_and_keeps_authored_le
             let loaded =
                 load_native_with_resources(&replace_project_json(&current, &input)).unwrap();
             assert_eq!(loaded.document.bone(&pivot).unwrap().length, 0.);
+            assert_eq!(
+                loaded
+                    .document
+                    .bone_record(&pivot)
+                    .unwrap()
+                    .display
+                    .as_ref()
+                    .map(|d| d.icon_rotation),
+                settings.map(|values| values[2] as f32)
+            );
             assert_eq!(loaded.document.bone(&native).unwrap().length, 33.);
             assert_eq!(loaded.document.bone(&native).unwrap().setup, native_setup);
             assert_eq!(playback(&loaded.document), expected);
@@ -1710,94 +1658,25 @@ fn sequence_has_one_owner_in_v48_and_v53_and_rejects_duplicate_tables() {
 }
 
 #[test]
-fn v53_discards_only_disabled_bone_mirror_tracks() {
-    let archive = include_bytes!("../../../fixtures/function/playback/slider-v53.zipzi");
-    let expected = load_native_with_resources(archive).unwrap();
-    let mut wire = project_json(archive);
-    let doc = &mut wire["document"];
-    let motion = doc["motion_instances"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .find(|id| {
-            doc["function_graph"]["instances"][*id]["applications"][0]["target"]["key"]["kind"]
-                == "bone"
-        })
-        .unwrap()
-        .to_owned();
-    let graph = &mut doc["function_graph"];
-    let instance = &mut graph["instances"][&motion];
-    let root = instance["function_id"].as_str().unwrap().to_owned();
-    let mut app = instance["applications"][0].clone();
-    let track = "cca30000-0000-4000-8000-000000000011";
-    app["id"] = track.into();
-    app["output_id"] = track.into();
-    app["target"]["key"]["channel"] = "ReflectY".into();
-    app["target"]["contribution"] = "selection".into();
-    instance["applications"]
-        .as_array_mut()
-        .unwrap()
-        .push(app.clone());
-    let slider = graph["functions"]
-        .as_object()
-        .unwrap()
-        .iter()
-        .find(|(id, f)| id.starts_with("slider/") && f["calls"][0]["function_id"] == root)
-        .unwrap()
-        .0
-        .clone();
-    graph["instances"][&slider]["applications"]
-        .as_array_mut()
-        .unwrap()
-        .push(app);
-    graph["functions"][&slider]["outputs"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":track,"call_id":"sample","output_id":track}));
-    let curve = format!("curve/{track}");
-    let f = &mut graph["functions"][&root];
-    f["calls"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":track,"function_id":curve,"arguments":{"t":"time"}}));
-    f["outputs"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":track,"call_id":track,"output_id":"value"}));
-    graph["functions"][&curve] = json!({"kind":"curve","input_id":"t","output_id":"value","before_first":"inactive",
-        "initial":{"id":"cca30000-0000-4000-8000-000000000012","time":0.0,"value":0.0},
-        "segments":[{"end":{"id":"cca30000-0000-4000-8000-000000000013","time":1.0,"value":0.0},"curve":{"kind":"stepped"},"frame_step":{"kind":"off"}}]});
-    let props = &mut doc["motion_properties"][&motion];
-    props["track_order"]
-        .as_array_mut()
-        .unwrap()
-        .push(track.into());
-    props["track_properties"][track] = json!({});
-    let loaded = load_native_with_resources(&replace_project_json(archive, &wire)).unwrap();
-    let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    let clean = native_bytes_with_resources(&expected.document, &expected.resources);
-    assert_eq!(project_json(&saved), project_json(&clean));
-    load_native(&saved).unwrap();
-    for (path, value) in [
-        ("/segments/0/end/value", json!(1.)),
-        ("/segments/0/curve/kind", json!("bezier")),
+fn v53_rejects_mislabeled_unified_bones_and_warps() {
+    let bytes = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v54.zipzi");
+    let mut wire = project_json(bytes);
+    wire["format_version"] = 53.into();
+    for field in [
+        "/document/scene/transforms",
+        "/document/scene/skeletal/bones",
     ] {
         let mut bad = wire.clone();
-        *bad["document"]["function_graph"]["functions"][&curve]
-            .pointer_mut(path)
-            .unwrap() = value;
-        let err = load_native(&replace_project_json(archive, &bad))
+        *bad.pointer_mut(field).unwrap() = json!([]);
+        let error = load_native(&replace_project_json(bytes, &bad))
             .err()
             .unwrap();
-        assert_eq!(err.code, "UNSUPPORTED_FEATURE");
+        assert_eq!(error.code, "INVALID_PROJECT", "{error:?}");
     }
 }
 
 #[test]
-fn v53_disabled_reflection_survives_shared_and_nested_wiring() {
-    // Generated by the v53 writer at 20dbc9d16. The two callers differ only
-    // in the parent UUID, to exercise both instance traversal orders.
+fn v54_shared_and_nested_wiring_roundtrips() {
     for name in [
         "direct",
         "nested",
@@ -1809,11 +1688,12 @@ fn v53_disabled_reflection_survives_shared_and_nested_wiring() {
         "graph-constant",
     ] {
         let bytes = fs::read(format!(
-            "{}/../../fixtures/function/v53-disabled-reflection/{name}.zipzi",
+            "{}/../../fixtures/function/v54-wiring/{name}.zipzi",
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap();
         let loaded = load_native_with_resources(&bytes).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(loaded.document_version, 54);
         let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
         let doc = project_json(&saved);
         let graph = &doc["document"]["function_graph"];
@@ -1848,7 +1728,7 @@ fn v53_disabled_reflection_survives_shared_and_nested_wiring() {
 }
 
 #[test]
-fn v53_rotated_warp_opens_and_saves_as_v54() {
+fn v53_rotated_warp_preserves_display_and_pose_on_upgrade() {
     let bytes = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi");
     let source = project_json(bytes);
     let transforms = &source["document"]["scene"]["transforms"];
@@ -1856,11 +1736,22 @@ fn v53_rotated_warp_opens_and_saves_as_v54() {
     assert_eq!(opened.document_version, 53);
     let saved = native_bytes_with_resources(&opened.document, &opened.resources);
     let wire = project_json(&saved);
-    assert_eq!(wire["format_version"], 54);
+    assert_eq!(
+        wire["format_version"],
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     let scene = &wire["document"]["scene"];
     let bone = &scene["skeletal"]["bones"][0]["bone"];
     assert_eq!(bone["id"], transforms[0]["id"]);
     assert_eq!(bone["setup"]["rotation"], 25.0);
+    assert_eq!(
+        bone["base_angle"],
+        transforms[0]["data"]["Rotation"]["base_angle"]
+    );
+    assert_eq!(
+        scene["skeletal"]["bones"][0]["display"]["icon_rotation"],
+        0.0
+    );
     assert_eq!(
         scene["transforms"][0]["parent_id"],
         json!({"kind":"bone","value":bone["id"]})
@@ -1870,10 +1761,153 @@ fn v53_rotated_warp_opens_and_saves_as_v54() {
         transforms[1]["data"]["Warp"]
     );
     let reopened = load_native_with_resources(&saved).unwrap();
-    assert_eq!(reopened.document_version, 54);
+    assert_eq!(
+        reopened.document_version,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+    );
     assert_eq!(opened.document.rig(), reopened.document.rig());
     assert_eq!(
         opened.document.function_data().unwrap(),
         reopened.document.function_data().unwrap()
     );
 }
+
+#[test]
+fn v53_explicit_rotation_display_angle_survives_once() {
+    let source = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi");
+    let mut wire = project_json(source);
+    let pivot = wire["document"]["scene"]["transforms"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for angle in [0., 90., -41.] {
+        wire["document"]["editor_state"]["preferences"]["rotation_bone_angle_offsets"] =
+            json!({(pivot.as_str()):angle});
+        let loaded = load_native_with_resources(&replace_project_json(source, &wire)).unwrap();
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let reopened = load_native(&saved).unwrap();
+        let record = reopened.bone_record(&pivot).unwrap();
+        assert_eq!(record.display.as_ref().unwrap().icon_rotation, angle);
+        assert_eq!(record.bone.setup.rotation, 25.);
+        assert_eq!(record.bone.base_angle, 0.);
+    }
+}
+
+#[test]
+fn v54_display_changes_leave_pivot_pose_and_mesh_unchanged() {
+    let source = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi");
+    let project = load_native_with_resources(source).unwrap();
+    let saved = native_bytes_with_resources(&project.document, &project.resources);
+    let mut wire = project_json(&saved);
+    for (display, expected) in [
+        (Value::Null, None),
+        (json!({"icon_rotation":17.}), Some(17.)),
+    ] {
+        wire["document"]["scene"]["skeletal"]["bones"][0]["display"] = display;
+        let doc = load_native(&replace_project_json(&saved, &wire)).unwrap();
+        let id = &doc.bone_order()[0];
+        assert_eq!(
+            doc.bone_record(id)
+                .unwrap()
+                .display
+                .as_ref()
+                .map(|d| d.icon_rotation),
+            expected
+        );
+        assert_eq!(doc.bone(id), project.document.bone(id));
+        let evaluate = |doc: &DocumentState| {
+            let mut frame = zipzi_core::DrawableFrame::default();
+            zipzi_core::evaluation::evaluate_frame(doc, &Default::default(), &mut frame)
+                .into_result()
+                .unwrap();
+            (frame.bones, frame.drawables[0].positions.clone())
+        };
+        assert_eq!(evaluate(&doc), evaluate(&project.document));
+    }
+}
+
+#[test]
+fn v53_rotation_motion_properties_reopen_as_bone_channels() {
+    let source = include_bytes!("../../../fixtures/function/legacy/rotated-warp-v53.zipzi");
+    let template = project_json(include_bytes!(
+        "../../../fixtures/function/playback/slider-v53.zipzi"
+    ));
+    let t = &template["document"];
+    let motion = t["motion_instances"][1].as_str().unwrap();
+    let instance = &t["function_graph"]["instances"][motion];
+    let root = instance["function_id"].as_str().unwrap();
+    let composite = &t["function_graph"]["functions"][root];
+    let leaf = composite["calls"][0]["function_id"].as_str().unwrap();
+    for (kind, channel, contribution, want) in [
+        ("rotation", "origin_x", "offset", vec!["X"]),
+        ("rotation", "origin_y", "offset", vec!["Y"]),
+        ("rotation", "angle", "offset", vec!["Rotation"]),
+        ("rotation", "scale", "factor", vec!["ScaleX", "ScaleY"]),
+        ("deformer_appearance", "opacity", "offset", vec!["Opacity"]),
+        ("rotation", "reflect_y", "selection", vec![]),
+    ] {
+        let mut wire = project_json(source);
+        let doc = &mut wire["document"];
+        doc["motion_instances"] = json!([motion]);
+        doc["motion_roots"] = json!([t["motion_roots"][1]]);
+        doc["motion_properties"][motion] = t["motion_properties"][motion].clone();
+        doc["motion_properties"][motion]["skeletal_binding"] = Value::Null;
+        let pivot = doc["scene"]["transforms"][0]["id"].clone();
+        let graph = &mut doc["function_graph"];
+        graph["instances"][motion] = instance.clone();
+        graph["instances"][motion]["applications"][0]["target"] = json!({"kind":"property","key":{"kind":kind,"deformer":pivot,"channel":channel},"contribution":contribution});
+        graph["functions"][root] = composite.clone();
+        graph["functions"][leaf] = t["function_graph"]["functions"][leaf].clone();
+        let loaded = load_native_with_resources(&replace_project_json(source, &wire));
+        if want.is_empty() {
+            assert_eq!(loaded.err().unwrap().code, "UNSUPPORTED_FEATURE");
+            continue;
+        }
+        let loaded = loaded.unwrap_or_else(|err| panic!("{channel}: {err:?}"));
+        let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let reopened = load_native(&saved).unwrap();
+        for state in [&loaded.document, &reopened] {
+            let mut preview = zipzi_animation::MotionEditingPreview::new(state);
+            preview.sample(Some(motion), 0.5).unwrap();
+            let frame = preview.evaluate_drawables().unwrap();
+            let pose = &frame.bones[0];
+            // The source curve is linear from 10 to 20. The setup is
+            // (37, 62), 25 degrees and unit scale. No display offset enters FK.
+            let angle = if channel == "angle" { 40_f64 } else { 25_f64 }.to_radians();
+            let scale = if channel == "scale" { 15. } else { 1. };
+            assert_eq!(
+                pose.origin,
+                [
+                    if channel == "origin_x" { 52. } else { 37. },
+                    if channel == "origin_y" { 77. } else { 62. }
+                ]
+            );
+            for (actual, expected) in [
+                (pose.x_axis, [angle.cos() * scale, angle.sin() * scale]),
+                (pose.y_axis, [-angle.sin() * scale, angle.cos() * scale]),
+            ] {
+                assert!(
+                    (actual[0] - expected[0]).hypot(actual[1] - expected[1]) < 0.0001,
+                    "{channel}: {actual:?} vs {expected:?}"
+                );
+            }
+        }
+        let current = project_json(&saved);
+        let apps = current["document"]["function_graph"]["instances"][motion]["applications"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            apps.iter()
+                .map(|app| app["target"]["key"]["channel"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            want
+        );
+        assert_eq!(
+            loaded.document.function_data().unwrap(),
+            reopened.function_data().unwrap()
+        );
+    }
+}
+
+#[path = "native_compatibility/v53.rs"]
+mod v53;

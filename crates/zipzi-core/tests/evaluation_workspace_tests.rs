@@ -863,7 +863,7 @@ fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
     )
     .unwrap();
     let mut offsets = Vec::with_capacity(2);
-    let bind = || ScalarPlan::for_clip(Some(&binding), "clip", &channels).unwrap();
+    let bind = || ScalarPlan::for_clip(Some(&binding), "clip", &channels, 30.).unwrap();
     let plan = bind();
     assert_eq!(
         allocations(|| {

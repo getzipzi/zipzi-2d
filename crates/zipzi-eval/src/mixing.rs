@@ -91,7 +91,12 @@ pub fn fades(
     )
 }
 
-#[derive(Clone, Copy)]
+/// Per-use overrides, indexed by the bound rig and channel. One direct
+/// curve can feed more than one channel, including uniform scale.
+pub type BoneFades =
+    std::collections::BTreeMap<usize, std::collections::BTreeMap<BoneChannel, [Option<f32>; 2]>>;
+
+#[derive(Clone, Copy, Debug)]
 pub struct Envelope {
     pub enabled: bool,
     pub elapsed: f32,
@@ -100,19 +105,40 @@ pub struct Envelope {
     pub weight: f32,
 }
 impl Envelope {
+    pub fn fixed(weight: f32) -> Self {
+        Self {
+            enabled: false,
+            elapsed: 0.,
+            remaining: None,
+            spans: (0., 0.),
+            weight,
+        }
+    }
     pub fn contribution(&self) -> f32 {
         let (enter, exit) = envelope(self.enabled, self.elapsed, self.remaining, self.spans);
         self.weight * enter * exit
     }
     pub fn track(&self, t: &zipzi_contract::document::MotionTrack, layer_weight: f32) -> f32 {
-        if t.fade_in.is_none() && t.fade_out.is_none() {
+        self.with_spans([t.fade_in, t.fade_out], layer_weight)
+    }
+    pub fn bone(
+        &self,
+        fades: &BoneFades,
+        bone: usize,
+        channel: BoneChannel,
+        layer_weight: f32,
+    ) -> f32 {
+        fades
+            .get(&bone)
+            .and_then(|channels| channels.get(&channel))
+            .map_or(layer_weight, |spans| self.with_spans(*spans, layer_weight))
+    }
+    fn with_spans(&self, [enter, exit]: [Option<f32>; 2], layer_weight: f32) -> f32 {
+        if enter.is_none() && exit.is_none() {
             return layer_weight;
         }
         Self {
-            spans: fades(
-                (t.fade_in, t.fade_out),
-                (Some(self.spans.0), Some(self.spans.1)),
-            ),
+            spans: fades((enter, exit), (Some(self.spans.0), Some(self.spans.1))),
             ..*self
         }
         .contribution()

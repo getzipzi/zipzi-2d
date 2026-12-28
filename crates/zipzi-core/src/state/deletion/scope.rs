@@ -184,7 +184,7 @@ impl Model<'_> {
             if removed.contains_key(&object(DeletionKind::Motion, id)) {
                 continue;
             }
-            for usage in curves.standard() {
+            for usage in curves.shareable_curves() {
                 control.checkpoint()?;
                 let keys: Vec<_> = usage
                     .keys()
@@ -209,7 +209,7 @@ impl Model<'_> {
             let Some(curves) = self.motion_curves(id) else {
                 continue;
             };
-            for usage in curves.standard() {
+            for usage in curves.shareable_curves() {
                 let Some(keys) = by_function.get(&usage.call.function_id) else {
                     continue;
                 };

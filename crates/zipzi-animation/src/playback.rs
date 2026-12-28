@@ -1,6 +1,66 @@
 //! Freeze the playback inputs once for both SDK sampling and offline export.
 use zipzi_core::{state::DocumentState, Status};
+use zipzi_eval::mixing::BoneFades;
+pub use zipzi_eval::mixing::Envelope;
 pub use zipzi_eval::model::*;
+
+pub(crate) fn bone_fades(doc: &DocumentState, id: &str) -> BoneFades {
+    use zipzi_core::{function::FunctionDef, skeleton::Channel};
+    let mut fades = BoneFades::new();
+    let Some(source) = doc.motion_source(id) else {
+        return fades;
+    };
+    let Some(rig) = doc.rig() else { return fades };
+    let has_fades =
+        |track: &zipzi_core::state::TrackUse| track.fade_in.is_some() || track.fade_out.is_some();
+    if !source.tracks.iter().any(has_fades) {
+        return fades;
+    }
+    let indices: std::collections::HashMap<_, _> = rig
+        .bones
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (&b.id, i))
+        .collect();
+    let mut add = |application: &zipzi_core::function::Application,
+                   track: &zipzi_core::state::TrackUse| {
+        let Some((target, Channel::Bone(channel))) = application.target.skeletal_channel() else {
+            return;
+        };
+        if let Some(&index) = indices.get(target) {
+            fades
+                .entry(index)
+                .or_default()
+                .insert(channel, [track.fade_in, track.fade_out]);
+        }
+    };
+    for track in source.tracks.iter().filter(|t| has_fades(t)) {
+        add(&track.application, track);
+    }
+    // A second export of a direct track inherits that call's timing.
+    if let Some(FunctionDef::Composite(root)) = doc
+        .function_program()
+        .and_then(|p| p.definition(&source.function_id))
+    {
+        let outputs: std::collections::HashMap<_, _> = root
+            .outputs
+            .iter()
+            .filter_map(|o| {
+                source
+                    .tracks
+                    .get(&o.call_id)
+                    .filter(|t| has_fades(t))
+                    .map(|t| (&o.id, t))
+            })
+            .collect();
+        for app in doc.function_applications(id) {
+            if let Some(track) = outputs.get(&app.output_id) {
+                add(app, track);
+            }
+        }
+    }
+    fades
+}
 
 /// Preserve exact replay ticks across the f32 editor and f64 host boundary.
 pub fn editor_time(time: f32) -> f64 {
@@ -151,6 +211,7 @@ fn collect_input(doc: &DocumentState, selected: Option<&str>) -> Result<ModelInp
             looping: m.looping,
             fade_in: m.fade_in,
             fade_out: m.fade_out,
+            bone_fades: bone_fades(doc, id),
             scalar_tracks: m.tracks.to_vec(),
             restricted: m.restricted_beziers,
             events,

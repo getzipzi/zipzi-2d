@@ -152,19 +152,23 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
         samples::CAT,
         samples::FACE,
         include_bytes!("../../../fixtures/function/calls/blink-v53.zipzi"),
+        include_bytes!("../../../fixtures/function/legacy/shared-bone-v54.zipzi"),
     ] {
         let base = load_native_with_resources(source).unwrap();
         let graph = base.document.function_data().unwrap();
-        assert_eq!(
-            project_json(source)["format_version"],
-            base.document_version
-        );
+        let original = project_json(source);
+        assert_eq!(original["format_version"], base.document_version);
         let mut bytes = upgrade(&base.document, &base.resources);
         for _ in 0..2 {
             let wire = project_json(&bytes);
             assert_eq!(wire["format_version"], CURRENT_DOCUMENT_VERSION);
             let doc = &wire["document"];
             assert!(doc["function_graph"]["functions"].is_object());
+            if base.document_version == CURRENT_DOCUMENT_VERSION {
+                for field in ["function_graph", "motion_properties"] {
+                    assert_eq!(doc[field], original["document"][field], "{field}");
+                }
+            }
             for name in [
                 "bindings",
                 "parameters",
@@ -190,7 +194,7 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
             }
             // Resource keys are local to the store that loaded the file.
             // The descriptor carries the persisted ID, name, dimensions and digest.
-            assert_eq!(doc["assets"], project_json(source)["document"]["assets"]);
+            assert_eq!(doc["assets"], original["document"]["assets"]);
             assert_eq!(opened.stats.unique_assets, base.stats.unique_assets);
             assert_eq!(opened.stats.asset_bytes, base.stats.asset_bytes);
             bytes = native_bytes_with_resources(&opened.document, &opened.resources);
@@ -310,6 +314,12 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
         stages::check_copy(&old);
         io.save(&old.document, &old.resources, &copy, None, || true)
             .unwrap();
+        // Compare against the frozen writer as well as our own reader. A
+        // simultaneous change on both sides must not reuse the version.
+        if version == CURRENT_DOCUMENT_VERSION {
+            let written = project_json(&std::fs::read(&copy).unwrap());
+            assert_eq!(written["document"]["scene"], wire["document"]["scene"]);
+        }
         let first = io
             .load(&copy, || true)
             .unwrap_or_else(|e| panic!("v{version} -> v{CURRENT_DOCUMENT_VERSION} {e:?}"));
@@ -336,6 +346,13 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             );
             for id in old.document.mesh_order() {
                 assert_eq!(loaded.document.mesh(id), old.document.mesh(id));
+            }
+            assert_eq!(loaded.document.bone_order(), old.document.bone_order());
+            for id in old.document.bone_order() {
+                assert_eq!(
+                    loaded.document.bone_record(id),
+                    old.document.bone_record(id)
+                );
             }
             for id in old.document.transform_order() {
                 assert_eq!(loaded.document.transform(id), old.document.transform(id));

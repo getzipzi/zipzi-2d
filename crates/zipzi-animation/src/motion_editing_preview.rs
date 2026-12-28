@@ -1046,7 +1046,13 @@ mod tests {
             let doc = b.freeze().unwrap().state;
             let mut library = crate::skeletal::SkeletalLibrary::default();
             let pose = library
-                .sample(&doc, &positions, &[1., w], &[BoneLocal::default(); 2], None)
+                .sample(
+                    &doc,
+                    &positions,
+                    &[1., w].map(zipzi_eval::mixing::Envelope::fixed),
+                    &[BoneLocal::default(); 2],
+                    None,
+                )
                 .unwrap()
                 .unwrap();
             assert_eq!(pose.locals[0].rotation, expected);

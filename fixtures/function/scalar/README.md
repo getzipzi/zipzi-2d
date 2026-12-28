@@ -17,7 +17,7 @@ round-trip. Regeneration can assign different archive metadata or object IDs.
 
 Build [function_roundtrip](../../../crates/zipzi-sdk/examples/function_roundtrip.rs)
 and use new paths. Each operation reopens its output and compares graph and
-host data. All steps read and write v53.
+host data. The original inputs use v53. The current tool saves new copies as v54.
 
 ```sh
 work=$(mktemp -d)
@@ -57,4 +57,4 @@ At 0.5 the Slider samples the nested translate-X track at 0.5 seconds,
 giving X = 15. A Time track at 0.75 seconds wins and gives X = 17.5.
 Disconnecting reveals the setup time of zero and gives X = 10.
 
-SHA-256 is `269c50f56e79870e6a68e89fb5e6ea5b605d1aa30771e7ea5beaf3f52fa37a8a`.
+SHA-256 is `d85a8c6e5e1b8bd2bd3dd67e2a669d8125c360c7a1e1dcd0eccab76c05f02cea`.

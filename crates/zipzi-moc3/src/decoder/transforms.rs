@@ -6,7 +6,7 @@ use super::helpers::{
 };
 use crate::schema::section;
 use zipzi_core::{
-    skeleton::{Bone, BoneLocal, BoneRecord, Inherit, SkeletalRecords},
+    skeleton::{Bone, BoneDisplay, BoneLocal, BoneRecord, Inherit, SkeletalRecords},
     PartId, SceneBinding, SceneTrack, ShapeSamples, SpaceParentId, Status, Transform, WarpShape,
     WarpTransform,
 };
@@ -184,7 +184,12 @@ impl Moc3DecoderContext<'_> {
                     rig.bones.push(BoneRecord {
                         part_id,
                         skin_required: false,
-                        display: None,
+                        // Cubism's handle points up at zero. Keep the authored
+                        // axes unchanged for children, skinning and export.
+                        display: Some(BoneDisplay {
+                            icon_rotation: 90.,
+                            ..Default::default()
+                        }),
                         bone: Bone {
                             id: id.clone(),
                             name: runtime_id.clone(),

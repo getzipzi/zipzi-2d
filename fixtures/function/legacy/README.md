@@ -35,3 +35,12 @@ cargo test --locked -p zipzi-project --lib archive::decode_workspace::
 [rotated-warp-v54.zipzi](rotated-warp-v54.zipzi) 由首次支持 v54 的写入器
 打开上述 v53 样本后另存。两者保留相同的旋转中心、25 度旋转和子网格。
 后续版本应追加样本，保留这两份文件的原始字节。
+
+[v53 回归样本](v53/)由发布版 `v0.10.0-alpha.1`（`95a0992c5`）保存并重开。
+覆盖两种锚点来源的基础工程、共享角度曲线、插值、等比缩放淡入、未使用的模板与网格、
+导出 ID 冲突及恒零镜像绑定。[兼容性测试](../../../crates/zipzi-project/tests/native_compatibility/v53.rs)
+只对临时副本修改输入。
+
+[shared-bone-v54.zipzi](shared-bone-v54.zipzi) 是 v54 共享曲线的冻结样本。
+它从 [shared-angle.zipzi](v53/shared-angle.zipzi) 的副本升级，包含两个动作共用的
+Bone 角度曲线、局部键别名、自动平滑、每两帧采样、淡入淡出和轨道扩展。

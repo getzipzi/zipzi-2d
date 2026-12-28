@@ -9,11 +9,12 @@ fn joy(io: &ProjectIo, dir: &Path) -> AuthoringSession {
     let input = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/function/playback/joy-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(io, &input, || true).unwrap();
-    assert!(!session.upgrade_pending());
+    assert!(session.upgrade_pending());
     prepared(&session, smile::create).unwrap();
     session
         .save_as(io, &dir.join("smile.zipzi"), None, || true)
         .unwrap();
+    assert!(!session.upgrade_pending());
     session
 }
 

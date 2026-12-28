@@ -244,7 +244,7 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotAlpha => 3,
                     _ => continue,
                 };
-                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track, clip.fps)
                     .sample(time, clip.restricted_beziers)
                 {
                     color[index] = value.clamp(0., 1.);
@@ -272,7 +272,7 @@ impl Editor {
                     zipzi_core::skeleton::Channel::SlotDarkBlue => 2,
                     _ => continue,
                 };
-                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track)
+                if let Some(value) = zipzi_animation::CompiledCurve::from_channel(track, clip.fps)
                     .sample(time, clip.restricted_beziers)
                 {
                     dark[index] = value.clamp(0., 1.);

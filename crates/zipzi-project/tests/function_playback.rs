@@ -227,13 +227,14 @@ fn matches(actual: &Value, expected: &Value) -> bool {
 fn recorded_function_trajectories_and_two_reopens() {
     for name in ["hair", "joy", "slider"] {
         let loaded = load_native_with_resources(&fixture(&format!("{name}-v53.zipzi"))).unwrap();
-        assert_eq!(
-            loaded.document_version,
-            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
-        );
+        assert_eq!(loaded.document_version, 53);
         support::verify_function_archive(&loaded.document, &loaded.resources);
         let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
         let saved = load_native_with_resources(&bytes).unwrap();
+        assert_eq!(
+            saved.document_version,
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
         assert_eq!(loaded.document.physics(), saved.document.physics());
         assert_eq!(loaded.document.pose(), saved.document.pose());
         let runs = scenarios(name, &loaded.document);

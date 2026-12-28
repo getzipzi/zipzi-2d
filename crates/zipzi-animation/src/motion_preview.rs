@@ -1011,7 +1011,7 @@ impl MotionPreview {
                 .sample(
                     &self.document,
                     &self.snapshot.motion_positions,
-                    &self.motion.pose_weights,
+                    &self.motion.pose_envelopes,
                     &base,
                     None,
                 )
@@ -1646,7 +1646,7 @@ impl MotionPreview {
             document: &self.document,
             snapshot: &self.snapshot,
             controls: self.controls.as_deref(),
-            weights: &self.motion.pose_weights,
+            envelopes: &self.motion.pose_envelopes,
             offsets: (self.physics_enabled && self.skeletal_physics)
                 .then_some(&self.motion.spring_pose),
         }
@@ -1669,7 +1669,7 @@ struct Projection<'a> {
     document: &'a DocumentState,
     snapshot: &'a MotionSnapshot,
     controls: Option<&'a zipzi_core::function::ControlFrame>,
-    weights: &'a [f32],
+    envelopes: &'a [zipzi_eval::mixing::Envelope],
     offsets: Option<&'a SpringOffsets>,
 }
 
@@ -1690,7 +1690,7 @@ impl PlaybackInspector {
     pub fn inspect(
         &mut self,
         snapshot: &MotionSnapshot,
-        weights: &[f32],
+        envelopes: &[zipzi_eval::mixing::Envelope],
         view: zipzi_eval::model::RenderFrameView<'_>,
         pose: &mut EvaluatedRigPose,
     ) -> Result<DrawableFrame, AnimationError> {
@@ -1712,7 +1712,7 @@ impl PlaybackInspector {
         let projection = Projection {
             document,
             snapshot,
-            weights,
+            envelopes,
             controls: controls.as_deref(),
             offsets: (!offsets.is_empty()).then_some(&offsets),
         };
@@ -1802,7 +1802,7 @@ impl Projection<'_> {
                 .sample(
                     self.document,
                     &self.snapshot.motion_positions,
-                    self.weights,
+                    self.envelopes,
                     &base,
                     trace,
                 )

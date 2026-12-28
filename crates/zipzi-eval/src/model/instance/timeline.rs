@@ -211,6 +211,15 @@ impl Timeline {
             self.current = false;
         }
     }
+    pub fn layer_envelope(&self, index: usize) -> Option<crate::mixing::Envelope> {
+        self.state
+            .display
+            .settings
+            .inputs
+            .fades
+            .get(index)
+            .map(|p| p.fade)
+    }
     pub fn layers(&self) -> &[Layer] {
         &self.state.display.layers
     }

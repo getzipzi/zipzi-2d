@@ -230,6 +230,7 @@ impl Parents {
         input: &mut OwnedDocument,
         transforms: Vec<TransformWire>,
         version: u64,
+        angle_offsets: &BTreeMap<String, f32>,
     ) -> Result<Self, Status> {
         let mut ids = Self {
             native: input
@@ -298,7 +299,10 @@ impl Parents {
                 input.skeletal.bones.push(BoneRecord {
                     part_id,
                     skin_required: false,
-                    display: None,
+                    display: angle_offsets.get(&t.id).map(|&icon_rotation| BoneDisplay {
+                        icon_rotation,
+                        ..Default::default()
+                    }),
                     bone: Bone {
                         id: t.id,
                         runtime_id: t.runtime_id,

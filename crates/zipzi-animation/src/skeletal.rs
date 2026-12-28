@@ -16,6 +16,7 @@ use zipzi_core::{
 };
 pub use zipzi_eval::deformation::{sample_packed_deform, BoundDeform, BoundSource};
 pub use zipzi_eval::deformation::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
+use zipzi_eval::mixing::{BoneFades, Envelope};
 
 use zipzi_core::curve::sequence_frame;
 pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
@@ -110,6 +111,8 @@ pub struct SkeletalClip {
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
     scalars: zipzi_eval::model::ScalarPlan,
+    fades: BoneFades,
+    fps: f32,
     restricted: bool,
     call_targets: Vec<Option<CallTarget>>,
     geometry: GeometryTracks,
@@ -276,6 +279,7 @@ impl SkeletalClip {
             prepared.map(|r| r.binding()),
             &motion.id,
             &clip,
+            motion.fps,
         )?;
         let evaluation = document.prepared_evaluation().map_err(Clone::clone)?;
         let mesh = |i: usize| document.mesh(&document.mesh_order()[i]).unwrap();
@@ -334,9 +338,11 @@ impl SkeletalClip {
             filter: None,
             editing_samples: None,
             channels: clip,
+            fades: crate::playback::bone_fades(document, &motion.id),
             call_targets,
             source_events: motion.events.clone(),
             scalars,
+            fps: motion.fps,
             restricted: motion.restricted_beziers,
             geometry,
             events: Default::default(),
@@ -366,7 +372,7 @@ impl SkeletalClip {
         };
         self.restricted = motion.restricted_beziers;
         let next = &skeletal.channels;
-        if std::sync::Arc::ptr_eq(next, &self.channels) {
+        if self.fps == motion.fps && std::sync::Arc::ptr_eq(next, &self.channels) {
             return true;
         }
         if self.channels.scalars.len() != next.scalars.len()
@@ -382,9 +388,12 @@ impl SkeletalClip {
         let Ok(rig) = document.prepared_rig() else {
             return false;
         };
-        let Ok(scalars) =
-            zipzi_eval::model::ScalarPlan::for_clip(rig.map(|r| r.binding()), &motion.id, next)
-        else {
+        let Ok(scalars) = zipzi_eval::model::ScalarPlan::for_clip(
+            rig.map(|r| r.binding()),
+            &motion.id,
+            next,
+            motion.fps,
+        ) else {
             return false;
         };
         self.geometry = if GeometryTargets::needed(next) {
@@ -401,6 +410,7 @@ impl SkeletalClip {
         } else {
             GeometryTracks::default()
         };
+        self.fps = motion.fps;
         self.scalars = scalars;
         self.duration = if has_rig_calls(document, &motion.id) {
             motion.duration
@@ -1033,18 +1043,27 @@ impl<'a> SkeletalSample<'a> {
             }
         }
     }
-    fn blend(&mut self, rig: Option<&Skeleton>, other: Self, w: f32, mode: MixMode) {
-        if w == 0. {
-            return;
-        }
+    fn blend(
+        &mut self,
+        rig: Option<&Skeleton>,
+        other: Self,
+        envelope: Envelope,
+        fades: &BoneFades,
+        mode: MixMode,
+    ) {
+        let w = envelope.contribution();
         let mix = zipzi_eval::mixing::Blend { weight: w, mode };
         for &(i, c, raw) in &other.written {
             let x = c.value(self.locals[i]);
             let y = c.value(other.locals[i]);
-            let value = mix.bone(c, x, y, raw);
+            let weight = envelope.bone(fades, i, c, w);
+            let value = zipzi_eval::mixing::Blend { weight, mode }.bone(c, x, y, raw);
             c.set(&mut self.locals[i], value);
         }
         self.written.extend(other.written);
+        if w == 0. {
+            return;
+        }
         let a = &mut self.channels;
         let b = other.channels;
         if mix.discrete() {
@@ -1120,10 +1139,16 @@ impl SkeletalLibrary {
         &'a mut self,
         document: &DocumentState,
         positions: &[crate::MotionPlaybackPosition],
-        weights: &[f32],
+        envelopes: &[Envelope],
         base: &[BoneLocal],
         mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<Option<SkeletalSample<'a>>, Status> {
+        if envelopes.len() < positions.len() {
+            return Err(Status::error(
+                "INVALID_MOTION_FADE",
+                "Missing motion envelope",
+            ));
+        }
         let rig = document.rig();
         let mut selected = Vec::new();
         for (i, p) in positions.iter().enumerate() {
@@ -1138,8 +1163,8 @@ impl SkeletalLibrary {
                 self.clips
                     .insert(id.clone(), SkeletalClip::bind_motion(document, id)?);
             }
-            let weight = weights.get(i).copied().unwrap_or(1.);
-            if weight > 0. {
+            let weight = envelopes[i].contribution();
+            if weight > 0. || !self.clips[id].fades.is_empty() {
                 selected.push((id, p.local_time, weight, i));
             }
         }
@@ -1148,9 +1173,11 @@ impl SkeletalLibrary {
         }
         if let [(id, time, 1., slot)] = selected.as_slice() {
             let clip = &self.clips[*id];
-            return clip
-                .sample_rig(rig, *time, base, trace.map(|t| (t, *slot, 1.)))
-                .map(Some);
+            if clip.fades.is_empty() || !envelopes[*slot].enabled {
+                return clip
+                    .sample_rig(rig, *time, base, trace.map(|t| (t, *slot, 1.)))
+                    .map(Some);
+            }
         }
         // For blended clips report the actual incoming and outgoing pose,
         // including shortest-angle interpolation and earlier activations.
@@ -1201,13 +1228,20 @@ impl SkeletalLibrary {
             }
             let mode =
                 document.function_mix_or_default(zipzi_core::state::PropertyHost::Motion(id));
-            result.blend(rig, sample, w, mode);
+            let fades = &self.clips[id].fades;
+            result.blend(rig, sample, envelopes[slot], fades, mode);
             if let Some(t) = trace.as_deref_mut() {
                 for c in &mut t.contributions[start..] {
                     let source = &t.sources[c.source];
                     if let (Some(target), Some(Channel::Bone(ch))) =
                         (&source.target, source.channel)
                     {
+                        if let Some(&i) = bone_indices
+                            .as_ref()
+                            .and_then(|indices| indices.get(target.as_str()))
+                        {
+                            c.weight = Some(envelopes[slot].bone(fades, i, ch, w));
+                        }
                         c.after = bone_indices
                             .as_ref()
                             .and_then(|indices| indices.get(target.as_str()))
@@ -1243,7 +1277,13 @@ mod discrete_blend {
             lower.channels.mesh_draw_order.insert("mesh".into(), 3);
             let mut upper = SkeletalSample::from_base(vec![]);
             upper.draw_order_written = written;
-            lower.blend(None, upper, weight, MixMode::Override);
+            lower.blend(
+                None,
+                upper,
+                Envelope::fixed(weight),
+                &Default::default(),
+                MixMode::Override,
+            );
             assert_eq!(lower.channels.draw_order.is_empty(), reset);
             assert_eq!(lower.channels.mesh_draw_order.is_empty(), reset);
         }
@@ -1264,7 +1304,13 @@ mod discrete_blend {
             let mut upper = SkeletalSample::from_base(vec![BoneLocal::default()]);
             upper.written.push((0, BoneChannel::Y, 0.));
             upper.channels.sequences.insert("eye2".into(), 1);
-            lower.blend(None, upper, weight, MixMode::Override);
+            lower.blend(
+                None,
+                upper,
+                Envelope::fixed(weight),
+                &Default::default(),
+                MixMode::Override,
+            );
             assert_eq!(lower.locals[0].x, 7.);
             assert_eq!(lower.locals[0].y, f64::from(4. - 4. * weight));
             assert_eq!(lower.channels.deforms["mesh"], [3., 4.]);

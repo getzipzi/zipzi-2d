@@ -109,10 +109,9 @@ impl CompiledCurve {
             .with_before_first(track.before_first)
     }
 
-    /// Rig intervals have no frame step. Restricted time is supplied per
-    /// call, so changing the caller's time mapping needs no recompilation.
-    pub fn from_channel(track: &zipzi_contract::skeleton::BoundChannel) -> Self {
-        Self::compile(track.curve.initial, &track.curve.segments, 1.)
+    /// Frame steps on rig tracks use the same clock as the owning motion.
+    pub fn from_channel(track: &zipzi_contract::skeleton::BoundChannel, fps: f32) -> Self {
+        Self::compile(track.curve.initial, &track.curve.segments, fps)
             .with_before_first(track.before_first)
     }
 

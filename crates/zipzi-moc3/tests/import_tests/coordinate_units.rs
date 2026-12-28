@@ -79,6 +79,15 @@ fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
         .unwrap();
     near(rotation.setup.scale_x, 1., 1.);
     assert_eq!(rotation.scale_unit, 5800.);
+    assert_eq!(
+        doc.bone_record(&rotation.id)
+            .unwrap()
+            .display
+            .as_ref()
+            .unwrap()
+            .icon_rotation,
+        90.
+    );
     let warp = doc
         .transform(&imported.report.id_mapping.deformers["WarpRoot"])
         .unwrap();
@@ -104,6 +113,17 @@ fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
             .bone(&imported.report.id_mapping.deformers["RotChild"])
             .unwrap();
         near(rotation.setup.scale_x, 1., 1.);
+        assert_eq!(
+            imported
+                .document
+                .bone_record(&rotation.id)
+                .unwrap()
+                .display
+                .as_ref()
+                .unwrap()
+                .icon_rotation,
+            90.
+        );
         assert_runtime_matches(&imported.document, &bytes, &[vec![0.37, -0.52]]);
         doc = imported.document;
     }

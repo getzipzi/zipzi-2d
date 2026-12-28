@@ -27,7 +27,9 @@ cargo run --locked --release -p zipzi-rust --no-default-features --example game 
 
 Ship the directory containing `model.zzr` and the numbered PNGs. Version 2
 uses top-left texture UVs with V increasing downward. Model coordinates
-remain Y-up.
+remain Y-up. Models with per-Bone track fades use an extended v2 schema.
+They require a player that supports this signature. Models without such
+overrides keep the original v2 encoding.
 
 The binary holds logical records for the whole model. The loader checks the format and
 schema, bounds decode costs and prepares the runtime tables. Re-export from

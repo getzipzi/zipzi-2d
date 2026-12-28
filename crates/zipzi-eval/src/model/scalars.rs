@@ -5,6 +5,7 @@ use std::sync::{Mutex, Weak};
 
 #[derive(Clone, Debug, Default)]
 pub struct ScalarPlan {
+    fps: f32,
     tracks: Arc<[Track]>,
     pub(super) color_slots: Arc<[usize]>,
     cost: usize,
@@ -18,6 +19,7 @@ impl PreparedSkeleton {
         &self,
         id: &str,
         channels: &Arc<SkeletalChannels>,
+        fps: f32,
         budget: &mut usize,
     ) -> Result<ScalarPlan, Status> {
         if channels.scalars.is_empty() {
@@ -27,15 +29,15 @@ impl PreparedSkeleton {
         // its source Arc, even when the motion ID and target are unchanged.
         let mut cache = self.scalars.0.lock().unwrap();
         if let Some((source, plan)) = cache.get(id) {
-            if source.as_ptr() == Arc::as_ptr(channels) {
+            if plan.fps == fps && source.as_ptr() == Arc::as_ptr(channels) {
                 *budget = budget
                     .checked_sub(plan.cost)
                     .ok_or_else(|| invalid("Curve budget exceeded"))?;
                 return Ok(plan.clone());
             }
         }
-        let prior = cache.get(id).map(|(_, p)| p);
-        let plan = ScalarPlan::compile(self.topology(), channels, budget, prior)?;
+        let prior = cache.get(id).map(|(_, p)| p).filter(|p| p.fps == fps);
+        let plan = ScalarPlan::compile(self.topology(), channels, fps, budget, prior)?;
         if cache.len() == cache.capacity() && !cache.contains_key(id) {
             cache.retain(|_, (source, _)| source.strong_count() != 0);
         }
@@ -64,11 +66,12 @@ impl ScalarPlan {
         binding: Option<&PreparedSkeleton>,
         id: &str,
         channels: &Arc<SkeletalChannels>,
+        fps: f32,
     ) -> Result<Self, Status> {
         match binding {
             Some(binding) => {
                 let mut budget = 256usize << 20;
-                binding.bind_scalars(id, channels, &mut budget)
+                binding.bind_scalars(id, channels, fps, &mut budget)
             }
             None if channels.scalars.is_empty() => Ok(Self::default()),
             None => Err(Status::error("INVALID_SKELETAL_CLIP", id)),
@@ -82,6 +85,7 @@ impl ScalarPlan {
     pub(super) fn compile(
         topology: &Topology,
         channels: &SkeletalChannels,
+        fps: f32,
         budget: &mut usize,
         prior: Option<&Self>,
     ) -> Result<Self, Status> {
@@ -134,7 +138,10 @@ impl ScalarPlan {
                 {
                     return Err(invalid(&t.id));
                 }
-                if !seg.channel_compatible() || !seg.curve.valid_samples() {
+                if !seg.channel_compatible()
+                    || (!matches!(t.channel, Channel::Bone(_)) && !seg.has_basic_interpolation())
+                    || !seg.curve.valid_samples()
+                {
                     return Err(invalid(&t.id));
                 }
                 start = seg.end.point();
@@ -145,7 +152,7 @@ impl ScalarPlan {
                 bytes,
                 target,
                 channel: t.channel,
-                curve: crate::motion::CompiledCurve::from_channel(t),
+                curve: crate::motion::CompiledCurve::from_channel(t, fps),
             });
         }
         Ok(Self {
@@ -162,6 +169,7 @@ impl ScalarPlan {
                     .ok_or_else(exceeded)?;
                 slots.into()
             },
+            fps,
             tracks: tracks.into(),
             cost: initial - *budget,
         })

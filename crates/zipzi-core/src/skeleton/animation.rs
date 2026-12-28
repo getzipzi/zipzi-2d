@@ -17,7 +17,10 @@ pub(crate) fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
     Ok(last)
 }
 
-pub fn curve_duration(curve: &NumericCurve) -> Result<f32, Status> {
+pub(crate) fn curve_duration(
+    curve: &NumericCurve,
+    channel: Option<Channel>,
+) -> Result<f32, Status> {
     let mut last = times(std::iter::once(curve.initial.time))?;
     if !curve.initial.value.is_finite() {
         return Err(invalid("Invalid initial value"));
@@ -28,6 +31,7 @@ pub fn curve_duration(curve: &NumericCurve) -> Result<f32, Status> {
             || end.time < last
             || !end.value.is_finite()
             || !seg.channel_compatible()
+            || (!matches!(channel, Some(Channel::Bone(_))) && !seg.has_basic_interpolation())
             || !seg.curve.valid_samples()
         {
             return Err(invalid("Invalid curve segment"));
@@ -102,7 +106,7 @@ pub(crate) fn validate_timelines<'a, 'b>(
             if !valid || !channels.insert((&t.target, t.channel)) {
                 return Err(invalid("Invalid or overlapping timeline target"));
             }
-            curve_duration(&t.curve)?;
+            curve_duration(&t.curve, Some(t.channel))?;
         }
         let mut seen = HashSet::new();
         for t in &clip.attachments {
@@ -210,7 +214,7 @@ pub(crate) fn validate_timelines<'a, 'b>(
                 }
                 if let Some(c) = &k.interpolation {
                     if c.initial.time != k.time
-                        || keys.get(i + 1).map(|v| v.time) != Some(curve_duration(c)?)
+                        || keys.get(i + 1).map(|v| v.time) != Some(curve_duration(c, None)?)
                     {
                         return Err(invalid("Invalid deform interpolation interval"));
                     }

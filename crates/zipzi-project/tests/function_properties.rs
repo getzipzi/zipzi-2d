@@ -143,9 +143,9 @@ fn scalar_operations_and_labels_roundtrip_and_reject_malformed_records() {
 }
 
 #[test]
-fn intermediate_headers_cannot_open_a_function_graph() {
+fn future_headers_cannot_open_a_function_graph() {
     let mut wire = project_json(JOY);
-    for version in 55..=61 {
+    for version in [CURRENT_DOCUMENT_VERSION + 1, u64::MAX] {
         wire["format_version"] = json!(version);
         assert_eq!(
             load_native(&replace_project_json(JOY, &wire))

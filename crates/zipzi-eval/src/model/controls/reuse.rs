@@ -148,6 +148,7 @@ fn input(end: f32, second: f32, rewire: bool) -> ModelInput {
             looping: false,
             fade_in: None,
             fade_out: None,
+            bone_fades: Default::default(),
             scalar_tracks: vec![],
             restricted: false,
             events: vec![],

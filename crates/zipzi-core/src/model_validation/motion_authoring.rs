@@ -134,8 +134,9 @@ impl<'a> Model<'a> {
     /// calls. Its public key UUID belongs to the individual track.
     fn curve_key_slot(&self, id: &str) -> Option<(&str, usize)> {
         let (index, key) = self.motion_lookup().keys.get(id)?;
-        let (clip, slot) = &self.motion_lookup().positions[*index];
-        let usage = self.motion_curves(clip)?.standard().nth(*slot)?;
+        let (clip, track) = self.indexed_track(*index)?;
+        let usage = self.motion_curves(&clip.id)?.get(track.id())?;
+        usage.curve()?;
         Some((&usage.call.function_id, *key))
     }
 

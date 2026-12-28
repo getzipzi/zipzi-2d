@@ -297,7 +297,7 @@ impl DocumentBuilder {
                 }
                 collect_ids(new_ids, track);
             }
-            if let Err(status) = curve_duration(&track.curve) {
+            if let Err(status) = curve_duration(&track.curve, Some(track.channel)) {
                 return Some(Err(status));
             }
         }

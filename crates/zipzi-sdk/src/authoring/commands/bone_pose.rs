@@ -68,8 +68,8 @@ impl Commands<'_> {
             if let Some(motion) = &clip.skeletal {
                 for track in &motion.channels.scalars {
                     if let Channel::Bone(channel) = track.channel {
-                        if let Some(value) =
-                            CompiledCurve::from_channel(track).sample(time, clip.restricted_beziers)
+                        if let Some(value) = CompiledCurve::from_channel(track, clip.fps)
+                            .sample(time, clip.restricted_beziers)
                         {
                             channel.apply(&mut locals[indices[track.target.as_str()]], value);
                         }

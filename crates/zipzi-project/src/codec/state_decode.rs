@@ -68,6 +68,10 @@ pub(super) fn decode_wire<
         ));
     }
     let (doc, display_info) = super::decode::admit_wire(wire)?;
+    let preferences = match doc.editor_state {
+        Present::Present(value) => value,
+        Present::Absent => Default::default(),
+    };
     let mut input = OwnedDocument {
         id: doc.id,
         skeletal: zipzi_core::skeleton::SkeletalRecords {
@@ -91,10 +95,7 @@ pub(super) fn decode_wire<
         draw_order_groups: doc.draw_order_groups,
         hierarchy_order: doc.hierarchy_order,
         display_info,
-        editor_state: match doc.editor_state {
-            Present::Present(value) => value.current,
-            Present::Absent => Default::default(),
-        },
+        editor_state: preferences.current,
         expressions: doc
             .expressions
             .into_iter()
@@ -208,7 +209,12 @@ pub(super) fn decode_wire<
             ));
         }
     }
-    let parents = Parents::admit(&mut input, doc.transforms, version)?;
+    let parents = Parents::admit(
+        &mut input,
+        doc.transforms,
+        version,
+        &preferences.rotation_bone_angle_offsets,
+    )?;
     input.assets = asset_records(&doc.assets)?;
     for b in doc.bindings {
         let axes: Vec<_> = b.axes.into_iter().map(BindingAxis::from).collect();

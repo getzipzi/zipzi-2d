@@ -18,7 +18,6 @@ use zipzi_core::{
     ImageAsset, Mesh, ModelSetup, Part, Status, Transform,
 };
 
-mod reflection;
 mod stages;
 
 #[derive(Serialize, Deserialize)]
@@ -28,13 +27,13 @@ enum TextureOrigin {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Project<D = stages::Staged> {
+struct Project {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
     format: String,
     format_version: u64,
     texture_origin: TextureOrigin,
-    document: D,
+    document: stages::Staged,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,8 +44,6 @@ struct Document<
     S = SkeletalRecords,
     M = Model3Settings,
     I = EditorState,
-    G = FunctionGraph,
-    C = zipzi_core::state::function_data::FunctionCatalog,
 > {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
@@ -54,8 +51,8 @@ struct Document<
     setup: ModelSetup,
     assets: Vec<ImageAsset>,
     scene: Scene<S>,
-    function_graph: G,
-    function_catalog: C,
+    function_graph: FunctionGraph,
+    function_catalog: zipzi_core::state::function_data::FunctionCatalog,
     character_instance: String,
     motion_instances: Vec<String>,
     motion_properties: BTreeMap<String, MotionProperties>,
@@ -162,7 +159,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 
 /// The common header parser checked syntax, duplicate keys, format and version.
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
-    let root = reflection::decode(text)?;
+    let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
     let (mut doc, stages) = stages::decode(root.document)?;
     zipzi_core::function::restore_slider_calls(
         &mut doc.function_graph,

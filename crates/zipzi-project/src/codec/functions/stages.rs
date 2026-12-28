@@ -17,11 +17,7 @@ type Extra = BTreeMap<String, serde_json::Value>;
 type Origins = Option<BTreeMap<String, String>>;
 type Result<T> = std::result::Result<T, Status>;
 
-pub(super) type Staged<
-    G = FunctionGraph,
-    C = zipzi_core::state::function_data::FunctionCatalog,
-    B = BoneRecord,
-> = Document<ExpressionUse, PoseUse, PhysicsUse, Rig<B>, Model, Preview, G, C>;
+pub(super) type Staged = Document<ExpressionUse, PoseUse, PhysicsUse, Rig, Model, Preview>;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,8 +68,8 @@ struct RigUse {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Rig<B = BoneRecord> {
-    bones: Vec<B>,
+pub(super) struct Rig {
+    bones: Vec<BoneRecord>,
     slots: Vec<super::super::sequence::NativeSlot>,
     skins: Vec<SkinRecord>,
     skin_settings: Option<SkinSettings>,
@@ -124,7 +120,7 @@ fn require(test: bool, id: &str) -> Result<()> {
 // Move the untouched scene and catalog directly. Avoid a second DOM or a
 // serialized copy of the large mesh, curve and resource arrays.
 macro_rules! assemble {
-    ($doc:ident,$expressions:expr,$pose:expr,$physics:expr,$rig:expr,$model:expr,$editor:expr, $graph:expr, $catalog:expr) => {
+    ($doc:ident,$expressions:expr,$pose:expr,$physics:expr,$rig:expr,$model:expr,$editor:expr) => {
         Document {
             extra: $doc.extra,
             id: $doc.id,
@@ -139,8 +135,8 @@ macro_rules! assemble {
                 offscreens: $doc.scene.offscreens,
                 skeletal: $rig,
             },
-            function_graph: $graph,
-            function_catalog: $catalog,
+            function_graph: $doc.function_graph,
+            function_catalog: $doc.function_catalog,
             character_instance: $doc.character_instance,
             motion_instances: $doc.motion_instances,
             motion_properties: $doc.motion_properties,
@@ -157,43 +153,6 @@ macro_rules! assemble {
             editor_state: $editor,
         }
     };
-}
-
-pub(super) fn decode_switches(
-    mut d: Staged<
-        &serde_json::value::RawValue,
-        &serde_json::value::RawValue,
-        &serde_json::value::RawValue,
-    >,
-) -> Result<Staged> {
-    let s = d.scene.skeletal;
-    let rig = Rig {
-        bones: s
-            .bones
-            .into_iter()
-            .map(reflection::bone)
-            .collect::<Result<_>>()?,
-        slots: s.slots,
-        skins: s.skins,
-        skin_settings: s.skin_settings,
-        skeletal_constraints: s.skeletal_constraints,
-    };
-    let (graph, catalog) = reflection::graph(
-        d.function_graph,
-        d.function_catalog,
-        &mut d.motion_properties,
-    )?;
-    Ok(assemble!(
-        d,
-        d.expressions,
-        d.pose,
-        d.physics,
-        rig,
-        d.model3_settings,
-        d.editor_state,
-        graph,
-        catalog
-    ))
 }
 
 const STAGE_LIMIT: usize = 1_000_000;
@@ -413,17 +372,7 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
         cursor,
         breath,
     };
-    Ok(assemble!(
-        d,
-        expressions,
-        pose,
-        physics,
-        rig,
-        model,
-        editor,
-        d.function_graph,
-        d.function_catalog
-    ))
+    Ok(assemble!(d, expressions, pose, physics, rig, model, editor))
 }
 
 struct Reader<'a> {
@@ -898,17 +847,7 @@ pub(super) fn decode(mut d: Staged) -> Result<(Document, FunctionGraph)> {
     let editor = reader.editor(d.editor_state)?;
     let stages = reader.stages;
     Ok((
-        assemble!(
-            d,
-            expressions,
-            pose,
-            physics,
-            rig,
-            model,
-            editor,
-            d.function_graph,
-            d.function_catalog
-        ),
+        assemble!(d, expressions, pose, physics, rig, model, editor),
         stages,
     ))
 }

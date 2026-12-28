@@ -469,6 +469,7 @@ fn write_scalar_key(
                 time,
                 neutral,
                 value.is_none(),
+                clip.fps,
                 clip.restricted_beziers,
             )?;
             new_key.to_owned()
@@ -539,13 +540,14 @@ fn insert_bone_key(
     time: f32,
     neutral: f32,
     sample_only: bool,
+    fps: f32,
     restricted: bool,
 ) -> Result<(), Status> {
     if track.keys().any(|(existing, _)| existing == id) {
         return Err(error("DUPLICATE_ID", id));
     }
     let discrete = track.channel.is_discrete();
-    let sampled = CompiledCurve::from_channel(track).sample(time, restricted);
+    let sampled = CompiledCurve::from_channel(track, fps).sample(time, restricted);
     let curve = &mut track.curve;
     let index = curve
         .segments
@@ -589,7 +591,12 @@ fn insert_bone_key(
         if discrete {
             outgoing.curve = MotionCurve::Stepped {};
         }
-        if outgoing.continuous() {
+        // Ordinary motion intervals keep their interpolation and frame step
+        // on both sides. Only sampled and Spine cubics need a point split.
+        if !matches!(
+            outgoing.curve,
+            MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }
+        ) {
             let (left, right) = split(start, outgoing, incoming.end, restricted)?;
             *outgoing = right;
             segments.insert(index, left);
@@ -618,19 +625,15 @@ fn insert_bone_key(
                 right.insert(0, p);
             }
         }
-        let sampled = matches!(
-            outgoing.curve,
-            MotionCurve::Sampled { .. } | MotionCurve::UniformCubic { .. }
-        );
-        let part = |interior: Vec<MotionPoint>| {
-            if interior.is_empty() && !sampled {
-                hold_or_linear(stepped)
-            } else {
-                MotionCurve::Sampled { interior, stepped }
-            }
+        incoming.frame_step = outgoing.frame_step;
+        incoming.curve = MotionCurve::Sampled {
+            interior: left,
+            stepped,
         };
-        incoming.curve = part(left);
-        outgoing.curve = part(right);
+        outgoing.curve = MotionCurve::Sampled {
+            interior: right,
+            stepped,
+        };
     }
     segments.insert(index, incoming);
     Ok(())
@@ -1088,6 +1091,48 @@ mod tests {
     use zipzi_animation::skeletal::sample_scalar_curve;
 
     #[test]
+    fn inserting_a_bone_key_retains_migrated_interpolation_and_clock() {
+        for curve in [
+            MotionCurve::AutoSmooth {},
+            MotionCurve::InverseStepped {},
+            MotionCurve::Linear {},
+        ] {
+            let mut interval = channel_segment(
+                "end".into(),
+                MotionPoint {
+                    time: 1.,
+                    value: 10.,
+                },
+                curve.clone(),
+            );
+            interval.frame_step = MotionFrameStep::EveryFrames { frames: 2 };
+            let mut track = BoundChannel {
+                before_first: zipzi_contract::function::BeforeFirst::Inactive,
+                id: "angle".into(),
+                initial_key_id: "start".into(),
+                target: "pivot".into(),
+                channel: Channel::Bone(BoneChannel::Rotation),
+                curve: NumericCurve {
+                    initial: MotionPoint {
+                        time: 0.,
+                        value: 0.,
+                    },
+                    segments: Arc::new(vec![interval]),
+                },
+            };
+            insert_bone_key(&mut track, "inside", 0.1, 0., true, 30., false).unwrap();
+            assert_eq!(track.curve.segments.len(), 2);
+            for s in track.curve.segments.iter() {
+                assert_eq!(s.curve, curve);
+                assert_eq!(s.frame_step, MotionFrameStep::EveryFrames { frames: 2 });
+            }
+            if matches!(curve, MotionCurve::Linear {}) {
+                assert!((track.curve.segments[0].end.value - 10. * 2. / 30.).abs() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
     fn sampling_a_new_key_splits_an_imported_interval_without_changing_its_shape() {
         let track = BoundChannel {
             before_first: zipzi_contract::function::BeforeFirst::Inactive,
@@ -1132,7 +1177,7 @@ mod tests {
         };
         for mut track in [track, with_controls] {
             let original = track.curve.clone();
-            insert_bone_key(&mut track, "inside", 0.5, 0., true, false).unwrap();
+            insert_bone_key(&mut track, "inside", 0.5, 0., true, 30., false).unwrap();
             assert_eq!(
                 track.keys().map(|(id, _)| id).collect::<Vec<_>>(),
                 ["start", "inside", "end"]

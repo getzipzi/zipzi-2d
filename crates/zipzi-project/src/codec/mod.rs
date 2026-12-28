@@ -1,4 +1,4 @@
-/// v53 stores separate rotation deformers. v54 unifies them with Bones.
+/// v54 unifies v53 Rotation deformers with Bones and retains their motion curves.
 pub const CURRENT_DOCUMENT_VERSION: u64 = 54;
 mod v53;
 

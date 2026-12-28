@@ -798,3 +798,65 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
     }
     Ok(())
 }
+
+#[test]
+fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<()> {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let tmp = tempfile::tempdir()?;
+    let old = tmp.path().join("pivot.zipzi");
+    std::fs::copy(
+        fixtures.join("function/legacy/rotated-warp-v53.zipzi"),
+        &old,
+    )?;
+    for (doc, offset) in [
+        (
+            Document::import_model3(&fixtures.join("external_v50/model.model3.json"))?.0,
+            90_f64,
+        ),
+        (Document::open(&old)?, 0.),
+    ] {
+        let model = doc.skeletal_document();
+        let id = model.bone_order()[0].clone();
+        let mut frame = zipzi_core::DrawableFrame::default();
+        zipzi_core::evaluation::evaluate_frame(&model, &Default::default(), &mut frame)
+            .into_result()?;
+        let [x, y] = frame.bones.iter().find(|b| b.id == id).unwrap().x_axis;
+        let len = x.hypot(y);
+        // Apply only the display offset, then invert Y for the viewport.
+        let (sin, cos) = offset.to_radians().sin_cos();
+        let expected = [
+            ((x * cos - y * sin) / len) as f32,
+            (-(x * sin + y * cos) / len) as f32,
+        ];
+        let mut editor = crate::support::editor_from_document(doc);
+        editor.set_workspace(LayoutTemplate::Modeling)?;
+        editor.enter_setup(editor.active_id().unwrap())?;
+        editor.set_canvas_metrics(ViewportMetrics {
+            width: 600.,
+            height: 480.,
+            scale_factor: 1.,
+        });
+        let binding = editor.primary_viewport_binding().unwrap();
+        editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+            ObjectKind::Bone,
+            id,
+        )))?;
+        let overlay = present(&mut editor, binding, &mut AnimationEvaluator::default())?;
+        let ring = overlay.bone_ring.unwrap();
+        let (a, b) = overlay.bone_scale_edges.unwrap()[0];
+        let dx = (a.x + b.x) * 0.5 - ring.origin.x;
+        let dy = (a.y + b.y) * 0.5 - ring.origin.y;
+        let angle = overlay.bones[0].icon_angle;
+        for direction in [
+            ring.direction,
+            [angle.cos(), angle.sin()],
+            [dx / dx.hypot(dy), dy / dx.hypot(dy)],
+        ] {
+            assert!(
+                (direction[0] - expected[0]).hypot(direction[1] - expected[1]) < 0.001,
+                "{direction:?} vs {expected:?}"
+            );
+        }
+    }
+    Ok(())
+}

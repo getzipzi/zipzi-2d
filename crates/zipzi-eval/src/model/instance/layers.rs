@@ -48,7 +48,7 @@ impl Workspace {
         p: &Program,
         ordinal: usize,
         layer: Layer,
-        attachment_threshold: f32,
+        policy: Option<&controls::LayerPolicy>,
         discrete: &mut Discrete,
     ) -> Result<(), Status> {
         let plan = &p.motions[layer.motion.index];
@@ -57,7 +57,8 @@ impl Workspace {
             mode: layer.mode,
         };
         let time = layer.time.min(plan.duration());
-        if mix.weight == 0. {
+        let overrides = &plan.input.bone_fades;
+        if mix.weight == 0. && overrides.is_empty() {
             return Ok(());
         }
         let mixed = self.mixed.as_mut().unwrap();
@@ -77,13 +78,20 @@ impl Workspace {
                         .and_then(|a| a.scene.local_base(i))
                         .unwrap_or(p.topology.tree.setup()[i]);
                     let y = c.compose(c.value(base), v);
-                    c.set(&mut self.locals[i], mix.bone(c, x, y, v));
+                    let weight =
+                        policy.map_or(mix.weight, |p| p.fade.bone(overrides, i, c, mix.weight));
+                    if weight == 0. {
+                        continue;
+                    }
+                    let blend = Blend { weight, ..mix };
+                    c.set(&mut self.locals[i], blend.bone(c, x, y, v));
                     if p.rig.bones[i].inherit == crate::Inherit::Direction
                         || c.appearance().is_some()
                     {
                         self.direct_bones.push(i);
                     }
                 }
+                _ if mix.weight == 0. => continue,
                 Channel::Constraint(c) => {
                     let Some(&base) = p.rig.constraints[i].setup.get(&c) else {
                         continue;
@@ -103,7 +111,10 @@ impl Workspace {
                 }
             }
         }
-        if mix.weight >= attachment_threshold {
+        if mix.weight == 0. {
+            return Ok(());
+        }
+        if mix.weight >= policy.map_or(0.5, |p| p.attachments) {
             let d = &plan.discrete[plan.discrete.partition_point(|d| d.time <= time) - 1];
             for &i in &d.written {
                 discrete.choices[i] = d.choices[i];
@@ -290,7 +301,9 @@ impl Instance {
             mode: MixMode::Override,
         }] = layers
         {
-            Some((p.motions[motion.index].as_ref(), *time))
+            let plan = p.motions[motion.index].as_ref();
+            (plan.input.bone_fades.is_empty() || self.state.inputs.fades.is_empty())
+                .then_some((plan, *time))
         } else {
             None
         };
@@ -314,13 +327,8 @@ impl Instance {
             w.colors.clone_from(&p.topology.colors);
             w.mixed = Some(Default::default());
             for (ordinal, &layer) in layers.iter().enumerate() {
-                let threshold = self
-                    .state
-                    .inputs
-                    .fades
-                    .get(ordinal)
-                    .map_or(0.5, |policy| policy.attachments);
-                w.blend(p, ordinal, layer, threshold, &mut discrete)?;
+                let policy = self.state.inputs.fades.get(ordinal);
+                w.blend(p, ordinal, layer, policy, &mut discrete)?;
             }
             blended = discrete;
             (&p.rest, 0., &blended, 0)

@@ -96,7 +96,14 @@ impl ScaleFrame {
         let dx = tip.x - root.x;
         let dy = tip.y - root.y;
         let length = dx.hypot(dy);
-        let direction = bone.icon_angle + bone.display.icon_rotation.to_radians();
+        // A zero-length standard control has no shaft. Its cross, ring
+        // and scale handles share the displayed direction. Custom glyphs
+        // may rotate independently of their transform handles.
+        let direction = if bone.length == 0. && bone.display.icon.is_empty() {
+            bone.icon_angle
+        } else {
+            bone.icon_angle + bone.display.icon_rotation.to_radians()
+        };
         let x_direction = if length > 0. {
             [dx / length, dy / length]
         } else {

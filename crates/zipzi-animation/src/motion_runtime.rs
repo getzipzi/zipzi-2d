@@ -37,7 +37,7 @@ pub(crate) struct MotionRuntime {
     pub(crate) spring_pose:
         std::collections::HashMap<String, zipzi_core::skeleton::BonePhysicsOffset>,
     pub(crate) spring_clock: f64,
-    pub(crate) pose_weights: Vec<f32>,
+    pub(crate) pose_envelopes: Vec<zipzi_eval::mixing::Envelope>,
     motion_parameters: BTreeMap<String, f32>,
     curves: zipzi_eval::executor::Bindings<BTreeMap<String, CompiledCurve>>,
     activations: Queue<Activation>,
@@ -54,7 +54,7 @@ impl MotionRuntime {
         std::mem::swap(&mut self.spring_pose, &mut live.spring_pose);
         live.spring_pose.clear();
         self.spring_clock = live.spring_clock;
-        self.pose_weights.clone_from(&live.pose_weights);
+        self.pose_envelopes.clone_from(&live.pose_envelopes);
         crate::parameter_values::copy_values(&mut self.motion_parameters, &live.motion_parameters);
         self.curves.clone_from(&live.curves);
         self.activations.clone_from(&live.activations);
@@ -116,7 +116,7 @@ impl MotionRuntime {
             + self.spring_pose.capacity()
                 * std::mem::size_of::<(String, zipzi_core::skeleton::BonePhysicsOffset)>()
             + self.spring_pose.keys().map(String::capacity).sum::<usize>()
-            + vec_bytes(&self.pose_weights)
+            + vec_bytes(&self.pose_envelopes)
             + map_bytes(&self.motion_parameters)
             + self.activations.heap_bytes()
             + self
@@ -141,7 +141,7 @@ impl MotionRuntime {
             springs: Default::default(),
             spring_pose: Default::default(),
             spring_clock: 0.,
-            pose_weights: vec![],
+            pose_envelopes: vec![],
             motion_parameters: parameters,
             curves: Default::default(),
             activations: Default::default(),
@@ -172,7 +172,7 @@ impl MotionRuntime {
         self.springs = Default::default();
         self.spring_pose.clear();
         self.spring_clock = 0.;
-        self.pose_weights.clear();
+        self.pose_envelopes.clear();
         self.motion_parameters = parameters;
         self.next_parameter_input = 0;
         self.scheduler = Default::default();
@@ -327,7 +327,7 @@ impl MotionRuntime {
         snapshot.fired_events.clear();
         snapshot.diagnostics.clear();
         snapshot.motion_positions.clear();
-        self.pose_weights.clear();
+        self.pose_envelopes.clear();
         let motion_updated = self.scheduler.step(
             &self.activations,
             Clock::Preview {
@@ -351,7 +351,7 @@ impl MotionRuntime {
                 });
                 let envelope = sample.envelope;
                 let weight = envelope.contribution();
-                self.pose_weights.push(weight);
+                self.pose_envelopes.push(envelope);
                 if let Some(t) = trace.as_deref_mut() {
                     t.pose_activations.push(sample.index);
                 }

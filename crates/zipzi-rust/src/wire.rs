@@ -169,9 +169,17 @@ fn invalid(msg: &str) -> Status {
 fn error(e: WireError) -> Status {
     invalid(e.0)
 }
-fn checked(bytes: &[u8]) -> Result<(), WireError> {
+// Keep the existing v2 schema byte-identical for models with no per-Bone
+// timing. Older players reject the extended signature before reading it.
+#[derive(BinaryWire)]
+struct FadedModel {
+    model: ModelFile,
+    fades: BTreeMap<usize, zipzi_eval::mixing::BoneFades>,
+}
+
+fn checked<T: WireRead>(bytes: &[u8]) -> Result<(), WireError> {
     let mut input = Reader::new(bytes)?;
-    if ModelFile::input_cost(&mut input)? > MAX_BYTES {
+    if T::input_cost(&mut input)? > MAX_BYTES {
         return Err(WireError("Model exceeds memory limit"));
     }
     input.finish()
@@ -183,17 +191,30 @@ impl GameModel {
 
     /// CPU-only preparation. The caller can bind textures through its own asset system.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Status> {
-        if !bytes.starts_with(MAGIC)
-            || bytes.get(8..24) != Some(&ModelFile::SIGNATURE.to_le_bytes()[..])
-        {
-            return Err(invalid(
-                "Unsupported model version or schema. Re-export with zipzi-bake",
-            ));
-        }
-        let payload = &bytes[24..];
-        checked(payload).map_err(error)?;
+        let unsupported =
+            || invalid("Unsupported model version or schema. Re-export with zipzi-bake");
+        let header = bytes
+            .strip_prefix(MAGIC)
+            .and_then(|b| b.split_at_checked(16))
+            .ok_or_else(unsupported)?;
+        let (signature, payload) = header;
         let mut reader = Reader::new(payload).map_err(error)?;
-        let file = ModelFile::decode(&mut reader).map_err(error)?;
+        let (file, mut fades) = if signature == ModelFile::SIGNATURE.to_le_bytes() {
+            checked::<ModelFile>(payload).map_err(error)?;
+            (
+                ModelFile::decode(&mut reader).map_err(error)?,
+                BTreeMap::new(),
+            )
+        } else if signature == FadedModel::SIGNATURE.to_le_bytes() {
+            checked::<FadedModel>(payload).map_err(error)?;
+            let FadedModel { model, fades } = FadedModel::decode(&mut reader).map_err(error)?;
+            if fades.keys().any(|&i| i >= model.motions.len()) {
+                return Err(invalid("Invalid motion fade index"));
+            }
+            (model, fades)
+        } else {
+            return Err(unsupported());
+        };
         reader.finish().map_err(error)?;
         let mut payloads = vec![];
         for t in &file.resources {
@@ -318,7 +339,9 @@ impl GameModel {
             motions: file
                 .motions
                 .into_iter()
-                .map(|m| MotionInput {
+                .enumerate()
+                .map(|(i, m)| MotionInput {
+                    bone_fades: fades.remove(&i).unwrap_or_default(),
                     id: m.id,
                     mode: m.mode,
                     name: m.name,
@@ -437,6 +460,7 @@ impl GameModel {
 #[cfg(feature = "authoring")]
 pub(crate) fn encode(input: ModelInput, resources: Vec<Texture>) -> Result<Vec<u8>, Status> {
     let r = input.rig;
+    let mut fades = BTreeMap::new();
     let file = ModelFile {
         namespace: input.namespace,
         canvas: input.metadata.canvas,
@@ -536,19 +560,25 @@ pub(crate) fn encode(input: ModelInput, resources: Vec<Texture>) -> Result<Vec<u
         motions: input
             .motions
             .into_iter()
-            .map(|m| MotionFile {
-                id: m.id,
-                mode: m.mode,
-                name: m.name,
-                duration: m.duration,
-                fps: m.fps,
-                looping: m.looping,
-                fade_in: m.fade_in,
-                fade_out: m.fade_out,
-                scalar_tracks: m.scalar_tracks,
-                restricted: m.restricted,
-                events: m.events,
-                channels: m.channels,
+            .enumerate()
+            .map(|(i, m)| {
+                if !m.bone_fades.is_empty() {
+                    fades.insert(i, m.bone_fades);
+                }
+                MotionFile {
+                    id: m.id,
+                    mode: m.mode,
+                    name: m.name,
+                    duration: m.duration,
+                    fps: m.fps,
+                    looping: m.looping,
+                    fade_in: m.fade_in,
+                    fade_out: m.fade_out,
+                    scalar_tracks: m.scalar_tracks,
+                    restricted: m.restricted,
+                    events: m.events,
+                    channels: m.channels,
+                }
             })
             .collect(),
         registrations: input
@@ -558,8 +588,16 @@ pub(crate) fn encode(input: ModelInput, resources: Vec<Texture>) -> Result<Vec<u
             .collect(),
     };
     let mut bytes = Vec::from(*MAGIC);
-    bytes.extend_from_slice(&ModelFile::SIGNATURE.to_le_bytes());
-    file.encode(&mut bytes).map_err(error)?;
-    checked(&bytes[24..]).map_err(error)?;
+    if fades.is_empty() {
+        bytes.extend_from_slice(&ModelFile::SIGNATURE.to_le_bytes());
+        file.encode(&mut bytes).map_err(error)?;
+        checked::<ModelFile>(&bytes[24..]).map_err(error)?;
+    } else {
+        bytes.extend_from_slice(&FadedModel::SIGNATURE.to_le_bytes());
+        FadedModel { model: file, fades }
+            .encode(&mut bytes)
+            .map_err(error)?;
+        checked::<FadedModel>(&bytes[24..]).map_err(error)?;
+    }
     Ok(bytes)
 }

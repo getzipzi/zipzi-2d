@@ -1124,7 +1124,8 @@ fn scalar_binding_replaces_edited_keys_but_keeps_old_readers() {
     let rig = doc.prepared_rig().unwrap().unwrap().binding();
     let clip = doc.skeletal_motion_by_name("idle").unwrap();
     let mut channels = clip.skeletal.as_ref().unwrap().channels.clone();
-    let compile = |c: &std::sync::Arc<_>| ScalarPlan::for_clip(Some(rig), &clip.id, c).unwrap();
+    let compile =
+        |c: &std::sync::Arc<_>| ScalarPlan::for_clip(Some(rig), &clip.id, c, clip.fps).unwrap();
     let count = ScalarPlan::build_count();
     let old = compile(&channels);
     let _ = compile(&channels);
@@ -2169,5 +2170,33 @@ fn model3_bake_reports_each_missing_declared_file() {
                 .any(|line| line.contains(code) && line.contains(file)),
             "{log}"
         );
+    }
+}
+
+#[test]
+fn baked_v53_uniform_scale_keeps_both_track_fades() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("scale.zipzi");
+    fs::write(
+        &path,
+        include_bytes!("../../../fixtures/function/legacy/v53/scale-fade_in.zipzi"),
+    )
+    .unwrap();
+    let source = Model::open(&path, tmp.path()).unwrap();
+    let baked = source.bake(&Default::default()).unwrap();
+    let model = GameModel::from_bytes(&baked.bytes).unwrap().model;
+    let mut player = model.timeline();
+    let motion = model.motion(&source.document().motion_order()[0]).unwrap();
+    player
+        .schedule(0., zipzi_rust::Activation::new(motion))
+        .unwrap();
+    player.advance_to(0.).unwrap();
+    player.advance_to(0.1).unwrap();
+    let elapsed = f64::from(player.layer_envelope(0).unwrap().elapsed);
+    let expected =
+        1. + (9. + elapsed * 10.) * (0.5 - 0.5 * (std::f64::consts::PI * elapsed / 0.2).cos());
+    let bone = &player.worlds()[0];
+    for [x, y] in [bone.x_axis, bone.y_axis] {
+        assert!((x.hypot(y) - expected).abs() < 1e-4);
     }
 }

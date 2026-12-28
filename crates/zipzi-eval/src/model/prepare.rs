@@ -391,6 +391,7 @@ impl ModelInput {
             looping: false,
             fade_in: None,
             fade_out: None,
+            bone_fades: Default::default(),
             scalar_tracks: vec![],
             restricted: false,
             events: vec![],
@@ -485,6 +486,17 @@ impl Program {
         {
             return Err(invalid(&m.id));
         }
+        for (&bone, channels) in &m.bone_fades {
+            if bone >= self.rig.bones.len()
+                || channels
+                    .values()
+                    .flatten()
+                    .flatten()
+                    .any(|f| !f.is_finite() || *f < 0.)
+            {
+                return Err(invalid(&m.id));
+            }
+        }
         let channels = &m.channels;
         for bytes in m
             .scalar_tracks
@@ -514,9 +526,9 @@ impl Program {
             }
         }
         let tracks = if let Some(binding) = prepared {
-            binding.bind_scalars(&m.id, channels, budget)?
+            binding.bind_scalars(&m.id, channels, m.fps, budget)?
         } else {
-            ScalarPlan::compile(&self.topology, channels, budget, None)?
+            ScalarPlan::compile(&self.topology, channels, m.fps, budget, None)?
         };
         let mut plan = MotionPlan::empty(m);
         if let Some(c) = &self.controls {

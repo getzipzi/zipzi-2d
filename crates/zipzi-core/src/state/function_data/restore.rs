@@ -241,7 +241,7 @@ impl FunctionData {
             let previous = definitions.len();
             let source = self.take_motion(&id, &mut definitions, false)?;
             builder.content.has_linked_curves |= definitions.len() - previous
-                < source.tracks.standard().count()
+                < source.tracks.shareable_curves().count()
                 || source.tracks.iter().any(|u| !u.key_aliases.is_empty());
             install!(builder, motions, Motion, id, source);
         }
@@ -458,7 +458,7 @@ impl FunctionData {
             let application = root.application(&call)?;
             if let Some(track) = props.track_properties.remove(&application.id) {
                 let body = graph.functions.get(&call.function_id);
-                if matches!(body, Some(FunctionDef::Curve(_)) if application.target.skeletal_channel().is_some())
+                if matches!(body, Some(FunctionDef::Curve(_)) if !TrackUse::supports_curve_properties(&application.target))
                     || matches!(body, Some(FunctionDef::Timeline(t)) if !matches!(t, Timeline::Events(_)))
                 {
                     if track != TrackProperties::default() || event_stream.is_some() {
@@ -476,7 +476,12 @@ impl FunctionData {
                     }));
                     continue;
                 }
-                if event_stream.is_some() {
+                if event_stream.is_some()
+                    || [track.fade_in, track.fade_out]
+                        .into_iter()
+                        .flatten()
+                        .any(|v| !v.is_finite() || v < 0.)
+                {
                     return Err(invalid(&application.id));
                 }
                 let definition = if let Some(curve) = definitions.get(&call.function_id) {

@@ -713,6 +713,7 @@ pub enum Inherit {
     zipzi_api_derive::ApiShape,
     zipzi_api_derive::BinaryWire,
 )]
+#[serde(deny_unknown_fields)]
 pub struct BoneLocal {
     /// Local pivot X, or U directly below a Warp.
     pub x: f64,
