@@ -1,5 +1,8 @@
 //! Cold preview and hot FK, Spine and weighted Warp costs on fixed inputs.
-//! Run with --release, excluding file I/O and synthetic scene construction.
+//! cargo run --locked --release -p zipzi-rust --features authoring --example bone_cost
+//! Timings exclude file I/O and scene construction. For synthetic scenes, add
+//! synthetic_document_bytes, input_pose_bytes and warm_bytes for the total live
+//! heap after warm-up. hot_requested_bytes_600 measures allocation traffic.
 #[path = "support/allocations.rs"]
 mod allocations;
 use allocations::{BYTES, CALLS, PEAK, RESIDENT};
@@ -95,12 +98,21 @@ fn chain(weighted: bool) -> DocumentState {
     }
     DocumentState::from_owned(doc).unwrap()
 }
-fn report(name: &str, d: &DocumentState) {
+
+fn report_chain(name: &str, weighted: bool) {
+    let before = RESIDENT.load(Relaxed);
+    let doc = chain(weighted);
+    let doc_bytes = RESIDENT.load(Relaxed) - before;
+    report(name, &doc, Some(doc_bytes));
+}
+
+fn report(name: &str, d: &DocumentState, doc_bytes: Option<usize>) {
     let mut locals = d
         .bone_order()
         .iter()
         .map(|id| d.bone(id).unwrap().setup)
         .collect::<Vec<_>>();
+    let input_bytes = locals.capacity() * std::mem::size_of::<BoneLocal>();
     let mut evaluator = FrameEvaluator::default();
     let mut frame = DrawableFrame::default();
     let mut capture = zipzi_core::evaluation::EvaluatedRigPose::default();
@@ -146,8 +158,11 @@ fn report(name: &str, d: &DocumentState) {
     let requested = BYTES.load(Relaxed) - before;
     let final_bytes = RESIDENT.load(Relaxed) - start;
     times.sort_unstable();
+    // The imported model owns other resources. Only the synthetic chains
+    // have an isolated document allocation boundary.
+    let doc_bytes = doc_bytes.map(|n| n.to_string()).unwrap_or_default();
     println!(
-        "{name},{cold},{peak},{resident},{},{},{allocations},{warm},{final_bytes},{requested}",
+        "{name},{cold},{peak},{resident},{},{},{allocations},{warm},{final_bytes},{requested},{doc_bytes},{input_bytes}",
         times[300], times[569]
     );
 }
@@ -165,9 +180,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         scratch.path().join("tile.png"),
     )?;
     let spine = zipzi_rust::Model::import_spine(&path)?;
-    println!("scene,cold_us,peak_bytes,retained_bytes,p50_ns,p95_ns,hot_allocations_600,warm_bytes,final_bytes,hot_requested_bytes_600");
-    report("fk128", &chain(false));
-    report("weighted_spine", spine.document());
-    report("warp33x33", &chain(true));
+    println!("scene,cold_us,peak_bytes,retained_bytes,p50_ns,p95_ns,hot_allocations_600,warm_bytes,final_bytes,hot_requested_bytes_600,synthetic_document_bytes,input_pose_bytes");
+    report_chain("fk128", false);
+    report("weighted_spine", spine.document(), None);
+    report_chain("warp33x33", true);
     Ok(())
 }
