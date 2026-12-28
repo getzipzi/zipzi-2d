@@ -201,6 +201,14 @@ impl GeometryOrder {
     pub fn parent(&self, node: GeometryNode<usize>) -> Option<GeometryNode<usize>> {
         self.parents[self.offset(node)]
     }
+    /// A Warp parent belongs to the later geometry pass, outside skeletal FK.
+    #[inline]
+    pub(crate) fn parent_bone(&self, bone: usize) -> Option<usize> {
+        match self.parent(Bone(bone)) {
+            Some(Bone(parent)) => Some(parent),
+            _ => None,
+        }
+    }
     pub fn order(&self) -> &[GeometryNode<usize>] {
         &self.order
     }

@@ -208,7 +208,6 @@ fn world(local: BoneLocal, parent: Option<BoneWorld>, inherit: Inherit) -> BoneW
 #[derive(Clone, Debug)]
 pub struct BoneTree {
     geometry: std::sync::Arc<GeometryOrder>,
-    parents: Vec<Option<usize>>,
     skin_steps: Vec<(usize, Option<BoneWorld>)>,
     subtrees: Vec<std::ops::Range<usize>>,
     inherit: Vec<Inherit>,
@@ -242,20 +241,13 @@ impl BoneTree {
     }
 
     fn from_geometry(bones: &[Bone], geometry: GeometryOrder) -> Result<Self, Status> {
-        let mut parents = Vec::with_capacity(bones.len());
-        for (i, bone) in bones.iter().enumerate() {
-            if !bone.valid_setup() {
-                return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
-            }
-            parents.push(match geometry.parent(GeometryNode::Bone(i)) {
-                Some(GeometryNode::Bone(p)) => Some(p),
-                _ => None,
-            });
+        if let Some(bone) = bones.iter().find(|bone| !bone.valid_setup()) {
+            return Err(Status::error("INVALID_BONE_SETUP", &bone.id));
         }
         let traversal = geometry.early();
         let mut sizes = vec![1; bones.len()];
         for &i in traversal.iter().rev() {
-            if let Some(p) = parents[i] {
+            if let Some(p) = geometry.parent_bone(i) {
                 sizes[p] += sizes[i];
             }
         }
@@ -268,7 +260,7 @@ impl BoneTree {
         for (pos, &i) in traversal.iter().enumerate() {
             let bone = &bones[i];
             let neutral = if let Some(space) = &bone.motion_space {
-                if pos < end || parents[i].is_none() {
+                if pos < end || geometry.parent_bone(i).is_none() {
                     return Err(Status::error("INVALID_MOTION_SPACE", &bone.id));
                 }
                 BoneWorld::validate_skin_reference(space.neutral, &bone.id)?;
@@ -288,7 +280,6 @@ impl BoneTree {
             skin_steps,
             geometry: std::sync::Arc::new(geometry),
             subtrees,
-            parents,
             base_angles: bones.iter().map(|b| b.base_angle).collect(),
             inherit: bones.iter().map(|b| b.inherit).collect(),
             setup: bones.iter().map(|b| b.setup).collect(),
@@ -328,7 +319,7 @@ impl BoneTree {
         out.extend_from_slice(worlds);
         for &(i, neutral) in &self.skin_steps {
             if let Some(frame) = neutral {
-                let parent = self.parents[i].unwrap();
+                let parent = self.parent(i).unwrap();
                 let saved = out[parent];
                 out[parent] = frame;
                 out[i] = self.world_for_local(i, locals[i], out);
@@ -339,8 +330,9 @@ impl BoneTree {
         }
         out
     }
+    #[inline]
     pub fn parent(&self, bone: usize) -> Option<usize> {
-        self.parents[bone]
+        self.geometry.parent_bone(bone)
     }
 
     pub fn inheritance(&self, bone: usize) -> Inherit {
@@ -379,7 +371,7 @@ impl BoneTree {
         local: BoneLocal,
         worlds: &[BoneWorld],
     ) -> BoneWorld {
-        self.compose(index, local, self.parents[index].map(|p| &worlds[p]))
+        self.compose(index, local, self.parent(index).map(|p| &worlds[p]))
     }
     #[inline(always)]
     fn compose(&self, index: usize, local: BoneLocal, parent: Option<&BoneWorld>) -> BoneWorld {
@@ -444,7 +436,7 @@ impl BoneTree {
         locals: &[BoneLocal],
         worlds: &mut Vec<BoneWorld>,
     ) -> Result<(), Status> {
-        if locals.len() != self.parents.len() {
+        if locals.len() != self.setup.len() {
             return Err(Status::error(
                 "INVALID_BONE_POSE",
                 "Expected one local pose per bone",
@@ -472,7 +464,7 @@ impl BoneTree {
             }
             let pose = match &previous {
                 Some((prev, w))
-                    if self.parents[i] == Some(*prev) && self.inherit[i] == Inherit::Normal =>
+                    if self.parent(i) == Some(*prev) && self.inherit[i] == Inherit::Normal =>
                 {
                     self.compose(i, locals[i], Some(w))
                 }

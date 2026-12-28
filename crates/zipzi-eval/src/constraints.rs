@@ -129,7 +129,7 @@ pub struct Pose<'a> {
 }
 impl Pose<'_> {
     fn parent(&self, i: usize) -> BoneWorld {
-        self.tree.parents[i].map_or(IDENTITY, |p| self.worlds[p])
+        self.tree.parent(i).map_or(IDENTITY, |p| self.worlds[p])
     }
     /// Make a completed batch of local writes visible to the next step.
     pub fn propagate(&mut self, changed: impl IntoIterator<Item = usize>) {

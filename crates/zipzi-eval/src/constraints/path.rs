@@ -240,7 +240,7 @@ pub fn apply(
         // flushes the remaining subtree. Revisiting the entire tail after
         // each bone would make long chains quadratic.
         if let Some(&child) = bones.get(i + 1).filter(|&&c| {
-            s.tree.parents[c] == Some(b) && s.tree.subtrees[b].len() == s.tree.subtrees[c].len() + 1
+            s.tree.parent(c) == Some(b) && s.tree.subtrees[b].len() == s.tree.subtrees[c].len() + 1
         }) {
             s.update(child);
         } else {
