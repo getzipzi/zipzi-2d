@@ -379,7 +379,10 @@ impl BoneTree {
         local: BoneLocal,
         worlds: &[BoneWorld],
     ) -> BoneWorld {
-        let parent = self.parents[index].map(|p| &worlds[p]);
+        self.compose(index, local, self.parents[index].map(|p| &worlds[p]))
+    }
+    #[inline(always)]
+    fn compose(&self, index: usize, local: BoneLocal, parent: Option<&BoneWorld>) -> BoneWorld {
         let inherit = self.inherit[index];
         if inherit != Inherit::Normal {
             return self.inherited_world(index, local, parent.copied(), inherit);
@@ -456,6 +459,10 @@ impl BoneTree {
                 direction_scale: None,
             },
         );
+        // Depth-first order usually visits a child immediately after its parent.
+        // Forward the computed basis in this loop, without loading it back
+        // from the author-order output. Siblings and roots use indexed FK.
+        let mut previous: Option<(usize, BoneWorld)> = None;
         for &i in self.preorder() {
             if !locals[i].is_finite() {
                 return Err(Status::error(
@@ -463,7 +470,15 @@ impl BoneTree {
                     format!("bone index {i}"),
                 ));
             }
-            let pose = self.world_for_local(i, locals[i], worlds);
+            let pose = match &previous {
+                Some((prev, w))
+                    if self.parents[i] == Some(*prev) && self.inherit[i] == Inherit::Normal =>
+                {
+                    self.compose(i, locals[i], Some(w))
+                }
+                _ => self.world_for_local(i, locals[i], worlds),
+            };
+            previous = Some((i, pose));
             if !(pose.origin[0].is_finite()
                 & pose.origin[1].is_finite()
                 & pose.x_axis[0].is_finite()
@@ -620,5 +635,49 @@ fn cached_and_changed_normal_bases_match_local_composition() {
             tree.evaluate_into(&locals, &mut out).unwrap_err().code,
             "INVALID_BONE_POSE"
         );
+    }
+}
+
+#[test]
+fn consecutive_parent_forwarding_agrees_with_indexed_fk_in_forests() {
+    use zipzi_contract::model::SpaceParentId;
+    let link = |name: &str, parent: Option<&str>, inherit| Bone {
+        id: name.into(),
+        parent_id: parent.map(|p| SpaceParentId::Bone(p.into())),
+        inherit,
+        base_angle: 5.,
+        setup: BoneLocal {
+            x: 1.25,
+            y: -2.5,
+            rotation: 23.,
+            scale_x: -1.25,
+            scale_y: -1.25,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tree = BoneTree::runtime(&[
+        link("left", Some("root"), Inherit::Normal),
+        link("tip", Some("left"), Inherit::Normal),
+        link("root", None, Inherit::Direction),
+        link("sibling", Some("root"), Inherit::Normal),
+        link("joint", Some("sibling"), Inherit::Direction),
+        link("leaf", Some("joint"), Inherit::Normal),
+        link("other", None, Inherit::Normal),
+        link("rot", Some("other"), Inherit::NoScale),
+    ])
+    .unwrap();
+    let mut locals = tree.setup().to_vec();
+    let mut out = Vec::new();
+    for i in 0..20 {
+        locals[2].rotation = i as f32 * 57.;
+        locals[0].reflect_y = i % 2 == 1;
+        locals[5].shear_x = -(i as f32);
+        tree.evaluate_into(&locals, &mut out).unwrap();
+        let mut indexed = vec![BoneWorld::skin_reference([0.; 6]); locals.len()];
+        for &slot in tree.preorder() {
+            indexed[slot] = tree.world_for_local(slot, locals[slot], &indexed);
+        }
+        assert_eq!(out, indexed);
     }
 }
