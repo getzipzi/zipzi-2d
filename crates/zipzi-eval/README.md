@@ -20,6 +20,15 @@ the caller. See the [game example](../zipzi-rust/README.md) for a consumer.
   reusing the bone tree, slot bindings and skins. Mesh identity matters because
   a slot member can hold an index into the mesh table. Changes to bind positions
   invalidate geometry. Reordering the meshes invalidates slot bindings too.
+- For quad Warps the compiled scene shares cell indices and bilinear fractions
+  for unskinned mesh base positions. Shape samples, position offsets and image
+  position overrides bypass this map. Each display buffer can also cache a
+  child Warp's local coordinates while its parent moves. Resampling the child
+  clears that map. Both paths read the current parent lattice on every remap.
+  The quad kernel interpolates two XY points at a time and writes unskinned
+  child lattices directly into their final XY buffer. Pairs crossing the
+  domain boundary and odd trailing points use scalar mapping. Keep its
+  fused operation order when changing the vectorized path.
 - [ScalarPlan](src/model/scalars.rs) compiles skeletal curves to indexed
   tracks. A prepared skeleton caches one source per motion ID and confirms
   source identity before reuse. The track ordinal lets the full preview

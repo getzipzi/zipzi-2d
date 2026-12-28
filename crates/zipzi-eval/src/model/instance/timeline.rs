@@ -84,7 +84,7 @@ impl CompiledModel {
                 seed: None,
                 skeletal_physics: enabled,
                 changes: vec![],
-                checkpoint: Default::default(),
+                before_tail: None,
                 display: Default::default(),
                 before_display: None,
                 frame_events: vec![],
@@ -159,7 +159,9 @@ pub struct TimelineSnapshot {
     seed: Option<u32>,
     skeletal_physics: bool,
     changes: Vec<(f64, Change)>,
-    checkpoint: Checkpoint,
+    // On whole ticks the display itself is the committed checkpoint.
+    // Only a fractional display needs a separate state for the next advance.
+    before_tail: Option<Checkpoint>,
     display: Checkpoint,
     before_display: Option<Box<History>>,
     frame_events: Vec<EventIndex>,
@@ -643,14 +645,14 @@ impl Timeline {
         }
         // An input inserted at an already committed tick replaces that step.
         // Replaying from the origin avoids integrating the same tick twice.
-        let stale = state
-            .checkpoint
+        let checkpoint = state.before_tail.as_ref().unwrap_or(&state.display);
+        let stale = checkpoint
             .time
-            .is_some_and(|time| state.has_pending(&state.checkpoint, time));
+            .is_some_and(|time| state.has_pending(checkpoint, time));
         let mut cp = if seek || absolute && (!state.absolute || stale) {
             Checkpoint::default()
         } else if absolute {
-            state.checkpoint.clone()
+            checkpoint.clone()
         } else {
             state.display.clone()
         };
@@ -696,8 +698,8 @@ impl Timeline {
                 }
                 Ok(())
             };
-        let display = if absolute {
-            let mut base = None;
+        let mut before_tail = None;
+        if absolute {
             let completed = cp.tick;
             crate::executor::replay(
                 &mut cp,
@@ -712,23 +714,17 @@ impl Timeline {
                     step(cp, update.time, update.last, delta)
                 },
                 |_, _, tail| {
-                    base = tail;
+                    before_tail = tail;
                     Ok(())
                 },
             )?;
-            if let Some(base) = base {
-                std::mem::replace(&mut cp, base)
-            } else {
-                cp.clone()
-            }
         } else {
             let delta = (t - cp.time.unwrap_or(0.)) as f32;
             step(&mut cp, t, true, delta)?;
-            cp.clone()
-        };
-        self.state.checkpoint = cp;
-        self.state.queue.published(t, &display.scheduler);
-        self.state.display = display;
+        }
+        self.state.before_tail = before_tail;
+        self.state.queue.published(t, &cp.scheduler);
+        self.state.display = cp;
         self.state.before_display = before;
         self.state.time = Some(t);
         self.state.absolute = absolute;

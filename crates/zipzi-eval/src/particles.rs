@@ -9,6 +9,74 @@ use zipzi_contract::{
 pub trait Source {
     fn parameter(&self, id: &str) -> Option<&Parameter>;
 }
+/// Address a particle channel by (setting, channel). Authoring can resolve
+/// document IDs live, while compiled actors bind the same slots once.
+pub trait Bindings {
+    type Values: Clone;
+    fn input(
+        &self,
+        asset: &ExecutablePhysics,
+        slot: (usize, usize),
+        values: &Self::Values,
+    ) -> (Option<&Parameter>, Option<f32>);
+    fn output<'a>(
+        &self,
+        asset: &ExecutablePhysics,
+        slot: (usize, usize),
+        values: &'a mut Self::Values,
+    ) -> Option<(&Parameter, &'a mut f32)>;
+    fn interpolate(
+        values: &Self::Values,
+        previous: &mut Self::Values,
+        current: &mut Self::Values,
+        weight: f32,
+    );
+}
+
+impl<T: Source> Bindings for T {
+    type Values = BTreeMap<String, f32>;
+    fn input(
+        &self,
+        asset: &ExecutablePhysics,
+        (group, index): (usize, usize),
+        values: &Self::Values,
+    ) -> (Option<&Parameter>, Option<f32>) {
+        let input = &asset.data.settings[group].inputs[index];
+        let id = asset.parameter_bindings.get(&input.source.id);
+        (
+            id.and_then(|id| self.parameter(id)),
+            id.and_then(|id| values.get(id)).copied(),
+        )
+    }
+    fn output<'a>(
+        &self,
+        asset: &ExecutablePhysics,
+        (group, index): (usize, usize),
+        values: &'a mut Self::Values,
+    ) -> Option<(&Parameter, &'a mut f32)> {
+        let output = &asset.data.settings[group].outputs[index];
+        let id = asset.parameter_bindings.get(&output.destination.id)?;
+        let parameter = self.parameter(id)?;
+        if !values.contains_key(id) {
+            values.insert(id.clone(), parameter.default_value);
+        }
+        Some((parameter, values.get_mut(id)?))
+    }
+    fn interpolate(
+        values: &Self::Values,
+        previous: &mut Self::Values,
+        current: &mut Self::Values,
+        weight: f32,
+    ) {
+        for (id, value) in values {
+            let old = previous.get(id).copied().unwrap_or(*value);
+            let blended = old * (1.0 - weight) + *value * weight;
+            set_value(current, id, blended);
+            set_value(previous, id, blended);
+        }
+    }
+}
+
 pub trait Observer {
     fn input(&mut self, _group: usize, _index: usize, _substep: u32, _value: f32, _weight: f32) {}
     fn output(
@@ -107,16 +175,16 @@ impl Clone for RigState {
 }
 
 #[derive(Clone)]
-pub struct System {
+pub struct System<V = BTreeMap<String, f32>> {
     pub solved: bool,
     pub remaining: f32,
     pub initialized_inputs: bool,
-    pub parameter_cache: BTreeMap<String, f32>,
-    pub input_cache: BTreeMap<String, f32>,
+    pub parameter_cache: V,
+    pub input_cache: V,
     pub rigs: Vec<RigState>,
 }
-impl System {
-    pub fn new(asset: Option<&ExecutablePhysics>, parameter_cache: BTreeMap<String, f32>) -> Self {
+impl<V: Clone> System<V> {
+    pub fn new(asset: Option<&ExecutablePhysics>, parameter_cache: V) -> Self {
         let rigs = asset
             .map(|asset| {
                 asset
@@ -170,9 +238,9 @@ impl System {
     /// The read never advances the integrator or consumes its remainder.
     pub fn reapply(
         &mut self,
-        document: &impl Source,
+        document: &impl Bindings<Values = V>,
         asset: &ExecutablePhysics,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
         trace: &mut impl Observer,
     ) {
         let alpha = asset
@@ -184,11 +252,11 @@ impl System {
         self.apply_outputs(document, asset, parameters, alpha, true, trace);
     }
 
-    pub fn evaluate(
+    pub fn evaluate<B: Bindings<Values = V>>(
         &mut self,
-        document: &impl Source,
+        document: &B,
         asset: &ExecutablePhysics,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
         dt: f32,
         trace: &mut impl Observer,
     ) -> bool {
@@ -219,12 +287,12 @@ impl System {
             self.solved = true;
             count += 1;
             let weight = step / self.remaining;
-            for (id, value) in parameters.iter() {
-                let previous = self.input_cache.get(id).copied().unwrap_or(*value);
-                let blended = previous * (1.0 - weight) + *value * weight;
-                set_value(&mut self.parameter_cache, id, blended);
-                set_value(&mut self.input_cache, id, blended);
-            }
+            B::interpolate(
+                parameters,
+                &mut self.input_cache,
+                &mut self.parameter_cache,
+                weight,
+            );
             for (i, (setting, rig)) in asset.data.settings.iter().zip(&mut self.rigs).enumerate() {
                 rig.last_substeps = count;
                 rig.integrations += 1;
@@ -254,9 +322,9 @@ impl System {
 
     pub fn apply_outputs(
         &mut self,
-        document: &impl Source,
+        document: &impl Bindings<Values = V>,
         asset: &ExecutablePhysics,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
         alpha: f32,
         reuse_only: bool,
         trace: &mut impl Observer,
@@ -267,7 +335,11 @@ impl System {
                     continue;
                 }
                 let value = rig.previous[index] * (1.0 - alpha) + rig.current[index] * alpha;
-                rig.outputs[index] = write_output(document, asset, output, value, parameters);
+                rig.outputs[index] = write_output(
+                    document.output(asset, (i, index), parameters),
+                    output,
+                    value,
+                );
                 if let Some(result) = &rig.outputs[index] {
                     trace.output(i, index, None, output.weight, result);
                 }
@@ -277,36 +349,36 @@ impl System {
 
     pub fn stabilize(
         &mut self,
-        document: &impl Source,
+        document: &impl Bindings<Values = V>,
         asset: &ExecutablePhysics,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
     ) {
         self.parameter_cache = parameters.clone();
         self.solved = true;
         self.input_cache = parameters.clone();
         self.initialized_inputs = true;
-        for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
+        for (group, (setting, rig)) in asset.data.settings.iter().zip(&mut self.rigs).enumerate() {
             rig.last_substeps = 0;
             rig.stabilizations += 1;
-            rig.stabilize(document, asset, setting, parameters);
+            rig.stabilize(document, asset, setting, parameters, group);
         }
     }
 }
 
 impl RigState {
-    fn step(
+    fn step<V>(
         &mut self,
-        document: &impl Source,
+        document: &impl Bindings<Values = V>,
         asset: &ExecutablePhysics,
         setting: &PhysicsSetting,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
         step: f32,
         trace: &mut impl Observer,
         group: usize,
         substep: u32,
     ) {
         self.previous.clone_from(&self.current);
-        let gravity = prepare_particles(self, document, asset, setting, parameters);
+        let gravity = prepare_particles(self, document, asset, setting, parameters, group);
         for (i, &value) in self.inputs.iter().enumerate() {
             trace.input(group, i, substep, value, setting.inputs[i].weight / 100.);
         }
@@ -317,21 +389,26 @@ impl RigState {
             }
             let value = output_value(output, &self.particles);
             self.current[index] = value;
-            let result = write_output(document, asset, output, value, parameters);
+            let result = write_output(
+                document.output(asset, (group, index), parameters),
+                output,
+                value,
+            );
             if let Some(result) = result {
                 trace.output(group, index, Some(substep), output.weight, &result);
             }
         }
     }
 
-    fn stabilize(
+    fn stabilize<V>(
         &mut self,
-        document: &impl Source,
+        document: &impl Bindings<Values = V>,
         asset: &ExecutablePhysics,
         setting: &PhysicsSetting,
-        parameters: &mut BTreeMap<String, f32>,
+        parameters: &mut V,
+        group: usize,
     ) {
-        let gravity = prepare_particles(self, document, asset, setting, parameters);
+        let gravity = prepare_particles(self, document, asset, setting, parameters, group);
         for index in 1..self.particles.len() {
             let vertex = &setting.vertices[index];
             let force = gravity
@@ -354,26 +431,30 @@ impl RigState {
             let value = output_value(output, &self.particles);
             self.current[index] = value;
             self.previous[index] = value;
-            self.outputs[index] = write_output(document, asset, output, value, parameters);
+            self.outputs[index] = write_output(
+                document.output(asset, (group, index), parameters),
+                output,
+                value,
+            );
         }
     }
 }
 
-fn prepare_particles(
+fn prepare_particles<V>(
     rig: &mut RigState,
-    document: &impl Source,
+    document: &impl Bindings<Values = V>,
     asset: &ExecutablePhysics,
     setting: &PhysicsSetting,
-    values: &BTreeMap<String, f32>,
+    values: &V,
+    group: usize,
 ) -> Vector {
     rig.inputs.clear();
     let mut translation = Vector::default();
     let mut angle = 0.0;
-    for input in &setting.inputs {
-        let id = asset.parameter_bindings.get(&input.source.id);
-        let value = id.and_then(|id| values.get(id)).copied();
+    for (index, input) in setting.inputs.iter().enumerate() {
+        let (parameter, value) = document.input(asset, (group, index), values);
         rig.inputs.push(value.unwrap_or(0.));
-        let Some(parameter) = id.and_then(|id| document.parameter(id)) else {
+        let Some(parameter) = parameter else {
             continue;
         };
         let value = value.unwrap_or(parameter.default_value);
@@ -493,30 +574,23 @@ fn output_value(output: &PhysicsOutput, particles: &[Particle]) -> f32 {
 }
 
 fn write_output(
-    document: &impl Source,
-    asset: &ExecutablePhysics,
+    binding: Option<(&Parameter, &mut f32)>,
     output: &PhysicsOutput,
     raw: f32,
-    values: &mut BTreeMap<String, f32>,
 ) -> Option<PhysicsOutputSnapshot> {
-    let id = asset.parameter_bindings.get(&output.destination.id)?;
-    let parameter = document.parameter(id)?;
+    let (parameter, slot) = binding?;
     let value = (raw * output.scale).clamp(parameter.minimum, parameter.maximum);
-    let current = values.get(id).copied().unwrap_or(parameter.default_value);
+    let current = *slot;
     let weight = output.weight / 100.0;
-    set_value(
-        values,
-        id,
-        if weight >= 1.0 {
-            value
-        } else {
-            current * (1.0 - weight) + value * weight
-        },
-    );
+    *slot = if weight >= 1.0 {
+        value
+    } else {
+        current * (1.0 - weight) + value * weight
+    };
     Some(PhysicsOutputSnapshot {
         raw,
         before: current,
-        after: values[id],
+        after: *slot,
         clamped: value != raw * output.scale,
     })
 }

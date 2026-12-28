@@ -2,6 +2,7 @@
 //! parent spaces and Glue are applied only after world matrices are final.
 use super::*;
 use crate::{
+    deformers::QuadMap,
     grid::{self, BlendSelection, BlendSelectionInput, Selection},
     shape::{self, Branch, ShapeColumns},
     transform::{self, Space, TransformState},
@@ -9,14 +10,38 @@ use crate::{
 use zipzi_contract::{
     animation::SceneDelta,
     evaluation::OffscreenFrame,
+    function::Column,
     model::{BindingAxis, DeltaKeyforms, SceneTrack},
 };
 
 type Axes = Vec<(usize, Vec<f32>, f32)>;
+#[derive(Default)]
 struct Parent {
+    tables: Vec<(usize, shape::WarpColumns<Column>)>,
+    deltas: Vec<usize>,
+    parameters: Vec<usize>,
     skin: Option<crate::skinning::PreparedSkinning>,
     part: Option<usize>,
 }
+#[derive(Clone, Default)]
+struct WarpCache {
+    // Empty means this Warp uses its immutable setup points.
+    points: Vec<Vec2>,
+    branch: Branch,
+    overridden: bool,
+    moved: bool,
+    mapping: QuadMap,
+}
+
+// A signed zero can affect later direction computations. Check the actual
+// affine inputs rather than approximating movement with an epsilon.
+fn same_basis(a: &BoneWorld, b: &BoneWorld) -> bool {
+    a.origin.map(f64::to_bits) == b.origin.map(f64::to_bits)
+        && a.x_axis.map(f64::to_bits) == b.x_axis.map(f64::to_bits)
+        && a.y_axis.map(f64::to_bits) == b.y_axis.map(f64::to_bits)
+        && a.direction_scale.map(f32::to_bits) == b.direction_scale.map(f32::to_bits)
+}
+
 struct Seam {
     a: usize,
     b: usize,
@@ -28,6 +53,7 @@ pub(super) struct Scene {
     bindings: HashMap<String, usize>,
     parents: Vec<Parent>,
     mesh_parents: Vec<Option<GeometryNode<usize>>>,
+    mesh_maps: Vec<Option<(usize, QuadMap)>>,
     bone_parts: Vec<Option<usize>>,
     tables: HashMap<String, Vec<usize>>,
     pub(super) bases: Vec<(usize, Vec<usize>)>,
@@ -43,6 +69,9 @@ pub(in crate::model) struct Frame {
     blend: Vec<BlendSelection>,
     points: Vec<Vec2>,
     transforms: Vec<TransformState>,
+    warps: Vec<WarpCache>,
+    warp_parameters: Option<Vec<f32>>,
+    warp_bones: Vec<BoneWorld>,
     domains: Vec<bool>,
     branches: Vec<Branch>,
     pub changes: BTreeMap<String, SceneDelta>,
@@ -122,6 +151,7 @@ impl Scene {
                     .as_ref()
                     .map(|id| find(parts, id.as_str()))
                     .transpose()?,
+                ..Default::default()
             });
         }
         let bone_parts = skeleton
@@ -154,6 +184,22 @@ impl Scene {
                     .transpose()
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mesh_maps = geometry
+            .iter()
+            .zip(&mesh_parents)
+            .map(|(g, parent)| {
+                let Some(GeometryNode::Warp(i)) = *parent else {
+                    return None;
+                };
+                let w = &input.transforms[i].warp;
+                if !w.quad || g.mesh.skinning.is_some() {
+                    return None;
+                }
+                let mut map = QuadMap::default();
+                map.prepare(w.rows as i32, w.columns as i32, &g.mesh.base_positions);
+                Some((i, map))
+            })
+            .collect();
         let mut tables = HashMap::<String, Vec<usize>>::new();
         let mut sources = HashSet::new();
         let mut domains = HashSet::new();
@@ -194,7 +240,6 @@ impl Scene {
                         }
                     }
                     for column in samples.outputs.values() {
-                        use zipzi_contract::function::Column;
                         if column.cells() != n
                             || !match column {
                                 Column::Scalar { values, unit } => {
@@ -308,6 +353,28 @@ impl Scene {
             });
             targets.entry(b.target_id.clone()).or_default().push(i);
         }
+        // Resolve every local dependency once, including BlendShape gates.
+        for (parent, t) in parents.iter_mut().zip(&input.transforms) {
+            if let Some(slots) = tables.get(&t.id) {
+                for &slot in slots {
+                    let columns =
+                        ShapeColumns::from(input.scene_bindings[slot].track.properties().unwrap());
+                    parent.tables.push((slot, columns.warp_columns().bind()));
+                    parent.parameters.extend(grids[slot].iter().map(|a| a.0));
+                }
+            }
+            if let Some(slots) = targets.get(&t.id) {
+                parent.deltas.clone_from(slots);
+                for &slot in slots {
+                    parent.parameters.push(blend[slot].parameter);
+                    parent
+                        .parameters
+                        .extend(blend[slot].constraints.iter().map(|c| c.0));
+                }
+            }
+            parent.parameters.sort_unstable();
+            parent.parameters.dedup();
+        }
         let mut seams = vec![];
         for g in &input.glue {
             let (Some(a), Some(b)) = (g.mesh_a_id.resolved_id(), g.mesh_b_id.resolved_id()) else {
@@ -371,6 +438,7 @@ impl Scene {
             bindings,
             parents,
             mesh_parents,
+            mesh_maps,
             bone_parts,
             tables,
             bone_deltas,
@@ -619,6 +687,57 @@ impl Frame {
             |id| tables(c, &self.selections, id),
         )
     }
+    /// Cache local samples independently of parent motion. Scene changes
+    /// apply after ordinary tables and must also invalidate on release.
+    fn sample_warp(
+        &mut self,
+        c: &ControlPlan,
+        i: usize,
+        parameters: &[f32],
+        previous: Option<&[f32]>,
+    ) -> Result<bool, Status> {
+        let t = &c.input.transforms[i];
+        let options = &c.scene.parents[i];
+        let cache = &mut self.warps[i];
+        let change = self.changes.get(&t.id);
+        let resample = cache.overridden
+            || change.is_some()
+            || previous.is_none_or(|old| {
+                options
+                    .parameters
+                    .iter()
+                    .any(|&j| old[j].to_bits() != parameters[j].to_bits())
+            });
+        cache.overridden = change.is_some();
+        if !resample {
+            return Ok(false);
+        }
+        cache.mapping.clear();
+        if options.tables.is_empty() && options.deltas.is_empty() && change.is_none() {
+            cache.points.clear();
+            cache.branch = Branch {
+                enabled: t.enabled,
+                appearance: t.appearance,
+            };
+        } else {
+            cache.branch = transform::sample_local(
+                t,
+                options
+                    .tables
+                    .iter()
+                    .map(|(j, cols)| (cols.view(), &self.selections[*j])),
+                change.into_iter(),
+                options
+                    .deltas
+                    .iter()
+                    .map(|&j| (&c.input.blends[j].keyforms, j)),
+                &self.blend,
+                &mut cache.points,
+            )?;
+        }
+        Ok(true)
+    }
+
     pub fn spaces(
         &mut self,
         c: &ControlPlan,
@@ -626,6 +745,7 @@ impl Frame {
         locals: &[BoneLocal],
         worlds: &mut [BoneWorld],
         skin_worlds: &[BoneWorld],
+        parameters: &[f32],
         appearance: &mut [Appearance],
     ) -> Result<(), Status> {
         let s = &c.scene;
@@ -636,6 +756,10 @@ impl Frame {
         self.transforms
             .resize_with(s.parents.len(), Default::default);
         self.branches.resize(worlds.len(), Branch::default());
+        self.warps.resize_with(s.parents.len(), Default::default);
+        // Commit only after a complete geometry pass. Hidden ticks don't
+        // publish geometry and failed evaluations may leave partial results.
+        let previous = self.warp_parameters.take();
         for &node in graph.order() {
             match node {
                 GeometryNode::Bone(i) => {
@@ -660,44 +784,72 @@ impl Frame {
                 GeometryNode::Warp(i) => {
                     let t = &c.input.transforms[i];
                     let options = &s.parents[i];
-                    let skin = options.skin.as_ref().map(|plan| {
-                        let data = t.warp_skinning.as_ref().unwrap();
-                        plan.pose(
-                            &data.binding,
-                            &data.setup,
-                            p.topology.skin_bind(),
-                            if skin_worlds.is_empty() {
-                                worlds
-                            } else {
-                                skin_worlds
-                            },
-                            [None, None],
-                            true,
-                        )
-                    });
+                    let edge = graph.parent(node);
+                    let parent_moved = match edge {
+                        None => false,
+                        Some(GeometryNode::Warp(j)) => self.warps[j].moved,
+                        Some(GeometryNode::Bone(j)) => self
+                            .warp_bones
+                            .get(j)
+                            .is_none_or(|prior| !same_basis(prior, &worlds[j])),
+                    };
+                    let resample = self.sample_warp(c, i, parameters, previous.as_deref())?;
+                    let cache = &mut self.warps[i];
                     let mut next = std::mem::take(&mut self.transforms[i]);
-                    let parent = Space::resolve(
-                        graph.parent(node),
-                        worlds,
-                        |i| self.branches[i],
-                        &self.transforms,
-                    );
-                    transform::evaluate(
-                        t,
+                    let parent =
+                        Space::resolve(edge, worlds, |j| self.branches[j], &self.transforms);
+                    next.inherit(
+                        cache.branch,
                         options.part.is_none_or(|j| self.enabled[j]),
                         parent,
-                        skin,
-                        None,
-                        tables(c, &self.selections, &t.id),
-                        self.changes.get(&t.id).into_iter(),
-                        s.rows(c, &t.id),
-                        &self.blend,
-                        &mut self.points,
-                        &mut next,
-                    )?;
+                    );
+                    cache.moved = resample || parent_moved || options.skin.is_some();
+                    if cache.moved {
+                        let skin = options.skin.as_ref().map(|plan| {
+                            let data = t.warp_skinning.as_ref().unwrap();
+                            plan.pose(
+                                &data.binding,
+                                &data.setup,
+                                p.topology.skin_bind(),
+                                if skin_worlds.is_empty() {
+                                    worlds
+                                } else {
+                                    skin_worlds
+                                },
+                                [None, None],
+                                true,
+                            )
+                        });
+                        let local = if cache.points.is_empty() {
+                            &t.warp.points
+                        } else {
+                            &cache.points
+                        };
+                        let quad = match parent {
+                            Space::Warp(w) if w.is_quad() && skin.is_none() => Some(w),
+                            _ => None,
+                        };
+                        if let Some(w) = quad {
+                            // A moving parent still uses the child's existing
+                            // cell coordinates until the next local resample.
+                            let mapping = (!resample).then_some(&mut cache.mapping);
+                            w.compose_quad(t, local, mapping, &mut next)?;
+                        } else {
+                            self.points.clone_from(local);
+                            transform::compose(t, parent, skin, None, &mut self.points, &mut next)?;
+                        }
+                    }
                     self.transforms[i] = next;
                 }
             }
+        }
+        if !s.parents.is_empty() {
+            let mut values = previous.unwrap_or_default();
+            values.clear();
+            values.extend_from_slice(parameters);
+            self.warp_parameters = Some(values);
+            self.warp_bones.clear();
+            self.warp_bones.extend_from_slice(worlds);
         }
         for (a, &parent) in appearance.iter_mut().zip(&s.mesh_parents) {
             if parent.is_some() {
@@ -710,6 +862,14 @@ impl Frame {
             }
         }
         Ok(())
+    }
+    pub fn base_mapping<'a>(
+        &'a self,
+        c: &'a ControlPlan,
+        mesh: usize,
+    ) -> Option<(&'a TransformState, &'a QuadMap)> {
+        let (i, map) = c.scene.mesh_maps[mesh].as_ref()?;
+        Some((&self.transforms[*i], map))
     }
     pub fn apply(&self, c: &ControlPlan, mesh: usize, points: &mut [Vec2]) {
         if let Some(GeometryNode::Warp(i)) = c.scene.mesh_parents[mesh] {
@@ -745,3 +905,6 @@ impl Frame {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

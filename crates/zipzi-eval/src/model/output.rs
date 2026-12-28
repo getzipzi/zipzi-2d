@@ -272,6 +272,7 @@ impl Workspace {
                 },
                 &mut out.worlds,
                 &self.skin_worlds,
+                &v.parameters,
                 &mut v.meshes,
             )?;
         }
@@ -554,7 +555,23 @@ impl Workspace {
                     offsets[1] = w.offset(calls::Offset::Native(index)).or(offsets[1]);
                 }
             }
-            if let Some(skin) = &g.skin {
+            // Only the unchanged base positions have compiled cell coordinates.
+            let base_map = if CONTROLS
+                && g.skin.is_none()
+                && shaped.is_none()
+                && offsets == [None, None]
+                && frame.and_then(|f| f.positions.as_ref()).is_none()
+            {
+                p.controls
+                    .as_ref()
+                    .zip(out.controls.as_ref())
+                    .and_then(|(c, v)| v.scene.base_mapping(c, index))
+            } else {
+                None
+            };
+            if let Some((warp, map)) = base_map {
+                warp.append_mapped(map, &mut out.positions);
+            } else if let Some(skin) = &g.skin {
                 skin.pose(
                     m.skinning.as_ref().unwrap(),
                     &g.base,
@@ -590,7 +607,9 @@ impl Workspace {
                     }
                 }
             }
-            if let (true, Some(c), Some(v)) = (CONTROLS, &p.controls, &out.controls) {
+            if let (true, Some(c), Some(v)) =
+                (CONTROLS && base_map.is_none(), &p.controls, &out.controls)
+            {
                 v.scene.apply(c, index, &mut out.positions[start..]);
             }
             if target

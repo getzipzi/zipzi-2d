@@ -163,6 +163,50 @@ where
     Ok(())
 }
 
+/// Scene preparation has checked every row for length and finite coordinates.
+/// Fold common selections in one pass over the lattice, preserving the order
+/// of the scalar accumulation (including its initial positive zero).
+pub(crate) fn blend_warp_positions<'a>(
+    s: &Selection,
+    mut get: impl FnMut(usize) -> &'a [Vec2],
+    out: &mut Vec<Vec2>,
+) -> Result<(), Status> {
+    match (&s.indices[..], &s.weights[..]) {
+        ([i], [1.0]) => {
+            out.clear();
+            out.extend(get(*i).iter().map(|p| Vec2::new(0. + p.x, 0. + p.y)));
+            return Ok(());
+        }
+        ([i, j], &[a, b]) if a != 0. && b != 0. => {
+            blend_rows(out, [get(*i), get(*j)], [a, b]);
+        }
+        ([i, j, k, l], &[a, b, c, d]) if a != 0. && b != 0. && c != 0. && d != 0. => {
+            blend_rows(out, [get(*i), get(*j), get(*k), get(*l)], [a, b, c, d]);
+        }
+        _ => return blend_positions(s, get, out),
+    }
+    validate_positions(out).into_result()
+}
+
+fn blend_rows<const N: usize>(out: &mut Vec<Vec2>, rows: [&[Vec2]; N], weights: [f32; N]) {
+    out.resize(rows[0].len(), Vec2::default());
+    blend_into(out, rows, weights);
+}
+
+#[inline(never)]
+fn blend_into<const N: usize>(out: &mut [Vec2], rows: [&[Vec2]; N], weights: [f32; N]) {
+    let n = out.len();
+    let rows = rows.map(|r| &r[..n]);
+    for (i, dst) in out.iter_mut().enumerate() {
+        let mut p = Vec2::default();
+        for j in 0..N {
+            p.x += rows[j][i].x * weights[j];
+            p.y += rows[j][i].y * weights[j];
+        }
+        *dst = p;
+    }
+}
+
 /// Quantize sampled priorities while keeping authored integers exact, including negative values.
 pub fn sampled_order(value: f32) -> i32 {
     let adjusted = if value.fract() == 0.0 {
@@ -370,6 +414,55 @@ pub fn scalar_cell(selection: &Selection, values: &[f32], exact: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_warp_matches_scalar_bits_and_checks_accumulation_overflow() {
+        let rows: Vec<Vec<_>> = (0..8)
+            .map(|j| {
+                (0..131)
+                    .map(|i| {
+                        let x = (i * j) as f32 * 0.03;
+                        Vec2::new(x, -x)
+                    })
+                    .collect()
+            })
+            .collect();
+        let get = |i: usize| rows[i].as_slice();
+        let mut actual = Vec::new();
+        for weights in [
+            vec![1.],
+            vec![0.4, 0.6],
+            vec![0., 1.],
+            vec![0.3, 0.2, 0.3, 0.2],
+            vec![0.25, 0., 0.25, 0.5],
+            vec![0.125; 8],
+        ] {
+            let s = Selection {
+                indices: (0..weights.len()).rev().collect(),
+                weights,
+                enabled: true,
+            };
+            let mut expected = Vec::new();
+            blend_positions(&s, get, &mut expected).unwrap();
+            blend_warp_positions(&s, get, &mut actual).unwrap();
+            assert_eq!(expected.len(), actual.len());
+            for (p, q) in expected.iter().zip(&actual) {
+                assert_eq!([p.x, p.y].map(f32::to_bits), [q.x, q.y].map(f32::to_bits));
+            }
+        }
+        let large = [Vec2::new(f32::MAX, 1.)];
+        let s = Selection {
+            indices: vec![0, 1],
+            weights: vec![1., 1.],
+            enabled: true,
+        };
+        assert_eq!(
+            blend_warp_positions(&s, |_| &large, &mut actual)
+                .unwrap_err()
+                .code,
+            "NON_FINITE"
+        );
+    }
 
     #[test]
     fn unit_weight_matches_accumulation_and_rejects_nonfinite_positions() {

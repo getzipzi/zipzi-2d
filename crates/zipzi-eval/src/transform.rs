@@ -1,14 +1,13 @@
 //! Local lattice sampling and geometry composition shared by authoring and playback.
 use crate::{
-    deformers::{warp_points, warp_points_in_place, PsmVec2},
-    geometry::validate_positions,
+    deformers::{warp_points, warp_points_in_place, PsmVec2, QuadMap},
     grid::{add_delta, clamp_blend, inherit_appearance, BlendSelection, Selection},
-    shape::{Branch, ShapeColumns},
+    shape::{Branch, ShapeColumns, WarpColumns},
     BoneWorld, GeometryNode, Inherit,
 };
 use zipzi_contract::{
     animation::SceneDelta,
-    function::MixMode,
+    function::{Column, MixMode},
     model::*,
     skeleton::{Bone, BoneLocal},
 };
@@ -53,6 +52,51 @@ pub struct TransformState {
     pub inherited_scale: f32,
 }
 impl TransformState {
+    pub(crate) fn is_quad(&self) -> bool {
+        self.quad
+    }
+
+    pub(crate) fn compose_quad(
+        &self,
+        t: &Transform,
+        local: &[Vec2],
+        mut cached: Option<&mut QuadMap>,
+        output: &mut TransformState,
+    ) -> Result<(), Status> {
+        debug_assert!(self.quad);
+        if let Some(map) = cached.as_deref_mut() {
+            map.prepare(self.rows, self.columns, local);
+        }
+        output.points.resize(2 * local.len(), 0.);
+        crate::deformers::map_quad_lattice(
+            self.rows,
+            self.columns,
+            &self.points,
+            local,
+            cached.as_deref(),
+            &mut output.points,
+        );
+        output.finish_lattice(t)
+    }
+
+    fn finish_lattice(&mut self, t: &Transform) -> Result<(), Status> {
+        if !self.points.iter().fold(true, |ok, x| ok & x.is_finite()) {
+            return Err(Status::error(
+                "NON_FINITE",
+                format!("{}.evaluated_points", t.id),
+            ));
+        }
+        self.rows = t.warp.rows as i32;
+        self.columns = t.warp.columns as i32;
+        self.quad = t.warp.quad;
+        Ok(())
+    }
+
+    pub(crate) fn append_mapped(&self, map: &QuadMap, out: &mut Vec<Vec2>) {
+        debug_assert!(self.quad);
+        map.append(self.rows, self.columns, &self.points, out);
+    }
+
     pub fn apply(&self, points: &mut [Vec2]) {
         warp_points_in_place(self.rows, self.columns, self.quad, &self.points, points);
     }
@@ -174,7 +218,7 @@ pub fn evaluate<'a>(
     part_enabled: bool,
     parent: Space<'_>,
     skin: Option<crate::skinning::SkinPose<'_>>,
-    mut local_capture: Option<&mut WarpBindingPose>,
+    local_capture: Option<&mut WarpBindingPose>,
     tables: impl Iterator<Item = (ShapeColumns<'a>, &'a Selection)>,
     changes: impl Iterator<Item = &'a SceneDelta>,
     deltas: impl Iterator<Item = (&'a DeltaKeyforms, usize)>,
@@ -182,13 +226,31 @@ pub fn evaluate<'a>(
     points: &mut Vec<Vec2>,
     output: &mut TransformState,
 ) -> Result<(), Status> {
-    let ancestor = parent.branch();
-    let mut enabled = t.enabled && part_enabled && ancestor.enabled;
+    let tables = tables.map(|(cols, s)| (cols.warp_columns(), s));
+    let local = sample_local(t, tables, changes, deltas, blend_selections, points)?;
+    output.inherit(local, part_enabled, parent);
+    compose(t, parent, skin, local_capture, points, output)
+}
+
+/// Sample only in the Warp's own space. Neither visibility of the enclosing
+/// part nor a change to the parent lattice affects these values.
+pub(crate) fn sample_local<'a>(
+    t: &Transform,
+    tables: impl Iterator<Item = (WarpColumns<&'a Column>, &'a Selection)>,
+    changes: impl Iterator<Item = &'a SceneDelta>,
+    deltas: impl Iterator<Item = (&'a DeltaKeyforms, usize)>,
+    blend_selections: &[BlendSelection],
+    points: &mut Vec<Vec2>,
+) -> Result<Branch, Status> {
+    let mut enabled = t.enabled;
     let mut appearance = t.appearance;
-    points.clone_from(&t.warp.points);
+    let mut sampled = false;
     for (columns, selection) in tables {
-        enabled &= columns.enabled(selection);
-        columns.sample_warp(selection, points, &mut appearance)?;
+        enabled &= !columns.domain || selection.enabled;
+        sampled |= columns.sample(selection, points, &mut appearance)?;
+    }
+    if !sampled {
+        points.clone_from(&t.warp.points);
     }
     for change in changes {
         if !change.warp.is_empty() {
@@ -228,6 +290,36 @@ pub fn evaluate<'a>(
     if edited {
         clamp_blend(&mut appearance);
     }
+    Ok(Branch {
+        appearance,
+        enabled,
+    })
+}
+
+impl TransformState {
+    pub(crate) fn inherit(&mut self, mut local: Branch, part_enabled: bool, parent: Space<'_>) {
+        let ancestor = parent.branch();
+        local.enabled &= part_enabled && ancestor.enabled;
+        if !matches!(parent, Space::Model) {
+            inherit_appearance(&mut local.appearance, &ancestor.appearance);
+        }
+        self.branch = local;
+        self.inherited_scale = match parent {
+            Space::Model => 1.,
+            Space::Bone(world, _) => world.uniform_scale(),
+            Space::Warp(w) => w.inherited_scale,
+        };
+    }
+}
+
+pub(crate) fn compose(
+    t: &Transform,
+    parent: Space<'_>,
+    skin: Option<crate::skinning::SkinPose<'_>>,
+    mut local_capture: Option<&mut WarpBindingPose>,
+    points: &mut Vec<Vec2>,
+    output: &mut TransformState,
+) -> Result<(), Status> {
     if let Some(out) = local_capture.as_mut() {
         out.local.clone_from(points);
     }
@@ -238,32 +330,9 @@ pub fn evaluate<'a>(
         out.skinned.clone_from(points);
     }
     parent.apply(points);
-    if !matches!(parent, Space::Model) {
-        inherit_appearance(&mut appearance, &ancestor.appearance);
+    output.points.resize(2 * points.len(), 0.);
+    for (dst, p) in output.points.as_chunks_mut::<2>().0.iter_mut().zip(points) {
+        *dst = [p.x, p.y];
     }
-    let status = validate_positions(points);
-    if !status.is_ok() {
-        return Err(Status::error(
-            status.code,
-            format!("{}.evaluated_points", t.id),
-        ));
-    }
-    output.rows = t.warp.rows as i32;
-    output.columns = t.warp.columns as i32;
-    output.quad = t.warp.quad;
-    output.branch = Branch {
-        appearance,
-        enabled,
-    };
-    output.inherited_scale = match parent {
-        Space::Model => 1.,
-        Space::Bone(world, _) => world.uniform_scale(),
-        Space::Warp(w) => w.inherited_scale,
-    };
-    output.points.clear();
-    output.points.reserve(2 * points.len());
-    for p in points {
-        output.points.extend([p.x, p.y]);
-    }
-    Ok(())
+    output.finish_lattice(t)
 }

@@ -80,25 +80,82 @@ impl<'a> ShapeColumns<'a> {
         points: &mut Vec<Vec2>,
         appearance: &mut Appearance,
     ) -> Result<(), Status> {
-        if s.indices.is_empty() {
-            return Ok(());
+        self.warp_columns()
+            .sample(s, points, appearance)
+            .map(|_| ())
+    }
+
+    pub(crate) fn warp_columns(&self) -> WarpColumns<&'a Column> {
+        WarpColumns {
+            domain: self.domain,
+            validated: false,
+            points: self.column(WARP_POINTS),
+            colors: APPEARANCE_PORTS.map(|name| self.column(name)),
         }
-        if let Some(Column::WarpPoints { values, .. }) = self.column(WARP_POINTS) {
-            grid::blend_positions(s, |i| &values[i].positions, points)?;
-        }
-        self.sample_appearance(s, appearance);
-        Ok(())
     }
 
     pub fn sample_appearance(&self, s: &Selection, appearance: &mut Appearance) {
-        if s.indices.is_empty() {
-            return;
+        if !s.indices.is_empty() {
+            self.warp_columns().sample_appearance(s, appearance);
         }
-        for ch in Color::ALL {
-            if let Some(Column::Scalar { values, .. }) = self.column(APPEARANCE_PORTS[ch as usize])
-            {
+    }
+}
+
+/// Authoring borrows columns directly. Compiled actors share the immutable
+/// column buffers and never resolve port names in the sampling loop.
+pub(crate) struct WarpColumns<C> {
+    validated: bool,
+    pub domain: bool,
+    points: Option<C>,
+    colors: [Option<C>; Color::ALL.len()],
+}
+impl WarpColumns<&Column> {
+    pub fn bind(self) -> WarpColumns<Column> {
+        WarpColumns {
+            domain: self.domain,
+            validated: true,
+            points: self.points.cloned(),
+            colors: self.colors.map(|c| c.cloned()),
+        }
+    }
+    pub fn sample(
+        &self,
+        s: &Selection,
+        points: &mut Vec<Vec2>,
+        appearance: &mut Appearance,
+    ) -> Result<bool, Status> {
+        if s.indices.is_empty() {
+            return Ok(false);
+        }
+        let sampled = if let Some(Column::WarpPoints { values, .. }) = self.points {
+            let row = |i: usize| values[i].positions.as_slice();
+            if self.validated {
+                grid::blend_warp_positions(s, row, points)?;
+            } else {
+                grid::blend_positions(s, row, points)?;
+            }
+            true
+        } else {
+            false
+        };
+        self.sample_appearance(s, appearance);
+        Ok(sampled)
+    }
+    fn sample_appearance(&self, s: &Selection, appearance: &mut Appearance) {
+        for (ch, column) in Color::ALL.into_iter().zip(self.colors) {
+            if let Some(Column::Scalar { values, .. }) = column {
                 ch.set(appearance, grid::scalar_cell(s, values, false));
             }
+        }
+    }
+}
+impl WarpColumns<Column> {
+    pub fn view(&self) -> WarpColumns<&Column> {
+        WarpColumns {
+            domain: self.domain,
+            validated: self.validated,
+            points: self.points.as_ref(),
+            colors: self.colors.each_ref().map(Option::as_ref),
         }
     }
 }

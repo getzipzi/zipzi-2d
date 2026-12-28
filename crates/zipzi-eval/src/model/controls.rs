@@ -55,6 +55,7 @@ struct Grid {
 }
 pub(super) struct ControlPlan {
     surfaces: crate::surface::Surfaces,
+    physics_slots: Vec<PhysicsSlots>,
     scene: scene::Scene,
     grids: Vec<Grid>,
     pub dynamic_order: bool,
@@ -426,6 +427,7 @@ impl ControlPlan {
         };
         let blink_members = indices(&input.blink_members)?;
         let breath = indices(&input.breath)?;
+        let mut physics_slots = vec![];
         if let Some(asset) = &input.physics {
             if asset
                 .data
@@ -438,7 +440,12 @@ impl ControlPlan {
             for id in asset.parameter_bindings.values() {
                 find(&parameters, id)?;
             }
+            let slot = |id: &str| asset.parameter_bindings.get(id).map(|key| parameters[key]);
             for s in &asset.data.settings {
+                physics_slots.push(PhysicsSlots {
+                    inputs: s.inputs.iter().map(|v| slot(&v.source.id)).collect(),
+                    outputs: s.outputs.iter().map(|v| slot(&v.destination.id)).collect(),
+                });
                 if s.vertices.is_empty()
                     || s.vertices.iter().any(|v| {
                         ![
@@ -534,6 +541,7 @@ impl ControlPlan {
         });
         Ok(Some(Box::new(Self {
             surfaces,
+            physics_slots,
             character_colors,
             character_locals,
             input,
@@ -675,13 +683,46 @@ pub(super) struct History {
     pub pending_inputs: Vec<(usize, Option<f32>)>,
     time: f64,
     blink: Option<crate::parameters::AutoEyeBlink>,
-    solver: Option<crate::particles::System>,
-    parameters: BTreeMap<String, f32>,
+    solver: Option<crate::particles::System<Vec<f32>>>,
     opacities: BTreeMap<String, f32>,
 }
-impl crate::particles::Source for ControlPlan {
-    fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.parameters.get(id).map(|i| &self.input.parameters[*i])
+struct PhysicsSlots {
+    inputs: Vec<Option<usize>>,
+    outputs: Vec<Option<usize>>,
+}
+impl crate::particles::Bindings for ControlPlan {
+    type Values = Vec<f32>;
+    fn input(
+        &self,
+        _: &crate::particles::ExecutablePhysics,
+        (group, index): (usize, usize),
+        values: &Self::Values,
+    ) -> (Option<&Parameter>, Option<f32>) {
+        let slot = self.physics_slots[group].inputs[index];
+        (
+            slot.map(|i| &self.input.parameters[i]),
+            slot.map(|i| values[i]),
+        )
+    }
+    fn output<'a>(
+        &self,
+        _: &crate::particles::ExecutablePhysics,
+        (group, index): (usize, usize),
+        values: &'a mut Self::Values,
+    ) -> Option<(&Parameter, &'a mut f32)> {
+        let slot = self.physics_slots[group].outputs[index]?;
+        Some((&self.input.parameters[slot], &mut values[slot]))
+    }
+    fn interpolate(
+        values: &Self::Values,
+        previous: &mut Self::Values,
+        current: &mut Self::Values,
+        weight: f32,
+    ) {
+        for ((old, target), &value) in previous.iter_mut().zip(current).zip(values) {
+            *old = *old * (1. - weight) + value * weight;
+            *target = *old;
+        }
     }
 }
 #[derive(Clone, Default)]
@@ -1279,23 +1320,15 @@ impl Values {
                 let solver = h.solver.get_or_insert_with(|| {
                     crate::particles::System::new(
                         Some(asset),
-                        c.input
-                            .parameters
-                            .iter()
-                            .map(|p| (p.id.clone(), p.default_value))
-                            .collect(),
+                        c.input.parameters.iter().map(|p| p.default_value).collect(),
                     )
                 });
-                for (param, &x) in c.input.parameters.iter().zip(&self.parameters) {
-                    crate::parameters::set_value(&mut h.parameters, &param.id, x);
-                }
                 if display || dt == 0. && solver.solved {
-                    solver.reapply(c, asset, &mut h.parameters, &mut ());
-                } else if !solver.evaluate(c, asset, &mut h.parameters, dt, &mut ()) {
+                    solver.reapply(c, asset, &mut self.parameters, &mut ());
+                } else if !solver.evaluate(c, asset, &mut self.parameters, dt, &mut ()) {
                     return Err(invalid("Physics substep limit"));
                 }
-                for (param, x) in c.input.parameters.iter().zip(&mut self.parameters) {
-                    *x = h.parameters[&param.id];
+                for (param, x) in c.input.parameters.iter().zip(&self.parameters) {
                     if !x.is_finite() {
                         return Err(invalid(&param.id));
                     }

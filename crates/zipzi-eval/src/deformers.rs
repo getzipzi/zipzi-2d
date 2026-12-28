@@ -1,4 +1,5 @@
 use std::f32::consts::PI;
+use zipzi_contract::model::Vec2;
 
 pub const TWO_PI: f32 = 2.0 * PI;
 
@@ -264,9 +265,11 @@ pub fn warp_points(
     outputs: &mut [f32],
     count: usize,
 ) {
-    let mut map = warp_mapper(row, col, is_quad, pos);
+    let mapper = WarpMapper::new(row, col, pos);
+    let mut basis = None;
     for i in 0..count {
-        v2_store(outputs, i, map(v2_load(inputs, i)));
+        let uv = v2_load(inputs, i);
+        v2_store(outputs, i, mapper.map(uv, is_quad, &mut basis));
     }
 }
 
@@ -277,43 +280,243 @@ pub(crate) fn warp_points_in_place(
     col: i32,
     is_quad: bool,
     pos: &[f32],
-    points: &mut [zipzi_contract::model::Vec2],
+    points: &mut [Vec2],
 ) {
-    let mut map = warp_mapper(row, col, is_quad, pos);
-    for point in points {
-        let mapped = map(PsmVec2::new(point.x, point.y));
-        *point = zipzi_contract::model::Vec2::new(mapped.x, mapped.y);
+    let mapper = WarpMapper::new(row, col, pos);
+    let mut basis = None;
+    if is_quad {
+        let (pairs, tail) = points.as_chunks_mut::<2>();
+        for pair in pairs {
+            *pair = mapper.live_pair(*pair, &mut basis);
+        }
+        if let [p] = tail {
+            *p = mapper.single_point(*p, &mut basis);
+        }
+    } else {
+        for point in points {
+            let mapped = mapper.map(PsmVec2::new(point.x, point.y), false, &mut basis);
+            *point = Vec2::new(mapped.x, mapped.y);
+        }
     }
 }
 
-fn warp_mapper(
+#[inline(always)]
+fn interior(uv: PsmVec2) -> bool {
+    (uv.x >= 0.) & (uv.x < 1.) & (uv.y >= 0.) & (uv.y < 1.)
+}
+
+#[inline(always)]
+fn locate(col: i32, gu: f32, gv: f32) -> (usize, f32, f32) {
+    let cu = gu as i32;
+    let cv = gv as i32;
+    (
+        (cv * (col + 1) + cu) as usize,
+        gu - cu as f32,
+        gv - cv as f32,
+    )
+}
+
+// Keep [x0, y0, x1, y1] together so the compiler can issue a four-lane
+// multiply and fused multiply-add. Preserve PsmVec2::bilinear rounding.
+#[inline(always)]
+fn mix4(a: [f32; 4], b: [f32; 4], w: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|j| w[j].mul_add(b[j], (1. - w[j]) * a[j]))
+}
+
+/// Keep both cell indices and each pair of fractions together. A pair
+/// containing an exterior point retains both original UVs for scalar mapping.
+#[derive(Clone, Copy)]
+struct QuadPair {
+    index: [u32; 2],
+    u: [f32; 2],
+    v: [f32; 2],
+}
+
+impl QuadPair {
+    #[inline(always)]
+    fn new(row: i32, col: i32, points: [Vec2; 2]) -> Self {
+        let [a, b] = points;
+        if Self::interior(points) {
+            Self::locate(row, col, points)
+        } else {
+            Self {
+                index: [u32::MAX; 2],
+                u: [a.x, b.x],
+                v: [a.y, b.y],
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn interior(points: [Vec2; 2]) -> bool {
+        let [a, b] = points;
+        // Nonnegative floats below 1.0 have unsigned bits below 1.0.
+        // Negative zero goes through the scalar path, where it remains interior.
+        let inside = |x: f32| x.to_bits() < 1.0f32.to_bits();
+        inside(a.x) & inside(a.y) & inside(b.x) & inside(b.y)
+    }
+
+    #[inline(always)]
+    fn locate(row: i32, col: i32, points: [Vec2; 2]) -> Self {
+        // Prepared Warp dimensions are bounded to 1024 cells per axis.
+        let [(i, u0, v0), (j, u1, v1)] =
+            points.map(|p| locate(col, p.x * col as f32, p.y * row as f32));
+        Self {
+            index: [i as u32, j as u32],
+            u: [u0, u1],
+            v: [v0, v1],
+        }
+    }
+
+    #[inline(always)]
+    fn interpolate(self, pos: &[[f32; 2]], stride: u32) -> [Vec2; 2] {
+        let [a, b] = self.index.map(|index| {
+            let i = index as usize;
+            let span = &pos[i..i + stride as usize + 2];
+            [
+                *span.first_chunk::<2>().unwrap(),
+                *span.last_chunk::<2>().unwrap(),
+            ]
+        });
+        let u = [self.u[0], self.u[0], self.u[1], self.u[1]];
+        let v = [self.v[0], self.v[0], self.v[1], self.v[1]];
+        let load = |row: usize, col: usize| {
+            let [x0, y0] = a[row][col];
+            let [x1, y1] = b[row][col];
+            [x0, y0, x1, y1]
+        };
+        let top = mix4(load(0, 0), load(0, 1), u);
+        let bottom = mix4(load(1, 0), load(1, 1), u);
+        let [x0, y0, x1, y1] = mix4(top, bottom, v);
+        [Vec2::new(x0, y0), Vec2::new(x1, y1)]
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct QuadMap {
+    pairs: Vec<QuadPair>,
+    tail: Option<Vec2>,
+}
+
+impl QuadMap {
+    pub fn clear(&mut self) {
+        self.pairs.clear();
+        self.tail = None;
+    }
+
+    pub fn prepare(&mut self, rows: i32, columns: i32, points: &[Vec2]) {
+        if !self.pairs.is_empty() || self.tail.is_some() {
+            return;
+        }
+        let (pairs, tail) = points.as_chunks::<2>();
+        self.pairs
+            .extend(pairs.iter().map(|&p| QuadPair::new(rows, columns, p)));
+        self.tail = tail.first().copied();
+    }
+
+    pub fn append(&self, row: i32, col: i32, pos: &[f32], out: &mut Vec<Vec2>) {
+        let mapper = WarpMapper::new(row, col, pos);
+        let mut basis = None;
+        out.extend(
+            self.pairs
+                .iter()
+                .flat_map(|&pair| mapper.cached_pair(pair, &mut basis)),
+        );
+        if let Some(p) = self.tail {
+            out.push(mapper.single_point(p, &mut basis));
+        }
+    }
+}
+
+/// Write a child lattice directly in the packed XY layout read by its
+/// descendants. Resampled coordinates are only used once, so skip caching.
+pub(crate) fn map_quad_lattice(
     row: i32,
     col: i32,
-    is_quad: bool,
     pos: &[f32],
-) -> impl FnMut(PsmVec2) -> PsmVec2 + '_ {
-    let stride = col + 1;
-    let fr = row as f32;
-    let fc = col as f32;
+    points: &[Vec2],
+    cached: Option<&QuadMap>,
+    output: &mut [f32],
+) {
+    let mapper = WarpMapper::new(row, col, pos);
+    let mut basis = None;
+    debug_assert_eq!(output.len(), points.len() * 2);
+    let (dest, tail) = output.as_chunks_mut::<4>();
+    let flatten = |[a, b]: [Vec2; 2]| [a.x, a.y, b.x, b.y];
+    if let Some(map) = cached {
+        debug_assert_eq!(dest.len(), map.pairs.len());
+        debug_assert_eq!(!tail.is_empty(), map.tail.is_some());
+        let pairs = &map.pairs;
+        for (dst, &pair) in dest.iter_mut().zip(pairs) {
+            *dst = flatten(mapper.cached_pair(pair, &mut basis));
+        }
+        if let Some(p) = map.tail {
+            let p = mapper.single_point(p, &mut basis);
+            tail.copy_from_slice(&[p.x, p.y]);
+        }
+    } else {
+        let (pairs, last) = points.as_chunks::<2>();
+        for (dst, &pair) in dest.iter_mut().zip(pairs) {
+            *dst = flatten(mapper.live_pair(pair, &mut basis));
+        }
+        if let [s] = last {
+            let p = mapper.single_point(*s, &mut basis);
+            tail.copy_from_slice(&[p.x, p.y]);
+        }
+    }
+}
 
-    let mut extrap_setup = false;
-    let mut basis = WarpBasis {
-        center: PsmVec2::default(),
-        dpdv: PsmVec2::default(),
-        dpdu: PsmVec2::default(),
-    };
+// Keep the lattice immutable and pass the lazy exterior basis separately.
+// The paired loop can retain its stride and lattice bounds in registers.
+struct WarpMapper<'a> {
+    row: i32,
+    col: i32,
+    pos: &'a [f32],
+}
+impl<'a> WarpMapper<'a> {
+    fn new(row: i32, col: i32, pos: &'a [f32]) -> Self {
+        Self { row, col, pos }
+    }
 
-    move |uv: PsmVec2| {
-        let gu = uv.x * fc;
-        let gv = uv.y * fr;
+    #[inline(always)]
+    fn live_pair(&self, pair: [Vec2; 2], basis: &mut Option<WarpBasis>) -> [Vec2; 2] {
+        if QuadPair::interior(pair) {
+            QuadPair::locate(self.row, self.col, pair)
+                .interpolate(self.pos.as_chunks::<2>().0, self.col as u32 + 1)
+        } else {
+            self.scalar_pair(pair, basis)
+        }
+    }
 
-        if uv.x >= 0.0 && uv.x < 1.0 && uv.y >= 0.0 && uv.y < 1.0 {
-            let cu = gu as i32;
-            let cv = gv as i32;
-            let fu = gu - cu as f32;
-            let fv = gv - cv as f32;
+    #[inline(always)]
+    fn cached_pair(&self, pair: QuadPair, basis: &mut Option<WarpBasis>) -> [Vec2; 2] {
+        if pair.index[0] == u32::MAX {
+            self.scalar_pair([0, 1].map(|i| Vec2::new(pair.u[i], pair.v[i])), basis)
+        } else {
+            pair.interpolate(self.pos.as_chunks::<2>().0, self.col as u32 + 1)
+        }
+    }
 
-            let bi = (cv * stride + cu) as usize;
+    // Keep extrapolation out of the vectorized interpolation loop.
+    #[inline(never)]
+    fn scalar_pair(&self, pair: [Vec2; 2], basis: &mut Option<WarpBasis>) -> [Vec2; 2] {
+        pair.map(|p| self.single_point(p, basis))
+    }
+
+    #[inline(always)]
+    fn single_point(&self, p: Vec2, basis: &mut Option<WarpBasis>) -> Vec2 {
+        let q = self.map(PsmVec2::new(p.x, p.y), true, basis);
+        Vec2::new(q.x, q.y)
+    }
+
+    #[inline(always)]
+    fn map(&self, uv: PsmVec2, is_quad: bool, basis: &mut Option<WarpBasis>) -> PsmVec2 {
+        let stride = self.col + 1;
+        let gu = uv.x * self.col as f32;
+        let gv = uv.y * self.row as f32;
+        let pos = self.pos;
+        if interior(uv) {
+            let (bi, fu, fv) = locate(self.col, gu, gv);
             let p00 = v2_load(pos, bi);
             let p10 = v2_load(pos, bi + 1);
             let p01 = v2_load(pos, bi + stride as usize);
@@ -333,19 +536,22 @@ fn warp_mapper(
                 interp_triangle(&cell)
             }
         } else {
-            if !extrap_setup {
-                basis = warp_extrap_basis(pos, row, col, stride);
-                extrap_setup = true;
-            }
+            self.extrapolate(uv, gu, gv, basis)
+        }
+    }
 
-            if uv.x > -2.0 && uv.x < 3.0 && uv.y > -2.0 && uv.y < 3.0 {
-                let cell = warp_extrap_cell(uv.x, uv.y, gu, gv, row, col, stride, pos, &basis);
-                interp_triangle(&cell)
-            } else {
-                let rx = basis.dpdu.x * uv.x + basis.center.x + basis.dpdv.x * uv.y;
-                let ry = basis.dpdu.y * uv.x + basis.center.y + basis.dpdv.y * uv.y;
-                PsmVec2::new(rx, ry)
-            }
+    #[inline(never)]
+    fn extrapolate(&self, uv: PsmVec2, gu: f32, gv: f32, basis: &mut Option<WarpBasis>) -> PsmVec2 {
+        let (pos, row, col) = (self.pos, self.row, self.col);
+        let stride = col + 1;
+        let basis = basis.get_or_insert_with(|| warp_extrap_basis(pos, row, col, stride));
+        if uv.x > -2.0 && uv.x < 3.0 && uv.y > -2.0 && uv.y < 3.0 {
+            let cell = warp_extrap_cell(uv.x, uv.y, gu, gv, row, col, stride, pos, basis);
+            interp_triangle(&cell)
+        } else {
+            let rx = basis.dpdu.x * uv.x + basis.center.x + basis.dpdv.x * uv.y;
+            let ry = basis.dpdu.y * uv.x + basis.center.y + basis.dpdv.y * uv.y;
+            PsmVec2::new(rx, ry)
         }
     }
 }
@@ -459,6 +665,91 @@ mod extrapolation_tests {
     use super::*;
 
     #[test]
+    fn quad_batches_match_scalar_bits_for_mixed_cells_and_odd_tails() {
+        let local = [
+            Vec2::new(0.02, 0.75),
+            Vec2::new(0.99, 0.03),
+            Vec2::new(1.0, 1.25),
+            Vec2::new(0.5, 0.25),
+            Vec2::new(1_f32.next_down(), 0.),
+            Vec2::new(0., 1_f32.next_down()),
+            Vec2::new(-0., 0.5),
+            Vec2::new(-2.5, 3.1),
+            Vec2::new(0.73, 0.11),
+        ];
+        let mut cache = QuadMap::default();
+        let mut output = Vec::new();
+        for (rows, cols) in [(1, 1), (3, 8), (17, 9)] {
+            for n in [9, 4, 1, 0, 3, 8] {
+                let points = &local[..n];
+                let input: Vec<_> = points.iter().flat_map(|p| [p.x, p.y]).collect();
+                cache.clear();
+                cache.prepare(rows, cols, points);
+                for scale in [0.033, -1.25] {
+                    let lattice: Vec<_> = (0..2 * (rows + 1) * (cols + 1))
+                        .map(|i| ((i * 37) % 61 - 30) as f32 * scale)
+                        .collect();
+                    let mut expected = vec![0.; 2 * n];
+                    warp_points(rows, cols, true, &lattice, &input, &mut expected, n);
+                    let bits = |p: &[f32]| p.iter().copied().map(f32::to_bits).collect::<Vec<_>>();
+                    let expected = bits(&expected);
+                    for map in [None, Some(&cache)] {
+                        output.clear();
+                        output.resize(2 * n, f32::NAN);
+                        map_quad_lattice(rows, cols, &lattice, points, map, &mut output);
+                        assert_eq!(bits(&output), expected);
+                    }
+                    let mut in_place = points.to_vec();
+                    warp_points_in_place(rows, cols, true, &lattice, &mut in_place);
+                    let mut appended = vec![Vec2::new(11., 17.)];
+                    cache.append(rows, cols, &lattice, &mut appended);
+                    assert_eq!(appended[0], Vec2::new(11., 17.));
+                    for actual in [&in_place[..], &appended[1..]] {
+                        let coords: Vec<_> = actual.iter().flat_map(|p| [p.x, p.y]).collect();
+                        assert_eq!(bits(&coords), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_quad_matches_live_lattices_at_seams_and_exterior_points() {
+        let uv = [
+            -2.,
+            -0.1,
+            -0.,
+            0.1,
+            0.5,
+            0.75,
+            1_f32.next_down(),
+            1.,
+            1.25,
+            3.,
+        ];
+        let local: Vec<_> = uv
+            .iter()
+            .flat_map(|&u| uv.map(|v| Vec2::new(u, v)))
+            .collect();
+        let mut map = QuadMap::default();
+        map.prepare(2, 4, &local);
+        for scale in [0.33, -1.7] {
+            let lattice: Vec<_> = (0..30)
+                .map(|j| ((j * j + 19) % 23) as f32 * scale)
+                .collect();
+            let mut live = local.clone();
+            warp_points_in_place(2, 4, true, &lattice, &mut live);
+            let mut cached = vec![Vec2::new(9., 8.)];
+            map.append(2, 4, &lattice, &mut cached);
+            assert_eq!(cached[0], Vec2::new(9., 8.));
+            assert_eq!(cached.len(), live.len() + 1);
+            for (a, b) in cached[1..].iter().zip(live) {
+                assert_eq!([a.x, a.y].map(f32::to_bits), [b.x, b.y].map(f32::to_bits));
+            }
+        }
+    }
+
+    #[test]
     fn affine_warp_matches_analytic_transform_in_every_exterior_region() {
         // An affine lattice must reproduce the same transform both inside
         // and outside the grid, including all virtual-cell corners.
@@ -500,7 +791,7 @@ mod extrapolation_tests {
                         .as_chunks::<2>()
                         .0
                         .iter()
-                        .map(|p| zipzi_contract::model::Vec2::new(p[0], p[1]))
+                        .map(|p| Vec2::new(p[0], p[1]))
                         .collect();
                     warp_points_in_place(rows, cols, quad, &grid, &mut in_place);
                     for ((input, output), actual) in inputs
