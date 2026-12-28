@@ -2,6 +2,8 @@ use super::*;
 use instance::Workspace;
 use std::ops::Range;
 use zipzi_contract::model::{Appearance, BlendMode, OFFSCREEN_BUDGET_BYTES};
+#[path = "interpolation.rs"]
+mod interpolation;
 
 #[derive(Debug)]
 pub struct Draw<'a> {
@@ -51,9 +53,10 @@ impl<'a> RenderFrameView<'a> {
         let controls = src
             .controls
             .as_ref()
-            .filter(|v| !v.scene.groups.is_empty())
+            .filter(|v| v.model != 1. || !v.scene.groups.is_empty())
             .map(|v| {
                 let mut output = Box::<controls::Values>::default();
+                output.model = v.model;
                 output.scene.groups.clone_from(&v.scene.groups);
                 output.scene.parents.clone_from(&v.scene.parents);
                 output
@@ -176,7 +179,7 @@ impl<'a> RenderFrameView<'a> {
             .get(i)
             .map(|g| g.data.mesh.masks.as_slice())
     }
-    /// Raw sources retained for alpha masks but excluded from the color pass.
+    /// Hidden sources retained for masks and Glue, excluded from the color pass.
     pub fn dependencies(self) -> impl ExactSizeIterator<Item = Draw<'a>> {
         self.output.dependencies.iter().map(move |d| self.draw(d))
     }
@@ -488,13 +491,12 @@ impl Workspace {
             );
             let hidden = !m.enabled || appearance.opacity <= 0.;
             let target = m.enabled && p.hit_meshes.contains(&index);
+            // A hidden seam endpoint can move a visible mesh, even through
+            // other hidden endpoints. Unrelated meshes need no vertices.
             if hidden
                 && !target
                 && !g.dependency
-                && !p
-                    .controls
-                    .as_ref()
-                    .is_some_and(|c| !c.input.glue.is_empty())
+                && !p.controls.as_ref().is_some_and(|c| c.glued(index))
             {
                 continue;
             }

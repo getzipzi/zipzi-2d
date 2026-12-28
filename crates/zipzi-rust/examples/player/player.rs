@@ -9,7 +9,7 @@ use zipzi_render_metal::{
 use zipzi_rust::{Activation, GameModel, RenderFrameView, Vec2};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: player PACKAGE_DIR [MOTION] [--canvas WIDTHxHEIGHT]";
+const USAGE: &str = "Usage: player PACKAGE_DIR [MOTION] [--canvas WIDTHxHEIGHT] [--interpolate]";
 
 fn canvas(value: &str) -> Result<Bounds2> {
     let (width, height) = value.split_once('x').ok_or(USAGE)?;
@@ -57,8 +57,11 @@ pub fn run() -> Result<()> {
     }
     let mut motion = None;
     let mut fixed = None;
+    let mut interpolate = false;
     while let Some(arg) = args.next() {
-        if arg == "--canvas" && fixed.is_none() {
+        if arg == "--interpolate" {
+            interpolate = true;
+        } else if arg == "--canvas" && fixed.is_none() {
             fixed = Some(canvas(
                 args.next()
                     .as_deref()
@@ -143,7 +146,11 @@ pub fn run() -> Result<()> {
             eprintln!("Playing {} ({:.2}s)", plan.name(), plan.duration());
         }
         // Timeline activates the motion on the first 60 Hz update at local time zero.
-        let frame = timeline.advance_to((tick + 1) as f64 / 60.)?;
+        let frame = if interpolate {
+            timeline.advance_interpolated_tick(tick + 1)?
+        } else {
+            timeline.advance_to((tick + 1) as f64 / 60.)?
+        };
         if camera.is_none() {
             camera = fit(frame);
         }

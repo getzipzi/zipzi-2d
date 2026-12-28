@@ -94,6 +94,7 @@ impl CompiledModel {
             events: vec![],
             lifecycle: vec![],
             current: false,
+            interpolation: None,
         }
     }
 }
@@ -192,6 +193,27 @@ pub struct Timeline {
     events: Vec<EventIndex>,
     lifecycle: Vec<LifecycleEvent>,
     current: bool,
+    // Presentation only. Snapshots and physics never depend on this buffer.
+    interpolation: Option<Box<Interpolation>>,
+}
+#[derive(Default)]
+struct Interpolation {
+    tick: u64,
+    presentation: Presentation,
+    output: Output,
+    exact: Option<Box<Instance>>,
+}
+#[derive(Default)]
+enum Presentation {
+    #[default]
+    Endpoint,
+    Midpoint,
+    Reconstructed,
+}
+enum FrameMode<'a> {
+    Full,
+    Hidden,
+    Interpolate(&'a mut Interpolation),
 }
 type EventIndex = (u64, u32, usize, u64, usize);
 pub struct PlaybackEvent<'a> {
@@ -211,6 +233,7 @@ impl Timeline {
         if self.actor.observe != enabled {
             self.actor.capture_motion_fields(enabled);
             self.current = false;
+            self.interpolation = None;
         }
     }
     pub fn layer_envelope(&self, index: usize) -> Option<crate::mixing::Envelope> {
@@ -575,6 +598,7 @@ impl Timeline {
         self.actor = next;
         self.state = snapshot.clone();
         self.current = snapshot.time.is_some();
+        self.interpolation = None;
         self.lifecycle.clear();
         self.events.clear();
         Ok(())
@@ -590,10 +614,76 @@ impl Timeline {
             return Err(Status::error("INVALID_TIME", "Invalid delta"));
         }
         let t = crate::time::game_advance(self.time(), dt);
-        self.run(t, false, false, true, |_, _| true)
+        self.run(t, false, false, FrameMode::Full, |_, _| true)
     }
     pub fn advance_to(&mut self, t: f64) -> Result<RenderFrameView<'_>, Status> {
         self.advance_to_with_progress(t, |_, _| true)
+    }
+    /// Present a 60 Hz stream with one full geometry evaluation every two
+    /// consecutive ticks. The tick is absolute, in units of 1/60 second.
+    /// Physics and events run at the requested tick. The returned render
+    /// view trails by one tick after startup. Use it for drawing only.
+    /// `frame()` refers to the last full evaluation. Check `has_current_frame()`
+    /// before reading the pose or world matrices.
+    ///
+    /// Jumps and ordinary advances restart the pair. Startup, large stepped parameter
+    /// changes and incompatible draw layouts use an exact middle sample.
+    /// Use `advance_to` for exact sampling or abrupt inputs.
+    pub fn advance_interpolated_tick(&mut self, tick: u64) -> Result<RenderFrameView<'_>, Status> {
+        let t = tick as f64 / 60.;
+        let previous = self.interpolation.as_ref().map(|cache| cache.tick);
+        if previous == Some(tick) && !self.state.has_pending(&self.state.display, t) {
+            self.events.clear();
+            self.lifecycle.clear();
+            return Ok(self.presentation());
+        }
+        let consecutive = tick > 0
+            && previous == Some(tick - 1)
+            && !self.state.has_pending(&self.state.display, self.time());
+        let mut next = self.interpolation.take().unwrap_or_default();
+        let between = consecutive && !self.current;
+        let mode = if between {
+            FrameMode::Interpolate(&mut next)
+        } else if consecutive {
+            FrameMode::Hidden
+        } else {
+            FrameMode::Full
+        };
+        let result = self
+            .run(t, true, t < self.time(), mode, |_, _| true)
+            .map(drop);
+        if let Err(error) = result {
+            self.interpolation = previous.map(|_| next);
+            return Err(error);
+        }
+        if consecutive && !between {
+            // History ticks evaluate controls without publishing geometry.
+            // Preserve their actual values before the next solve overwrites them.
+            if let Some(v) = &self.actor.workspace.output.controls {
+                next.output
+                    .controls
+                    .get_or_insert_with(Default::default)
+                    .parameters
+                    .clone_from(&v.parameters);
+            }
+        }
+        next.tick = tick;
+        if !between {
+            next.presentation = Presentation::Endpoint;
+        }
+        self.interpolation = Some(next);
+        Ok(self.presentation())
+    }
+    fn presentation(&self) -> RenderFrameView<'_> {
+        let cache = self.interpolation.as_ref().unwrap();
+        match cache.presentation {
+            Presentation::Endpoint => self.frame(),
+            Presentation::Midpoint => RenderFrameView {
+                model: &self.state.model,
+                output: &cache.output,
+            },
+            Presentation::Reconstructed => cache.exact.as_ref().unwrap().frame(),
+        }
     }
     /// Check cancellation before each canonical step, including the display
     /// sample. Cancelling discards pending integration and event delivery.
@@ -602,27 +692,28 @@ impl Timeline {
         t: f64,
         progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<RenderFrameView<'_>, Status> {
-        self.run(t, true, t < self.time(), true, progress)
+        self.run(t, true, t < self.time(), FrameMode::Full, progress)
     }
     /// Advance a culled actor on the same canonical clock. Time, layers and
     /// events update normally. Geometry, world matrices and parameter reads
     /// remain at the last rendered sample. Calling advance_to at the same
     /// time makes the actor visible without any additional event delivery.
     pub fn advance_hidden_to(&mut self, t: f64) -> Result<(), Status> {
-        self.run(t, true, t < self.time(), false, |_, _| true)
+        self.run(t, true, t < self.time(), FrameMode::Hidden, |_, _| true)
             .map(drop)
     }
     pub fn seek(&mut self, t: f64) -> Result<RenderFrameView<'_>, Status> {
-        self.run(t, true, true, true, |_, _| true)
+        self.run(t, true, true, FrameMode::Full, |_, _| true)
     }
     fn run(
         &mut self,
         t: f64,
         absolute: bool,
         seek: bool,
-        render: bool,
+        mode: FrameMode<'_>,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<RenderFrameView<'_>, Status> {
+        let render = !matches!(mode, FrameMode::Hidden);
         let steps = crate::time::ReplaySteps::new(t)
             .ok_or_else(|| Status::error("INVALID_TIME", "Time outside playback budget"))?;
         let state = &self.state;
@@ -641,6 +732,7 @@ impl Timeline {
             }
             self.lifecycle.clear();
             self.events.clear();
+            self.interpolation = None;
             return Ok(self.frame());
         }
         // An input inserted at an already committed tick replaces that step.
@@ -722,6 +814,37 @@ impl Timeline {
             let delta = (t - cp.time.unwrap_or(0.)) as f32;
             step(&mut cp, t, true, delta)?;
         }
+        if let FrameMode::Interpolate(cache) = mode {
+            // Publishing swapped the old endpoint into the workspace. The
+            // last hidden step is still available until we commit this step.
+            // Startup can include a sharp initial physics impulse. Also keep
+            // one-tick skin and attachment overrides between equal endpoints.
+            let stable = cache.tick > 2
+                && self.lifecycle.is_empty()
+                && lifecycle.is_empty()
+                && state.display.settings.skins == cp.settings.skins
+                && state.display.settings.overrides == cp.settings.overrides;
+            if stable
+                && cache.output.midpoint(
+                    &state.model,
+                    &self.actor.workspace.output,
+                    &self.actor.published,
+                )
+            {
+                cache.presentation = Presentation::Midpoint;
+            } else {
+                // Rebuild only the skipped sample. Its private actor cannot
+                // advance the main simulation or redeliver events.
+                let exact = cache
+                    .exact
+                    .get_or_insert_with(|| Box::new(state.model.instance()));
+                if let Err(error) = state.render_into(exact) {
+                    std::mem::swap(&mut self.actor.published, &mut self.actor.workspace.output);
+                    return Err(error);
+                }
+                cache.presentation = Presentation::Reconstructed;
+            }
+        }
         self.state.before_tail = before_tail;
         self.state.queue.published(t, &cp.scheduler);
         self.state.display = cp;
@@ -730,6 +853,7 @@ impl Timeline {
         self.state.absolute = absolute;
         self.state.frame_events = frame_events;
         self.current = render;
+        self.interpolation = None;
         self.events = pending;
         self.lifecycle = lifecycle;
         Ok(self.frame())

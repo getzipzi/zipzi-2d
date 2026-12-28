@@ -325,6 +325,138 @@ fn enqueue_at_current_tick_has_the_same_clock_as_replay() {
 }
 
 #[test]
+fn interpolated_ticks_keep_events_and_full_poses_on_the_original_clock() {
+    use zipzi_rust::{Lookup, ObjectKind, Vec2};
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let head = model
+        .bind(ObjectKind::Part, Lookup::Id(&model.parts()[0].id))
+        .unwrap();
+    let mut full = model.timeline();
+    full.schedule(
+        0.,
+        Activation::immediate(model.motion_by_name("reach").unwrap()),
+    )
+    .unwrap();
+    full.set_part_opacity(5. / 60., head, Some(0.25)).unwrap();
+    let mut player = full.fork().unwrap();
+    let mut previous: Vec<Vec2> = Vec::new();
+    let mut skipped = Vec::new();
+    let mut deliveries = 0;
+    for tick in 1..=61 {
+        let t = tick as f64 / 60.;
+        let exact = full.advance_to(t).unwrap().positions().to_vec();
+        let shown = player.advance_interpolated_tick(tick).unwrap().retain();
+        let expected = if tick % 2 == 0 {
+            assert!(!player.has_current_frame());
+            skipped = exact;
+            previous.clone()
+        } else {
+            assert!(player.has_current_frame());
+            assert_eq!(player.frame().positions(), exact);
+            let result = if tick == 1 {
+                exact.clone()
+            } else if tick == 3 || tick == 61 {
+                // Startup and an attachment change need the actual middle sample.
+                skipped.clone()
+            } else {
+                previous
+                    .iter()
+                    .zip(&exact)
+                    .map(|(a, b)| Vec2::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5))
+                    .collect()
+            };
+            previous = exact;
+            result
+        };
+        assert_eq!(shown.view().positions(), expected, "tick {tick}");
+        if tick == 5 {
+            assert_eq!(
+                shown.view().draws().next().unwrap().appearance.opacity,
+                0.625
+            );
+        }
+        assert_eq!(player.time(), t);
+        assert_eq!(player.lifecycle(), full.lifecycle());
+        assert_eq!(player.events().count(), full.events().count());
+        deliveries += player.events().count();
+        assert_eq!(
+            player.advance_interpolated_tick(tick).unwrap().positions(),
+            expected
+        );
+        assert_eq!(player.events().count(), 0);
+        assert!(player.lifecycle().is_empty());
+    }
+    assert_eq!(deliveries, 1);
+}
+
+#[test]
+fn interpolated_playback_restarts_after_jumps_hidden_steps_or_exact_sampling() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut player = model.timeline();
+    player
+        .schedule(
+            0.,
+            Activation::immediate(model.motion_by_name("reach").unwrap()),
+        )
+        .unwrap();
+    let mut full = player.fork().unwrap();
+    for tick in [5, 6, 7] {
+        player.advance_interpolated_tick(tick).unwrap();
+    }
+    let snapshot = player.snapshot();
+    let exact = |player: &mut zipzi_rust::Timeline, full: &mut zipzi_rust::Timeline, tick| {
+        assert_eq!(
+            player.advance_interpolated_tick(tick).unwrap().positions(),
+            full.advance_to(tick as f64 / 60.).unwrap().positions()
+        );
+        assert!(player.has_current_frame());
+    };
+    exact(&mut player, &mut full, 10);
+    exact(&mut player, &mut full, 4);
+    player.restore(&snapshot).unwrap();
+    exact(&mut player, &mut full, 8);
+    player.advance_hidden_to(9. / 60.).unwrap();
+    exact(&mut player, &mut full, 10);
+    player.advance_interpolated_tick(11).unwrap();
+    player.advance_to(11. / 60.).unwrap();
+    exact(&mut player, &mut full, 12);
+    player
+        .set_attachment(12. / 60., &model.slots()[0].id, None)
+        .unwrap();
+    assert_eq!(
+        player.advance_interpolated_tick(12).unwrap().draws().len(),
+        0
+    );
+}
+
+#[test]
+fn interpolated_playback_preserves_single_tick_attachment_changes_and_retries() {
+    let model = GameModel::from_bytes(ASSET).unwrap().model;
+    let mut player = model.timeline();
+    player
+        .set_attachment(11. / 60., &model.slots()[0].id, None)
+        .unwrap();
+    player.clear_overrides(12. / 60.).unwrap();
+    assert!(player.advance_interpolated_tick(u64::MAX).is_err());
+    assert_eq!(
+        player.advance_interpolated_tick(0).unwrap().draws().len(),
+        1
+    );
+    for (tick, count) in [(10, 1), (11, 1), (12, 0), (12, 0), (13, 1)] {
+        assert_eq!(
+            player
+                .advance_interpolated_tick(tick)
+                .unwrap()
+                .draws()
+                .len(),
+            count
+        );
+        assert!(player.advance_interpolated_tick(u64::MAX).is_err());
+        assert_eq!(player.time(), tick as f64 / 60.);
+    }
+}
+
+#[test]
 fn attachment_holds_until_the_f64_key() {
     let model = GameModel::from_bytes(ASSET).unwrap().model;
     let motion = model.motion_by_name("reach").unwrap();

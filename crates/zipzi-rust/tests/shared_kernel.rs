@@ -2355,6 +2355,10 @@ fn hidden_warp_ancestors_supply_glue_and_mask_geometry() {
             hidden.id = id(5);
             hidden.runtime_id = "hidden".into();
             hidden.parent_id = SpaceParentId::warp(id(7));
+            let mut unrelated = hidden.clone();
+            unrelated.id = id(11);
+            unrelated.runtime_id = "unrelated".into();
+            art.meshes.push(unrelated);
             art.meshes.push(hidden);
             if glue {
                 art.glues.push(Glue {

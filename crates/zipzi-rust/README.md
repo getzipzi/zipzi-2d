@@ -52,6 +52,7 @@ The default runtime stays CPU-only.
 ```sh
 cargo run --locked --release -p zipzi-rust --features player --example player -- /tmp/hero
 cargo run --locked --release -p zipzi-rust --features player --example player -- /tmp/hero idle --canvas 1920x1080
+cargo run --locked --release -p zipzi-rust --features player --example player -- /tmp/hero idle --interpolate
 ```
 
 The player starts with the first motion. Pass a motion ID or a unique name
@@ -62,6 +63,9 @@ repeats each clip over its raw duration.
 The camera fits the first nonempty frame of each motion and stays fixed
 during playback. Use `--canvas WIDTHxHEIGHT` to frame a known canvas centered
 on the model origin across all clips.
+
+`--interpolate` keeps the simulation at 60 Hz and normally evaluates geometry
+at 30 Hz. It adds one tick of display latency. Leave it off for exact sampling.
 
 ## Embed in a Rust game
 
@@ -132,6 +136,46 @@ mutated. Copy or upload dynamic buffers before advancing it again.
   advance without building geometry. Check `has_current_frame()` before
   reading matrices, parameters or geometry. Call `advance_to(t)` when
   visibility returns, even at the same timestamp.
+
+### Interpolated display and precomputed clips
+
+For a live actor call `timeline.advance_interpolated_tick(tick)` with consecutive
+absolute 60 Hz tick numbers. Draw the returned view. After the first tick,
+the picture trails events and physics by 1/60 s. For example, ticks 0 through
+4 present samples 0, 0, 1, 2 and 3. The player starts at tick 1. Jumps, restores
+and ordinary advances restart the pair. `timeline.frame()` stays at the latest
+fully evaluated endpoint. Use `advance_to` for exact hit testing and fast input.
+
+The player blends positions, opacity and colors, including hidden mask sources.
+It can evaluate both frames on one tick at startup, at motion boundaries, or
+when draw order, images, clipping or compositing prevent interpolation. It
+also reconstructs a held parameter step or pulse when its midpoint error
+exceeds 5% of that parameter's range. Other rapid changes can still be
+smoothed out. Measure peak time as well as average cost.
+
+For a short motion with known inputs, cache one pass in memory. This example
+uses the player's raw clip duration and immediate activation.
+
+```rust
+use zipzi_rust::{Activation, CompiledModel, MotionHandle, RetainedFrame, Status};
+
+fn precompute(model: &CompiledModel, motion: MotionHandle) -> Result<Vec<RetainedFrame>, Status> {
+    let count = (f64::from(model.plan(motion)?.duration()) * 60.).ceil() as u64;
+    let mut timeline = model.timeline();
+    timeline.schedule(0., Activation::immediate(motion))?;
+    (1..=count)
+        .map(|tick| Ok(timeline.advance_to(tick as f64 / 60.)?.retain()))
+        .collect()
+}
+```
+
+Pass `frames[i].view()` to the renderer with the same texture catalogue.
+Budget eight bytes per vertex per frame plus draw and mask data. The packets
+capture the resulting physics and pose for that pass. They omit event delivery
+and simulation state. Repeating the same pass can introduce a seam if the
+final pose differs from the initial pose. Recompute for new inputs, expressions
+or blends. `zipzi-bake` exports the model and motion plans. The frame cache
+lives in the host and does not change the package format.
 
 ## Tools and checks
 

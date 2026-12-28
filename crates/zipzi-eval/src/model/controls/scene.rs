@@ -61,8 +61,15 @@ pub(super) struct Scene {
     blend: Vec<BlendSelectionInput>,
     targets: HashMap<String, Vec<usize>>,
     seams: Vec<Option<Seam>>,
+    glued: Vec<bool>,
     groups: HashMap<String, usize>,
 }
+impl ControlPlan {
+    pub(in crate::model) fn glued(&self, mesh: usize) -> bool {
+        self.scene.glued[mesh]
+    }
+}
+
 #[derive(Clone, Default)]
 pub(in crate::model) struct Frame {
     selections: Vec<Selection>,
@@ -376,6 +383,7 @@ impl Scene {
             parent.parameters.dedup();
         }
         let mut seams = vec![];
+        let mut glued = vec![false; geometry.len()];
         for g in &input.glue {
             let (Some(a), Some(b)) = (g.mesh_a_id.resolved_id(), g.mesh_b_id.resolved_id()) else {
                 seams.push(None);
@@ -409,6 +417,10 @@ impl Scene {
             } else {
                 vec![]
             };
+            if !pairs.is_empty() {
+                glued[a] = true;
+                glued[b] = true;
+            }
             seams.push(Some(Seam { a, b, pairs, axes }));
         }
         let mut groups = HashMap::new();
@@ -446,6 +458,7 @@ impl Scene {
             blend,
             targets,
             seams,
+            glued,
             groups,
         })
     }
