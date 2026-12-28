@@ -16,13 +16,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ZIPZI_UPDATE_PUBLIC_KEY");
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        // Unoptimized GPUI playback callbacks can exceed the MSVC 1 MiB main stack.
-        // Reserve address space only; leave the initial commit and release builds alone.
-        if std::env::var("PROFILE").as_deref() == Ok("debug")
-            && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
-        {
-            println!("cargo:rustc-link-arg-bin=zipzi-editor=/STACK:67108864");
-        }
         println!("cargo:rerun-if-changed=assets/windows/editor.rc");
         println!("cargo:rerun-if-changed=assets/windows/editor.manifest");
         println!("cargo:rerun-if-changed=assets/app-icons/zipzi-editor.ico");
