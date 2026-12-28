@@ -1,5 +1,5 @@
 //! Compile normalized 4.3 skeletal timelines against the imported setup.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Deserialize;
 use zipzi_animation::skeletal::{AttachmentKey, BoneChannel, SkeletalClip, SkeletalEvent};
@@ -7,8 +7,9 @@ use zipzi_core::{document::MotionPoint, state::DocumentBuilder, PartId, Status};
 
 use super::{regions::build_normalized_setup, regions::invalid, ResolvedRegion};
 use zipzi_core::skeleton::{
-    AttachmentTrack, BoundChannel, Channel, DeformKey, DrawOrderKey, LegacyInterval, NumericCurve,
-    PhysicsResetKey, SkeletalChannels, SkeletalMotion, Skeleton,
+    AttachmentTrack, BoundChannel, Channel, ConstraintKind, DeformKey, DrawOrderKey,
+    LegacyInterval, NumericCurve, PhysicsResetKey, SkeletalChannels, SkeletalMotion, Skeleton,
+    SliderSource,
 };
 
 #[derive(Deserialize)]
@@ -202,6 +203,7 @@ fn numeric_curve(
     keys: &[NumericKey],
     channels: &[BoneChannel],
     axis: usize,
+    manual_slider_target: bool,
 ) -> Result<NumericCurve, Status> {
     let point = |key: &NumericKey| {
         let value = if channels.len() == 1 {
@@ -233,9 +235,15 @@ fn numeric_curve(
         .iter()
         .map(|k| Ok((point(k)?, k.curve.as_ref())))
         .collect::<Result<Vec<_>, Status>>()?;
-    // A key exactly at zero supersedes ordered pre-roll for all playable times.
-    // Keep invalid ordering and segments straddling zero subject to normal validation.
+    // A manual slider can read negative time from setup, a timeline or another
+    // slider. Native curves cannot represent the keys needed for those samples.
     let start = keys.iter().take_while(|(p, _)| p.time < 0.).count();
+    if start > 0 && manual_slider_target {
+        return Err(unsupported(&format!(
+            "{path}: a manual slider can sample negative key times"
+        )));
+    }
+    // For nonnegative playback only an ordered prefix ending at zero is redundant.
     let keys = if start > 0
         && keys.get(start).is_some_and(|(p, _)| p.time == 0.)
         && keys[..start].windows(2).all(|w| w[0].0.time <= w[1].0.time)
@@ -350,6 +358,17 @@ pub fn import_animation_with_region_visitor(
         .collect();
     let (mut draft, mut rig) =
         build_normalized_setup(builder, &part_id, json, regions, &definitions, &mut visit)?;
+    let manual_slider_targets: HashSet<_> = rig
+        .constraints
+        .iter()
+        .filter_map(|constraint| match constraint.kind {
+            ConstraintKind::Slider {
+                source: SliderSource::Manual,
+                ..
+            } => Some(constraint.target.as_str()),
+            _ => None,
+        })
+        .collect();
     let fps = source
         .skeleton
         .get("fps")
@@ -361,6 +380,8 @@ pub fn import_animation_with_region_visitor(
     let mut motions = Vec::new();
     for (name, clip) in source.animations {
         let path = format!("animations.{name}");
+        let motion_id = &definitions[&name];
+        let manual_slider_target = manual_slider_targets.contains(motion_id.as_str());
         if let Some(key) = clip.other.keys().next() {
             return Err(unsupported(&format!("{path}.{key}")));
         }
@@ -388,7 +409,7 @@ pub fn import_animation_with_region_visitor(
                     )
                 };
                 let targets = rig.constraints.iter().filter(|c| {
-                    matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_))
+                    matches!(c.kind, ConstraintKind::Physics(_))
                         && if id.is_empty() {
                             channel.is_none_or(|k| c.globals.contains(&k))
                         } else {
@@ -481,7 +502,7 @@ pub fn import_animation_with_region_visitor(
                         initial_key_id: String::new(),
                         target: rig.bones[index].id.clone(),
                         channel: Channel::Bone(channel),
-                        curve: numeric_curve(&path, &keys, targets, axis)?,
+                        curve: numeric_curve(&path, &keys, targets, axis, manual_slider_target)?,
                     });
                 }
             }
@@ -668,7 +689,7 @@ pub fn import_animation_with_region_visitor(
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
         let source_duration = tracks.duration().max(event_duration);
         let mut motion = zipzi_core::document::MotionClipView {
-            id: definitions[&name].clone(),
+            id: motion_id.clone(),
             name: name.clone(),
             duration: if source_duration == 0. {
                 1. / fps

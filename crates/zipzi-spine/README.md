@@ -4,6 +4,8 @@ Imports Spine 3.5–3.8 and 4.0–4.3 JSON and binary skeletons into native rigs
 
 For Spine-Unity exports, open the `.skel.bytes` or `.json` skeleton alongside its matching `.atlas.txt` and page images. For `hero.skel.bytes`, the importer looks for `hero.atlas`, then `hero.atlas.txt`, then `hero.skel.atlas`. Text atlases must match the skeleton name exactly. UnityFS AssetBundles cannot be imported directly.
 
+Bone timelines may start with ordered negative-time keys if a key at zero supersedes them. A manual Slider can sample those earlier keys. Import rejects such Slider targets because native motion keys require nonnegative times.
+
 File and SDK imports convert premultiplied atlas pages to straight alpha. Explicit page `pma` takes precedence. The default for unmarked pages is premultiplied through 4.2 and straight from 4.3. Low-level callers of `resolve_atlas_regions` supply straight-alpha images.
 
 `export::plan` prepares Spine JSON, atlases and texture references from a frozen scene. Output defaults to 4.3.26, with 4.2.43 for rigs relying on legacy no-scale constraint evaluation. [Export support and limits](../../docs/archive/plans/spine-export.md)
