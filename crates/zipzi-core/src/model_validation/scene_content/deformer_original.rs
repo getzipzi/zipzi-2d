@@ -19,8 +19,8 @@ impl Model<'_> {
         let transform = self.get_transform(id);
         let bone = self.content.bones.get(id).map(|r| &r.bone);
         let original = transform
-            .map(|t| &t.original_shape)
-            .or_else(|| bone.map(|b| &b.original_shape))
+            .map(|t| t.original_shape.as_ref())
+            .or_else(|| bone.map(|b| b.original_shape.as_deref()))
             .ok_or_else(|| Status::error("MISSING_OBJECT", id))?;
         let write = |plan: &mut ContentChanges, record| {
             if let Some(t) = transform {
@@ -30,19 +30,21 @@ impl Model<'_> {
                 });
             } else {
                 plan.domain.delta.bones.push(crate::skeleton::Bone {
-                    original_shape: Some(record),
+                    original_shape: Some(record.into()),
                     ..bone.unwrap().clone()
                 });
             }
             plan.domain.affected.push(id.into());
         };
-        let mut record = original.clone().unwrap_or_else(|| crate::DeformerOriginal {
-            first_key_seen: self.bindings_for_scene(id).any(|b| {
-                b.track.properties().is_some_and(|g| g.has_geometry())
-                    && b.axes.iter().any(|a| !a.parameter_id.is_empty())
-            }),
-            ..Default::default()
-        });
+        let mut record = original
+            .cloned()
+            .unwrap_or_else(|| crate::DeformerOriginal {
+                first_key_seen: self.bindings_for_scene(id).any(|b| {
+                    b.track.properties().is_some_and(|g| g.has_geometry())
+                        && b.axes.iter().any(|a| !a.parameter_id.is_empty())
+                }),
+                ..Default::default()
+            });
         if let Action::AutoUpdate { enabled } = action {
             record.auto_update = enabled;
             write(plan, record);

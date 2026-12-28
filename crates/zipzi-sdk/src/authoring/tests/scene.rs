@@ -367,10 +367,10 @@ fn grouping_preserves_animated_mesh_shapes_for_bone_and_warp() {
         }
         let doc = s.snapshot().document();
         let original = if warp {
-            &doc.transform(&id(10)).unwrap().original_shape
+            doc.transform(&id(10)).unwrap().original_shape.as_ref()
         } else {
-            &doc.bone(&id(10)).unwrap().original_shape
+            doc.bone(&id(10)).unwrap().original_shape.as_deref()
         };
-        assert!(original.as_ref().unwrap().snapshot.is_some());
+        assert!(original.unwrap().snapshot.is_some());
     }
 }

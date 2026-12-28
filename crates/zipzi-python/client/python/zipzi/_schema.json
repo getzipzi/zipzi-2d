@@ -1967,8 +1967,11 @@
           "rust_name": "original_shape",
           "shape": {
             "item": {
-              "kind": "ref",
-              "name": "DeformerOriginal"
+              "item": {
+                "kind": "ref",
+                "name": "DeformerOriginal"
+              },
+              "kind": "shared"
             },
             "kind": "optional"
           },

@@ -56,7 +56,7 @@ impl Document {
         let model = self.model();
         let t = model.transform(&object.id);
         let record = match object.kind {
-            ObjectKind::Bone => model.bone(&object.id)?.original_shape.as_ref(),
+            ObjectKind::Bone => model.bone(&object.id)?.original_shape.as_deref(),
             ObjectKind::Deformer => t?.original_shape.as_ref(),
             _ => return None,
         };

@@ -281,7 +281,7 @@ impl Parents {
                         runtime_id: t.runtime_id,
                         name: t.name,
                         parent_id,
-                        original_shape,
+                        original_shape: original_shape.map(Into::into),
                         enabled: t.enabled,
                         part_visibility: true,
                         base_angle: t.base_angle,

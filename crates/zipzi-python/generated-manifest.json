@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "6ffd3ddeb792c9af57083ae1841cf50965246ec9e02a1995a98aaaedd91d0969"
+      "sha256": "b1c248cafad8f12ec5de7115963d6178f3dbb966d60869402db9121dadc2fcf7"
     },
     {
       "path": "client/python/zipzi/docs/reference/animation.md",

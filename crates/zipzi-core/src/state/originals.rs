@@ -23,7 +23,7 @@ impl DocumentBuilder {
             let Some(previous) = self
                 .transform(&id)
                 .map(|t| t.original_shape.as_ref())
-                .or_else(|| self.bone(&id).map(|b| b.original_shape.as_ref()))
+                .or_else(|| self.bone(&id).map(|b| b.original_shape.as_deref()))
             else {
                 continue;
             };
@@ -73,7 +73,7 @@ impl DocumentBuilder {
             self.replace_transform(t)
         } else {
             let mut b = self.bone(id).unwrap().clone();
-            b.original_shape = Some(record);
+            b.original_shape = Some(record.into());
             self.update_spatial_bone(b)
         }
     }

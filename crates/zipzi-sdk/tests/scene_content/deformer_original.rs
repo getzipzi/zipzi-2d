@@ -26,7 +26,11 @@ fn original(s: &AuthoringSession, n: u32) -> DeformerOriginal {
     model
         .transform(&id(n))
         .and_then(|t| t.original_shape.clone())
-        .or_else(|| model.bone(&id(n)).and_then(|b| b.original_shape.clone()))
+        .or_else(|| {
+            model
+                .bone(&id(n))
+                .and_then(|b| b.original_shape.as_deref().cloned())
+        })
         .unwrap()
 }
 fn apply(
@@ -665,6 +669,7 @@ fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_a
     .unwrap();
     let record = original(&s, 2);
     let mut t = s.snapshot().document().bone(&id(2)).unwrap().clone();
+    let captured = t.original_shape.clone().unwrap();
     t.base_angle = 37.;
     t.setup.rotation = -49.;
     t.setup.x = 20.;
@@ -683,6 +688,10 @@ fn bone_original_retains_f64_origin_and_restores_against_the_current_reference_a
     assert_eq!(PreciseVec2::new(r.setup.x, r.setup.y), origin);
     assert_eq!(r.base_angle, 37.);
     assert_eq!(r.setup.rotation, 701.25);
+    assert!(std::sync::Arc::ptr_eq(
+        r.original_shape.as_ref().unwrap(),
+        &captured
+    ));
     assert!(r.setup.reflect_x);
     assert_eq!(original(&s, 2), record);
 }

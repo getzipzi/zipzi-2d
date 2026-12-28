@@ -187,7 +187,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
     for (part, b) in rotations.values() {
         transforms_wire.push(TransformWire {
             rotation_scale_unit: (b.scale_unit != 1.).then_some(b.scale_unit),
-            original_shape: b.original_shape.clone().map(Into::into),
+            original_shape: b.original_shape.as_deref().cloned().map(Into::into),
             bezier: None,
             warp_authoring: None,
             id: b.id.clone(),
