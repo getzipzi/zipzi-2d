@@ -1,6 +1,7 @@
 [build-system]
 requires = ["uv_build==0.10.7"]
-build-backend = "uv_build"
+build-backend = "build_backend"
+backend-path = ["."]
 
 [project]
 name = "zipzi"
@@ -17,4 +18,4 @@ inspection = ["pillow>=12,<14"]
 [tool.uv.build-backend]
 module-name = "zipzi"
 module-root = "python"
-source-include = ["README.md"]
+source-include = ["README.md", "build_backend.py"]
