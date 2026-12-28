@@ -48,7 +48,7 @@ pub enum SceneCreate {
         /// external texture identifiers.
         texture: SceneReference,
     },
-    /// Insert a new bone into the organization and deformation orders.
+    /// Insert a zero-length bone into the organization and deformation orders.
     Bone {
         /// Local pivot, or the content center when grouping a selection.
         #[serde(default)]

@@ -885,12 +885,12 @@ Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi
 class CommandGroupDeformer(Command)
 ```
 
-GroupDeformer variant of Command.
+Group selected objects under a new Warp or a zero-length Bone.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `create` | `scene_edit.SceneEdit` | Required |  |
-| `sources` | `tuple[str, ...]` | Required |  |
+| `create` | `scene_edit.SceneEdit` | Required | SceneEditCreate with SceneCreateBone or SceneCreateWarp. |
+| `sources` | `tuple[str, ...]` | Required | IDs of the objects to place under the new parent. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.SceneEdit](values-scene_edit.md#zipzi-values-sceneedit)
 

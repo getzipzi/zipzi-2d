@@ -774,8 +774,11 @@ pub enum Command {
     Scene {
         edit: SceneEdit,
     },
+    /// Group selected objects under a new Warp or a zero-length Bone.
     GroupDeformer {
+        /// SceneEditCreate with SceneCreateBone or SceneCreateWarp.
         create: SceneEdit,
+        /// IDs of the objects to place under the new parent.
         sources: Vec<String>,
     },
     SceneContent {

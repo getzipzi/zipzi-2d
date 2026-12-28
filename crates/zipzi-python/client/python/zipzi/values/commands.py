@@ -433,7 +433,11 @@ class CommandScene(Command):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandGroupDeformer(Command):
-    """GroupDeformer variant of Command.
+    """Group selected objects under a new Warp or a zero-length Bone.
+
+    Fields:
+    create: SceneEditCreate with SceneCreateBone or SceneCreateWarp.
+    sources: IDs of the objects to place under the new parent.
     """
     _variant = 'group_deformer'
     create: scene_edit.SceneEdit

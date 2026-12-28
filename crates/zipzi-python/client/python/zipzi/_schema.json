@@ -1978,7 +1978,8 @@
           "skip": false
         },
         {
-          "doc": "Setup length from the origin to the tip along local positive X, in model units.",
+          "default": 0.0,
+          "doc": "Signed setup length along local X in model units. Use zero for a pivot with no shaft.",
           "name": "length",
           "rust_name": "length",
           "shape": {
@@ -5139,9 +5140,10 @@
           "rust_name": "Scene"
         },
         {
+          "doc": "Group selected objects under a new Warp or a zero-length Bone.",
           "fields": [
             {
-              "doc": "",
+              "doc": "SceneEditCreate with SceneCreateBone or SceneCreateWarp.",
               "name": "create",
               "rust_name": "create",
               "shape": {
@@ -5151,7 +5153,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "IDs of the objects to place under the new parent.",
               "name": "sources",
               "rust_name": "sources",
               "shape": {
@@ -7022,7 +7024,7 @@
           "rust_name": "Part"
         },
         {
-          "doc": "Identifies a deformation transform.",
+          "doc": "Identifies a Warp. Use BONE for a bone, including a zero-length pivot.",
           "fields": [],
           "form": "unit",
           "name": "Deformer",
@@ -7603,7 +7605,7 @@
           "doc": "Delete a Warp subtree, including meshes and bones across Parts.",
           "fields": [
             {
-              "doc": "Delete this deformation subtree, including meshes across organization Parts.",
+              "doc": "Root Warp ID. Use BoneSubtree for a bone root.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -7634,10 +7636,10 @@
           "rust_name": "DissolvePart"
         },
         {
-          "doc": "Remove only a Deformer and migrate retained deformation children.",
+          "doc": "Remove a Warp and migrate its retained children. Use RemoveBone for a bone.",
           "fields": [
             {
-              "doc": "Remove only this Deformer and retain/migrate its deformation children.",
+              "doc": "Warp ID.",
               "name": "value",
               "rust_name": "0",
               "shape": {
@@ -19238,7 +19240,7 @@
           "rust_name": "Part"
         },
         {
-          "doc": "Identifies a deformation transform.",
+          "doc": "Identifies a Warp. Use BONE for a bone, including a zero-length pivot.",
           "fields": [],
           "form": "unit",
           "name": "transform",
@@ -32872,7 +32874,7 @@
           "rust_name": "Mesh"
         },
         {
-          "doc": "Insert a new bone into the organization and deformation orders.",
+          "doc": "Insert a zero-length bone into the organization and deformation orders.",
           "fields": [
             {
               "default": null,

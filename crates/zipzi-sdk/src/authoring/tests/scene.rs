@@ -41,10 +41,7 @@ fn immutable_evaluation_reparent_and_original_display_survive_undo() {
     edit(&mut s, create_bone_parent);
     let t = s.snapshot().document().bone(&id(10)).unwrap();
     assert!(t.original_shape.as_ref().unwrap().snapshot.is_some());
-    assert_eq!(
-        t.length,
-        zipzi_core::skeleton::Bone::DEFAULT_CREATION_LENGTH
-    );
+    assert_eq!(t.length, 0.);
     assert_eq!([t.setup.x, t.setup.y], [10., 20.]);
     let mut reparent = ReparentEdit::keep_local(vec![id(4)], id(10));
     reparent.strategy = ReparentStrategy::PreserveEditState;

@@ -60,7 +60,7 @@ Native identity domain used in frozen deletion reports and typed roots.
 | `HIT_AREA` | `'HitArea'` | Identifies a model3 hit-area registration. |
 | `DRAWING_GROUP` | `'DrawingGroup'` | Identifies a drawing-group role of a Part or root. |
 | `PART` | `'Part'` | Identifies an organizational Part. |
-| `DEFORMER` | `'Deformer'` | Identifies a deformation transform. |
+| `DEFORMER` | `'Deformer'` | Identifies a Warp. Use BONE for a bone, including a zero-length pivot. |
 | `SCENE_BINDING` | `'SceneBinding'` | Identifies an ordinary scene binding. |
 | `MOTION` | `'Motion'` | Identifies a motion clip asset. |
 | `MOTION_TRACK` | `'MotionTrack'` | Identifies a track owned by a motion clip. |
@@ -275,7 +275,7 @@ Delete a Warp subtree, including meshes and bones across Parts.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `str` | Required | Delete this deformation subtree, including meshes across organization Parts. |
+| `value` | `str` | Required | Root Warp ID. Use BoneSubtree for a bone root. |
 
 Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiontarget)
 
@@ -303,11 +303,11 @@ Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiont
 class DeletionTargetRemoveDeformer(DeletionTarget)
 ```
 
-Remove only a Deformer and migrate retained deformation children.
+Remove a Warp and migrate its retained children. Use RemoveBone for a bone.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `value` | `str` | Required | Remove only this Deformer and retain/migrate its deformation children. |
+| `value` | `str` | Required | Warp ID. |
 
 Related: [zipzi.values.DeletionTarget](values-deletion.md#zipzi-values-deletiontarget)
 

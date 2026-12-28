@@ -241,7 +241,7 @@ class SceneCreateMesh(SceneCreate):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SceneCreateBone(SceneCreate):
-    """Insert a new bone into the organization and deformation orders.
+    """Insert a zero-length bone into the organization and deformation orders.
 
     Fields:
     origin: Local pivot, or the content center when grouping a selection.

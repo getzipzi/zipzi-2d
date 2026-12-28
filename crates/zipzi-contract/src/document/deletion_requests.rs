@@ -37,7 +37,7 @@ pub enum DeletionKind {
     DrawingGroup,
     /// Identifies an organizational Part.
     Part,
-    /// Identifies a deformation transform.
+    /// Identifies a Warp. Use BONE for a bone, including a zero-length pivot.
     Deformer,
     /// Identifies an ordinary scene binding.
     SceneBinding,
@@ -182,7 +182,7 @@ pub enum DeletionTarget {
     ),
     /// Delete a Warp subtree, including meshes and bones across Parts.
     Deformer(
-        /// Delete this deformation subtree, including meshes across organization Parts.
+        /// Root Warp ID. Use BoneSubtree for a bone root.
         String,
     ),
     /// Remove a Part and migrate its retained organization members.
@@ -190,9 +190,9 @@ pub enum DeletionTarget {
         /// Remove this Part while retaining and migrating its organization members.
         String,
     ),
-    /// Remove only a Deformer and migrate retained deformation children.
+    /// Remove a Warp and migrate its retained children. Use RemoveBone for a bone.
     RemoveDeformer(
-        /// Remove only this Deformer and retain/migrate its deformation children.
+        /// Warp ID.
         String,
     ),
     /// Delete a parameter and reduce dependent axes at a frozen slice.

@@ -19,7 +19,7 @@ pub enum ObjectKind {
     BindingSample,
     /// Identifies an organizational Part.
     Part,
-    /// Identifies a deformation transform.
+    /// Identifies a Warp. Use BONE for a bone, including a zero-length pivot.
     Transform,
     /// Identifies an ordinary scene binding.
     SceneBinding,

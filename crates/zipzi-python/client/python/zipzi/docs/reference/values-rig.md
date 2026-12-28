@@ -116,7 +116,7 @@ Setup transform and hierarchy of a bone with optional Part ownership.
 | `name` | `str` | Required | Display name of the bone. |
 | `parent_id` | `scene.SpaceParentId \| None` | `null` (`None`) | The geometric parent may be in any Part. Absent in model space. |
 | `original_shape` | `scene.DeformerOriginal \| None` | `null` (`None`) | Optional original canvas pose, used only for editing. |
-| `length` | `float` | Required | Setup length from the origin to the tip along local positive X, in model units. |
+| `length` | `float` | `0.0` | Signed setup length along local X in model units. Use zero for a pivot with no shaft. |
 | `inherit` | `Inherit` | Required | Selects which components of the parent transform affect the bone axes. |
 | `motion_space` | `motion.MotionSpace \| None` | `null` (`None`) | Frozen model-space parent for skinning only. Constraints keep the live parent. |
 | `surface_anchor` | `common.SurfaceAnchor \| None` | `null` (`None`) | Optional independent surface driver on a root bone. |

@@ -101,6 +101,12 @@ def documented_example(name, arguments):
 
 
 class Values(unittest.TestCase):
+    def test_bone_defaults_to_a_pivot(self):
+        setup = v.BoneLocal(x=25, y=50, rotation=0, scale_x=1, scale_y=1, shear_x=0, shear_y=0)
+        bone = v.Bone(id=str(uuid4()), name="Pivot", inherit=v.Inherit.NORMAL, setup=setup)
+        self.assertEqual(bone.length, 0.)
+        self.assertEqual(replace(bone, length=24.).length, 24.)
+
     def test_observation_straight_rgba(self):
         from io import BytesIO
         from PIL import Image
@@ -3726,6 +3732,7 @@ class Lifecycle(AnimationCases, MotionTrackCases, ObservationCases):
                 draft.apply(v.CommandReparentBone(id=bone, parent=parent, parameter_values={parameter: 0.25}))
             query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.BONE, id=bone),))
             record, = session.query(query).records(v.BoneRecord)
+            self.assertEqual(record.bone.length, 0.)
             self.assertEqual(record.bone.parent_id, parent)
             self.assertAlmostEqual(record.bone.setup.x, 0.25)
             self.assertAlmostEqual(record.bone.setup.y, 0.5)

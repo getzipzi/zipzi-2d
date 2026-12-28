@@ -16,6 +16,36 @@ in the active skins. Two skins can map the same placeholder to different meshes.
 To find an existing bone ID by clicking its joint or shaft in a PNG, see
 [pixel picking and chain preview](guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
+## Create a pivot
+
+Use a zero-length Bone to rotate children around a point. The tip coincides
+with the origin and the local axes still rotate. This example places a pivot
+at (25, 50) in model space.
+
+```python
+from uuid import uuid4
+from zipzi import values as v
+
+pivot = str(uuid4())
+with session.draft("Create a pivot") as draft:
+    draft.apply(v.CommandScene(edit=v.SceneEditCreate(
+        id=pivot, name="Pivot",
+        object=v.SceneCreateBone(origin=v.PreciseVec2(x=25, y=50)))))
+```
+
+Both `SceneCreateBone` and `v.Bone` default to zero length. When using
+`CommandCreateBone`, omit `length` or pass `length=0` for a pivot. For a
+segment, set the length on `v.Bone` or use `CommandCreateBoneSegment` when
+you know both endpoints.
+
+To group existing objects, pass a `SceneEditCreate` with `SceneCreateBone()`
+or `SceneCreateWarp()` to `CommandGroupDeformer` and list the object IDs in
+`sources`. Omitting the Bone origin centers the pivot on the selection.
+
+To keep children when removing their parent, use `DeletionTargetRemoveBone`
+for a Bone or `DeletionTargetRemoveDeformer` for a Warp. To delete the entire
+subtree, use `DeletionTargetBoneSubtree` or `DeletionTargetDeformer`, respectively.
+
 ## Capture and restore a shape
 
 Use `SceneContentEditDeformerOriginal` with the Bone or Warp ID and the

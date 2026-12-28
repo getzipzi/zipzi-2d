@@ -33,7 +33,7 @@ class Bone(Value):
     name: Display name of the bone.
     parent_id: The geometric parent may be in any Part. Absent in model space.
     original_shape: Optional original canvas pose, used only for editing.
-    length: Setup length from the origin to the tip along local positive X, in model units.
+    length: Signed setup length along local X in model units. Use zero for a pivot with no shaft.
     inherit: Selects which components of the parent transform affect the bone axes.
     motion_space: Frozen model-space parent for skinning only. Constraints keep the live parent.
     surface_anchor: Optional independent surface driver on a root bone.
@@ -49,7 +49,7 @@ class Bone(Value):
     name: str
     parent_id: scene.SpaceParentId | None = None
     original_shape: scene.DeformerOriginal | None = None
-    length: float
+    length: float = field(default_factory=lambda: _default(Bone, 'length'))
     inherit: Inherit
     motion_space: motion.MotionSpace | None = None
     surface_anchor: common.SurfaceAnchor | None = None

@@ -183,7 +183,7 @@ class DeletionTargetDeformer(DeletionTarget):
     """Delete a Warp subtree, including meshes and bones across Parts.
 
     Fields:
-    value: Delete this deformation subtree, including meshes across organization Parts.
+    value: Root Warp ID. Use BoneSubtree for a bone root.
     """
     _variant = 'Deformer'
     value: str
@@ -200,10 +200,10 @@ class DeletionTargetDissolvePart(DeletionTarget):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DeletionTargetRemoveDeformer(DeletionTarget):
-    """Remove only a Deformer and migrate retained deformation children.
+    """Remove a Warp and migrate its retained children. Use RemoveBone for a bone.
 
     Fields:
-    value: Remove only this Deformer and retain/migrate its deformation children.
+    value: Warp ID.
     """
     _variant = 'RemoveDeformer'
     value: str

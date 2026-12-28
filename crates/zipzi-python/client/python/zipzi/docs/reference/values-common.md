@@ -1899,7 +1899,7 @@ Native identity domain used when capturing a source-bound SDK object reference.
 | `BINDING_AXIS` | `'binding_axis'` | Identifies a binding axis owned by a grid. |
 | `BINDING_SAMPLE` | `'binding_sample'` | Identifies a sample owned by a binding axis, BlendShape table or constraint. |
 | `PART` | `'part'` | Identifies an organizational Part. |
-| `TRANSFORM` | `'transform'` | Identifies a deformation transform. |
+| `TRANSFORM` | `'transform'` | Identifies a Warp. Use BONE for a bone, including a zero-length pivot. |
 | `SCENE_BINDING` | `'scene_binding'` | Identifies an ordinary scene binding. |
 | `BLEND_KEY_TABLE` | `'blend_key_table'` | Identifies a BlendShape key table. |
 | `BLEND_CONSTRAINT` | `'blend_constraint'` | Identifies a BlendShape constraint. |

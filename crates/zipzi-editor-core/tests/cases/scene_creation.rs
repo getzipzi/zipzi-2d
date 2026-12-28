@@ -54,10 +54,7 @@ fn all_scene_trees_create_a_warp_child_at_the_visible_model_point() -> anyhow::R
             b.parent_id,
             zipzi_core::SpaceParentId::warp(warp.id.clone())
         );
-        assert_eq!(
-            b.length,
-            zipzi_core::skeleton::Bone::DEFAULT_CREATION_LENGTH
-        );
+        assert_eq!(b.length, 0.);
         let parent =
             zipzi_core::evaluation::MeshParentSpace::new(&model, &warp.id, &Default::default())?;
         let (world, _) = parent.bone_frame(b, b.setup)?;
@@ -108,7 +105,9 @@ fn empty_bone_uses_the_current_viewport_center_and_one_history_step() -> anyhow:
     let object = &result.suggested_selection[0];
     let origin = |editor: &zipzi_editor_core::Editor| {
         let doc = editor.document().unwrap().skeletal_document();
-        let l = doc.bone(&object.id).unwrap().setup;
+        let bone = doc.bone(&object.id).unwrap();
+        assert_eq!(bone.length, 0.);
+        let l = bone.setup;
         serde_json::json!({"x":l.x,"y":l.y})
     };
     let expected = serde_json::json!({"x": -45., "y": -30.});
@@ -609,14 +608,16 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
     use zipzi_editor_core::{EditorCommand, HitTarget, ModelPoint, ToolId, ViewportMetrics};
     let mut doc = Document::new_blank()?;
     let root = create(&mut doc, T::Bone, &[])?;
+    doc.set_object_property(&root, "length", serde_json::json!(80.))?;
     let child = create(&mut doc, T::Bone, std::slice::from_ref(&root))?;
+    doc.set_object_property(&child, "length", serde_json::json!(80.))?;
     let snapshot = doc.skeletal_document();
     let rig = snapshot.rig().unwrap();
     assert_eq!(rig.bones.len(), 2);
     assert_eq!(rig.bones[1].parent_bone(), Some(root.id.as_str()));
     let length = rig.bones[0].length;
     assert_eq!(rig.bones[1].setup.x, f64::from(length));
-    assert_eq!(doc.history_lengths(), (2, 0));
+    assert_eq!(doc.history_lengths(), (4, 0));
     let tree = doc.part_tree();
     let owner = tree
         .iter()
@@ -712,7 +713,7 @@ fn modeling_bone_chain_can_be_picked_edited_reopened_and_undone() -> anyhow::Res
         local
     );
     assert_eq!(reopened.part_tree(), editor.document().unwrap().part_tree());
-    for _ in 0..3 {
+    for _ in 0..5 {
         editor.execute(EditorCommand::Undo)?;
     }
     let doc = editor.document().unwrap();
@@ -729,6 +730,7 @@ fn unselected_bone_captures_translation_and_rotation_on_first_press() -> anyhow:
     };
     let mut doc = Document::new_blank()?;
     let object = create(&mut doc, T::Bone, &[])?;
+    doc.set_object_property(&object, "length", serde_json::json!(80.))?;
     let mut editor = support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 640.,

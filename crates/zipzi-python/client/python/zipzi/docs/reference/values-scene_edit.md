@@ -463,7 +463,7 @@ Related: [zipzi.values.SceneCreate](values-scene_edit.md#zipzi-values-scenecreat
 class SceneCreateBone(SceneCreate)
 ```
 
-Insert a new bone into the organization and deformation orders.
+Insert a zero-length bone into the organization and deformation orders.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

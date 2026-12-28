@@ -793,6 +793,19 @@ Use `ExportFormat.RUNTIME` for a Cubism runtime package and
 Open the published `skeleton.json` using **Import Data** in Spine.
 Read the job receipt for durability and conversion notices.
 
+When you export a Model3 package with `ExportFormat.RUNTIME`, the encoder
+writes each compatible Bone as a Cubism Rotation Deformer in the `.moc3`
+file. Bone length does not affect this conversion. The encoder keeps
+`base_angle` separate from each keyform’s local rotation and divides the
+uniform scale by `scale_unit`.
+
+For each Bone, use `inherit=v.Inherit.DIRECTION`, `part_visibility=True`
+and a nonempty `runtime_id` unique across Bones and Warps. The setup pose
+and every sampled pose must have equal X and Y scales and zero shear.
+Run `session.preflight_export(v.ExportFormat.RUNTIME, source=source)`
+to check the full model, including whether Cubism can represent the
+sampling tables. Weighted skinning blocks this export.
+
 PSD layers explicitly clamp texture sampling to their edges. MOC3 has no
 per-mesh addressing field, so a direct runtime export of these layers reports
 `TEXTURE_SAMPLING_NOT_REPRESENTABLE`. If the target player's sampling is

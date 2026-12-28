@@ -80,11 +80,10 @@ fn with_bones() -> anyhow::Result<(Editor, tempfile::TempDir, Vec<ObjectRef>)> {
     let mut bones = vec![];
     for name in ["Upper", "Lower"] {
         let plan = doc.plan_scene_object_creation(SceneObjectType::Bone, name.into(), &bones)?;
-        bones.push(
-            doc.execute_scene_object_creation(&plan)?
-                .suggested_selection[0]
-                .clone(),
-        );
+        let result = doc.execute_scene_object_creation(&plan)?;
+        let bone = &result.suggested_selection[0];
+        doc.set_object_property(bone, "length", serde_json::json!(128.))?;
+        bones.push(bone.clone());
     }
     let mut editor = support::editor_from_document(doc);
     editor.set_canvas_metrics(ViewportMetrics {

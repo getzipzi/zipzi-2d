@@ -529,7 +529,8 @@ pub struct Bone {
     /// Optional original canvas pose, used only for editing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_shape: Option<Arc<crate::model::DeformerOriginal>>,
-    /// Setup length from the origin to the tip along local positive X, in model units.
+    /// Signed setup length along local X in model units. Use zero for a pivot with no shaft.
+    #[serde(default)]
     pub length: f32,
     /// Selects which components of the parent transform affect the bone axes.
     pub inherit: Inherit,
@@ -557,7 +558,7 @@ impl Default for Bone {
             name: String::new(),
             parent_id: None,
             original_shape: None,
-            length: 0.,
+            length: Self::DEFAULT_CREATION_LENGTH,
             base_angle: 0.,
             scale_unit: 1.,
             enabled: true,
@@ -572,7 +573,7 @@ impl Default for Bone {
 impl Bone {
     /// Default for newly created bones without a dragged endpoint. File imports
     /// always supply their own length, including a zero length for pivots.
-    pub const DEFAULT_CREATION_LENGTH: f32 = 128.;
+    pub const DEFAULT_CREATION_LENGTH: f32 = 0.;
 
     pub fn parent_bone(&self) -> Option<&str> {
         self.parent_id.as_ref()?.bone_id()
