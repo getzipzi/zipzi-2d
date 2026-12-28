@@ -1,6 +1,6 @@
 # 编辑器快捷键与骨骼 Transform
 
-**前三阶段已接入。** 从视图菜单或偏好设置打开[快捷键清单](../references/editor-shortcuts.md)，可预览并切换 Zipzi、Spine 和 Live2D 预设。已支持四个骨骼变换模式、方向键微调、当前变换组补键、父骨选择器和 IK 目标拾取。画布与函数编辑器的 K 按焦点派发，可分别改键。清单和工具提示显示实际绑定，清单也可搜索固定和长按操作。
+**前三阶段已接入。** 从视图菜单或偏好设置打开[快捷键清单](../../references/editor-shortcuts.md)，可预览并切换 Zipzi、Spine 和 Live2D 预设。已支持四个骨骼变换模式、方向键微调、当前变换组补键、父骨选择器和 IK 目标拾取。画布与函数编辑器的 K 按焦点派发，可分别改键。清单和工具提示显示实际绑定，清单也可搜索固定和长按操作。
 
 [试用配置](#可以立即试用的部分) · [竞品依据](#竞品依据与取舍) · [骨骼 Transform](#骨骼-transform) · [其他功能](#其他功能的默认分配) · [冲突处理](#最容易按错的键) · [验收](#验收)
 
@@ -86,27 +86,27 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 | Motion 动作 | 使用当前显示骨架和 `bone_write_target` 确定时间与选中键。平移走成组写入，旋转、单轴缩放和剪切走单通道候选 | 沿用现有写帧和轨道选择规则。不能把预览效果写回原始曲线。播放、拖时间、只读结果及手动物理预览期间禁写 |
 | SetupWeights、表达式、定义、调用方预览及其他不可写目标 | 保留各自的编辑工具 | 禁止自动跳到 Setup 或替换当前页签来执行变换。修改权重不会修改动作键 |
 
-**坐标与限制。** 平移键描述画布上看见的方向，数值栏标注父空间。沿画布 X 移动，实际可能需要同时更改父空间 X/Y。旋转、缩放、剪切读写局部值。动画平移、旋转、剪切存偏移，缩放存倍率，不把显示值直接当成动画通道值。首版不绑定 Local / Parent / World 循环，避免按键只改标签。[骨骼通道](../../crates/zipzi-contract/src/skeleton/animation.rs) · [父空间和旋转反算](../../crates/zipzi-editor-core/src/viewport/bone_handles.rs)
+**坐标与限制。** 平移键描述画布上看见的方向，数值栏标注父空间。沿画布 X 移动，实际可能需要同时更改父空间 X/Y。旋转、缩放、剪切读写局部值。动画平移、旋转、剪切存偏移，缩放存倍率，不把显示值直接当成动画通道值。首版不绑定 Local / Parent / World 循环，避免按键只改标签。[骨骼通道](../../../crates/zipzi-contract/src/skeleton/animation.rs) · [父空间和旋转反算](../../../crates/zipzi-editor-core/src/viewport/bone_handles.rs)
 
-锁定、不可见、隔离范围外、驱动约束、父变换奇异、当前投影过期时拒绝相应操作并说明原因。沿用现有平移手柄对 X/Y 的成组校验，单轴缩放和剪切单独校验。平移被约束不应阻止可写的旋转。约束的 [TransformProperty](../../crates/zipzi-contract/src/skeleton/constraints.rs) 有 ShearY，没有 ShearX，不能借用旋转或 Y 剪切的约束标记去判 X 剪切。
+锁定、不可见、隔离范围外、驱动约束、父变换奇异、当前投影过期时拒绝相应操作并说明原因。沿用现有平移手柄对 X/Y 的成组校验，单轴缩放和剪切单独校验。平移被约束不应阻止可写的旋转。约束的 [TransformProperty](../../../crates/zipzi-contract/src/skeleton/constraints.rs) 有 ShearY，没有 ShearX，不能借用旋转或 Y 剪切的约束标记去判 X 剪切。
 
 ### 长按、撤销和打键
 
 - 切换模式不连发、不改模型、不动播放头。首次有效方向键锁定文档、视口、主骨、通道、当前帧或参数坐标和基线。系统连发累计步数，始终从基线重算候选。只允许发起按键的释放提交。另一方向要在前一键松开后才开始。
 - 松开生效一次，整次长按只产生一条 Undo。回到原值、只点模式或点骨没有拖动时不建键。Esc、焦点丢失、宿主发布新版本或文档切换撤销候选，迟到的松键不触发提交。手势期间按 K、变换字母、撤销或其他写入键不启动第二次编辑。
-- **K** 保留[画布与函数编辑器原有范围](../references/editor-shortcuts.md#骨骼和变形器)。例如只旋转前臂后松手，动作中已有旋转变化。再按 K 会把缺少的位置、缩放和剪切一起补上。
+- **K** 保留[画布与函数编辑器原有范围](../../references/editor-shortcuts.md#骨骼和变形器)。例如只旋转前臂后松手，动作中已有旋转变化。再按 K 会把缺少的位置、缩放和剪切一起补上。
 - **Shift+K，Spine 用 L**，限暂停且可写的 Motion 画布。只给主骨的活动变换组补缺失键。C 补 Rotation，V/T 补 X/Y，X 补 ScaleX/Y，Z 补 ShearX/Y。已存在的键不改值。双通道组先验证两轴，再一次提交，不能部分成功。没有活动变换时禁用并提示。参数页继续通过选属性行后按 K 精确控制。Spine 的主键+L 在首版不另绑，纯骨选区可用现有 K。
 - 骨骼树选中对象后可直接按变换字母。只在同文档有唯一明确的可见目标画布时把焦点移到该画布，并给出焦点标记。多视口无法确定时提示先点目标画布。树中未切模式时，方向键一直导航树，不能因鼠标停在画布上而改骨。
 
 ### Live2D 手柄与 Bone 统一
 
-[统一后的 Bone](../archive/plans/bone-unification.md)使用同一套变换手柄和键盘操作。Live2D Rotation 导入为零长度 Bone，移除 Alt 调整显示长度的手势。Shift 按预设间隔吸附旋转。Warp 祖先只限制配权与求解能力，仍可编辑局部姿势。
+[统一后的 Bone](bone-unification.md)使用同一套变换手柄和键盘操作。Live2D Rotation 导入为零长度 Bone，移除 Alt 调整显示长度的手势。Shift 按预设间隔吸附旋转。Warp 祖先只限制配权与求解能力，仍可编辑局部姿势。
 
 在 Setup 中按住主键，从已选骨的支点、旋转环或缩放手柄开始拖动，可保持子对象不动。要求对象和祖先静态、子级可写，且能在容差内换算全部相关格点。释放鼠标后恢复普通拖动。预设保存在编辑器设置中。
 
 ## 其他功能的默认分配
 
-[Zipzi 默认键](../references/editor-shortcuts.md#默认键)覆盖 71 条命令，另有 [71 条未绑定命令](../references/editor-shortcuts.md#可配置但未绑定)。低频入口和破坏性操作留在菜单中，需要时可自行绑定。下表记录各预设的分配和仍待实施的调整。
+[Zipzi 默认键](../../references/editor-shortcuts.md#默认键)覆盖 71 条命令，另有 [71 条未绑定命令](../../references/editor-shortcuts.md#可配置但未绑定)。低频入口和破坏性操作留在菜单中，需要时可自行绑定。下表记录各预设的分配和仍待实施的调整。
 
 | 任务 | Zipzi 建议 | 两套预设的差异与范围 |
 | --- | --- | --- |
@@ -150,9 +150,9 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 ### 可发现性与实现顺序
 
 1. **现有命令。** 快捷键清单按操作名、按键、区域搜索，分别展示实际绑定、未分配命令、长按和固定手势。预设独立于布局，选择时先显示变化和用户覆盖冲突。默认值、预设、用户通用覆盖、用户平台覆盖依次生效。冲突要列出两条命令、所在区域和可改的键。保留已保存的个人绑定，新增默认键遇到冲突时提示用户选择，不能导致原有配置整体失效。
-2. **统一输入。** [命令表](../../crates/zipzi-editor-core/src/commands/catalog.rs)增加画布补键、函数选区补键、变换组补键、四个 Bone 模式、设置父骨与开始 IK。先为局部键建立同一份可检查的声明，再替换分散的 K 和方向键分派。保留焦点、连发与松键处理，尤其是[函数编辑器的 K 快速路径](../../crates/zipzi-editor/src/panels/timeline/view.rs)。用生效绑定生成菜单、工具提示和状态栏，去掉语言资源里写死的键名。试用文件只含现行命令，不能作为未来版本的绑定底表。
-3. **变换与反馈。** 沿用 [Bone 手柄与反算](../../crates/zipzi-editor-core/src/viewport/bone_handles.rs)、[姿势预览](../../crates/zipzi-editor-core/src/viewport/pose.rs)、[属性定义](../../crates/zipzi-editor-core/src/property/bone.rs)和[现有参数写入](../../crates/zipzi-editor-core/src/authoring/canvas_keys.rs)。先分离输入增量与预览提交，再接拖动和键盘。剪切已有数值字段和动画通道，需补通道校验及键盘入口。不要让箭头伪造鼠标事件或每次重复都执行独立文档命令。
-4. **建立骨骼工作流。** [设置父骨](../../crates/zipzi-editor/src/panels/sorting/commands.rs)与[新建约束](../../crates/zipzi-editor/src/authoring/constraints.rs)复用原选择器及草稿。用 [绘制顺序长按](../../crates/zipzi-editor/src/input_routing/drawing.rs)的持有者和失焦处理方式管理方向键。新增状态属于视口，文档写入仍由同一会话预览负责。
+2. **统一输入。** [命令表](../../../crates/zipzi-editor-core/src/commands/catalog.rs)增加画布补键、函数选区补键、变换组补键、四个 Bone 模式、设置父骨与开始 IK。先为局部键建立同一份可检查的声明，再替换分散的 K 和方向键分派。保留焦点、连发与松键处理，尤其是[函数编辑器的 K 快速路径](../../../crates/zipzi-editor/src/panels/timeline/view.rs)。用生效绑定生成菜单、工具提示和状态栏，去掉语言资源里写死的键名。试用文件只含现行命令，不能作为未来版本的绑定底表。
+3. **变换与反馈。** 沿用 [Bone 手柄与反算](../../../crates/zipzi-editor-core/src/viewport/bone_handles.rs)、[姿势预览](../../../crates/zipzi-editor-core/src/viewport/pose.rs)、[属性定义](../../../crates/zipzi-editor-core/src/property/bone.rs)和[现有参数写入](../../../crates/zipzi-editor-core/src/authoring/canvas_keys.rs)。先分离输入增量与预览提交，再接拖动和键盘。剪切已有数值字段和动画通道，需补通道校验及键盘入口。不要让箭头伪造鼠标事件或每次重复都执行独立文档命令。
+4. **建立骨骼工作流。** [设置父骨](../../../crates/zipzi-editor/src/panels/sorting/commands.rs)与[新建约束](../../../crates/zipzi-editor/src/authoring/constraints.rs)复用原选择器及草稿。用 [绘制顺序长按](../../../crates/zipzi-editor/src/input_routing/drawing.rs)的持有者和失焦处理方式管理方向键。新增状态属于视口，文档写入仍由同一会话预览负责。
 
 ## 验收
 
@@ -166,10 +166,10 @@ Zipzi 默认保留 V 选择，新增 T 平移。主动选择 Spine 或 Live2D �
 | 交互与性能 | 用真实 UI 入口分别测按下、连续至少两次移动或连发、松开、Esc、失焦及 Undo。每次候选、呈现帧、属性数值和受影响的曲线同步更新。无关投影构建计数不增，不通知整个编辑器。一次手势最多一步撤销 |
 | 迁移成本 | 分别邀请熟悉两款工具的用户，用同一模型完成建链、选骨、旋转、平移、单轴缩放和补键。对比现状与对应预设，记录完成时间、查菜单次数、误换工具、额外写键和撤销次数。未做用户测试前不宣称提速 |
 
-先跑 [现有键盘与路由测试](../references/editor-shortcuts.md#改键和排查)，扩展 `headless_tests::ui_performance::animation_pose` 和建模骨骼用例，按[性能参考](../references/ui-performance.md)判断是否需要原生测量。三套样例在键盘集成测试中分别按 macOS 和 Windows 的平台规则展开。
+先跑 [现有键盘与路由测试](../../references/editor-shortcuts.md#改键和排查)，扩展 `headless_tests::ui_performance::animation_pose` 和建模骨骼用例，按[性能参考](../../references/ui-performance.md)判断是否需要原生测量。三套样例在键盘集成测试中分别按 macOS 和 Windows 的平台规则展开。
 
 ### 本次核对结果
 
-- [快捷键测试](../../crates/zipzi-editor-core/tests/cases/keyboard.rs)读取三份示例，检查主要按键、修饰键和冲突。个人映射优先于新增和随预设变化的按键。局部操作按生效区域检查冲突。画布和函数编辑器可共用 K，单独改键或解绑。
-- [预设切换测试](../../crates/zipzi-editor/headless_tests/shortcuts.rs)覆盖应用、取消、重置、重启加载、固定与长按操作搜索和文件冲突。[骨骼工作流测试](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)通过树和画布验证父骨选择、IK 目标、个人改键、焦点恢复与撤销。
-- [核心交互测试](../../crates/zipzi-editor-core/tests/cases/scene_creation.rs)覆盖方向、拖动、撤销与多选。[建模与参数](../../crates/zipzi-editor/headless_tests/ui_performance/bone_keyform.rs)和[动作](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)通过 GPUI 键盘事件检查预览、面板更新、松开和取消。未做跨平台实体键盘或用户迁移效率测试。
+- [快捷键测试](../../../crates/zipzi-editor-core/tests/cases/keyboard.rs)读取三份示例，检查主要按键、修饰键和冲突。个人映射优先于新增和随预设变化的按键。局部操作按生效区域检查冲突。画布和函数编辑器可共用 K，单独改键或解绑。
+- [预设切换测试](../../../crates/zipzi-editor/headless_tests/shortcuts.rs)覆盖应用、取消、重置、重启加载、固定与长按操作搜索和文件冲突。[骨骼工作流测试](../../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)通过树和画布验证父骨选择、IK 目标、个人改键、焦点恢复与撤销。
+- [核心交互测试](../../../crates/zipzi-editor-core/tests/cases/scene_creation.rs)覆盖方向、拖动、撤销与多选。[建模与参数](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_keyform.rs)和[动作](../../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)通过 GPUI 键盘事件检查预览、面板更新、松开和取消。未做跨平台实体键盘或用户迁移效率测试。

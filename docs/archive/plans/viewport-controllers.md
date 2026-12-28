@@ -1,6 +1,6 @@
 # Viewport Controller · 已搁置的原型记录
 
-> **原型已撤回。** 当前工作树已移除视口手柄、布局存储、骨骼跟随、局部试演和视口打键。下文仅记录当时的设计与测试，后续交互方案待定。现行实现见[参数面板与整屏交互预览](../archive/plans/parameter-input-refactor.md)。
+> **原型已撤回。** 当前工作树已移除视口手柄、布局存储、骨骼跟随、局部试演和视口打键。下文仅记录当时的设计与测试，后续交互方案待定。现行实现见[参数面板与整屏交互预览](parameter-input-refactor.md)。
 
 评审时最重要的决定是 **谁拥有值**。第一版让参数拥有可编辑值，控件拥有布局，手势拥有短暂的输入状态。需要能单独打键的高级操控量时，先把它建成显式的角色参数。等出现无法由角色参数表达的需求，再扩展运行时协议。
 
@@ -28,14 +28,14 @@
 
 | 已有路径 | 代码读到的事实 | 对方案的影响 |
 | --- | --- | --- |
-| [面板采样](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L477) · [轴值计算](../../crates/zipzi-editor-core/src/controller.rs#L67) | Slider 和 Pad 各自算坐标，产出整组 `(id, value)`。一维点击键标记可保留实存精度，二维边缘显式取上下限 | 已共用通道映射，保留精确点击、拖动量化和端点差异 |
-| [面板同步](../../crates/zipzi-editor/src/panels/parameters/sync.rs#L31) · [应用目标](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L536) | 动画模式不加载面板配对，面板 Motion 编辑只接收单目标。动画通道还可能有自己的范围 | 视口双轴独立配置，面板沿用单轴编辑 |
-| [建模入口](../../crates/zipzi-editor-core/src/workspace/lifecycle.rs#L21) · [批量校验](../../crates/zipzi-editor-core/src/document.rs#L844) | `ParameterPreviewInput` 校验上下文、工具、选区和版本，面板输入与视口捕获互斥，视口可显式绑定自身令牌。底层已先检查整组值再发布，隔离轴禁止直接写 | 面板和视口共享批量写入，分别验证输入所有权 |
-| [视口捕获](../../crates/zipzi-editor-core/src/viewport/interaction.rs#L81) · [姿势拖动](../../crates/zipzi-editor-core/src/viewport/pose.rs#L358) | Editor 持有一个当前视口令牌，Controller 持有期间拒绝其他视口抢占。Pose 已把手势与具体写入目标分开 | 沿用令牌生命周期，区分同一次操作的视口捕获和时间线候选 |
-| [交互预览](../../crates/zipzi-editor-core/src/physics/cursor.rs#L387) · [映射](../../crates/zipzi-contract/src/function.rs#L137) | 按动画时钟采样，左右键分别路由。以默认值为中心分段映射，松手用 0.18 秒二次衰减，最后发送 `None` | 坐标和映射可共享。释放、眨眼、表情、物理历史继续交给预览会话 |
-| [角色输入](../../crates/zipzi-contract/src/function.rs#L400) · [角色联动](../../crates/zipzi-core/src/function/controls.rs#L174) | Parameter 可以投影为 `Input + Driver::Control`。角色的 `ControlPlan` 已处理物理前的依赖、混合和循环检查 | 复用现有角色图。不要在 UI 再解释一次函数依赖 |
+| [面板采样](../../../crates/zipzi-editor/src/panels/parameters/drag.rs#L477) · [轴值计算](../../../crates/zipzi-editor-core/src/controller.rs#L67) | Slider 和 Pad 各自算坐标，产出整组 `(id, value)`。一维点击键标记可保留实存精度，二维边缘显式取上下限 | 已共用通道映射，保留精确点击、拖动量化和端点差异 |
+| [面板同步](../../../crates/zipzi-editor/src/panels/parameters/sync.rs#L31) · [应用目标](../../../crates/zipzi-editor/src/panels/parameters/drag.rs#L536) | 动画模式不加载面板配对，面板 Motion 编辑只接收单目标。动画通道还可能有自己的范围 | 视口双轴独立配置，面板沿用单轴编辑 |
+| [建模入口](../../../crates/zipzi-editor-core/src/workspace/lifecycle.rs#L21) · [批量校验](../../../crates/zipzi-editor-core/src/document.rs#L844) | `ParameterPreviewInput` 校验上下文、工具、选区和版本，面板输入与视口捕获互斥，视口可显式绑定自身令牌。底层已先检查整组值再发布，隔离轴禁止直接写 | 面板和视口共享批量写入，分别验证输入所有权 |
+| [视口捕获](../../../crates/zipzi-editor-core/src/viewport/interaction.rs#L81) · [姿势拖动](../../../crates/zipzi-editor-core/src/viewport/pose.rs#L358) | Editor 持有一个当前视口令牌，Controller 持有期间拒绝其他视口抢占。Pose 已把手势与具体写入目标分开 | 沿用令牌生命周期，区分同一次操作的视口捕获和时间线候选 |
+| [交互预览](../../../crates/zipzi-editor-core/src/physics/cursor.rs#L387) · [映射](../../../crates/zipzi-contract/src/function.rs#L137) | 按动画时钟采样，左右键分别路由。以默认值为中心分段映射，松手用 0.18 秒二次衰减，最后发送 `None` | 坐标和映射可共享。释放、眨眼、表情、物理历史继续交给预览会话 |
+| [角色输入](../../../crates/zipzi-contract/src/function.rs#L400) · [角色联动](../../../crates/zipzi-core/src/function/controls.rs#L174) | Parameter 可以投影为 `Input + Driver::Control`。角色的 `ControlPlan` 已处理物理前的依赖、混合和循环检查 | 复用现有角色图。不要在 UI 再解释一次函数依赖 |
 
-**术语边界。** 讨论中的 Driver 可以指鼠标或面捕等输入源。仓库里的 `function::Driver` 已经表示宿主如何提供实例输入，文档以下称设备侧为「输入源」。[骨架 Slider 约束](../../crates/zipzi-core/src/state/constraint_source.rs#L113)属于另一条求值路径。现有 Pose 的骨骼编辑、IK、网格变形也继续保留各自的编辑语义。
+**术语边界。** 讨论中的 Driver 可以指鼠标或面捕等输入源。仓库里的 `function::Driver` 已经表示宿主如何提供实例输入，文档以下称设备侧为「输入源」。[骨架 Slider 约束](../../../crates/zipzi-core/src/state/constraint_source.rs#L113)属于另一条求值路径。现有 Pose 的骨骼编辑、IK、网格变形也继续保留各自的编辑语义。
 
 ## 3. 同一个手柄怎样兼顾简单操作和复杂联动
 
@@ -76,9 +76,9 @@
 
 ## 4. 控件、绑定和坐标
 
-[ControllerDef](../../crates/zipzi-contract/src/document/state_and_pose.rs) 持有定位、尺寸、形状和有序绑定。`ControllerShape` 声明通道数，目前支持矩形盘与摇杆。`ControllerBinding` 按通道保存参数 UUID 和方向。加载和编辑时校验通道数、目标存在性及唯一性。删除参数只清空对应绑定槽位，保留方向和顺序。空槽允许保存，整组禁用。
+[ControllerDef](../../../crates/zipzi-contract/src/document/state_and_pose.rs) 持有定位、尺寸、形状和有序绑定。`ControllerShape` 声明通道数，目前支持矩形盘与摇杆。`ControllerBinding` 按通道保存参数 UUID 和方向。加载和编辑时校验通道数、目标存在性及唯一性。删除参数只清空对应绑定槽位，保留方向和顺序。空槽允许保存，整组禁用。
 
-[ControllerGesture](../../crates/zipzi-editor-core/src/parameter_input.rs) 在建模时持有预览版本，在 Motion 时固定片段、时间、轨道、选中键和候选身份。面板与视口只负责把设备坐标转换为批量目标。预检、去重、更新、回到原点、提交和取消由同一实现处理。实时试演沿用单指针来源切换。
+[ControllerGesture](../../../crates/zipzi-editor-core/src/parameter_input.rs) 在建模时持有预览版本，在 Motion 时固定片段、时间、轨道、选中键和候选身份。面板与视口只负责把设备坐标转换为批量目标。预检、去重、更新、回到原点、提交和取消由同一实现处理。实时试演沿用单指针来源切换。
 
 | 生命周期 | 内容 | 归属 |
 | --- | --- | --- |
@@ -119,28 +119,28 @@
 取消 → 作废待处理样本 → 按目标清理 → 释放捕获
 ```
 
-**所有权。** 新增 `ViewportInteractionKind::Controller`，配套校验、取消、提示和[生命周期收尾](../../crates/zipzi-editor-core/src/workspace/lifecycle.rs#L162)。面板沿用 `ParameterPreviewInput`。视口用自己的令牌验证文档、视口实例、模型和预览版本、工具及选区，显式允许本手势持有的捕获和候选。两者在验证通过后共用 [execute_parameter_preview_at](../../crates/zipzi-editor-core/src/session.rs#L235)。保留全局 `editing_input_active()` 的互斥规则。获取令牌前检查冲突，防止一次失败的按下取消别人的操作。
+**所有权。** 新增 `ViewportInteractionKind::Controller`，配套校验、取消、提示和[生命周期收尾](../../../crates/zipzi-editor-core/src/workspace/lifecycle.rs#L162)。面板沿用 `ParameterPreviewInput`。视口用自己的令牌验证文档、视口实例、模型和预览版本、工具及选区，显式允许本手势持有的捕获和候选。两者在验证通过后共用 [execute_parameter_preview_at](../../../crates/zipzi-editor-core/src/session.rs#L235)。保留全局 `editing_input_active()` 的互斥规则。获取令牌前检查冲突，防止一次失败的按下取消别人的操作。
 
-**调度。** 沿用 [FrameInput](../../crates/zipzi-editor/src/frame_input.rs#L1) 的首个变化即时应用、同帧保留最新完整目标。指针移出边界仍继续拖动。松手同步结算最终位置并作废旧票据，取消时丢弃排队值。迟到的回调必须匹配手势序号和所有者。试演只更新最新指针，由播放时钟采样，不让 UI 帧回调推进物理。
+**调度。** 沿用 [FrameInput](../../../crates/zipzi-editor/src/frame_input.rs#L1) 的首个变化即时应用、同帧保留最新完整目标。指针移出边界仍继续拖动。松手同步结算最终位置并作废旧票据，取消时丢弃排队值。迟到的回调必须匹配手势序号和所有者。试演只更新最新指针，由播放时钟采样，不让 UI 帧回调推进物理。
 
 | 写入路径 | 开始和更新 | 结束及异常 |
 | --- | --- | --- |
 | 建模预览 | 记录起始输入和自身最后发布的预览版本。整组走批量校验。隔离轴提示切换联动预览 | 松手保持。新视口手柄按 Esc 时仅在版本仍归自己时恢复原输入。上下文已更换就放弃写回。保留原面板失焦行为 |
-| Motion | 要求 `motion_head_editable()`。按 [motion_field_command](../../crates/zipzi-editor-core/src/animation/fields.rs#L458) 检查每轴来源、锁和同帧键歧义。冻结 clip、轨道、选中键和编辑时间。保留子帧，开启吸附也不把 0.37 秒改到相邻整帧。第一次有效改变才开始一个时间线编辑 | 用 [WriteSelection](../../crates/zipzi-editor-core/src/timeline/editing.rs#L432) 包住同序的 WriteValue，持续更新同一候选，跟踪返回的新身份。松手 finish 一次。一轴变化时两轴一起打键，保证姿态在该帧可重现。取消、整组还原或任一轴失败都丢弃候选。保持原时间线对发布冲突的处理 |
-| 实时试演 | 沿用 [ManualPhysics](../../crates/zipzi-editor-core/src/physics.rs#L188) 的时间基准。每个目标在同一时刻只接受一个来源 | 释放到期发一次 `None`。停用、换绑和销毁时处理遗留覆盖。退出恢复时间线位置 |
+| Motion | 要求 `motion_head_editable()`。按 [motion_field_command](../../../crates/zipzi-editor-core/src/animation/fields.rs#L458) 检查每轴来源、锁和同帧键歧义。冻结 clip、轨道、选中键和编辑时间。保留子帧，开启吸附也不把 0.37 秒改到相邻整帧。第一次有效改变才开始一个时间线编辑 | 用 [WriteSelection](../../../crates/zipzi-editor-core/src/timeline/editing.rs#L432) 包住同序的 WriteValue，持续更新同一候选，跟踪返回的新身份。松手 finish 一次。一轴变化时两轴一起打键，保证姿态在该帧可重现。取消、整组还原或任一轴失败都丢弃候选。保持原时间线对发布冲突的处理 |
+| 实时试演 | 沿用 [ManualPhysics](../../../crates/zipzi-editor-core/src/physics.rs#L188) 的时间基准。每个目标在同一时刻只接受一个来源 | 释放到期发一次 `None`。停用、换绑和销毁时处理遗留覆盖。退出恢复时间线位置 |
 
 **多视口与中断。** 拖动中的视口独占本次手势，其他视口只读共享结果。非所有者缩放不打断拖动。所有者尺寸或实例变化、失焦、弹窗、切文档及保存前走清理路径，取消未提交的新手柄编辑。用户在次视口按下不能接管仍在进行的编辑。旧帧和旧令牌均不能完成新手势。
 
-**局部试演的冲突规则。** 首版只有一个鼠标，整屏和局部共用一套 [CursorPointer 和时钟](../../crates/zipzi-editor-core/src/physics/cursor.rs)。切换来源时只释放新绑定未接管的参数，放弃旧回正。松手后按 0.18 秒二次衰减，到期发一次空值。历史记录保存映射后的值及释放事件。[按参数索引最后输入](../../crates/zipzi-editor-core/src/physics/history.rs)，快照共享索引，写时按参数数目复制，过滤时重建。
+**局部试演的冲突规则。** 首版只有一个鼠标，整屏和局部共用一套 [CursorPointer 和时钟](../../../crates/zipzi-editor-core/src/physics/cursor.rs)。切换来源时只释放新绑定未接管的参数，放弃旧回正。松手后按 0.18 秒二次衰减，到期发一次空值。历史记录保存映射后的值及释放事件。[按参数索引最后输入](../../../crates/zipzi-editor-core/src/physics/history.rs)，快照共享索引，写时按参数数目复制，过滤时重建。
 
 ## 6. 工程保存和兼容
 
-**布局跟工程走，交互状态留在会话。** 已给 [EditorState](../../crates/zipzi-contract/src/document/state_and_pose.rs#L67) 增加有序的 `viewport_controllers`，缺省为空，空时省略。参数仍由角色定义提供范围、默认值和精度。用 [replace_editor_state](../../crates/zipzi-editor-core/src/document/physics.rs#L6) 的版本检查和 SDK 历史提交布局编辑。布局命令一次发布，版本变化拒绝旧布局覆盖新工程。
+**布局跟工程走，交互状态留在会话。** 已给 [EditorState](../../../crates/zipzi-contract/src/document/state_and_pose.rs#L67) 增加有序的 `viewport_controllers`，缺省为空，空时省略。参数仍由角色定义提供范围、默认值和精度。用 [replace_editor_state](../../../crates/zipzi-editor-core/src/document/physics.rs#L6) 的版本检查和 SDK 历史提交布局编辑。布局命令一次发布，版本变化拒绝旧布局覆盖新工程。
 
-- **原有绑定不搬家。** [interactive_source](../../crates/zipzi-core/src/state/interactive_source.rs#L90) 已将鼠标映射投影为 `Driver::Cursor → ScalarMapping::Cursor → Target::Cursor`。保留未配置时按标准 ID 推断、显式空表关闭、Disabled 保留配置的区别。新布局只保存自身定义，不复制推断映射。打开旧工程不会自动生成布局或让文档显示为已修改。
+- **原有绑定不搬家。** [interactive_source](../../../crates/zipzi-core/src/state/interactive_source.rs#L90) 已将鼠标映射投影为 `Driver::Cursor → ScalarMapping::Cursor → Target::Cursor`。保留未配置时按标准 ID 推断、显式空表关闭、Disabled 保留配置的区别。新布局只保存自身定义，不复制推断映射。打开旧工程不会自动生成布局或让文档显示为已修改。
 - **引用有去处。** 校验控件 ID 唯一、尺寸和坐标有限、轴数匹配、目标存在。删除参数时清空对应轴并保留布局，整盘禁用直到重新绑定。空轴是显式未绑定状态，禁止保留悬空 UUID。撤销同时恢复参数和绑定。删除骨骼时将对应盘移回屏幕中心。重命名不影响绑定，同名新参数不能自动接管。
-- **实现清单。** 一并检查 `EditorState::is_empty`、[差异识别](../../crates/zipzi-core/src/state/writes.rs#L186)、[校验](../../crates/zipzi-core/src/model_validation/editor_state.rs#L4)、[删除](../../crates/zipzi-core/src/state/deletion/business.rs#L562)、[内存计量](../../crates/zipzi-core/src/state/cost.rs#L375)、[工程编解码](../../crates/zipzi-project/src/codec/functions/stages.rs#L345) 和 API schema / BinaryWire / Python 生成物。布局变化与角色求值依赖分开标记，避免拖布局时反复编译角色图。
-- **文件与交付。** 遵守[原生格式](../../crates/zipzi-project/FORMAT.md#native-project-container)，当前分支使用一套 v53 表示。覆盖 v22、23、24、47、48 和当前 v53 的打开、保存、重开。不能仅凭 JSON 默认值断言二进制兼容。首版布局只服务编辑器，既有 [Cubism 鼠标映射报告](../../crates/zipzi-project/src/package/plan.rs#L529) 维持原语义。相同输入下，无布局、显示布局、隐藏布局的动画和模型渲染应一致。游戏包如需交付手柄，另定布局资源与宿主输入协议。
+- **实现清单。** 一并检查 `EditorState::is_empty`、[差异识别](../../../crates/zipzi-core/src/state/writes.rs#L186)、[校验](../../../crates/zipzi-core/src/model_validation/editor_state.rs#L4)、[删除](../../../crates/zipzi-core/src/state/deletion/business.rs#L562)、[内存计量](../../../crates/zipzi-core/src/state/cost.rs#L375)、[工程编解码](../../../crates/zipzi-project/src/codec/functions/stages.rs#L345) 和 API schema / BinaryWire / Python 生成物。布局变化与角色求值依赖分开标记，避免拖布局时反复编译角色图。
+- **文件与交付。** 遵守[原生格式](../../../crates/zipzi-project/FORMAT.md#native-project-container)，当前分支使用一套 v53 表示。覆盖 v22、23、24、47、48 和当前 v53 的打开、保存、重开。不能仅凭 JSON 默认值断言二进制兼容。首版布局只服务编辑器，既有 [Cubism 鼠标映射报告](../../../crates/zipzi-project/src/package/plan.rs#L529) 维持原语义。相同输入下，无布局、显示布局、隐藏布局的动画和模型渲染应一致。游戏包如需交付手柄，另定布局资源与宿主输入协议。
 
 ## 7. 实施顺序与验收
 
@@ -160,13 +160,13 @@
 1. **不对称范围。** 以第 4 节数值作断言，另测精确键点击、左右端点、循环上限、反向和高 DPI。
 2. **候选一致性。** 同一帧连续移动后立即松手，两个轴都取末次坐标。撤销再重做后，曲线、参数面板和视口姿势一致。发生选区变化或切换 Motion 后，旧回调不得提交。
 3. **并发来源。** 整屏 X 在回正第 90 ms 被局部 X 接管，旧来源在第 180 ms 不得释放新来源。释放眼睛后自动眨眼恢复。换绑后回放旧段得到相同值。
-4. **绘制成本。** 在 [ui_performance](../../crates/zipzi-editor/headless_tests/ui_performance.rs#L2780) 通过实际视口入口检查连续移动、松手、取消和 Undo。纯悬停无新求值，拖动只刷新相关读数、叠加层与画面，不重建无关投影或通知整个编辑器。按 [UI 性能说明](../references/ui-performance.md) 用计数判断，原生帧耗时另测。
+4. **绘制成本。** 在 [ui_performance](../../../crates/zipzi-editor/headless_tests/ui_performance.rs#L2780) 通过实际视口入口检查连续移动、松手、取消和 Undo。纯悬停无新求值，拖动只刷新相关读数、叠加层与画面，不重建无关投影或通知整个编辑器。按 [UI 性能说明](../../references/ui-performance.md) 用计数判断，原生帧耗时另测。
 
 ## 8. 原型撤回前的验证记录
 
-- [输入路径](../../crates/zipzi-editor/headless_tests/ui_performance.rs)覆盖真实鼠标连续移动、帧内合并、松手、Esc 和 Undo。移动阶段统计整个编辑器收到的通知次数。
-- [双轴手势](../../crates/zipzi-editor-core/tests/cases/timeline/clips_keys.rs)覆盖 20 次移动、回到原值、子帧、第二轴歧义、撤销和重绑生命周期。[双视口](../../crates/zipzi-editor-core/tests/cases/timeline/candidates_gestures.rs)检查异步播放读回。
-- [工程往返](../../crates/zipzi-project/tests/function_native/stages.rs)覆盖带未绑定轴的布局。历史版本沿用项目兼容测试。
+- [输入路径](../../../crates/zipzi-editor/headless_tests/ui_performance.rs)覆盖真实鼠标连续移动、帧内合并、松手、Esc 和 Undo。移动阶段统计整个编辑器收到的通知次数。
+- [双轴手势](../../../crates/zipzi-editor-core/tests/cases/timeline/clips_keys.rs)覆盖 20 次移动、回到原值、子帧、第二轴歧义、撤销和重绑生命周期。[双视口](../../../crates/zipzi-editor-core/tests/cases/timeline/candidates_gestures.rs)检查异步播放读回。
+- [工程往返](../../../crates/zipzi-project/tests/function_native/stages.rs)覆盖带未绑定轴的布局。历史版本沿用项目兼容测试。
 - 本机调试构建分四段累计 4,000 次移动和采样。X 变化、RightY 静止时，每千次从改动前约 7、19、30、40 ms 变为 3.13、2.98、3.27、2.82 ms。仅测输入与采样，未测 GPU 帧耗时。
 
 **首版回归共 1,230 项通过，0 项失败。** Editor Core 单元 121 项，集成 947 项，另行运行本地角色用例 2 项。工程格式及旧版兼容 86 项，相关无窗口 UI 74 项。Python 生成物一致性和 `git diff --check` 通过。

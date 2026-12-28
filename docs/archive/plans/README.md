@@ -4,6 +4,8 @@
 
 ## 骨骼绑定与 Warp 蒙皮
 
+- [Setup 下编辑已绑定对象的基础形状](setup-baseform.md)。对照 [mao_pro 复测结果](setup-baseform.md#实施结果)与[修复前的工程复现](setup-baseform.md#工程复现)。
+- [移除 Bone 的独立 X/Y 镜像](remove-bone-reflection.md)。删除镜像通道，保留有符号缩放。拒绝启用镜像的 Live2D Rotation，列明[原生工程的兼容范围](remove-bone-reflection.md#原生工程)。
 - **[统一为 Bone，移除 Rotation Deformer](bone-unification.md)**。Live2D 旋转支点导入为零长度 Bone，Bone 和 Warp 支持属性级联合采样。[能力边界](bone-unification.md#受限嵌套) · [复验记录](bone-unification-verification.md) · [导入调研](live2d-rotation-bones.md)
 - **[跟随骨骼与骨骼蒙皮](bone-binding-interaction.md)**。已实现[绑定入口](bone-binding-interaction.md#第一阶段实际入口)、[权重与解除](bone-binding-interaction.md#第二阶段实际入口)和[首次蒙皮预览](bone-binding-interaction.md#第三阶段首版预览)。文中另有尚未接入的交互目标。
 - **[Warp 与骨骼蒙皮的组合建模](warp-skinning.md)**。六阶段实现与验证记录包括 [Mesh 蒙皮](post-skin-warp-review.md)、[晶格蒙皮](skinned-warp-review.md)、[大肥鱼双链与单链](fish-rig-regression.md)、[组合样例](warp-skinning-examples.md#组合样例实测)和[表面锚定](surface-anchor-review.md)。[分组样例](warp-skinning-examples.md#逐项交付)仍待美术审阅。
@@ -16,6 +18,7 @@
 
 ## Function 与编辑工作台
 
+- **[编辑器快捷键与骨骼 Transform](editor-shortcuts.md)**。记录预设切换、骨骼变换、配权与打键设计。[试用配置](editor-shortcuts.md#可以立即试用的部分) · [现行快捷键清单](../../references/editor-shortcuts.md)
 Function v1–v4 是同一未发布分支的开发阶段，共用[原生工程 v53](function-v4.md#格式与回退)。历史构建的临时格式不作为升级来源。
 
 - **[统一数值曲线的编辑与求值](unified-numeric-curves.md)**。参数和骨骼共用原生 Bézier。[数据模型](unified-numeric-curves.md#数据模型) · [落地与复验](unified-numeric-curves.md#落地与复验) · [复审性能记录](unified-numeric-curves-benchmarks.md)
@@ -46,3 +49,8 @@ Function v1–v4 是同一未发布分支的开发阶段，共用[原生工程 v
 
 - **Spine Slider、Parameter 与 Timeline 统一编辑**（曾在独立分支实施，后撤出主线）。[交互、实施方案与验证记录](spine-slider-constraint.md)
 - **Spine 骨骼继承模式关键帧**（首期在独立分支实施，后撤出主线）。[设计与验收](spine-bone-inherit-timeline.md)
+
+## 已暂停或撤回
+
+- [Viewport Controller](viewport-controllers.md)原型已撤回，保留交互记录。
+- [骨骼 AutoSmooth](bone-auto-smooth.md)已停止推进，保留原始设计。

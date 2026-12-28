@@ -130,7 +130,7 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
 
 ### 3.5 问题 #5：骨骼曲线显示与编辑（**已结项**）
 
-**结项决定（2026-12-10）**：以骨骼 `spine_bezier` 正确显示为 Bézier、支持插值切换和手柄编辑结项。骨骼缓动预设及 `AutoSmooth` 移出实施范围。[Bézier 实施记录](bone-bezier-authoring.md) · [AutoSmooth 设计记录](../../plans/bone-auto-smooth.md)
+**结项决定（2026-12-10）**：以骨骼 `spine_bezier` 正确显示为 Bézier、支持插值切换和手柄编辑结项。骨骼缓动预设及 `AutoSmooth` 移出实施范围。[Bézier 实施记录](bone-bezier-authoring.md) · [AutoSmooth 设计记录](bone-auto-smooth.md)
 
 - **在 `v0.8.0-alpha.2` 与原核查基线 `3077d49a` 中**：
   - `outgoing_targets`（[motion_curve.rs](../../../crates/zipzi-sdk/src/motion_curve.rs)）仅查找 `clip.tracks`，导致 `MotionCurveEditEasingPreset` 对所有骨骼轨道返回 `MISSING_MOTION_TRACK`。
