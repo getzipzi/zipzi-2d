@@ -25,9 +25,9 @@ pub struct GeometryOrder {
     warps: HashMap<String, usize>,
     parents: Vec<Option<GeometryNode<usize>>>,
     order: Vec<GeometryNode<usize>>,
-    nearest: Vec<Option<usize>>,
+    // Only mixed graphs need a per-bone Warp ancestor table.
+    nearest: Option<Vec<Option<usize>>>,
     early: Vec<usize>,
-    early_index: Vec<Option<usize>>,
 }
 impl<'a> From<&'a zipzi_contract::model::SpaceParentId> for GeometryNode<&'a str> {
     fn from(value: &'a zipzi_contract::model::SpaceParentId) -> Self {
@@ -99,9 +99,8 @@ impl GeometryOrder {
             warps: warp_ids,
             parents: Vec::with_capacity(count),
             order: Vec::with_capacity(count),
-            nearest: vec![None; n],
+            nearest: (m != 0).then(|| vec![None; n]),
             early: Vec::with_capacity(n),
-            early_index: vec![None; n],
         };
         let mut children = vec![Vec::new(); count];
         let mut stack = Vec::new();
@@ -118,12 +117,14 @@ impl GeometryOrder {
         stack.reverse();
         while let Some(i) = stack.pop() {
             if i < n {
-                plan.nearest[i] = match plan.parents[i] {
-                    Some(Warp(w)) => Some(w),
-                    Some(Bone(b)) => plan.nearest[b],
-                    None => None,
-                };
-                if plan.nearest[i].is_none() {
+                if let Some(nearest) = &mut plan.nearest {
+                    nearest[i] = match plan.parents[i] {
+                        Some(Warp(w)) => Some(w),
+                        Some(Bone(b)) => nearest[b],
+                        None => None,
+                    };
+                }
+                if plan.is_early(i) {
                     plan.early.push(i);
                 }
                 plan.order.push(Bone(i));
@@ -161,9 +162,6 @@ impl GeometryOrder {
                     .collect::<Vec<_>>()
                     .join(" -> "),
             ));
-        }
-        for (pos, &i) in plan.early.iter().enumerate() {
-            plan.early_index[i] = Some(pos);
         }
         Ok(plan)
     }
@@ -207,14 +205,15 @@ impl GeometryOrder {
         &self.order
     }
     pub fn nearest_warp(&self, bone: usize) -> Option<usize> {
-        self.nearest[bone]
+        self.nearest.as_ref()?[bone]
     }
     /// Compact solver position -> global bone slot.
     pub fn early(&self) -> &[usize] {
         &self.early
     }
-    pub fn early_index(&self, bone: usize) -> Option<usize> {
-        self.early_index[bone]
+    /// A bone can be solved before Warps exactly when it has no Warp ancestor.
+    pub fn is_early(&self, bone: usize) -> bool {
+        self.nearest_warp(bone).is_none()
     }
 
     /// Collect all incompatible references in a single authoring operation.
@@ -305,7 +304,7 @@ impl<'a> GeometryDependencies<'_, 'a> {
             dependency.write_path(&mut path, id);
             Status::error("MISSING_BONE", path)
         })?;
-        if self.graph.nearest[i].is_some() {
+        if !self.graph.is_early(i) {
             self.blocked.entry(i).or_default().insert(dependency);
         }
         Ok(i)
@@ -359,7 +358,7 @@ impl<'a> GeometryDependencies<'_, 'a> {
                     let _ = write!(message, " -> {}", names[graph.offset(parent)]);
                     let Bone(i) = parent else { break };
                     if seen[i] && matches!(graph.parent(parent), Some(Bone(_))) {
-                        let warp = graph.nearest[i].expect("restricted ancestor");
+                        let warp = graph.nearest_warp(i).expect("restricted ancestor");
                         let _ = write!(message, " -> … -> {}", names[graph.offset(Warp(warp))]);
                         break;
                     }
@@ -481,13 +480,13 @@ mod tests {
                 Bone(5)
             ]
         );
-        for (i, &b) in g.early().iter().enumerate() {
-            assert_eq!(g.early_index(b), Some(i));
+        for &b in g.early() {
+            assert!(g.is_early(b));
             assert_eq!(g.nearest_warp(b), None);
         }
         for (b, w) in [(3, 1), (1, 1), (0, 0)] {
             assert_eq!(g.nearest_warp(b), Some(w));
-            assert_eq!(g.early_index(b), None);
+            assert!(!g.is_early(b));
         }
         let bones = ["d", "c", "a2", "b", "a", "root"].map(|id| BoneData {
             id: id.into(),
@@ -700,5 +699,7 @@ mod tests {
         )
         .unwrap();
         assert!(g.early().iter().copied().eq((0..ids.len()).rev()));
+        assert!(g.nearest.is_none());
+        assert!(g.early().iter().all(|&i| g.is_early(i)));
     }
 }

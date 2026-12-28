@@ -122,7 +122,7 @@ impl DocumentBuilder {
                     .into_iter()
                     .zip(worlds)
                     .enumerate()
-                    .filter(|(i, _)| tree.geometry().early_index(*i).is_some())
+                    .filter(|(i, _)| tree.geometry().is_early(*i))
                     .map(|(_, (bone, w))| (bone.id, w))
                     .collect())
             })
@@ -223,7 +223,7 @@ impl DocumentState {
         self.bone_order()
             .iter()
             .enumerate()
-            .filter_map(move |(slot, id)| geometry?.early_index(slot).map(|_| id))
+            .filter_map(move |(slot, id)| geometry?.is_early(slot).then_some(id))
     }
 
     pub fn is_solver_bone(&self, id: &str) -> bool {
@@ -232,7 +232,7 @@ impl DocumentState {
             graph
                 .bone_indices()
                 .get(id)
-                .is_some_and(|&slot| graph.early_index(slot).is_some())
+                .is_some_and(|&slot| graph.is_early(slot))
         })
     }
 
@@ -653,9 +653,7 @@ impl DocumentBuilder {
         }
         let bind = tree.evaluate(tree.setup())?;
         let new_parent = match node {
-            Some(GeometryNode::Bone(i)) if tree.geometry().early_index(i).is_some() => {
-                Some(bind[i])
-            }
+            Some(GeometryNode::Bone(i)) if tree.geometry().is_early(i) => Some(bind[i]),
             None => None,
             _ => return Err(Status::error("BONE_SETUP_NOT_PRESERVED", id)),
         };

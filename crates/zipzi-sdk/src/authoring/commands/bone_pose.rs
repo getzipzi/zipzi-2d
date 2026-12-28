@@ -95,7 +95,7 @@ impl Commands<'_> {
             this.edit_motion_curves(clip_id, edits)?;
             if selected
                 .keys()
-                .all(|&id| tree.geometry().early_index(indices[id]).is_some())
+                .all(|&id| tree.geometry().is_early(indices[id]))
             {
                 return Ok(());
             }
@@ -108,8 +108,7 @@ impl Commands<'_> {
             for &node in graph.order() {
                 let mut level = graph.parent(node).map_or(0, |p| depth[&p]);
                 if let GeometryNode::Bone(i) = node {
-                    if graph.early_index(i).is_none() && selected.contains_key(bones[i].id.as_str())
-                    {
+                    if !graph.is_early(i) && selected.contains_key(bones[i].id.as_str()) {
                         if level == batches.len() {
                             batches.push(Vec::new());
                         }

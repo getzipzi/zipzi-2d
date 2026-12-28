@@ -790,7 +790,7 @@ impl Model<'_> {
                 .iter()
                 .zip(tree.evaluate(tree.setup())?)
                 .enumerate()
-                .filter(|(i, _)| tree.geometry().early_index(*i).is_some())
+                .filter(|(i, _)| tree.geometry().is_early(*i))
                 .map(|(_, (b, w))| (b.id.as_str(), w))
                 .collect()
         };
