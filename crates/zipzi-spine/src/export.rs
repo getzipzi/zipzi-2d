@@ -857,7 +857,7 @@ fn encode(
     let skins: Vec<_> = default.into_iter().chain(skins.into_values()).collect();
     let (version, format) = spine_version(doc);
     let legacy = version == "4.2.43";
-    let mut data = json!({"skeleton":{"spine":version_label.unwrap_or(version),"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
+    let mut data = json!({"skeleton":{"spine":version,"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
     check()?;
     *stage = "animation";
@@ -870,6 +870,11 @@ fn encode(
     let content =
         serde_json::to_vec(&(&data, mappings)).map_err(|e| problem("skeleton", &e.to_string()))?;
     data["skeleton"]["hash"] = json!(STANDARD.encode(Sha256::digest(content)));
+    // An optional label only changes the reported version. Hash the
+    // representation selected by the document before applying that label.
+    if let Some(label) = version_label {
+        data["skeleton"]["spine"] = json!(label);
+    }
     let skeleton = if legacy {
         constraints::encode_legacy_42(rig, data)?
     } else {

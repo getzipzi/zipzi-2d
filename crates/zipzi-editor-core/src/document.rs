@@ -590,7 +590,9 @@ impl Document {
     pub fn import_spine(path: &Path) -> Result<(Self, Vec<String>)> {
         let (mut doc, notices) =
             Self::load_document(path, Some(crate::ImportSettings::default().spine_format()))?;
-        doc.import_name = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        doc.import_name = zipzi_project::spine::binary_skeleton_stem(path)
+            .or_else(|| path.file_stem())
+            .map(|s| s.to_string_lossy().into_owned());
         Ok((doc, notices))
     }
 

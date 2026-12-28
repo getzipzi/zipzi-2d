@@ -58,6 +58,49 @@ fn negative_manual_and_driven_time_and_zero_source_duration() {
         }
     }
 }
+
+#[test]
+fn bone_preroll_rejects_manual_slider_targets_without_changing_the_draft() {
+    let mut s = source();
+    // At -0.25s Spine 4.3 samples X=8. Dropping the first key would leave X=0.
+    s["animations"]["target"]["bones"]["lid"]["translatex"] =
+        json!([{"time":-1,"value":2},{"value":10},{"time":1,"value":20}]);
+    for keyed in [false, true] {
+        if keyed {
+            s["constraints"][0]["time"] = json!(0);
+            s["animations"]["main"] = json!({"slider":{"pose":{"time":[{"value":-0.25}]}}});
+        }
+        let mut draft = document().builder();
+        let error = zipzi_spine::import_animation(
+            &mut draft,
+            PART.into(),
+            s.to_string(),
+            &Default::default(),
+        )
+        .err()
+        .expect("manual time can sample the negative key interval");
+        assert_eq!(error.code, "UNSUPPORTED_SPINE_FEATURE");
+        assert!(error
+            .message
+            .contains("animations.target.bones.lid.translatex"));
+        assert!(draft.freeze().unwrap().state.rig().is_none());
+    }
+}
+
+#[test]
+fn bone_preroll_is_safe_for_driven_sliders_and_unreferenced_clips() {
+    let mut s = source();
+    let keys = json!([{"time":-1,"value":2},{"value":10},{"time":1,"value":20}]);
+    s["animations"]["other"] = json!({"bones":{"lid":{"translatex":keys}}});
+    assert_eq!(x(&load(&s)), 0.);
+    s["constraints"][0]["bone"] = json!("driver");
+    s["constraints"][0]["property"] = json!("x");
+    s["animations"]["target"]["bones"]["lid"]["translatex"] = keys;
+    assert_eq!(x(&load(&s)), 10.);
+    s["constraints"][0]["loop"] = json!(true);
+    assert_eq!(x(&load(&s)), 17.5);
+}
+
 #[test]
 fn time_and_mix_keys_sample_on_parent_clock_and_export() {
     let mut s = source();
