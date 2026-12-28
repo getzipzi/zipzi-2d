@@ -96,6 +96,29 @@ impl EditorView {
             return None;
         }
         let snapshot = self.collect_key_facts(event, window, cx);
+        if event.keystroke.key == "escape"
+            && !event.keystroke.modifiers.modified()
+            && !event.is_held
+            && !snapshot.facts.focus.blocked
+            && !snapshot.facts.focus.text_focused
+            && snapshot.facts.focus.editor_focused
+            && self.editor.edit_target() == zipzi_editor_core::EditTarget::SetupPreview
+            && snapshot.capture.as_ref().is_none_or(|c| {
+                matches!(
+                    c.target,
+                    LocalTarget::Panel(zipzi_editor_core::PanelKind::Parameters)
+                )
+            })
+            && let Some(id) = self.editor.active_id()
+        {
+            if let Some(capture) = snapshot.capture {
+                capture.cancel(self, window, cx);
+            }
+            let result = self.editor.enter_setup(id);
+            self.complete_edit(result, cx);
+            cx.stop_propagation();
+            return None;
+        }
         if self.route_bone_nudge(event, &snapshot.facts, window, cx) {
             cx.stop_propagation();
             return None;

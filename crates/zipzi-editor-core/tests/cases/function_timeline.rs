@@ -980,9 +980,8 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
         },
     )?;
     let save = e.prepare_save(id, &dir.path().join("turn.zipzi"), false)?;
-    let second = e.new_document()?;
-    assert_eq!(e.edit_target(), EditTarget::ChooseFunction);
-    e.enter_setup(second)?;
+    e.new_document()?;
+    assert_eq!(e.edit_target(), EditTarget::Setup);
     e.set_workspace(LayoutTemplate::Animation)?;
     let saved = e.finish_save(&mut save.run())?;
     assert_eq!(e.edit_target(), EditTarget::Setup);
@@ -1030,9 +1029,8 @@ fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -
     };
     let draft = editor.document().unwrap().plan_function(edit.clone())?;
     let second = editor.new_document()?;
-    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     assert!(editor.function_tabs().is_empty());
-    editor.enter_setup(second)?;
     editor.set_workspace(LayoutTemplate::Animation)?;
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     let save = editor.prepare_save(second, &dir.path().join("second.zipzi"), false)?;

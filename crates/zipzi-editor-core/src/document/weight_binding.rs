@@ -38,6 +38,7 @@ impl Document {
         let mut preview = PreviewState::with_rig_pose();
         preview.set_shape_slice(self.session.preview.shape_slice().clone());
         preview.set_character_exclusions(self.session.preview.character_exclusions().clone());
+        preview.set_setup(self.in_setup());
         preview
             .replace(model, 0, self.session.preview_values().clone())
             .map_err(|s| anyhow!("{}: {}", s.code, s.message))?;

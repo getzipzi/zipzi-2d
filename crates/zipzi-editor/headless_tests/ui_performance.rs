@@ -2816,3 +2816,96 @@ fn animation_parameter_number_drag_updates_one_candidate_or_cancels(cx: &mut Tes
         });
     }
 }
+
+#[gpui_kit::test]
+fn setup_parameter_audition_restores_inputs_and_pose(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::point;
+    use zipzi_editor_core::{EditTarget, EditorCommand};
+
+    let (mut doc, assets) = super::document_fixture::rectangle_document(true).unwrap();
+    let axis = doc
+        .parameters()
+        .into_iter()
+        .find(|p| p.name == "Pose")
+        .unwrap()
+        .id;
+    let mesh = uuid::Uuid::from_u128(902).to_string();
+    doc.set_preview_parameter(&axis, 0.2).unwrap();
+    let h = setup_with_document(cx, doc, assets);
+    h.in_window(cx, |w, _| w.activate_window());
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        let x = |cx: &mut gpui_kit::App| {
+            h.view.update(cx, |v, _| {
+                v.editor
+                    .preview()
+                    .unwrap()
+                    .canvas
+                    .unwrap()
+                    .geometry
+                    .mesh(&mesh)
+                    .unwrap()
+                    .vertices[2]
+                    .1
+                    .x
+            })
+        };
+        let base = x(cx);
+        let history = h.document(cx).history_lengths();
+        for exit in ["escape", "click", "cancel"] {
+            let b = w
+                .within(format!("parameter-row-{axis}"))
+                .find("slider-bar-container")
+                .bounds();
+            let at = |f: f32| point(b.left() + b.size.width * f, b.center().y);
+            assert!(w.try_find("setup-preview-light").is_none());
+            press(w, at(0.2), cx);
+            let mut last = base;
+            for f in [0.4, 0.7] {
+                slide(w, at(f), false, cx);
+                w.simulate_next_frame(cx);
+                w.render_frame(cx);
+                assert!(w.try_find("setup-preview-light").is_some());
+                assert_eq!(h.editor(cx).edit_target(), EditTarget::SetupPreview);
+                let next = x(cx);
+                assert!(next > last, "{next} <= {last}");
+                last = next;
+            }
+            if exit == "cancel" {
+                slide(w, at(0.9), false, cx);
+                w.press("escape", cx);
+                release(w, at(0.9), cx);
+            } else {
+                release(w, at(0.8), cx);
+                assert!(x(cx) > last);
+                assert!(h.editor(cx).read_only_preview());
+                h.view.update(cx, |v, _| {
+                    assert!(
+                        v.editor
+                            .execute(EditorCommand::PreviewOpacity(0.3))
+                            .is_err()
+                    )
+                });
+                if exit == "click" {
+                    w.render_frame(cx);
+                    w.click("parameters-reset-defaults", cx);
+                    assert_eq!(h.document(cx).parameters()[0].value, 0.);
+                    assert!(h.editor(cx).read_only_preview());
+                    w.click("edit-setup", cx);
+                } else {
+                    w.press("escape", cx);
+                }
+            }
+            w.simulate_next_frame(cx);
+            w.render_frame(cx);
+            assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+            assert!(w.try_find("setup-preview-light").is_none());
+            assert_eq!(h.document(cx).parameters()[0].value, 0.2);
+            assert_eq!(x(cx), base);
+            assert_eq!(h.document(cx).history_lengths(), history);
+            assert!(!h.document(cx).modified());
+        }
+    });
+}

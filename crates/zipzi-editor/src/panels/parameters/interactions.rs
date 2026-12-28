@@ -295,9 +295,7 @@ impl ParametersPanel {
                 return true;
             }
             let result = crate::benchmark::parameter_overlay::capture(5, || {
-                owner
-                    .editor
-                    .execute_for(document_id, batch.preview_command())
+                batch.preview(&mut owner.editor, document_id)
             });
             let applied = result.is_ok();
             owner.complete_preview_edit(result, cx);

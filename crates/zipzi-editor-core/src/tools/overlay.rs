@@ -370,6 +370,9 @@ impl ToolController {
 
     /// Status queries share the edit capabilities, without producing screen geometry.
     pub(crate) fn notice(&self, document: &Document, frame: &CanvasFrame) -> Option<String> {
+        if document.tabs.mode == crate::timeline::TargetMode::SetupPreview {
+            return None;
+        }
         if let Some(manual) = &self.manual {
             return manual.diagnostic().map(str::to_owned);
         }

@@ -15,7 +15,7 @@ fn window_layout_and_document_targets_survive_background_save_and_closing_the_ac
     let first = editor.active_id().unwrap();
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     let second = editor.new_document()?;
-    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     let clip = editor.create_timeline_motion(second)?;
     editor.seek_timeline(second, 0.75)?;
     let cursor = editor.animation().unwrap().edit_time;

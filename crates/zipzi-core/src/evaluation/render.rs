@@ -52,7 +52,7 @@ pub(super) fn evaluate(
     }
 
     for os_id in doc.offscreen_order() {
-        if let Some(os) = doc.offscreen_view(os_id) {
+        if let Some(mut os) = doc.offscreen_view(os_id) {
             let part_id = os.part_id;
             let owner_enabled = os.enabled
                 && prepared
@@ -74,6 +74,12 @@ pub(super) fn evaluate(
                 )),
                 _ => None,
             };
+            // A mapped composite has no independent static form. In Setup
+            // keep its masks and blend mode but use neutral appearance.
+            if state.exclusions.setup && doc.part_samples(part_id).is_some() {
+                os.part_keyform_indices = &[];
+                os.keyforms = &[];
+            }
             match zipzi_eval::composite::group(
                 os,
                 owner_enabled,

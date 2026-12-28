@@ -318,17 +318,11 @@ fn mesh_drag_release_evaluates_final_position_without_intermediate_moves(cx: &mu
 }
 
 #[gpui_kit::test]
-fn bound_parameter_slider_stays_quiet_until_a_canvas_edit_is_attempted(cx: &mut TestAppContext) {
+fn setup_parameter_audition_bound_mesh_is_read_only(cx: &mut TestAppContext) {
     let (document, assets) =
         super::super::document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
-    assert_preview_slider_quiet_until_edit(
-        cx,
-        document,
-        assets,
-        parameter,
-        &["stored keyform", "Pose"],
-    );
+    assert_preview_slider_quiet_until_edit(cx, document, assets, parameter, &["Parameter preview"]);
 }
 
 #[gpui_kit::test]
@@ -346,7 +340,7 @@ fn blendshape_parameter_slider_stays_quiet_until_a_canvas_edit_is_attempted(
 }
 
 #[gpui_kit::test]
-fn glue_parameter_slider_and_connected_vertex_edit_stay_available(cx: &mut TestAppContext) {
+fn setup_parameter_audition_connected_mesh_is_read_only(cx: &mut TestAppContext) {
     let (mut document, assets) = super::super::document_fixture::rectangle_document(true).unwrap();
     document
         .select(&uuid::Uuid::from_u128(909).to_string())
@@ -357,7 +351,7 @@ fn glue_parameter_slider_and_connected_vertex_edit_stay_available(cx: &mut TestA
         .find(|p| p.name == "Pose")
         .unwrap()
         .id;
-    assert_preview_slider_quiet_until_edit(cx, document, assets, parameter, &[]);
+    assert_preview_slider_quiet_until_edit(cx, document, assets, parameter, &["Parameter preview"]);
 }
 
 #[gpui_kit::test]
@@ -541,7 +535,7 @@ fn assert_preview_slider_quiet_until_edit_at(
         0.65
     });
     let harness = super::super::setup_with_document(cx, document, assets);
-    if is_blend && expected_reason.is_empty() {
+    if is_blend {
         harness.view.update(cx, |v, cx| {
             v.editor
                 .open_character_axis(v.editor.active_id().unwrap(), &parameter)

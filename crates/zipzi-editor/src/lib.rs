@@ -76,6 +76,7 @@ struct EditorView {
     dock: Option<docking::DockWorkspace>,
     ui_subscriptions: Vec<Subscription>,
     menus: menus::MenuController,
+    setup_light: Entity<workspace::title_bar::SetupLight>,
     application_menu: Entity<workspace::application_menu::ApplicationMenu>,
     dev_session: Option<dev_session::DevSession>,
     presentation: presentation::PresentationHost,
@@ -127,6 +128,7 @@ impl EditorView {
             dock: None,
             ui_subscriptions: vec![application_menu_subscription],
             menus: menus::MenuController::default(),
+            setup_light: cx.new(|_| Default::default()),
             application_menu,
             dev_session: dev_session::DevSession::from_env(),
             presentation: Default::default(),
@@ -271,6 +273,7 @@ impl EditorView {
         input: u64,
         cx: &mut Context<Self>,
     ) {
+        workspace::title_bar::SetupLight::sync(self, cx);
         self.refresh_modeling_preview_for_input(result, input, cx);
         if let Some(dock) = &self.dock {
             if dock.displayed(zipzi_editor_core::PanelKind::FunctionEditor, cx)

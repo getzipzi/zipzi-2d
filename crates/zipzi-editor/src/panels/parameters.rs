@@ -362,6 +362,7 @@ impl ParametersPanel {
     fn toolbar(
         &self,
         motion: bool,
+        reset_enabled: bool,
         interaction_reason: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -387,7 +388,7 @@ impl ParametersPanel {
                         t!("parameter.reset_defaults")
                     })
                     .disabled(
-                        create_disabled
+                        !reset_enabled
                             || self.rows.is_empty()
                             || !self.slider_interaction_allowed(window, cx),
                     )
@@ -634,8 +635,12 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let dialog = window.has_active_dialog(cx);
-        let (interaction_reason, motion) = self.owner.upgrade().map_or(
-            (Some(t!("parameter.tools_unavailable").into_owned()), false),
+        let (interaction_reason, motion, reset_enabled) = self.owner.upgrade().map_or(
+            (
+                Some(t!("parameter.tools_unavailable").into_owned()),
+                false,
+                false,
+            ),
             |owner| {
                 let state = owner.read(cx);
                 let target = state.editor.edit_target();
@@ -649,15 +654,21 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
                 );
                 let reason = if blocked {
                     Some(t!("parameter.finish_operation").into_owned())
+                } else if target == zipzi_editor_core::EditTarget::SetupPreview {
+                    Some(t!("workspace.setup_preview").into_owned())
                 } else if !modeling {
                     Some(t!("parameter.model_tools_only").into_owned())
                 } else {
                     None
                 };
-                (reason, target == zipzi_editor_core::EditTarget::Motion)
+                (
+                    reason,
+                    target == zipzi_editor_core::EditTarget::Motion,
+                    !blocked && (modeling || target == zipzi_editor_core::EditTarget::SetupPreview),
+                )
             },
         );
-        self.toolbar(motion, interaction_reason, window, cx)
+        self.toolbar(motion, reset_enabled, interaction_reason, window, cx)
             .into_any_element()
     }
 }

@@ -376,6 +376,10 @@ impl Document {
             .collect()
     }
     pub fn ensure_editable(&self, objects: &[ObjectRef]) -> Result<()> {
+        ensure!(
+            self.tabs.mode != crate::timeline::TargetMode::SetupPreview,
+            "Parameter preview is read-only. Click Setup or press Esc to edit."
+        );
         let view = self.view();
         view.ensure_objects_editable(&view.object_state_index(), objects)
     }

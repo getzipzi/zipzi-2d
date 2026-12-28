@@ -2,8 +2,8 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
-    evaluation::EvaluatedRigPose, state::DocumentState, DrawableFrame, FrameEvaluator,
-    PreviewValues, Status,
+    DrawableFrame, FrameEvaluator, PreviewValues, Status, evaluation::EvaluatedRigPose,
+    state::DocumentState,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,17 +17,19 @@ struct FrameKey {
 /// single binding even when it supplies several columns of the same table.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct CharacterExclusions {
+    /// Evaluate the authored base pose, including static rig constraints, without Character.
+    pub setup: bool,
     pub applications: HashSet<String>,
     pub shape_targets: HashSet<String>,
 }
 
 impl CharacterExclusions {
     pub(crate) fn includes(&self, app: &crate::function::Application) -> bool {
-        !self.applications.contains(&app.id)
+        !self.setup && !self.applications.contains(&app.id)
     }
 
     pub(crate) fn includes_shape(&self, target: &str) -> bool {
-        !self.shape_targets.contains(target)
+        !self.setup && !self.shape_targets.contains(target)
     }
 }
 
@@ -73,6 +75,14 @@ impl PreviewState {
 
     pub fn character_exclusions(&self) -> &CharacterExclusions {
         &self.evaluator.exclusions
+    }
+
+    pub fn set_setup(&mut self, setup: bool) {
+        if self.evaluator.exclusions.setup != setup {
+            self.evaluator.exclusions.setup = setup;
+            self.revision += 1;
+            self.invalidate();
+        }
     }
 
     pub fn set_character_exclusions(&mut self, exclusions: CharacterExclusions) {

@@ -771,7 +771,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
                 .within(format!("parameter-row-{id}"))
                 .find("slider-bar-container")
                 .bounds();
-            let latest = point(track.left() - px(20.), track.center().y);
+            let latest = track.center();
             press(window, point(track.left() + px(2.), track.center().y), cx);
             slide(
                 window,
@@ -781,7 +781,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
             );
             slide(window, latest, false, cx);
             assert_eq!(harness.document(cx).parameters()[0].value, 1.);
-            assert_eq!(panel.read(cx).parameter_display_in_test(&id, cx).0, 0.);
+            assert_eq!(panel.read(cx).parameter_display_in_test(&id, cx).0, 0.5);
             match boundary {
                 "escape" => window.press("escape", cx),
                 "blur" => window.blur(cx),
@@ -790,7 +790,12 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
                     view.modal = true;
                     cx.notify();
                 }),
-                "draft" => harness.view.update(cx, |view, _| {
+                "draft" => harness.view.update(cx, |view, cx| {
+                    // Starting a base edit requires leaving the read-only audition.
+                    view.editor
+                        .enter_setup(view.editor.active_id().unwrap())
+                        .unwrap();
+                    view.redraw(cx);
                     view.editor
                         .execute(EditorCommand::PreviewOpacity(0.5))
                         .unwrap();
@@ -815,12 +820,22 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
             }
             window.simulate_next_frame(cx);
             release(window, latest, cx);
+        });
+        // Returning to Setup restores inputs through the document panel observer.
+        cx.run_until_parked();
+        harness.in_window(cx, |window, cx| {
+            window.render_frame(cx);
             let document = harness.document(cx);
-            assert_eq!(document.parameters()[0].value, 1., "{boundary}");
+            let expected = if matches!(boundary, "escape" | "draft") {
+                0.
+            } else {
+                1.
+            };
+            assert_eq!(document.parameters()[0].value, expected, "{boundary}");
             assert_eq!(document.has_pending_edit(), boundary == "draft");
             assert_eq!(
                 panel.read(cx).parameter_display_in_test(&id, cx).0,
-                1.,
+                expected,
                 "{boundary}"
             );
             assert!(!panel.read(cx).benchmark_slider_dragging());
@@ -915,7 +930,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
     })
     .unwrap();
     let saved = document_fixture::save_fixture(&mut fixture, &path).unwrap();
-    let harness = setup_with_document(
+    let harness = super::setup_character_document(
         cx,
         zipzi_editor_core::Document::open(&saved.path).unwrap(),
         assets,

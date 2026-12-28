@@ -15,6 +15,7 @@ use zipzi_core::function::{Arguments, CHARACTER_INSTANCE};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditTarget {
     Setup,
+    SetupPreview,
     SetupWeights,
     ChooseFunction,
     Motion,
@@ -37,9 +38,10 @@ pub struct FunctionTab {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TargetMode {
-    #[default]
     Setup,
+    SetupPreview,
     SetupWeights,
+    #[default]
     Function,
 }
 
@@ -133,11 +135,6 @@ impl FunctionTabs {
         }
     }
 
-    pub(crate) fn start_editing(&mut self, values: &zipzi_core::PreviewValues) {
-        self.mode = TargetMode::Function;
-        self.setup_values = values.iter().map(|(k, v)| (k.clone(), *v)).collect();
-    }
-
     fn current(&self) -> Option<&Tab> {
         let key = self.recent.last()?;
         self.entries.iter().find(|t| &t.definition == key)
@@ -175,6 +172,21 @@ impl FunctionTabs {
 }
 
 impl crate::Document {
+    /// Initialize the target and evaluator together before publishing the first viewport.
+    pub(crate) fn start_editing(&mut self, context: EditingContext) {
+        self.tabs.mode = match context {
+            EditingContext::Modeling => TargetMode::Setup,
+            EditingContext::Animation => TargetMode::Function,
+        };
+        self.tabs.setup_values = self
+            .session
+            .preview_values()
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        self.session.preview.set_setup(self.in_setup());
+    }
+
     fn restore_tab_values(&mut self, values: &Arguments) -> Result<()> {
         let restored: Vec<_> = {
             let model = self.model();
@@ -189,6 +201,10 @@ impl crate::Document {
                 .collect()
         };
         self.set_preview_parameters(&restored)
+    }
+
+    pub(crate) fn in_setup(&self) -> bool {
+        self.tabs.mode == TargetMode::Setup
     }
 
     pub(crate) fn character_axis_active(&self) -> bool {
@@ -211,6 +227,7 @@ impl Editor {
         let tabs = &s.document.tabs;
         match tabs.mode {
             TargetMode::Setup => return Setup,
+            TargetMode::SetupPreview => return SetupPreview,
             TargetMode::SetupWeights => {
                 let pinned = tabs.current().is_some_and(|tab| {
                     tab.valid(s.document()) && matches!(&tab.source, Source::Motion { motion, .. } if a.playback.motion.as_ref() == Some(motion))
@@ -323,10 +340,10 @@ impl Editor {
         }
     }
 
-    /// Both previews allow time navigation and selection, never authoring.
+    /// Read-only previews allow time navigation and selection, never authoring.
     pub fn read_only_preview(&self) -> bool {
         match self.edit_target() {
-            EditTarget::Result => true,
+            EditTarget::Result | EditTarget::SetupPreview => true,
             EditTarget::Motion => self
                 .active_session()
                 .is_some_and(|s| s.document.tabs.showing_parent()),
@@ -423,6 +440,10 @@ impl Editor {
             return;
         };
         let a = &mut s.animation;
+        // The saved Setup inputs belong to the base pose, never the audition.
+        if s.document.tabs.mode == TargetMode::SetupPreview {
+            return;
+        }
         if s.document.tabs.mode == TargetMode::Setup {
             s.document.tabs.setup_values = s
                 .document
@@ -461,6 +482,26 @@ impl Editor {
         }
     }
 
+    /// Only explicit panel changes start an audition. Capture the baseline once,
+    /// before applying the first input. Tab restoration and Reset stay in their mode.
+    pub(crate) fn preview_panel_input(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        if !self.document().is_some_and(|doc| doc.in_setup()) {
+            return apply(self);
+        }
+        self.remember_cursor();
+        let before = self.document().unwrap().preview_revision();
+        apply(self)?;
+        let s = self.active_session_mut().unwrap();
+        if s.document.preview_revision() != before {
+            s.document.tabs.mode = TargetMode::SetupPreview;
+            s.document.session.preview.set_setup(false);
+        }
+        Ok(())
+    }
+
     pub fn enter_setup(&mut self, doc: DocumentId) -> Result<()> {
         self.change_function_target(doc, EditingContext::Modeling)?;
         self.remember_cursor();
@@ -468,6 +509,7 @@ impl Editor {
         s.document
             .restore_tab_values(&s.document.tabs.setup_values.clone())?;
         s.document.tabs.mode = TargetMode::Setup;
+        s.document.session.preview.set_setup(true);
         s.invalidate_scene();
         Ok(())
     }
@@ -487,7 +529,7 @@ impl Editor {
     pub fn resume_function(&mut self, doc: DocumentId) -> Result<()> {
         // Setup leaves the paused motion and its absolute result clock in place.
         // Re-loading that same clip would restart playback and expression fades.
-        if self.edit_target() == EditTarget::Setup && self.active_session().is_some_and(|s| {
+        if matches!(self.edit_target(), EditTarget::Setup | EditTarget::SetupPreview) && self.active_session().is_some_and(|s| {
             s.document.tabs.current().is_some_and(|t| t.valid(s.document()) &&
                 matches!(&t.source, Source::Motion { motion, .. } if Some(motion) == s.animation.playback.motion.as_ref()))
         }) {

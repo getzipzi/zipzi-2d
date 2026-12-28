@@ -162,24 +162,32 @@ impl Editor {
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
-        Ok(self.insert(Document::new_blank_in(&self.runtime)?))
+        Ok(self.insert(
+            Document::new_blank_in(&self.runtime)?,
+            crate::EditingContext::Modeling,
+        ))
     }
     pub fn from_document(document: Document) -> Self {
         let mut editor = Self::with_runtime(document.session.host.clone());
-        editor.insert(document);
+        editor.insert(document, crate::EditingContext::Animation);
         editor
     }
-    fn insert(&mut self, document: Document) -> DocumentId {
-        self.insert_with_id(DocumentId(Uuid::new_v4()), document)
+    fn insert(&mut self, document: Document, context: crate::EditingContext) -> DocumentId {
+        self.insert_with_id(DocumentId(Uuid::new_v4()), document, context)
     }
-    fn insert_with_id(&mut self, id: DocumentId, document: Document) -> DocumentId {
+    fn insert_with_id(
+        &mut self,
+        id: DocumentId,
+        document: Document,
+        context: crate::EditingContext,
+    ) -> DocumentId {
         debug_assert!(document.session.host.same_host(&self.runtime));
         self.pause_animation();
         let mut session = DocumentSession::from_document(document);
         for viewport in self.viewport_ids() {
             session.views.entry(viewport).or_default();
         }
-        self.documents.push(Entry::new(id, session));
+        self.documents.push(Entry::new(id, session, context));
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
@@ -312,6 +320,12 @@ impl Editor {
             s.document.clear_shape_slice();
             s.invalidate_scene();
         }
+        self.active_session_mut()
+            .unwrap()
+            .document
+            .session
+            .preview
+            .set_setup(false);
         if self.entry(id)?.context != context {
             // Keep the weight brush preset without copying captures, mesh bindings
             // or component picks between unlike geometry.
@@ -537,10 +551,11 @@ impl Editor {
         }
         if self.read_only_preview() {
             ensure!(
-                !matches!(
-                    policy.effect,
-                    E::History | E::Authoring | E::Property { .. } | E::AppearancePreview
-                ),
+                !matches!(command, EditorCommand::ToggleParameterLink { .. })
+                    && !matches!(
+                        policy.effect,
+                        E::History | E::Authoring | E::Property { .. } | E::AppearancePreview
+                    ),
                 "Exit read-only preview before editing"
             );
         }

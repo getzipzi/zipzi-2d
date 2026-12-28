@@ -35,14 +35,15 @@ pub(super) enum DeferredClose {
     Exit,
 }
 impl Entry {
-    pub(super) fn new(id: DocumentId, mut session: DocumentSession) -> Self {
-        session
-            .document
-            .tabs
-            .start_editing(session.document.session.preview_values());
+    pub(super) fn new(
+        id: DocumentId,
+        mut session: DocumentSession,
+        context: crate::EditingContext,
+    ) -> Self {
+        session.document.start_editing(context);
         Self {
             id,
-            context: crate::EditingContext::Animation,
+            context,
             state: EntryState::Ready(session),
         }
     }

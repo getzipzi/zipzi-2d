@@ -135,6 +135,10 @@ fn welcome_routes_native_new_from_panel_focus(cx: &mut TestAppContext) {
     harness.view.read_with(cx, |view, _| {
         assert!(view.welcome.is_none());
         assert_eq!(view.editor.document_count(), 1);
+        assert_eq!(
+            view.editor.edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
     });
 }
 

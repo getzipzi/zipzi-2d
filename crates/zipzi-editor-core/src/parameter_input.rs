@@ -38,10 +38,15 @@ impl ParameterBatch {
         self.0
     }
 
-    pub fn preview_command(&self) -> crate::EditorCommand {
-        crate::EditorCommand::SetPreviewParameters {
-            values: self.0.clone(),
-        }
+    pub fn preview(&self, editor: &mut Editor, document: DocumentId) -> Result<()> {
+        editor.preview_panel_input(|editor| {
+            editor.execute_for(
+                document,
+                EditorCommand::SetPreviewParameters {
+                    values: self.0.clone(),
+                },
+            )
+        })
     }
 
     /// A one-shot edit publishes the complete selection without an intermediate pose.
@@ -244,10 +249,13 @@ impl ControllerGesture {
             return Ok(false);
         }
         match &mut self.target {
-            Target::Preview(input) => ensure!(
-                editor.apply_parameter_preview_input(input, batch.entries().to_vec())?,
-                "Preview changed"
-            ),
+            Target::Preview(input) => editor.preview_panel_input(|editor| {
+                ensure!(
+                    editor.apply_parameter_preview_input(input, batch.entries().to_vec())?,
+                    "Preview changed"
+                );
+                Ok(())
+            })?,
             Target::Motion {
                 selection,
                 write,

@@ -9,6 +9,65 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 use zipzi_editor_core::{CommandId, EditTarget, EditingContext, PanelKind};
 
+/// Independently repaint the Setup indicator on the first slider move.
+#[derive(Default)]
+pub(crate) struct SetupLight(bool);
+
+impl SetupLight {
+    pub(crate) fn sync(view: &EditorView, cx: &mut App) {
+        let active = view.editor.edit_target() == EditTarget::SetupPreview;
+        if view.setup_light.read(cx).0 != active {
+            view.setup_light.update(cx, |light, cx| {
+                light.0 = active;
+                cx.notify();
+            });
+            if let Some(dock) = &view.dock {
+                App::notify(cx, dock.properties.entity_id());
+            }
+        }
+    }
+}
+
+fn setup_lamp(cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id("setup-preview-light")
+        .test_support()
+        .size(compact::rem(6.))
+        .rounded_full()
+        .bg(rgb(0xff4141))
+        .shadow(vec![BoxShadow {
+            color: rgba(0xff303080).into(),
+            offset: point(px(0.), px(0.)),
+            blur_radius: compact::scaled(5., cx),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+}
+
+impl Render for SetupLight {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .absolute()
+            .inset_0()
+            .id("setup-preview-hint")
+            .when(self.0, |area| {
+                area.cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .pr(compact::rem(9.))
+                    .aria_label(t!("workspace.setup_preview").into_owned())
+                    .tooltip(|w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(
+                            t!("workspace.setup_preview").into_owned(),
+                        )
+                        .build(w, cx)
+                    })
+                    .child(setup_lamp(cx))
+            })
+    }
+}
+
 const MODE_WIDTH: f32 = 248.;
 const MODE_HEIGHT: f32 = 24.;
 
@@ -29,6 +88,7 @@ pub fn render_title_bar(
     window: &mut Window,
     cx: &mut Context<EditorView>,
 ) -> impl IntoElement {
+    SetupLight::sync(view, cx);
     let owner = cx.entity();
     let application_menu = view.application_menu.clone();
     let menu_expanded = !cfg!(target_os = "macos") && application_menu.read(cx).expanded();
@@ -178,7 +238,7 @@ fn mode_switcher(
     ];
     let active = usize::from(!matches!(
         view.editor.edit_target(),
-        EditTarget::Setup | EditTarget::SetupWeights
+        EditTarget::Setup | EditTarget::SetupPreview | EditTarget::SetupWeights
     ));
     let disabled = modal || token.is_none();
     let owner = owner.downgrade();
@@ -244,6 +304,9 @@ fn mode_switcher(
                             })
                         })
                         .child(div().min_w_0().truncate().child(label))
+                        .when(index == 0 && !disabled, |tab| {
+                            tab.child(view.setup_light.clone())
+                        })
                         .on_click(move |event, w, cx| {
                             let Some(token) = token else { return };
                             let _ = owner.update(cx, |o, cx| {
@@ -266,7 +329,9 @@ fn mode_switcher(
                                     || (open
                                         && !matches!(
                                             target,
-                                            EditTarget::Setup | EditTarget::SetupWeights
+                                            EditTarget::Setup
+                                                | EditTarget::SetupPreview
+                                                | EditTarget::SetupWeights
                                         ))
                                 {
                                     if open {

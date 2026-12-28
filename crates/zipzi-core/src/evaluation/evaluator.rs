@@ -547,7 +547,11 @@ fn evaluate_into(
         .iter()
         .zip(state.blend_selections.iter_mut())
     {
-        selection.sample(input, &state.frame.parameters);
+        if exclusions.setup {
+            *selection = BlendSelection::default();
+        } else {
+            selection.sample(input, &state.frame.parameters);
+        }
     }
     record_stage!(selections);
     super::parts::evaluate(doc, layout, &mut state);

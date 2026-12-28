@@ -1143,6 +1143,7 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.snapshot");
         let model = view.model();
+        self.session.preview.set_setup(self.in_setup());
         let (frame, modeling_rig_pose) = match (&mut self.active_candidate, view.source()) {
             (Some(edit), zipzi_sdk::QuerySource::Draft(_)) => {
                 let preview = match edit {

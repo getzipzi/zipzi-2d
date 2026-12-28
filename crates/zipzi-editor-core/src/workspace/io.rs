@@ -251,7 +251,10 @@ impl Editor {
                 {
                     self.activate(id)?;
                 } else {
-                    self.insert(Document::attach_runtime(host.clone(), session)?);
+                    self.insert(
+                        Document::attach_runtime(host.clone(), session)?,
+                        crate::EditingContext::Modeling,
+                    );
                 }
                 return Ok(None);
             }
@@ -444,7 +447,7 @@ impl Editor {
             for viewport in self.viewport_ids() {
                 session.views.entry(viewport).or_default();
             }
-            *self.entry_mut(id)? = Entry::new(id, session);
+            *self.entry_mut(id)? = Entry::new(id, session, crate::EditingContext::Modeling);
             self.advance_editing_context();
             self.inspection_generation += 1;
             self.refresh_viewport_bindings();
@@ -452,7 +455,7 @@ impl Editor {
                 self.close_document(id, false)?;
             }
         } else {
-            self.insert_with_id(id, document);
+            self.insert_with_id(id, document, crate::EditingContext::Modeling);
         }
         Ok(notices)
     }
@@ -801,7 +804,7 @@ impl Editor {
                     .any(|entry| entry.hosted_session_id() == session)
             {
                 let document = Document::attach_runtime(self.runtime.clone(), session)?;
-                self.insert(document);
+                self.insert(document, crate::EditingContext::Modeling);
             }
         }
         Ok(notices)

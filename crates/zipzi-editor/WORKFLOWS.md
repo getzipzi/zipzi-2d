@@ -59,6 +59,10 @@ Use **… → Layout** to switch, save or restore layouts. Layout is shared by t
 
 ## Parameters panel
 
+Creating, opening or importing a project starts in **Setup**. Switching back to a project already open preserves its editing target.
+
+In **Setup**, moving a slider, dragging a two-axis pad or changing a parameter value previews the pose. A red dot next to **Setup** marks this read-only state. Release to keep the pose and adjust more parameters. Click **Setup** or press **Esc** to restore the base pose and the previous inputs. Resetting all parameters to their defaults keeps the preview open. Previewing adds no keys or undo entries.
+
 Double-click a parameter to open its axis. Switch axes using the parameter tabs or click another name in **Parameters**. Adjust the other sliders there to choose which pose to edit. Choose **Add** and search for a parameter, bone component, mesh property, constraint input, slot property, motion or reusable function. A new parameter contribution starts at zero in Add mode. A new rotation starts at zero offset. Constraint curves start at the setup value. Existing constraint inputs keep their source.
 
 To bind a constraint input, open **Add → Rig constraint** in the parameter tab. Search by constraint or channel name, then choose the source or create a curve. A link icon marks an input that already has a source. Use the same menu to restore the setup value. **Relations** lists the driven channels under the parameter and the driving parameters under the constraint.

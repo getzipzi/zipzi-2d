@@ -5,6 +5,13 @@ use gpui_kit::{
     TestAppContext, Window, component::WindowExt, test::TestWindowExt,
 };
 use std::{path::PathBuf, time::Duration};
+use zipzi_editor_core::{EditTarget, EditingContext};
+
+fn assert_setup(editor: &zipzi_editor_core::Editor) {
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    assert_eq!(editor.editing_context(), Some(EditingContext::Modeling));
+    assert!(!editor.read_only_preview());
+}
 
 fn drop_files(
     window: &mut Window,
@@ -70,6 +77,7 @@ fn file_drop_opens_and_imports_a_mixed_batch_in_order(cx: &mut TestAppContext) {
         assert_eq!(documents[1].path, Some(project.canonicalize().unwrap()));
         assert_eq!(view.editor.active_id(), Some(documents[2].id));
         assert_eq!(documents[2].title.as_deref(), Some("layered"));
+        assert_setup(&view.editor);
         assert!(documents[2].path.is_none() && documents[2].modified);
         assert_eq!(cx.global::<Settings>().recent_files.paths.len(), 1);
         let problems = view.feedback.bar.read(cx).problems.read(cx);
@@ -137,6 +145,7 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document_count(), 1);
         assert_eq!(view.editor.document().unwrap().import_name(), Some("model"));
+        assert_setup(&view.editor);
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
@@ -233,6 +242,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
         let docs = view.editor.documents();
+        assert_setup(&view.editor);
         let titles: Vec<_> = docs
             .iter()
             .skip(1)
@@ -576,6 +586,7 @@ fn queued_project_resumes_on_dialog_close_without_polling(cx: &mut TestAppContex
     harness.view.read_with(cx, |view, _| {
         assert!(!view.has_queued_files());
         assert_eq!(view.editor.document_count(), 2);
+        assert_setup(&view.editor);
         assert_eq!(
             view.editor.document().unwrap().path(),
             Some(path.canonicalize().unwrap().as_path())

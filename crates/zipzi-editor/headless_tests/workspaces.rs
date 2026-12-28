@@ -1035,10 +1035,7 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
             w.render_frame(cx);
             w.simulate_next_frame(cx);
             assert_eq!(view.read(cx).editor.workspace(), LayoutTemplate::Modeling);
-            assert_eq!(
-                view.read(cx).editor.edit_target(),
-                EditTarget::ChooseFunction
-            );
+            assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
             assert!(w.try_find("edit-choose-function").is_none());
             for id in ["edit-setup", "edit-function"] {
                 let button = w.find(id);
@@ -1238,10 +1235,7 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
         w.render_frame(cx);
         w.simulate_next_frame(cx);
         assert!(w.find("function-editor").visible());
-        assert_eq!(
-            view.read(cx).editor.edit_target(),
-            EditTarget::ChooseFunction
-        );
+        assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
         assert_eq!(
             view.read(cx).editor.document().unwrap().history_lengths(),
             (0, 0)
