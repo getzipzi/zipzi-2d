@@ -393,19 +393,6 @@ fn slider_without_driver_ignores_an_inactive_first_bone() {
     }
 }
 
-fn assert_version_override(original: &str, labeled: &str, version: &str) {
-    let mut expected: Value = serde_json::from_str(original).unwrap();
-    let actual: Value = serde_json::from_str(labeled).unwrap();
-    assert_eq!(expected["skeleton"]["spine"], "4.3.26");
-    // The version label participates in the exported skeleton's content hash.
-    let original_hash = expected["skeleton"]["hash"].as_str().unwrap();
-    let labeled_hash = actual["skeleton"]["hash"].as_str().unwrap();
-    assert_ne!(original_hash, labeled_hash);
-    expected["skeleton"]["spine"] = json!(version);
-    expected["skeleton"]["hash"] = json!(labeled_hash);
-    assert_eq!(expected, actual);
-}
-
 #[test]
 fn bake_motion_call_roundtrip() {
     use zipzi_core::function::{Call, Export, FunctionDef};
@@ -467,7 +454,12 @@ fn bake_motion_call_roundtrip() {
         zipzi_spine::export::plan_with_options(&doc, true, Some("4.2.43"), || true, || Ok(()))
             .unwrap()
             .unwrap();
-    assert_version_override(&export.skeleton, &labeled.skeleton, "4.2.43");
+    assert_eq!(
+        export
+            .skeleton
+            .replacen(r#""spine":"4.3.26""#, r#""spine":"4.2.43""#, 1),
+        labeled.skeleton
+    );
     let json: Value = serde_json::from_str(&export.skeleton).unwrap();
     let keys = json["animations"]["outer"]["bones"]["lid"]["translatex"]
         .as_array()
@@ -514,7 +506,12 @@ fn version_label_does_not_convert_slider_data() {
     assert_eq!(original.atlas, labeled.atlas);
     assert_eq!(original.images, labeled.images);
     assert_eq!(original.playback, labeled.playback);
-    assert_version_override(&original.skeleton, &labeled.skeleton, "4.2.107-beta");
+    assert_eq!(
+        original
+            .skeleton
+            .replacen("\"spine\":\"4.3.26\"", "\"spine\":\"4.2.107-beta\"", 1),
+        labeled.skeleton
+    );
 }
 
 #[test]
