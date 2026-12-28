@@ -324,7 +324,7 @@ fn bone_creation_loads_saved_shortcut_preferences() -> anyhow::Result<()> {
 fn bone_transform_presets_resolve_on_both_platforms() -> anyhow::Result<()> {
     use CommandId::*;
     let store = ConfigStore::new(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plans/shortcuts"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/archive/plans/shortcuts"),
     );
     for platform in [ShortcutPlatform::Macos, ShortcutPlatform::Windows] {
         for (file, direct, translate, key, fine, snap) in [
