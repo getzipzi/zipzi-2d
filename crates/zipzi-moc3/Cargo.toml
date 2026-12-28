@@ -12,6 +12,7 @@ default = ["purism-validation"]
 purism-validation = []
 
 [dependencies]
+zipzi-eval.workspace = true
 zipzi-core = { version = "=0.10.0-alpha.1", path = "../zipzi-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }

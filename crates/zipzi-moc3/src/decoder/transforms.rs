@@ -85,6 +85,7 @@ impl Moc3DecoderContext<'_> {
                 .try_fold(1usize, |n, a| n.checked_mul(a.keys.len()))
                 .filter(|n| *n > 0)
                 .ok_or_else(|| Status::error("INVALID_BINDING", &id))?;
+            let setup = self.setup_selection(&axes)?;
             let group = match target {
                 SpaceParentId::Warp(_) => {
                     let first = integer(section::WARP_SRC_KEYFORM_OFF, local)? as usize;
@@ -121,6 +122,12 @@ impl Moc3DecoderContext<'_> {
                             appearance,
                         ));
                     }
+                    let mut points = Vec::new();
+                    zipzi_eval::grid::blend_positions(
+                        &setup,
+                        |i| &forms[i].0.positions,
+                        &mut points,
+                    )?;
                     self.doc.create_transform(Transform {
                         id: id.clone(),
                         name: runtime_id.clone(),
@@ -128,12 +135,12 @@ impl Moc3DecoderContext<'_> {
                         part_id,
                         parent_id,
                         enabled,
-                        appearance: forms[0].1,
+                        appearance: zipzi_eval::grid::blend_appearance(&setup, |i| forms[i].1),
                         warp: WarpTransform {
                             rows,
                             columns,
                             quad,
-                            points: forms[0].0.positions.clone(),
+                            points,
                             bezier: None,
                         },
                         ..Default::default()
@@ -181,6 +188,20 @@ impl Moc3DecoderContext<'_> {
                             ..Default::default()
                         });
                     }
+                    let mut local = BoneLocal {
+                        appearance: zipzi_eval::grid::blend_appearance(&setup, |i| {
+                            forms[i].appearance
+                        }),
+                        scale_x: 0.,
+                        ..Default::default()
+                    };
+                    for (&i, &weight) in setup.indices.iter().zip(&setup.weights) {
+                        local.x += forms[i].x * f64::from(weight);
+                        local.y += forms[i].y * f64::from(weight);
+                        local.rotation += forms[i].rotation * weight;
+                        local.scale_x += forms[i].scale_x * weight;
+                    }
+                    local.scale_y = local.scale_x;
                     rig.bones.push(BoneRecord {
                         part_id,
                         skin_required: false,
@@ -201,7 +222,7 @@ impl Moc3DecoderContext<'_> {
                             base_angle,
                             inherit: Inherit::Direction,
                             length: 0.,
-                            setup: forms[0],
+                            setup: local,
                             ..Default::default()
                         },
                     });

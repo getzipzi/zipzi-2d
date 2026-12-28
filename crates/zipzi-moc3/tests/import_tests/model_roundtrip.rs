@@ -60,6 +60,10 @@ fn test_import_m1_roundtrip() {
     assert_eq!(p_imp.maximum, 30.0);
     assert_eq!(p_imp.default_value, 0.0);
 
+    let mesh = doc_imported.mesh(&doc_imported.mesh_order()[0]).unwrap();
+    assert_eq!(mesh.appearance.opacity, 1.);
+    assert_eq!(mesh.draw_order, Some(15.));
+
     // Compare evaluation across sample values (-30, -15, 0, 15, 30)
     for &val in &[-30.0, -15.0, 0.0, 15.0, 30.0] {
         let mut orig_frame = DrawableFrame::default();
@@ -977,4 +981,30 @@ fn alternate_file_axis_normalizes_nested_rotation_and_warp_spaces() {
             assert_runtime_matches(&imported.document, &bytes, &[vec![]]);
         }
     }
+}
+
+#[test]
+fn setup_interpolates_between_keys_at_parameter_default() {
+    let doc = create_m1_fixture_doc();
+    let mut angle = doc.parameter(&id(3)).unwrap().clone();
+    angle.default_value = -15.;
+    let doc = prepare(&doc, |builder| builder.replace_parameter(angle));
+    let bytes = encode_moc3(&capture_images(&doc).0).unwrap().bytes;
+    let textures = HashMap::from([(
+        0,
+        workspace_root().join("fixtures/gpu/gpu-package/textures/0.png"),
+    )]);
+    let imported = import_from_bare_moc3(&bytes, &textures).unwrap().document;
+    let mesh = imported.mesh(&imported.mesh_order()[0]).unwrap();
+    near(mesh.appearance.opacity, 0.9, 100.);
+    near(mesh.appearance.multiply[0], 0.85, 100.);
+    near(mesh.draw_order.unwrap(), 13.5, 100.);
+    let mut preview = zipzi_core::preview::PreviewState::default();
+    let function = preview.frame(&imported, 0).unwrap();
+    preview.set_setup(true);
+    let setup = preview.frame(&imported, 0).unwrap();
+    assert_eq!(
+        setup.drawables[0].positions,
+        function.drawables[0].positions
+    );
 }

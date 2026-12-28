@@ -61,15 +61,29 @@ impl<'a> Moc3DecoderContext<'a> {
                 1
             };
 
-            let base_draw_order =
-                if counts.part_keyforms > 0 && kf_off < counts.part_keyforms as usize {
+            let mut keyforms = Vec::with_capacity(total_combos);
+            for k in 0..total_combos {
+                let draw_order = if kf_off + k < counts.part_keyforms as usize {
                     read_f32(
                         self.bytes,
-                        offsets[section::PART_KEY_SRC_DRAW_ORDER] as usize + kf_off * 4,
+                        offsets[section::PART_KEY_SRC_DRAW_ORDER] as usize + (kf_off + k) * 4,
                     )?
                 } else {
-                    0.0
+                    keyforms.first().map_or(0., |f: &PartKeyform| f.draw_order)
                 };
+                keyforms.push(PartKeyform {
+                    samples: Default::default(),
+                    keys: Self::combo_keys(&axes, k),
+                    draw_order,
+                });
+            }
+            let setup = self.setup_selection(&axes)?;
+            let base_draw_order = setup
+                .indices
+                .iter()
+                .zip(&setup.weights)
+                .map(|(&i, w)| keyforms[i].draw_order * w)
+                .sum();
 
             check_status!(self.doc.create_part(Part {
                 id: id.clone(),
@@ -89,22 +103,6 @@ impl<'a> Moc3DecoderContext<'a> {
             }));
 
             if is_bound {
-                let mut keyforms = Vec::with_capacity(total_combos);
-                for k in 0..total_combos {
-                    let d_order = if kf_off + k < counts.part_keyforms as usize {
-                        read_f32(
-                            self.bytes,
-                            offsets[section::PART_KEY_SRC_DRAW_ORDER] as usize + (kf_off + k) * 4,
-                        )?
-                    } else {
-                        base_draw_order
-                    };
-                    keyforms.push(PartKeyform {
-                        samples: Default::default(),
-                        keys: Self::combo_keys(&axes, k),
-                        draw_order: d_order,
-                    });
-                }
                 part_scene_bindings.push(SceneBinding {
                     id: stable_id(&self.doc_id, "part_binding", p, &id),
                     axes,

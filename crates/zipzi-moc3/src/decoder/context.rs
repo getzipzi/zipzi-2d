@@ -344,6 +344,31 @@ impl<'a> Moc3DecoderContext<'a> {
         Ok(axes)
     }
 
+    // Setup stores local values before parent composition and BlendShape deltas.
+    pub(super) fn setup_selection(
+        &self,
+        axes: &[BindingAxis],
+    ) -> Result<zipzi_eval::grid::Selection, Status> {
+        let mut grid = Vec::with_capacity(axes.len());
+        for axis in axes {
+            let p = self
+                .doc
+                .parameter(&axis.parameter_id)
+                .ok_or_else(|| Status::error("INVALID_BINDING", &axis.parameter_id))?;
+            if axis.keys.is_empty() {
+                return Err(Status::error("INVALID_KEYS", &axis.parameter_id));
+            }
+            grid.push((
+                axis.keys.as_slice(),
+                p.default_value,
+                0.1f32.powi(p.decimal_places),
+            ));
+        }
+        let mut selection = zipzi_eval::grid::Selection::default();
+        zipzi_eval::grid::select_grid(grid.into_iter(), &mut selection);
+        Ok(selection)
+    }
+
     pub(super) fn combo_keys(axes: &[BindingAxis], combo_idx: usize) -> Vec<f32> {
         let mut result = Vec::with_capacity(axes.len());
         let mut stride = 1usize;

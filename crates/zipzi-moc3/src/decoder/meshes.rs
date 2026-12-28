@@ -257,7 +257,15 @@ impl<'a> Moc3DecoderContext<'a> {
 
                 keyforms.push((positions, appearance, Some(d_order)));
             }
-            let base = &keyforms[0];
+            let setup = self.setup_selection(&axes)?;
+            let mut base_positions = Vec::new();
+            zipzi_eval::grid::blend_positions(&setup, |i| &keyforms[i].0, &mut base_positions)?;
+            let draw_order = setup
+                .indices
+                .iter()
+                .zip(&setup.weights)
+                .map(|(&i, w)| keyforms[i].2.unwrap() * w)
+                .sum();
             check_status!(self.doc.create_mesh(Mesh {
                 sequence: None,
                 texture_repeat: None,
@@ -269,7 +277,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 },
                 texture_asset_id: texture_asset_id.into(),
                 vertex_ids,
-                base_positions: base.0.clone(),
+                base_positions,
                 uvs,
                 triangles,
                 runtime_id: if runtime_id.is_empty() {
@@ -279,8 +287,8 @@ impl<'a> Moc3DecoderContext<'a> {
                 },
                 part_id,
                 parent_id: deformer_id,
-                appearance: base.1,
-                draw_order: base.2,
+                appearance: zipzi_eval::grid::blend_appearance(&setup, |i| keyforms[i].1),
+                draw_order: Some(draw_order),
                 blend_mode,
                 enabled,
                 double_sided,

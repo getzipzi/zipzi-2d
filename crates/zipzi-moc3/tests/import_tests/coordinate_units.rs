@@ -262,7 +262,8 @@ fn normalized_scale_clamps_and_nested_frames_survive_project_and_moc3_roundtrip(
         .document
         .bone(&imported.report.id_mapping.deformers["NestedRotation"])
         .unwrap();
-    near(root.setup.scale_x, 0.8, 1.);
+    near(root.setup.scale_x, 1., 1.);
+    near(root.setup.rotation, 0., 1.);
     let table = imported
         .document
         .bindings_for_scene(&root.id)
@@ -323,7 +324,7 @@ fn mao_normalization_preserves_parameter_animation_and_export() {
         .bone(&imported.report.id_mapping.deformers["Rotation36"])
         .unwrap();
     assert!((child.setup.x + 734.21826).abs() < 0.001);
-    // The setup scale may differ from the default pose. Neither determines bone length.
+    // The sampled setup scale does not determine bone length.
     for runtime_id in ["Rotation60", "Rotation70"] {
         let b = doc
             .bone(&imported.report.id_mapping.deformers[runtime_id])

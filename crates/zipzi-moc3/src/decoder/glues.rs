@@ -153,6 +153,38 @@ impl<'a> Moc3DecoderContext<'a> {
                 });
             }
 
+            let (binding, intensity) = if axes.is_empty() {
+                (None, intensity)
+            } else {
+                let count = axes
+                    .iter()
+                    .try_fold(1usize, |n, a| n.checked_mul(a.keys.len()));
+                if key_len <= 0 || count != Some(key_len as usize) {
+                    return Err(Status::error("INVALID_GLUE", "Invalid Glue grid size"));
+                }
+                let mut keyforms = Vec::new();
+                for k in 0..key_len as usize {
+                    keyforms.push(zipzi_core::types::GlueKeyform {
+                        samples: Default::default(),
+                        intensity: read_f32(
+                            self.bytes,
+                            offsets[section::GLUE_KEY_SRC_INTENSITY] as usize
+                                + (keyform_off as usize + k) * 4,
+                        )?,
+                    });
+                }
+                let setup = self.setup_selection(&axes)?;
+                let intensity = setup
+                    .indices
+                    .iter()
+                    .zip(&setup.weights)
+                    .map(|(&i, w)| keyforms[i].intensity * w)
+                    .sum();
+                (
+                    Some(zipzi_core::types::GlueBinding { axes, keyforms }),
+                    intensity,
+                )
+            };
             let glue = Glue {
                 id: id.clone(),
                 runtime_id: runtime_id.clone(),
@@ -161,22 +193,7 @@ impl<'a> Moc3DecoderContext<'a> {
                 mesh_b_id: mesh_b_id.into(),
                 pairs,
                 intensity,
-                binding: if axes.is_empty() {
-                    None
-                } else {
-                    let mut keyforms = Vec::new();
-                    for k in 0..key_len as usize {
-                        keyforms.push(zipzi_core::types::GlueKeyform {
-                            samples: Default::default(),
-                            intensity: read_f32(
-                                self.bytes,
-                                offsets[section::GLUE_KEY_SRC_INTENSITY] as usize
-                                    + (keyform_off as usize + k) * 4,
-                            )?,
-                        });
-                    }
-                    Some(zipzi_core::types::GlueBinding { axes, keyforms })
-                },
+                binding,
             };
             check_status!(self.doc.create_glue(glue));
             self.mapping.glue_by_index.push(id);
