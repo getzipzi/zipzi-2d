@@ -50,6 +50,14 @@ v53 stored no dimensions. Use the unique matching scene layout when possible,
 otherwise use the closest rectangular factorization with width at least height.
 An empty, unbound grid has no points and uses a single cell.
 
+For v53 MOC3 imports, the reader checks the importer-generated document and
+object IDs against the original source order. The old importer stored the
+first ordinary grid cell as Setup. For unlocked objects still matching that
+cell, the reader samples the grid at the saved parameter defaults. It skips
+ambiguous bindings and leaves differing bases intact. BlendShape deltas stay
+in Character. The recovery runs in memory on v53 load only. Saving a v54
+copy persists the resulting bases.
+
 The [Function codec](src/codec/functions.rs) reads the complete layout,
 including the required `function_catalog` and stage registrations. Version 54
 unifies Rotation deformers and Bones. This changes the scene layout and

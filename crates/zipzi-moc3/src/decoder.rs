@@ -16,6 +16,8 @@ mod context;
 mod drawing_groups;
 mod glues;
 mod helpers;
+mod legacy_setup;
+pub use legacy_setup::restore_v53_setup;
 mod meshes;
 mod offscreens;
 mod parameters;

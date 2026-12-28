@@ -67,6 +67,10 @@ pub(super) fn decode(text: &str) -> Result<DecodedState> {
         return Err(invalid("Missing scene"));
     }
     let transforms = std::mem::take(array(&mut scene["transforms"])?);
+    let source_order = transforms
+        .iter()
+        .map(|t| id(&t["id"]))
+        .collect::<Result<_>>()?;
     let rotations: HashSet<_> = transforms
         .iter()
         .filter(|t| t["data"].get("Rotation").is_some())
@@ -182,7 +186,8 @@ pub(super) fn decode(text: &str) -> Result<DecodedState> {
     }
     let converted = serde_json::to_string(&root).map_err(invalid)?;
     drop(root);
-    let state = super::functions::decode(&converted)?;
+    let mut state = super::functions::decode(&converted)?;
+    state.v53_deformers = source_order;
     let (data, _) = state
         .functions
         .as_ref()

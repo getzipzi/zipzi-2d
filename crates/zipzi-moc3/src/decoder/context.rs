@@ -349,24 +349,7 @@ impl<'a> Moc3DecoderContext<'a> {
         &self,
         axes: &[BindingAxis],
     ) -> Result<zipzi_eval::grid::Selection, Status> {
-        let mut grid = Vec::with_capacity(axes.len());
-        for axis in axes {
-            let p = self
-                .doc
-                .parameter(&axis.parameter_id)
-                .ok_or_else(|| Status::error("INVALID_BINDING", &axis.parameter_id))?;
-            if axis.keys.is_empty() {
-                return Err(Status::error("INVALID_KEYS", &axis.parameter_id));
-            }
-            grid.push((
-                axis.keys.as_slice(),
-                p.default_value,
-                0.1f32.powi(p.decimal_places),
-            ));
-        }
-        let mut selection = zipzi_eval::grid::Selection::default();
-        zipzi_eval::grid::select_grid(grid.into_iter(), &mut selection);
-        Ok(selection)
+        setup_selection(axes, |id| self.doc.parameter(id))
     }
 
     pub(super) fn combo_keys(axes: &[BindingAxis], combo_idx: usize) -> Vec<f32> {
@@ -440,4 +423,26 @@ impl<'a> Moc3DecoderContext<'a> {
         };
         Ok((mul, scr))
     }
+}
+
+pub(super) fn setup_selection<'a>(
+    axes: &[BindingAxis],
+    parameter: impl Fn(&str) -> Option<&'a zipzi_core::Parameter>,
+) -> Result<zipzi_eval::grid::Selection, Status> {
+    let mut grid = Vec::with_capacity(axes.len());
+    for axis in axes {
+        let p = parameter(&axis.parameter_id)
+            .ok_or_else(|| Status::error("INVALID_BINDING", &axis.parameter_id))?;
+        if axis.keys.is_empty() {
+            return Err(Status::error("INVALID_KEYS", &axis.parameter_id));
+        }
+        grid.push((
+            axis.keys.as_slice(),
+            p.default_value,
+            0.1f32.powi(p.decimal_places),
+        ));
+    }
+    let mut selection = zipzi_eval::grid::Selection::default();
+    zipzi_eval::grid::select_grid(grid.into_iter(), &mut selection);
+    Ok(selection)
 }

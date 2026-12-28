@@ -34,6 +34,12 @@ impl crate::codec::DecodedState {
                 .restore_native_stages(&stages)?,
             None => DocumentState::from_owned(self.model)?,
         };
+        if self.version == 53 {
+            return Ok(zipzi_moc3::decoder::restore_v53_setup(
+                document,
+                &self.v53_deformers,
+            )?);
+        }
         Ok(document)
     }
 }

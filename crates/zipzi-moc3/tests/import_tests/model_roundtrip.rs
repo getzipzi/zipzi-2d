@@ -1008,3 +1008,36 @@ fn setup_interpolates_between_keys_at_parameter_default() {
         function.drawables[0].positions
     );
 }
+
+#[test]
+fn legacy_setup_repairs_first_cell_but_keeps_edited_mesh_and_function() {
+    use zipzi_moc3::decoder::restore_v53_setup;
+
+    let bytes = encode_moc3(&capture_images(&create_m1_fixture_doc()).0)
+        .unwrap()
+        .bytes;
+    let textures = HashMap::from([(
+        0,
+        workspace_root().join("fixtures/gpu/gpu-package/textures/0.png"),
+    )]);
+    let doc = import_from_bare_moc3(&bytes, &textures).unwrap().document;
+    let id = &doc.mesh_order()[0];
+    let rows = &doc.binding_for_mesh(id).unwrap().columns;
+    let mut first = doc.mesh(id).unwrap().clone();
+    first.base_positions = rows.positions(0).unwrap().to_vec();
+    first.draw_order = rows.draw_order(0);
+    first.appearance = rows.appearance(0, first.appearance);
+    assert_ne!(first.base_positions, doc.mesh(id).unwrap().base_positions);
+    let legacy = prepare(&doc, |b| b.replace_mesh(first.clone()));
+    let repaired = restore_v53_setup(legacy, doc.transform_order()).unwrap();
+    assert_eq!(repaired.mesh(id), doc.mesh(id));
+    assert_eq!(
+        repaired.function_data().unwrap(),
+        doc.function_data().unwrap()
+    );
+
+    first.base_positions[0].x += 1.;
+    let edited = prepare(&doc, |b| b.replace_mesh(first.clone()));
+    let preserved = restore_v53_setup(edited, doc.transform_order()).unwrap();
+    assert_eq!(preserved.mesh(id), Some(&first));
+}

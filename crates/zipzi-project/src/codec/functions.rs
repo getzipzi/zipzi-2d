@@ -229,6 +229,7 @@ pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
         ..Default::default()
     };
     Ok(DecodedState {
+        v53_deformers: Vec::new(),
         model,
         images: doc.assets,
         functions: Some((functions, stages)),

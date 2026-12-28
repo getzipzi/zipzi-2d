@@ -16,6 +16,8 @@ use super::types::*;
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
     pub version: u64,
+    // Original mixed order before splitting Rotation and Warp on v53 admission.
+    pub v53_deformers: Vec<String>,
     /// Native documents always carry both the ordinary and stage graphs.
     pub functions: Option<(
         zipzi_core::state::FunctionData,
@@ -449,6 +451,7 @@ pub(super) fn decode_wire<
     }
 
     Ok(DecodedState {
+        v53_deformers: Vec::new(),
         version,
         functions: None,
         model: input,
