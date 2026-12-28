@@ -506,27 +506,40 @@ impl PreparedRig {
         }
         self.resolved_effects(pose, None)
     }
-    pub(crate) fn resolved_effects(
+    fn resolved_effects(
         &self,
         pose: RigPoseInput<'_>,
         resolved: Option<&RigPoseChannels>,
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
-        let mut effects = vec![BoneConstraintEffect::default(); self.topology().lengths.len()];
-        if !self.layout.solvers.is_empty() {
-            let selected = self.pose_members(pose)?;
-            let active = self.active_bones(pose)?;
-            for solver in &self.layout.solvers {
-                solver.mark_bone_constraint_effects(
-                    pose,
-                    self,
-                    &selected,
-                    &active,
-                    &mut effects,
-                    resolved,
-                );
-            }
+        let mut effects = Vec::new();
+        if self.layout.solvers.is_empty() {
+            return Ok(vec![
+                BoneConstraintEffect::default();
+                self.topology().lengths.len()
+            ]);
         }
+        let selected = self.pose_members(pose)?;
+        self.capture_effects(pose, resolved, &selected, &mut Vec::new(), &mut effects)?;
         Ok(effects)
+    }
+
+    /// The frame path already selected the displayed slot members.
+    pub(crate) fn capture_effects(
+        &self,
+        pose: RigPoseInput<'_>,
+        resolved: Option<&RigPoseChannels>,
+        selected: &[Option<usize>],
+        active: &mut Vec<bool>,
+        effects: &mut Vec<BoneConstraintEffect>,
+    ) -> Result<(), Status> {
+        let layers = self.skin_layers(pose)?;
+        self.topology().skin.active_into(&layers, active);
+        effects.clear();
+        effects.resize(active.len(), BoneConstraintEffect::default());
+        for solver in &self.layout.solvers {
+            solver.mark_bone_constraint_effects(pose, self, selected, active, effects, resolved);
+        }
+        Ok(())
     }
 
     pub(super) fn member_timeline(&self, slot: usize, member: usize) -> &str {

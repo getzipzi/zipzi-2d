@@ -885,3 +885,92 @@ fn mixed_curves_and_deform_progress_do_not_allocate_on_cache_hits_or_seeks() {
         0
     );
 }
+
+fn ordinary_chain(count: usize, start: usize) -> DocumentState {
+    use zipzi_core::skeleton::{Bone, BoneLocal};
+    let mut builder = document(0).builder();
+    for i in 0..count {
+        builder
+            .create_bone(
+                None,
+                Bone {
+                    id: id(start + i),
+                    name: format!("chain{i}"),
+                    runtime_id: format!("chain{i}"),
+                    parent_id: (i > 0).then(|| SpaceParentId::Bone(id(start + i - 1))),
+                    setup: BoneLocal {
+                        x: 1.,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    builder.freeze().unwrap().state
+}
+
+#[test]
+fn pose_capture_reuses_buffers_and_only_publishes_complete_worlds() {
+    use zipzi_core::{evaluation::EvaluatedRigPose, skeleton::RigPoseInput};
+    let doc = ordinary_chain(128, 10);
+    let mut locals = doc
+        .rig()
+        .unwrap()
+        .bones
+        .iter()
+        .map(|b| b.setup)
+        .collect::<Vec<_>>();
+    let mut evaluator = FrameEvaluator::default();
+    let mut frame = DrawableFrame::default();
+    let mut pose = EvaluatedRigPose::default();
+    let values = PreviewValues::new();
+    let mut sample = |locals: &[_], frame: &mut DrawableFrame, pose: &mut EvaluatedRigPose| {
+        evaluator.evaluate_rig_with_pose(
+            &doc,
+            &values,
+            RigPoseInput {
+                locals: Some(locals),
+                ..Default::default()
+            },
+            frame,
+            pose,
+        )
+    };
+    for _ in 0..3 {
+        sample(&locals, &mut frame, &mut pose)
+            .into_result()
+            .unwrap();
+    }
+    let hot = allocations(|| {
+        for i in 1..=90 {
+            locals[0].rotation = i as f32;
+            sample(&locals, &mut frame, &mut pose)
+                .into_result()
+                .unwrap();
+            assert_eq!(pose.locals, locals);
+            assert_eq!(pose.worlds[127].origin, frame.bones[127].origin);
+            assert_eq!(pose.worlds.len(), 128);
+            assert!(pose.skin_worlds.is_empty());
+            assert_eq!(pose.active.len(), 128);
+            assert!(pose.active.iter().all(|a| *a));
+            assert_eq!(pose.constraint_effects.len(), 128);
+            assert!(pose.constraint_effects.iter().all(|e| !e.active));
+        }
+    });
+    assert_eq!(hot, 0);
+    assert!((pose.worlds[127].origin[1] - 127.).abs() < 1e-5);
+    let before = frame.clone();
+    let previous = pose.clone();
+    locals[120].x = f64::INFINITY;
+    assert!(!sample(&locals, &mut frame, &mut pose).is_ok());
+    assert_eq!(frame, before);
+    assert_eq!(pose.worlds, previous.worlds);
+    assert_eq!(pose.locals, previous.locals);
+    locals[120].x = 1.;
+    sample(&locals, &mut frame, &mut pose)
+        .into_result()
+        .unwrap();
+    assert_eq!(frame, before);
+    assert_eq!(pose.worlds, previous.worlds);
+}

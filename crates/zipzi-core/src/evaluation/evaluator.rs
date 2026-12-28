@@ -853,80 +853,6 @@ fn evaluate_into(
         }
     }
     record_stage!(render);
-    if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
-        *capture = if let Some(rig) = &prepared.rig {
-            let constraint_effects = match rig.resolved_effects(pose, appearance) {
-                Ok(effects) => effects,
-                Err(error) => return error,
-            };
-            if let Some(paths) = &mut paths {
-                if let Err(error) = rig.collect_displayed_paths(
-                    &rig_workspace.selected,
-                    worlds,
-                    pose.channels,
-                    paths,
-                ) {
-                    return error;
-                }
-            }
-            EvaluatedRigPose {
-                paths,
-                skin_worlds: if std::ptr::eq(skin, worlds) {
-                    vec![]
-                } else {
-                    skin.to_vec()
-                },
-                worlds: worlds.to_vec(),
-                active: match rig.active_bones(pose) {
-                    Ok(active) => active,
-                    Err(error) => return error,
-                },
-                locals: pose
-                    .locals
-                    .unwrap_or_else(|| rig.bone_tree().setup())
-                    .to_vec(),
-                constraint_effects,
-                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
-                constraint_values: {
-                    let mut values = pose
-                        .character_inputs
-                        .map(|d| d.channels.clone())
-                        .unwrap_or_default();
-                    if let Some(c) = appearance {
-                        for (id, channels) in &c.constraints {
-                            values.entry(id.clone()).or_default().extend(channels);
-                        }
-                    }
-                    values
-                },
-                function_trace: functions,
-                constraint_trace: trace,
-                slot_members: rig_workspace.selected.clone(),
-                slot_placeholders: {
-                    // The selection plan numbers placeholders in slot order.
-                    let mut offset = 0;
-                    doc.rig()
-                        .into_iter()
-                        .flat_map(|r| &r.slots)
-                        .zip(&rig_workspace.placeholders)
-                        .map(|(slot, key)| {
-                            let id = key.map(|k| slot.placeholders[k - offset].id.clone());
-                            offset += slot.placeholders.len();
-                            id
-                        })
-                        .collect()
-                },
-            }
-        } else {
-            EvaluatedRigPose {
-                paths,
-                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
-                function_trace: functions,
-                constraint_trace: trace,
-                ..Default::default()
-            }
-        };
-    }
     if !pose.separate_model_opacity {
         if let Some(model) = doc.character_calls().filter(|m| {
             m.function_applications(crate::function::CHARACTER_INSTANCE)
@@ -954,6 +880,71 @@ fn evaluate_into(
                 d.opacity *= opacity;
             }
         }
+    }
+    if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
+        if let Some(rig) = &prepared.rig {
+            if let Some(paths) = &mut paths {
+                if let Err(error) = rig.collect_displayed_paths(
+                    &rig_workspace.selected,
+                    worlds,
+                    pose.channels,
+                    paths,
+                ) {
+                    return error;
+                }
+            }
+            if let Err(error) = rig.capture_effects(
+                pose,
+                appearance,
+                &rig_workspace.selected,
+                &mut capture.active,
+                &mut capture.constraint_effects,
+            ) {
+                return error;
+            }
+            // The last consumer of world matrices has finished. Transfer ownership
+            // and keep the previous output buffers for the next solve.
+            std::mem::swap(&mut capture.worlds, bone_worlds);
+            std::mem::swap(&mut capture.skin_worlds, skin_worlds);
+            capture.locals.clear();
+            capture
+                .locals
+                .extend_from_slice(pose.locals.unwrap_or_else(|| rig.bone_tree().setup()));
+            capture.constraint_values = {
+                let mut values = pose
+                    .character_inputs
+                    .map(|d| d.channels.clone())
+                    .unwrap_or_default();
+                if let Some(c) = appearance {
+                    for (id, channels) in &c.constraints {
+                        values.entry(id.clone()).or_default().extend(channels);
+                    }
+                }
+                values
+            };
+            capture.slot_members.clone_from(&rig_workspace.selected);
+            capture.slot_placeholders.clear();
+            // The selection plan numbers placeholders in slot order.
+            let mut offset = 0;
+            capture.slot_placeholders.extend(
+                rig.binding()
+                    .rig()
+                    .slots
+                    .iter()
+                    .zip(&rig_workspace.placeholders)
+                    .map(|(slot, key)| {
+                        let id = key.map(|k| slot.placeholders[k - offset].id.clone());
+                        offset += slot.placeholders.len();
+                        id
+                    }),
+            );
+        } else {
+            *capture = EvaluatedRigPose::default();
+        }
+        capture.paths = paths;
+        capture.sequences = appearance.map(|c| c.sequences.clone()).unwrap_or_default();
+        capture.function_trace = functions;
+        capture.constraint_trace = trace;
     }
     status
 }

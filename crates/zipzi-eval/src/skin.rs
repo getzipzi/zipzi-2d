@@ -141,13 +141,18 @@ impl SkinLayout {
         Ok(skins)
     }
     pub fn active(&self, skins: &[usize]) -> Vec<bool> {
-        let mut active: Vec<_> = self.required.iter().map(|v| !*v).collect();
+        let mut active = Vec::new();
+        self.active_into(skins, &mut active);
+        active
+    }
+    pub fn active_into(&self, skins: &[usize], active: &mut Vec<bool>) {
+        active.clear();
+        active.extend(self.required.iter().map(|v| !*v));
         for &skin in skins {
             for &bone in &self.skin_bones[skin] {
                 active[bone] = true;
             }
         }
-        active
     }
     pub fn resolve(&self, bone: usize, key: Option<usize>, skins: &[usize]) -> Option<usize> {
         if self.required[bone]
