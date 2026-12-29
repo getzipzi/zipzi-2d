@@ -607,6 +607,19 @@ impl<'a> SceneFrame<'a> {
         Ok(Self { snapshot, frame })
     }
 
+    /// Filter color output only. Hidden mask sources still supply geometry and alpha.
+    pub fn hide_drawables(&mut self, hidden: &std::collections::HashSet<&str>) {
+        if hidden.is_empty() {
+            return;
+        }
+        for mesh in &mut self.frame.drawables {
+            mesh.visible &= !hidden.contains(mesh.id.as_str());
+        }
+        for group in &mut self.frame.offscreens {
+            group.enabled &= !hidden.contains(group.id.as_str());
+        }
+    }
+
     /// Accumulate the conservative model-space bounds of enabled painted drawables.
     pub fn extend_visible_bounds(&self, roi: &mut ModelRoi) {
         extend_visible_bounds(&self.frame, roi);

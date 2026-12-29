@@ -527,3 +527,72 @@ fn invalid_and_cancelled_observations_keep_the_source_and_release_budget() {
         version
     );
 }
+
+#[test]
+#[ignore = "requires a GPU"]
+fn playback_export_honors_editor_hiding_without_changing_model_observation() {
+    use zipzi_contract::render_export::*;
+    let (mut rt, client, version) = fixture(Default::default());
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, ()) = rt
+        .batch(client, draft, |c| {
+            let mut state = zipzi_core::document::EditorState::default();
+            state.objects.entry(id(3)).or_default().hidden_in_editor = true;
+            c.replace_editor_state(state)
+        })
+        .unwrap();
+    let source = QuerySource::Published(rt.publish(client, draft, "Hide quad").unwrap().version);
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("sequence");
+    let job = rt
+        .request_render_animation(
+            client,
+            source,
+            RenderScene::Playback {
+                motions: vec![],
+                expressions: vec![],
+                inputs: vec![],
+                physics: false,
+                stabilized_start: false,
+            },
+            RenderSettings {
+                fps: RenderRate { num: 30, den: 1 },
+                range: RenderRange::Seconds {
+                    start: 0.,
+                    end: 0.05,
+                },
+                framing: RenderFraming::FixedRoi {
+                    rect: [0., 0., 1., 1.],
+                },
+                size: RenderSize::Pixels {
+                    width: 16,
+                    height: 16,
+                },
+                textures: Default::default(),
+                exact_loop: false,
+            },
+            RenderOutput::Frames { background: None },
+            &destination,
+            false,
+        )
+        .unwrap();
+    let work = rt.take_work(job).unwrap();
+    rt.complete(work.run()).unwrap();
+    rt.job(client, job)
+        .unwrap()
+        .result
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .unwrap();
+    rt.release_job(client, job).unwrap();
+    for index in 0..2 {
+        let data = std::fs::read(destination.join(format!("frame-{index:06}.png"))).unwrap();
+        let png = zipzi_core::image::decode_png(&data).unwrap();
+        assert!(png.rgba.chunks_exact(4).all(|pixel| pixel[3] == 0));
+    }
+    let job = rt
+        .request_observation(client, source, params(1), view())
+        .unwrap();
+    assert_eq!(frames(&finish(&mut rt, client, job))[0].1, [255, 0, 0, 255]);
+}

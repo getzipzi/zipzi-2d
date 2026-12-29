@@ -1914,3 +1914,22 @@ fn gesture_reuses_private_deform_schedule_only_for_compatible_previews() {
         &foreign.function_data().unwrap().function_graph
     );
 }
+
+#[test]
+fn editor_hidden_drawables_follow_bone_and_warp_ancestry() {
+    let base = fixture(true);
+    assert!(base.editor_hidden_drawables().is_empty());
+    for source in [4, 5, 6] {
+        let mut state = base.editor_state().clone();
+        state
+            .objects
+            .entry(id(source))
+            .or_default()
+            .hidden_in_editor = true;
+        let mut builder = base.builder();
+        builder.set_editor_state(state).unwrap();
+        let edited = builder.freeze().unwrap().state;
+        assert!(edited.editor_hidden_drawables().contains(id(6).as_str()));
+        assert_eq!(edited.frame_input_id(), base.frame_input_id());
+    }
+}

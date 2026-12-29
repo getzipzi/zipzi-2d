@@ -40,6 +40,50 @@ impl DocumentState {
         HierarchyLayout::new(&self.content, projection)
     }
 
+    /// Resolve editor hiding for painted meshes and offscreens on a frozen snapshot.
+    /// Part ownership and spatial ancestry propagate independently, as in the viewport.
+    pub fn editor_hidden_drawables(&self) -> HashSet<&str> {
+        let explicit: HashSet<_> = self.editor_state().hidden_objects().collect();
+        if explicit.is_empty() {
+            return explicit;
+        }
+        let model = self.content.model();
+        // Hiding a composite hides the painted contents of its owning Part.
+        let mut parts = explicit.clone();
+        for id in self.offscreen_order() {
+            if explicit.contains(id.as_str()) {
+                parts.extend(model.scene_lock_parents(id).part());
+            }
+        }
+        let mut hidden = HashSet::new();
+        let mut pending = Vec::new();
+        let mut seen = HashSet::new();
+        for id in self.mesh_order().iter().chain(self.offscreen_order()) {
+            let parents = model.scene_lock_parents(id);
+            let mut part = parents.part();
+            while let Some(owner) = part {
+                if parts.contains(owner) {
+                    hidden.insert(id.as_str());
+                    break;
+                }
+                part = model.scene_lock_parents(owner).part();
+            }
+            pending.clear();
+            seen.clear();
+            pending.push(id.as_str());
+            while let Some(node) = pending.pop() {
+                if explicit.contains(node) {
+                    hidden.insert(id.as_str());
+                    break;
+                }
+                if seen.insert(node) {
+                    pending.extend(model.scene_lock_parents(node).hierarchy());
+                }
+            }
+        }
+        hidden
+    }
+
     /// Visit the lock parents of scene objects while borrowing one model snapshot.
     pub fn visit_scene_lock_parents<'a, 'id>(
         &'a self,

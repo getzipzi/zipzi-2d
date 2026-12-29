@@ -18,6 +18,10 @@ They leave one sixteenth of physical RAM for other allocations. Set
 The effective limit in `Runtime::limits()` can fall below this ceiling under
 memory pressure. Existing reservations remain valid.
 
+Render previews, PNG sequences and movies apply editor hiding from the captured
+source before framing and drawing. Hidden mask sources still contribute to masks.
+Model observations retain runtime visibility.
+
 Render jobs plan original textures against remaining capacity after reserving
 the base workspace and result. Set `RenderSettings::textures` to
 `ObservationTexturePolicy::FitBudget { max_rgba_bytes }` to request a smaller

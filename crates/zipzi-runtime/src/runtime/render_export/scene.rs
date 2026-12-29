@@ -14,6 +14,7 @@ enum Player<'a> {
 pub(super) struct Evaluator<'a> {
     snapshot: &'a SourcedSnapshot,
     player: Player<'a>,
+    hidden: std::collections::HashSet<&'a str>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -50,7 +51,12 @@ impl<'a> Evaluator<'a> {
                 Player::Playback(Box::new(playback))
             }
         };
-        Ok(Self { snapshot, player })
+        let hidden = snapshot.snapshot.document().editor_hidden_drawables();
+        Ok(Self {
+            snapshot,
+            player,
+            hidden,
+        })
     }
 
     pub fn capture(&mut self, seconds: f64, cancel: &Cancellation) -> Result<SceneFrame<'a>> {
@@ -71,7 +77,9 @@ impl<'a> Evaluator<'a> {
                 SceneFrame::capture_playback(self.snapshot, preview)
             }
         };
-        capture.map_err(tasks::observation_error)
+        let mut pose = capture.map_err(tasks::observation_error)?;
+        pose.hide_drawables(&self.hidden);
+        Ok(pose)
     }
 }
 
