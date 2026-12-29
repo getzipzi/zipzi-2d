@@ -119,7 +119,7 @@ impl D3d11Preview {
         boundary("textures_ready");
         let view = viewport_config(extent, transform);
         let slot = &self.slots[slot];
-        let commands = match scene {
+        let commands = match &scene {
             SceneInput::Full(_) => {
                 let frame = self.synced_scene.as_ref().unwrap().1.clone();
                 self.renderer
