@@ -819,6 +819,9 @@ impl CanvasBone {
         transform: ViewportTransform,
         world: BoneWorld,
     ) -> Option<ViewportPoint> {
+        if self.length == 0. {
+            return None;
+        }
         let origin = transform.to_viewport(self.origin);
         let tip = transform.to_viewport(self.tip);
         if distance2(origin, tip) >= (RING_OUTER_RADIUS + 7.).powi(2) {

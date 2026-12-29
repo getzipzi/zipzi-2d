@@ -531,6 +531,63 @@ fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyho
 }
 
 #[test]
+fn zero_length_bone_hides_length_handle_and_removes_its_hit_target() -> anyhow::Result<()> {
+    let (mut editor, _assets) = rig()?;
+    let mut eval = AnimationEvaluator::default();
+    let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
+    let key = property::bone::LENGTH.key;
+    let set_length = |editor: &mut Editor, from, to| {
+        editor.commit_properties(
+            editor.editing_context_token().unwrap(),
+            ObjectRef::new(ObjectKind::Bone, id(3)),
+            PropertyPatch {
+                scope: PropertyScope::Object,
+                expected: [(key, PropertyValue::Float(from))].into(),
+                changes: [(key, PropertyValue::Float(to))].into(),
+            },
+        )
+    };
+    set_length(&mut editor, 80., 1.)?;
+    let short = present(&mut editor, binding, &mut eval)?;
+    let (point, editable) = short.bone_length_handle.unwrap();
+    assert!(editable);
+    let hint = |editor: &mut Editor, point| -> anyhow::Result<_> {
+        editor.hover_canvas(binding, Some(point))?;
+        Ok(editor
+            .overlay_for_viewport(binding)
+            .feedback
+            .bone_handle_hint)
+    };
+    assert_eq!(
+        hint(&mut editor, point)?,
+        Some(CanvasGestureKind::BoneLength)
+    );
+
+    set_length(&mut editor, 1., 0.)?;
+    let zero = present(&mut editor, binding, &mut eval)?;
+    assert!(zero.bone_length_handle.is_none());
+    assert_ne!(
+        hint(&mut editor, point)?,
+        Some(CanvasGestureKind::BoneLength)
+    );
+    let ring = zero.bone_ring.unwrap();
+    let left = ViewportPoint {
+        x: ring.origin.x - ring.radius,
+        y: ring.origin.y,
+    };
+    assert_eq!(hint(&mut editor, left)?, Some(CanvasGestureKind::Rotate));
+
+    editor.execute(EditorCommand::Undo)?;
+    let restored = present(&mut editor, binding, &mut eval)?;
+    assert_eq!(restored.bone_length_handle, Some((point, true)));
+    assert_eq!(
+        hint(&mut editor, point)?,
+        Some(CanvasGestureKind::BoneLength)
+    );
+    Ok(())
+}
+
+#[test]
 fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
