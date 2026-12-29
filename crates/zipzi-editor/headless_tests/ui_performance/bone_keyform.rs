@@ -97,6 +97,9 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter_id = document.parameters()[0].id.clone();
     let h = setup_with_document(cx, document, assets);
+    if keyboard {
+        cx.update(super::super::shortcuts::bind_bone_transforms);
+    }
     let binding_id = h.view.update(cx, |view, cx| {
         view.presentation._frames = None;
         view.presentation.requests = Some(crate::preview::RequestSender::deferred());

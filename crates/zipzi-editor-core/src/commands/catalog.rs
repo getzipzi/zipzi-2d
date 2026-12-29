@@ -496,13 +496,13 @@ specs![
     #[serde(rename = "constraint.start-ik")]
     (StartIk, "editor.start_ik", Objects, false, ["i"]),
     #[serde(rename = "bone.translate")]
-    (BoneTranslate, "editor.bone_translate", Viewport, false, ["t"]),
+    (BoneTranslate, "editor.bone_translate", Viewport, false, []),
     #[serde(rename = "bone.rotate")]
-    (BoneRotate, "editor.bone_rotate", Viewport, false, ["c"]),
+    (BoneRotate, "editor.bone_rotate", Viewport, false, []),
     #[serde(rename = "bone.scale")]
-    (BoneScale, "editor.bone_scale", Viewport, false, ["x"]),
+    (BoneScale, "editor.bone_scale", Viewport, false, []),
     #[serde(rename = "bone.shear")]
-    (BoneShear, "editor.bone_shear", Viewport, false, ["z"]),
+    (BoneShear, "editor.bone_shear", Viewport, false, []),
     #[serde(rename = "view.key-selection")]
     (ViewportKeySelection, "shortcuts.key_viewport", Viewport, false, ["k"]),
     #[serde(rename = "bone.key-transform")]

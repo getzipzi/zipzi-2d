@@ -327,23 +327,19 @@ fn bone_transform_presets_resolve_on_both_platforms() -> anyhow::Result<()> {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/archive/plans/shortcuts"),
     );
     for platform in [ShortcutPlatform::Macos, ShortcutPlatform::Windows] {
-        for (file, direct, translate, key, fine, snap) in [
-            ("zipzi.json", "v", "t", "shift-k", false, 15.),
-            ("spine.json", "b", "v", "l", true, 15.),
-            ("live2d.json", "a", "v", "shift-k", false, 45.),
+        for (file, direct, key, fine, snap) in [
+            ("zipzi.json", "v", "shift-k", false, 15.),
+            ("spine.json", "b", "l", true, 15.),
+            ("live2d.json", "a", "shift-k", false, 45.),
         ] {
             let overrides = store.read::<ShortcutOverrides>(file)?.unwrap();
             let map = overrides.resolve(&KeyboardPolicy::for_platform(platform), |k| {
                 Ok(k.to_lowercase())
             })?;
-            for (command, key) in [
-                (SelectTool, direct),
-                (BoneTranslate, translate),
-                (BoneScale, "x"),
-                (BoneRotate, "c"),
-                (BoneShear, "z"),
-                (BoneKeyTransform, key),
-            ] {
+            for command in [BoneTranslate, BoneScale, BoneRotate, BoneShear] {
+                assert!(keys(&map, command).is_empty(), "{file} {command:?}");
+            }
+            for (command, key) in [(SelectTool, direct), (BoneKeyTransform, key)] {
                 assert_eq!(keys(&map, command), [key]);
                 assert!(!command.spec().repeat);
             }
@@ -358,7 +354,7 @@ fn bone_transform_presets_resolve_on_both_platforms() -> anyhow::Result<()> {
 }
 
 #[test]
-fn custom_shortcuts_preempt_only_unassigned_new_bone_defaults() -> anyhow::Result<()> {
+fn unbound_bone_commands_leave_keys_free_and_still_detect_custom_conflicts() -> anyhow::Result<()> {
     let mut config = ShortcutOverrides {
         bindings: vec![binding(CommandId::DrawBoneChain, None, &["c"])],
         ..Default::default()
@@ -368,8 +364,7 @@ fn custom_shortcuts_preempt_only_unassigned_new_bone_defaults() -> anyhow::Resul
     let map = config.resolve_with_notices(&policy, |s| Ok(s.into()), &mut notices)?;
     assert_eq!(keys(&map, CommandId::DrawBoneChain), ["c"]);
     assert!(keys(&map, CommandId::BoneRotate).is_empty());
-    assert_eq!(keys(&map, CommandId::BoneTranslate), ["t"]);
-    assert_eq!(notices.len(), 1);
+    assert!(notices.is_empty());
     config
         .bindings
         .push(binding(CommandId::BoneRotate, None, &["c"]));

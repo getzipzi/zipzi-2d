@@ -780,6 +780,9 @@ fn check_motion_pose(cx: &mut TestAppContext, keyboard: bool) {
     };
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = super::super::setup_function_document(cx, document, assets);
+    if keyboard {
+        cx.update(super::super::shortcuts::bind_bone_transforms);
+    }
     h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         view.editor.enter_setup(document).unwrap();

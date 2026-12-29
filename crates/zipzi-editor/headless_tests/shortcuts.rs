@@ -5,8 +5,7 @@ use gpui_kit::{
     component::WindowExt, test::TestWindowExt,
 };
 use zipzi_editor_core::{
-    BoneTransform, CommandId, ShortcutOverride, ShortcutOverrides, ShortcutPlatform,
-    ShortcutPreset, ToolId,
+    CommandId, ShortcutOverride, ShortcutOverrides, ShortcutPlatform, ShortcutPreset, ToolId,
 };
 
 #[gpui_kit::test]
@@ -26,12 +25,7 @@ fn switch_shortcuts_from_settings_and_list_preview_cancel_and_apply(cx: &mut Tes
         assert!(w.find("shortcut-picker").visible());
         w.click("Spine", cx);
         w.render_frame(cx);
-        assert!(
-            w.find("shortcut-BoneTranslate")
-                .label()
-                .unwrap()
-                .contains("→")
-        );
+        assert!(w.find("shortcut-SelectTool").label().unwrap().contains("→"));
         assert_eq!(h.editor(cx).shortcut_preset, Zipzi);
         w.click("shortcut-search", cx);
         w.input("K", cx);
@@ -80,11 +74,10 @@ fn switch_shortcuts_from_settings_and_list_preview_cancel_and_apply(cx: &mut Tes
                 .viewport_surface(binding.viewport, cx)
                 .unwrap();
             w.focus(&surface.read(cx).focus_handle(cx), cx);
-            w.press(translate, cx);
-            assert_eq!(
-                h.editor(cx).bone_transform(binding),
-                Some(BoneTransform::Translate)
-            );
+            for key in [translate, "c", "x", "z"] {
+                w.press(key, cx);
+                assert_eq!(h.editor(cx).bone_transform(binding), None);
+            }
             w.press(direct, cx);
             assert_eq!(h.editor(cx).bone_transform(binding), None);
             if preset == Spine {
@@ -211,12 +204,37 @@ fn shortcut_preview_preserves_personal_bindings_and_rejects_external_changes(
 }
 
 pub(super) fn set_keys(cx: &mut gpui_kit::App, command: CommandId, keys: &[&str]) {
-    let config = ShortcutOverrides {
-        bindings: vec![ShortcutOverride {
+    install_bindings(
+        cx,
+        vec![ShortcutOverride {
             command,
             platform: None,
             keys: keys.iter().map(|&k| k.into()).collect(),
         }],
+    );
+}
+
+pub(super) fn bind_bone_transforms(cx: &mut gpui_kit::App) {
+    use CommandId::*;
+    let bindings = [
+        (BoneTranslate, "t"),
+        (BoneRotate, "c"),
+        (BoneScale, "x"),
+        (BoneShear, "z"),
+    ]
+    .into_iter()
+    .map(|(command, key)| ShortcutOverride {
+        command,
+        platform: None,
+        keys: vec![key.into()],
+    })
+    .collect();
+    install_bindings(cx, bindings);
+}
+
+fn install_bindings(cx: &mut gpui_kit::App, bindings: Vec<ShortcutOverride>) {
+    let config = ShortcutOverrides {
+        bindings,
         ..Default::default()
     };
     cx.global::<Settings>()

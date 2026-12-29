@@ -44,7 +44,6 @@ impl ShortcutPreset {
         Some(match (self, command) {
             (Self::Spine, SelectTool) => &["b"],
             (Self::Live2D, SelectTool) => &["a"],
-            (Self::Spine | Self::Live2D, BoneTranslate) => &["v"],
             (Self::Spine, BoneKeyTransform) => &["l"],
             (Self::Spine, BrushSelectTool) => &["y"],
             (Self::Spine, LassoTool) => &["shift-l"],
@@ -70,35 +69,33 @@ impl ShortcutPreset {
     // when returning to Zipzi. Keep strict validation for unchanged shortcuts.
     fn manages(id: CommandId, key: &str) -> bool {
         use CommandId::*;
-        id.bone_transform().is_some()
-            || Self::ALL.iter().any(|preset| {
-                preset
-                    .replacement(id)
-                    .is_some_and(|keys| keys.contains(&key) != id.spec().keys.contains(&key))
-            })
-            || matches!(
-                id,
-                StartIk
-                    | TimelineKeySelection
-                    | ViewportKeySelection
-                    | DrawBoneChain
-                    | ToggleBones
-                    | ToggleDeformers
-                    | BoneWeightsTool
-                    | FitView
-                    | ShowShortcuts
-                    | ManualMesh
-                    | GlueBind
-                    | GlueUnbind
-                    | SearchAssets
-                    | Settings
-                    | BoneTree
-                    | Properties
-                    | Constraints
-                    | FunctionEditor
-                    | DuplicateObjects
-                    | PaletteMoveTo
-            )
+        Self::ALL.iter().any(|preset| {
+            preset
+                .replacement(id)
+                .is_some_and(|keys| keys.contains(&key) != id.spec().keys.contains(&key))
+        }) || matches!(
+            id,
+            StartIk
+                | TimelineKeySelection
+                | ViewportKeySelection
+                | DrawBoneChain
+                | ToggleBones
+                | ToggleDeformers
+                | BoneWeightsTool
+                | FitView
+                | ShowShortcuts
+                | ManualMesh
+                | GlueBind
+                | GlueUnbind
+                | SearchAssets
+                | Settings
+                | BoneTree
+                | Properties
+                | Constraints
+                | FunctionEditor
+                | DuplicateObjects
+                | PaletteMoveTo
+        )
     }
 
     pub fn nudge_step(self, shift: bool, alt: bool) -> f64 {
