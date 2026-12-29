@@ -1,0 +1,65 @@
+name: Retry Alpha macOS capacity failures
+on:
+  workflow_run:
+    workflows: [Alpha release]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      # Keep this privileged workflow independent of checkout and build artifacts.
+      - name: Retry only when every unsuccessful job lost the macOS runner queue
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$RUN_ID"
+          jobs=$(gh api "$run/attempts/$ATTEMPT/jobs?per_page=100")
+          if ! jq -e '
+            .total_count == (.jobs | length) and
+            any(.jobs[]; .conclusion == "cancelled") and
+            all(.jobs[];
+              .conclusion == "success" or .conclusion == "skipped" or
+              (.conclusion == "cancelled" and (.labels | index("macos-15") != null)
+               and (.steps | length) == 0 and (.runner_name | length) == 0))
+          ' <<< "$jobs" >/dev/null; then
+            echo "No isolated macOS queue cancellation."
+            exit 0
+          fi
+
+          for id in $(jq -r '.jobs[] | select(.conclusion == "cancelled") | .id' <<< "$jobs"); do
+            notes=$(gh api "$repo/check-runs/$id/annotations")
+            if ! jq -e '
+              any(.[]; .message | contains("The job was not acquired by Runner")) and
+              any(.[]; .message | contains("capacity constraints, jobs targeting macOS arm64"))
+            ' <<< "$notes" >/dev/null; then
+              echo "Missing capacity diagnostics for job $id."
+              exit 0
+            fi
+          done
+
+          # A stale retry could cancel a newer build in the same concurrency group.
+          head=$(gh api "$repo/commits/main" --jq .sha)
+          current=$(gh api "$run")
+          if jq -e --arg head "$head" --argjson attempt "$ATTEMPT" '
+            .head_sha == $head and .run_attempt == $attempt and
+            .status == "completed" and .conclusion == "failure"
+          ' <<< "$current" >/dev/null; then
+            gh api --method POST "$run/rerun-failed-jobs"
+          fi
