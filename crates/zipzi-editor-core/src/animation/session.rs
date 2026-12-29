@@ -11,6 +11,13 @@ impl AnimationSession {
     }
 
     pub fn preview_effects(&self) -> AnimationPreviewEffects {
+        if self.setup_trial_active() {
+            return AnimationPreviewEffects {
+                expressions: !self.expression_schedule().is_empty(),
+                motion_fades: false,
+                physics: !self.physics_preview.bypass,
+            };
+        }
         let result = self.preview_mode == AnimationPreviewMode::Result;
         let manual = self.physics_preview.manual;
         AnimationPreviewEffects {

@@ -402,8 +402,7 @@ fn cursor_preview_switches_physics_groups_without_replaying_elapsed_time() -> an
     Ok(())
 }
 
-#[test]
-fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyhow::Result<()> {
+fn automatic_fixture() -> anyhow::Result<(Editor, String, String)> {
     let mut document = Document::new_blank()?;
     let eye = document.create_parameter(ParameterDraft {
         name: "Eye".into(),
@@ -420,7 +419,6 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
     })?;
     let object = document.object_index().objects[0].reference.clone();
     document.set_object_property(&object, "eye_blink_parameters", serde_json::json!([eye]))?;
-    let history = document.history_lengths();
     let mut editor = support::function_editor_from_document(document);
     editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
@@ -428,8 +426,82 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
         height: 512.,
         scale_factor: 1.,
     });
-    let id = editor.active_id().unwrap();
     editor.enter_setup(editor.active_id().unwrap())?;
+    Ok((editor, eye, breath))
+}
+
+#[test]
+fn setup_trial_can_start_and_stay_open_without_effects() -> anyhow::Result<()> {
+    let (mut editor, _, _) = automatic_fixture()?;
+    let id = editor.active_id().unwrap();
+    use SetupPreviewEffect::*;
+    for effect in [Mouse, Blink, Breath, Physics] {
+        assert!(editor.setup_effect_enabled(effect));
+        editor.set_setup_effect(id, effect, false)?;
+    }
+    editor.enter_setup_preview(id)?;
+    assert_eq!(editor.edit_target(), EditTarget::SetupPreview);
+    assert!(!editor.animation().unwrap().physics_preview.manual);
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, true)?;
+    assert!(editor.cursor_physics_active());
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, false)?;
+    assert_eq!(editor.edit_target(), EditTarget::SetupPreview);
+    assert!(!editor.cursor_physics_active());
+    editor.enter_setup(id)?;
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    Ok(())
+}
+
+#[test]
+fn setup_trial_automatic_effects_are_independent_of_mouse_and_each_other() -> anyhow::Result<()> {
+    use SetupPreviewEffect::*;
+    let (mut editor, eye, breath) = automatic_fixture()?;
+    let id = editor.active_id().unwrap();
+    let mut evaluator = AnimationEvaluator::default();
+    for effect in [Mouse, Blink, Physics] {
+        editor.set_setup_effect(id, effect, false)?;
+    }
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    assert!(editor.setup_effect_enabled(Breath));
+    editor.enter_setup_preview(id)?;
+    assert!(!editor.cursor_physics_active());
+    let frame = sample(&mut editor, &mut evaluator)?;
+    assert_eq!(frame.snapshot.parameters[&breath], 0.25);
+    assert_eq!(frame.snapshot.parameters[&eye], 1.);
+    editor.set_setup_effect(id, Blink, true)?;
+    editor.set_setup_effect(id, Breath, false)?;
+    assert!(!editor.cursor_physics_active());
+    let mut closed = false;
+    for step in 1..=480 {
+        editor.advance_animation_clock(step as f32 / 60.);
+        let frame = sample(&mut editor, &mut evaluator)?;
+        assert_eq!(frame.snapshot.parameters[&breath], 0.);
+        if frame.snapshot.parameters[&eye] == 0. {
+            closed = true;
+            break;
+        }
+    }
+    assert!(closed);
+    editor.set_setup_effect(id, Mouse, true)?;
+    editor.set_setup_effect(id, Blink, false)?;
+    assert!(editor.cursor_physics_active());
+    let frame = sample(&mut editor, &mut evaluator)?;
+    assert_eq!(frame.snapshot.parameters[&eye], 1.);
+    assert_eq!(frame.snapshot.parameters[&breath], 0.);
+    editor.enter_setup(id)?;
+    assert!(!editor.cursor_physics_active());
+    assert!(!editor.animation().unwrap().physics_preview.manual);
+    Ok(())
+}
+
+#[test]
+fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyhow::Result<()> {
+    let (mut editor, eye, breath) = automatic_fixture()?;
+    let object = editor.document().unwrap().object_index().objects[0]
+        .reference
+        .clone();
+    let history = editor.document().unwrap().history_lengths();
+    let id = editor.active_id().unwrap();
     editor.set_physics_cursor(id, true)?;
     let mut evaluator = AnimationEvaluator::default();
     let start = sample(&mut editor, &mut evaluator)?;
@@ -1421,5 +1493,115 @@ fn physics_drag_rebuilds_geometry_when_a_solved_output_changes() -> anyhow::Resu
     assert_eq!(b.scene.runtime_frame, fresh.scene.runtime_frame);
     assert_eq!(b.scene.viewport_frame, fresh.scene.viewport_frame);
     assert_eq!(b.model.content_id(), request.source.document().content_id());
+    Ok(())
+}
+
+#[test]
+fn setup_trial_combines_inputs_and_restores_the_paused_motion() -> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let id = editor.active_id().unwrap();
+    let doc = editor.document().unwrap();
+    let catalog = doc.animation_catalog();
+    let motion = catalog.motions[0].selection.clone();
+    let add = catalog.expressions[0].id.clone();
+    let physics = doc.physics_definition().unwrap();
+    let input = physics.data.settings[0].inputs[0]
+        .source
+        .parameter_id()
+        .unwrap();
+    let history = doc.history_lengths();
+    editor.select_motion(id, motion.clone())?;
+    editor.seek_timeline(id, 0.35)?;
+    let previous = editor.animation().unwrap().time;
+    editor.enter_setup(id)?;
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, false)?;
+    editor.set_setup_effect(id, SetupPreviewEffect::Physics, false)?;
+    let slider = |v| ParameterBatch::exact(vec![(input.to_string(), v)]).unwrap();
+    slider(0.25).preview(&mut editor, id)?;
+    editor.select_expression(id, add.clone())?;
+    assert_eq!(editor.edit_target(), EditTarget::SetupPreview);
+    assert!(!editor.cursor_physics_active());
+    let mut evaluator = AnimationEvaluator::default();
+    let start = sample(&mut editor, &mut evaluator)?;
+    assert_eq!(start.snapshot.active_expressions, [add.clone()]);
+    assert!(start.snapshot.active_motions.is_empty());
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, true)?;
+    let mut effects = editor.animation().unwrap().preview_effects();
+    effects.physics = true;
+    editor.set_animation_preview_effects(id, effects)?;
+    assert!(editor.cursor_physics_active());
+    assert!(editor.read_only_preview());
+    for value in [0.4, 0.75] {
+        slider(value).preview(&mut editor, id)?;
+        editor.advance_animation_clock(value);
+        let frame = sample(&mut editor, &mut evaluator)?;
+        assert!(!frame.snapshot.physics.is_empty());
+        assert_eq!(frame.snapshot.active_expressions, [add.clone()]);
+        assert_eq!(
+            editor
+                .animation()
+                .unwrap()
+                .physics_preview
+                .manual_value(input, 0.),
+            value
+        );
+    }
+    editor.set_physics_input(id, input, 0.35)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .parameters()
+            .iter()
+            .find(|p| p.id == input)
+            .unwrap()
+            .value,
+        0.35
+    );
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, false)?;
+    assert_eq!(
+        editor
+            .animation()
+            .unwrap()
+            .physics_preview
+            .manual_value(input, 0.),
+        0.35
+    );
+    editor.reset_physics_inputs(id)?;
+    let p = editor
+        .document()
+        .unwrap()
+        .parameters()
+        .into_iter()
+        .find(|p| p.id == input)
+        .unwrap();
+    assert_eq!(p.value, p.default_value);
+    assert!(!editor.cursor_physics_active());
+    assert!(editor.animation().unwrap().preview_effects().physics);
+    editor.remove_preview_expression(id, &add)?;
+    assert!(
+        sample(&mut editor, &mut evaluator)?
+            .snapshot
+            .active_expressions
+            .is_empty()
+    );
+    editor.enter_setup(id)?;
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    assert!(!editor.animation().unwrap().physics_preview.manual);
+    assert!(!editor.cursor_physics_active());
+    slider(0.4).preview(&mut editor, id)?;
+    assert!(editor.setup_effect_enabled(SetupPreviewEffect::Physics));
+    assert!(!editor.cursor_physics_active());
+    assert!(editor.animation().unwrap().preview_expression().is_none());
+    editor.set_setup_effect(id, SetupPreviewEffect::Mouse, true)?;
+    editor.enter_setup(id)?;
+    editor.select_expression(id, add.clone())?;
+    assert!(editor.cursor_physics_active());
+    assert!(editor.setup_effect_enabled(SetupPreviewEffect::Physics));
+    editor.enter_setup(id)?;
+    editor.resume_function(id)?;
+    assert_eq!(editor.animation().unwrap().motion.as_ref(), Some(&motion));
+    assert_eq!(editor.animation().unwrap().time, previous);
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
     Ok(())
 }

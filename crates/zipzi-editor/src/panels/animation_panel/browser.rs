@@ -398,6 +398,9 @@ impl AnimationPanel {
                 } else {
                     o.editor.select_expression(id, expression.clone())
                 };
+                if o.editor.is_setup_target() {
+                    o.presentation.animation_anchor = None;
+                }
                 o.complete_edit(result, cx);
             });
         }))
@@ -532,10 +535,21 @@ impl AnimationPanel {
                 _ => o,
             });
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let preview = state
-            .displayed_animation()
-            .map(|f| f.active_expressions.clone())
-            .unwrap_or_default();
+        let preview = if state.editor.is_setup_target() {
+            state
+                .editor
+                .animation()
+                .filter(|a| a.physics_preview.manual)
+                .and_then(|a| a.preview_expression())
+                .map(str::to_owned)
+                .into_iter()
+                .collect()
+        } else {
+            state
+                .displayed_animation()
+                .map(|f| f.active_expressions.clone())
+                .unwrap_or_default()
+        };
         let catalog = doc.animation_catalog();
         let tree::Projection {
             rows,

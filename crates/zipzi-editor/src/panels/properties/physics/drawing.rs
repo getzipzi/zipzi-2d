@@ -66,6 +66,7 @@ impl PhysicsInspectorView {
         trace: Option<&zipzi_contract::animation::PhysicsRigSnapshot>,
         manual: bool,
         disabled: bool,
+        preview_disabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut y = 0.;
@@ -267,7 +268,7 @@ impl PhysicsInspectorView {
                         compact::header_button(
                             Button::new("physics-stabilize").label(t!("physics.stabilize")),
                         )
-                        .disabled(disabled)
+                        .disabled(preview_disabled)
                         .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
                             this.physics_session(window, cx, |editor, id| {

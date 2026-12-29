@@ -5043,8 +5043,7 @@ fn parameter_mapping_breath_blink_reset_and_undo(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.click("edit-setup", cx);
         w.render_frame(cx);
-        w.within("canvas-zoom-toolbar")
-            .click("physics-parameter-mapping", cx);
+        super::super::animation::toggle_setup_effect(w, "physics-parameter-mapping", cx);
         w.render_frame(cx);
         assert!(w.find("object-property-breath_parameters").visible());
         w.click("auto-breath", cx);

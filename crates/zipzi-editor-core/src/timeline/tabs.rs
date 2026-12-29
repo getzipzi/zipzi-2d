@@ -45,6 +45,15 @@ pub(crate) enum TargetMode {
     Function,
 }
 
+pub(crate) struct SetupEffects(pub(crate) Vec<crate::SetupPreviewEffect>);
+
+impl Default for SetupEffects {
+    fn default() -> Self {
+        use crate::SetupPreviewEffect::*;
+        Self(vec![Mouse, Blink, Breath, Physics])
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct FunctionTabs {
     source_path: Vec<sources::ReturnPoint>,
@@ -53,6 +62,7 @@ pub(crate) struct FunctionTabs {
     recent: Vec<String>,
     pub(crate) mode: TargetMode,
     setup_values: Arguments,
+    pub(crate) setup_effects: SetupEffects,
     character_values: Arguments,
     pub(super) parameter_rows: std::collections::HashMap<String, super::ParameterRowSelection>,
     pub(crate) preview_cursor: Option<f32>,
@@ -494,10 +504,8 @@ impl Editor {
         self.remember_cursor();
         let before = self.document().unwrap().preview_revision();
         apply(self)?;
-        let s = self.active_session_mut().unwrap();
-        if s.document.preview_revision() != before {
-            s.document.tabs.mode = TargetMode::SetupPreview;
-            s.document.session.preview.set_setup(false);
+        if self.document().unwrap().preview_revision() != before {
+            self.activate_setup_preview(true)?;
         }
         Ok(())
     }

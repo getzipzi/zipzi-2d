@@ -100,6 +100,7 @@ mod brush_bar;
 mod brush_tick;
 mod context_menu;
 mod cursor_preview;
+pub(crate) use cursor_preview::setup_preview_menu;
 mod input;
 mod isolation;
 #[cfg(target_os = "macos")]

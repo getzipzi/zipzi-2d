@@ -407,6 +407,7 @@ fn presets_switch_complete_tool_and_timeline_groups_with_platform_primary_keys()
             ] {
                 assert_eq!(keys(&map, command), [key], "{preset:?} {command:?}");
             }
+            assert_eq!(keys(&map, ToggleSetupPreview), ["t"]);
             assert_eq!(
                 keys(&map, SetBoneParent),
                 if live { vec![] } else { vec!["p"] }

@@ -55,7 +55,7 @@ impl Render for SetupLight {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .pr(compact::rem(9.))
+                    .pr(compact::rem(24.))
                     .aria_label(t!("workspace.setup_preview").into_owned())
                     .tooltip(|w, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(
@@ -200,7 +200,25 @@ pub fn render_title_bar(
                     .left(switch_left)
                     .top_0()
                     .h_full()
-                    .child(mode_switcher(view, &owner, modal, window, cx)),
+                    .child(mode_switcher(view, &owner, modal, window, cx))
+                    .when_some(
+                        view.editor
+                            .active_id()
+                            .filter(|_| view.editor.is_setup_target()),
+                        |bar, document| {
+                            bar.child(
+                                div()
+                                    .absolute()
+                                    .left(compact::rem(MODE_WIDTH / 2. - 20.))
+                                    .top(compact::rem(8.))
+                                    .child(crate::viewports::setup_preview_menu(
+                                        owner.downgrade(),
+                                        document,
+                                        modal || view.editor.is_busy(),
+                                    )),
+                            )
+                        },
+                    ),
             )
         })
 }
@@ -303,7 +321,15 @@ fn mode_switcher(
                                 style.bg(foreground.opacity(0.06)).text_color(foreground)
                             })
                         })
-                        .child(div().min_w_0().truncate().child(label))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .when(index == 0 && view.editor.is_setup_target(), |label| {
+                                    label.pr(compact::rem(16.))
+                                })
+                                .truncate()
+                                .child(label),
+                        )
                         .when(index == 0 && !disabled, |tab| {
                             tab.child(view.setup_light.clone())
                         })

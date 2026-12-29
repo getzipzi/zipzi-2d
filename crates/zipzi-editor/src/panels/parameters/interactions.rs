@@ -31,12 +31,17 @@ impl ParametersPanel {
             let Some(batch) = ParameterBatch::exact(values) else {
                 return;
             };
-            let result = owner.editor.execute_for(
-                document_id,
-                EditorCommand::SetPreviewParameters {
-                    values: batch.into_values(),
-                },
-            );
+            let result =
+                if owner.editor.edit_target() == zipzi_editor_core::EditTarget::SetupPreview {
+                    batch.preview(&mut owner.editor, document_id)
+                } else {
+                    owner.editor.execute_for(
+                        document_id,
+                        EditorCommand::SetPreviewParameters {
+                            values: batch.into_values(),
+                        },
+                    )
+                };
             owner.complete_preview_edit(result, cx);
         });
         self.sync_with_editor(window, cx);

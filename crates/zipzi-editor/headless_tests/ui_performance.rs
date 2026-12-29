@@ -3025,3 +3025,113 @@ fn setup_parameter_audition_restores_inputs_and_pose(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui_kit::test]
+fn setup_trial_toolbar_keeps_sliders_and_expression_in_one_preview(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    use super::slide_number_input::{press, release, slide};
+    use zipzi_editor_core::EditTarget;
+    let (doc, assets) = super::document_fixture::combined_animation_document().unwrap();
+    let axis = doc.parameters()[0].clone();
+    let expression = doc.expression_resources()[0].id.clone();
+    let history = doc.history_lengths();
+    let h = setup_with_document(cx, doc, assets);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        assert!(w.try_find("physics-cursor-preview").is_none());
+        assert!(w.try_find("animation-preview-effects").is_none());
+        use zipzi_editor_core::SetupPreviewEffect::*;
+        for effect in [Mouse, Blink, Breath, Physics] {
+            assert!(h.editor(cx).setup_effect_enabled(effect));
+        }
+        super::animation::toggle_setup_effect(w, "setup-blink", cx);
+        assert_eq!(
+            h.editor(cx).edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
+        assert!(w.try_find("setup-preview-light").is_none());
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        super::animation::toggle_setup_effect(w, "setup-preview-start", cx);
+        w.render_frame(cx);
+        assert!(w.find("setup-preview-light").visible());
+        assert!(h.editor(cx).cursor_physics_active());
+        assert!(w.try_find("physics-manual").is_none());
+        use zipzi_editor_core::SetupPreviewEffect::*;
+        assert!(!h.editor(cx).setup_effect_enabled(Blink));
+        assert!(h.editor(cx).setup_effect_enabled(Breath));
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        super::animation::toggle_setup_effect(w, "setup-blink", cx)
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        use zipzi_editor_core::SetupPreviewEffect::*;
+        w.render_frame(cx);
+        assert!(h.editor(cx).setup_effect_enabled(Blink));
+        assert!(h.editor(cx).setup_effect_enabled(Breath));
+        assert!(h.editor(cx).animation().unwrap().preview_effects().physics);
+        let b = w
+            .within(format!("parameter-row-{}", axis.id))
+            .find("slider-bar-container")
+            .bounds();
+        let at = |f: f32| gpui_kit::point(b.left() + b.size.width * f, b.center().y);
+        press(w, at(0.2), cx);
+        for f in [0.4, 0.75] {
+            slide(w, at(f), false, cx);
+            w.simulate_next_frame(cx);
+            w.render_frame(cx);
+            let value = h.document(cx).parameters()[0].value;
+            assert_ne!(value, axis.value);
+            assert_eq!(
+                h.editor(cx)
+                    .animation()
+                    .unwrap()
+                    .physics_preview
+                    .manual_value(&axis.id, axis.default_value),
+                value
+            );
+        }
+        release(w, at(0.75), cx);
+        super::animation::click_expression(&h, w, 0, cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).animation().unwrap().preview_expression(),
+            Some(expression.as_str())
+        );
+        assert!(h.editor(cx).cursor_physics_active());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+        assert!(!h.editor(cx).animation().unwrap().physics_preview.manual);
+        assert_eq!(h.document(cx).parameters()[0].value, axis.value);
+        assert_eq!(h.document(cx).history_lengths(), history);
+        assert!(w.try_find("setup-preview-light").is_none());
+        w.simulate_next_frame(cx);
+        w.render_frame(cx);
+        press(w, at(0.2), cx);
+        for f in [0.4, 0.75] {
+            slide(w, at(f), false, cx);
+            w.simulate_next_frame(cx);
+            w.render_frame(cx);
+            for effect in [Mouse, Blink, Breath, Physics] {
+                assert!(h.editor(cx).setup_effect_enabled(effect));
+            }
+            assert!(
+                h.editor(cx)
+                    .animation()
+                    .unwrap()
+                    .preview_expression()
+                    .is_none()
+            );
+        }
+        release(w, at(0.75), cx);
+        w.click("edit-setup", cx);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+        assert_eq!(h.document(cx).parameters()[0].value, axis.value);
+        assert_eq!(h.document(cx).history_lengths(), history);
+    });
+}

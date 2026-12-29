@@ -138,12 +138,9 @@ fn result_preview(
     expressions: &[ExpressionTrigger],
     physics: &crate::PhysicsPreviewSettings,
     motion_fades: bool,
-    eye_blink_seed: Option<u32>,
+    automatic: zipzi_animation::AutomaticEffects,
 ) -> Result<MotionPreview> {
-    let mut preview = match eye_blink_seed {
-        Some(seed) => MotionPreview::interactive(document, seed),
-        None => MotionPreview::new(document),
-    };
+    let mut preview = MotionPreview::with_automatic_effects(document, automatic);
     preview.set_physics_enabled(!physics.bypass);
     preview.set_motion_fades_enabled(motion_fades);
     for (id, value) in &physics.baseline {
@@ -163,7 +160,7 @@ fn result_preview(
             preview.schedule_motion(&motion.clip_id, 0.)?;
         }
     }
-    if !physics.manual || eye_blink_seed.is_some() {
+    if !expressions.is_empty() {
         preview
             .replace_expression_schedule_with_transitions(expression_activations(expressions))?;
     }
@@ -201,7 +198,7 @@ impl TimelineEffectsSource {
             &self.expressions,
             &self.physics,
             self.motion_fades,
-            None,
+            Default::default(),
         )?;
         let loop_index = if clip.looping { self.loop_index } else { 0 };
         for local in local_times {
@@ -301,7 +298,7 @@ pub struct AnimationEvaluator {
     physics: crate::PhysicsPreviewSettings,
     expressions: Vec<ExpressionTrigger>,
     motion_fades: bool,
-    eye_blink_seed: Option<u32>,
+    automatic: zipzi_animation::AutomaticEffects,
 }
 // Pose evaluation and the static picking topology have different lifetimes.
 // Keep exactly one previous scene, tagged at capture (not at the last seek,
@@ -531,7 +528,7 @@ impl AnimationEvaluator {
                 && self.motion == request.motion
                 && self.physics.manual == request.physics.manual
                 && self.motion_fades == request.motion_fades
-                && self.eye_blink_seed == request.eye_blink_seed
+                && self.automatic == request.automatic
                 && self.physics.bypass == request.physics.bypass
                 && self.physics.baseline == request.physics.baseline
                 && self.physics.stabilized == request.physics.stabilized
@@ -551,7 +548,7 @@ impl AnimationEvaluator {
             reusable = previous.model_generation == id.model_generation
                 && source.same_document(&request.source);
             if !reusable
-                && request.eye_blink_seed.is_some()
+                && request.automatic.enabled()
                 && request.physics.manual
                 && id.candidate.is_none()
                 && previous.workspace_revision == id.workspace_revision
@@ -569,7 +566,6 @@ impl AnimationEvaluator {
                     .retarget_interactive_physics(request.source.document(), id.time)?;
             }
         }
-        let apply_expressions = !request.physics.manual || request.eye_blink_seed.is_some();
         if !reusable {
             let document = request.source.evaluation_snapshot().document();
             self.preview = Some(result_preview(
@@ -578,11 +574,11 @@ impl AnimationEvaluator {
                 &request.expressions,
                 &request.physics,
                 request.motion_fades,
-                request.eye_blink_seed,
+                request.automatic,
             )?);
             self.motion.clone_from(&request.motion);
             self.expressions.clone_from(&request.expressions);
-        } else if apply_expressions && self.expressions != request.expressions {
+        } else if self.expressions != request.expressions {
             self.preview
                 .as_mut()
                 .unwrap()
@@ -604,7 +600,7 @@ impl AnimationEvaluator {
         }
         self.physics = request.physics.clone();
         self.motion_fades = request.motion_fades;
-        self.eye_blink_seed = request.eye_blink_seed;
+        self.automatic = request.automatic;
         self.identity = Some(id);
         self.source = Some(request.source.clone());
         let preview = self.preview.as_mut().unwrap();
@@ -697,7 +693,7 @@ impl Editor {
             &recipe.expressions,
             &recipe.physics,
             recipe.motion_fades,
-            recipe.eye_blink_seed,
+            recipe.automatic,
         )?;
         preview.bind_source(frozen.source);
         let trace = preview.seek_with_trace(shown.time, object, |_, _| true)?;

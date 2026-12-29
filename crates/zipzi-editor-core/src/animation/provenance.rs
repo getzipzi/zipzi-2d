@@ -34,7 +34,7 @@ impl AnimationFramePipeline {
                 && old.expressions == request.expressions
                 && old.physics == request.physics
                 && old.motion_fades == request.motion_fades
-                && old.eye_blink_seed == request.eye_blink_seed
+                && old.automatic == request.automatic
             {
                 *last = identity.request;
             } else {
@@ -113,7 +113,7 @@ pub struct AnimationRequest {
     pub capture_meshes: bool,
     pub physics: crate::PhysicsPreviewSettings,
     pub motion_fades: bool,
-    pub eye_blink_seed: Option<u32>,
+    pub automatic: zipzi_animation::AutomaticEffects,
     pub identity: AnimationIdentity,
     pub source: Arc<AnimationSource>,
     /// Viewport state can change independently of the cached evaluation source.
@@ -132,7 +132,7 @@ impl AnimationRequest {
             && self.source.physics_edit == other.source.physics_edit
             && self.identity.acceptance_floor == other.identity.acceptance_floor
             && self.identity.preview_mode == AnimationPreviewMode::Result
-            && self.eye_blink_seed.is_none()
+            && !self.automatic.enabled()
             && self.identity.candidate.is_none()
             && self.source.candidate.is_none()
             && other.source.candidate.is_none()
@@ -164,7 +164,7 @@ impl AnimationRequest {
             && self.expressions == other.expressions
             && self.physics == other.physics
             && self.motion_fades == other.motion_fades
-            && self.eye_blink_seed == other.eye_blink_seed
+            && self.automatic == other.automatic
     }
 }
 

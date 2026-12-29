@@ -383,6 +383,7 @@ impl PhysicsInspectorView {
         output: bool,
         manual: bool,
         disabled: bool,
+        preview_disabled: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         use zipzi_editor_core::{ObjectKind, ObjectRef, PhysicsChannelAction as A};
@@ -550,7 +551,7 @@ impl PhysicsInspectorView {
                 compact::header_button(
                     Button::new("physics-reset-inputs").label(t!("physics.reset_inputs")),
                 )
-                .disabled(disabled)
+                .disabled(preview_disabled)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.physics_session(window, cx, |editor, id| editor.reset_physics_inputs(id))
                 })),

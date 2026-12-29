@@ -468,6 +468,10 @@ impl Editor {
                     && authoring_available()
             }
             ModelingWorkspace | AnimationWorkspace => !self.exiting(),
+            ToggleSetupPreview => {
+                target && self.is_setup_target() && !self.is_busy() && !self.exiting()
+                    && self.current_viewport_interaction().is_none()
+            }
             PlayPause => {
                 !modeling
                     && target
@@ -479,7 +483,7 @@ impl Editor {
                 !modeling && target && !self.is_busy() && !self.exiting()
             }
             ClearExpression => {
-                !modeling
+                (!modeling || self.animation().is_some_and(|a| a.setup_trial_active()))
                     && target
                     && !self.is_busy()
                     && !self.exiting()
@@ -730,6 +734,14 @@ impl Editor {
             | TimelineStart
             | TimelineEnd) => {
                 self.dispatch_timeline_command(command.document().unwrap(), id)?;
+            }
+            ToggleSetupPreview => {
+                let id = command.document().unwrap();
+                if self.edit_target() == crate::EditTarget::SetupPreview {
+                    self.enter_setup(id)?;
+                } else {
+                    self.enter_setup_preview(id)?;
+                }
             }
             PlayPause => self.toggle_animation()?,
             RewindAnimation => self.rewind_animation()?,

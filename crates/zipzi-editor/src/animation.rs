@@ -539,7 +539,7 @@ impl EditorView {
             return;
         };
         let elapsed = now.duration_since(anchor);
-        let speed = if self.editor.cursor_physics_active() {
+        let speed = if self.editor.cursor_physics_active() || self.editor.is_setup_target() {
             1.
         } else {
             self.editor.animation().unwrap().playback_speed

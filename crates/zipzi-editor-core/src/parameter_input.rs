@@ -46,7 +46,9 @@ impl ParameterBatch {
                     values: self.0.clone(),
                 },
             )
-        })
+        })?;
+        editor.stream_setup_inputs(self.entries());
+        Ok(())
     }
 
     /// A one-shot edit publishes the complete selection without an intermediate pose.
@@ -249,13 +251,16 @@ impl ControllerGesture {
             return Ok(false);
         }
         match &mut self.target {
-            Target::Preview(input) => editor.preview_panel_input(|editor| {
-                ensure!(
-                    editor.apply_parameter_preview_input(input, batch.entries().to_vec())?,
-                    "Preview changed"
-                );
-                Ok(())
-            })?,
+            Target::Preview(input) => {
+                editor.preview_panel_input(|editor| {
+                    ensure!(
+                        editor.apply_parameter_preview_input(input, batch.entries().to_vec())?,
+                        "Preview changed"
+                    );
+                    Ok(())
+                })?;
+                editor.stream_setup_inputs(batch.entries());
+            }
             Target::Motion {
                 selection,
                 write,

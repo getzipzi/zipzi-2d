@@ -880,7 +880,19 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
     });
 }
 
-// Timeline reduces the resource pane's height; center a resource before clicking.
+pub(super) fn toggle_setup_effect(
+    window: &mut gpui_kit::Window,
+    id: &'static str,
+    cx: &mut gpui_kit::App,
+) {
+    window.simulate_next_frame(cx);
+    window.render_frame(cx);
+    window.click("setup-preview-menu", cx);
+    window.render_frame(cx);
+    window.click(id, cx);
+    window.render_frame(cx);
+}
+
 pub(super) fn toggle_preview_effect(
     window: &mut gpui_kit::Window,
     id: &'static str,
@@ -895,6 +907,7 @@ pub(super) fn toggle_preview_effect(
     window.render_frame(cx);
 }
 
+// Timeline reduces the resource pane's height; center a resource before clicking.
 pub(super) fn show_resource_panel(
     harness: &super::Harness,
     panel: zipzi_editor_core::AssetKind,

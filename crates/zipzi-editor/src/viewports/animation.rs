@@ -38,13 +38,12 @@ impl ViewportSurface {
         modal: bool,
         cx: &mut Context<ViewportSurface>,
     ) -> AnyElement {
-        let has_bindings = surface.owner.upgrade().is_some_and(|owner| {
-            owner
-                .read(cx)
-                .editor
-                .animation()
-                .is_some_and(|a| a.has_cursor_preview_bindings())
-        });
+        let owner = surface.owner.upgrade();
+        let editor = owner.as_ref().map(|owner| &owner.read(cx).editor);
+        let has_bindings = editor
+            .and_then(|e| e.animation())
+            .is_some_and(|a| a.has_cursor_preview_bindings());
+        let setup = editor.is_some_and(|e| e.is_setup_target());
         div()
             .id("cursor-preview-hint")
             .test_support()
@@ -65,6 +64,8 @@ impl ViewportSurface {
                         .text_xs()
                         .child(if has_bindings {
                             t!("physics.cursor_hint")
+                        } else if setup {
+                            t!("physics.setup_no_mapping")
                         } else {
                             t!("physics.cursor_no_mapping")
                         }),

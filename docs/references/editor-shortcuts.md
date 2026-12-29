@@ -39,6 +39,7 @@ Spine 增加 D 播放、时间轴 F/R 逐帧、S/W 跳键、Q 到开头。Live2D
 | 主键+Z | 撤销 | `edit.undo` |
 | 主键+Shift+Z，Windows 另有 Ctrl+Y | 重做 | `edit.redo` |
 | 主键+D | 取消选择，先清组件再清对象 | `edit.deselect` |
+| T | 在 Setup 中进入或退出预览，也可按 Esc 退出 | `setup.toggle-preview` |
 | Space | 可播放的动画中播放 / 暂停。绑定选骨时见下文 | `animation.play-pause` |
 | Enter / Esc | 属性输入提交 / 取消，部分局部输入也接收这两个命令 | `property.commit` / `property.cancel` |
 

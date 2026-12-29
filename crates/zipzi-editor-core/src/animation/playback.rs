@@ -8,6 +8,13 @@ impl Editor {
         effects: AnimationPreviewEffects,
     ) -> Result<()> {
         self.ensure_physics_preview_target(document)?;
+        if self.is_setup_target() {
+            return self.set_setup_effect(
+                document,
+                crate::SetupPreviewEffect::Physics,
+                effects.physics,
+            );
+        }
         let animation = self.animation().unwrap();
         if animation.preview_effects() == effects {
             return Ok(());
@@ -259,6 +266,9 @@ impl Editor {
         session.reconcile_animation();
     }
     pub fn select_expression(&mut self, document: DocumentId, expression_id: String) -> Result<()> {
+        if self.is_setup_target() {
+            return self.preview_setup_expression(document, expression_id);
+        }
         self.ensure_animation_target(document)?;
         if !self.cursor_physics_active() {
             self.set_physics_manual(document, false)?;
@@ -343,6 +353,9 @@ impl Editor {
     /// Remove this expression from the temporary schedule, including earlier
     /// triggers so a rewind cannot re-activate the muted expression.
     pub fn remove_preview_expression(&mut self, document: DocumentId, id: &str) -> Result<()> {
+        if self.is_setup_target() {
+            return self.remove_setup_expression(document, Some(id));
+        }
         self.ensure_animation_target(document)?;
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
@@ -364,6 +377,9 @@ impl Editor {
         let id = self
             .active_id()
             .ok_or_else(|| anyhow::anyhow!("No active document"))?;
+        if self.is_setup_target() {
+            return self.remove_setup_expression(id, None);
+        }
         self.ensure_animation_target(id)?;
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
@@ -726,7 +742,7 @@ impl Editor {
             }
             if animation.physics_preview.manual {
                 animation.time = target.max(animation.time);
-                animation.sample_cursor_preview();
+                animation.sample_cursor_preview(&session.document);
                 return;
             }
             if let Some(motion) = motion {
@@ -913,12 +929,18 @@ impl Editor {
             capture_meshes: true,
             physics: animation.physics_preview.clone(),
             motion_fades: animation.motion_fades_enabled,
-            eye_blink_seed: animation.mode.cursor().map(|cursor| cursor.eye_blink_seed),
+            automatic: animation
+                .mode
+                .cursor()
+                .map(|cursor| cursor.automatic)
+                .unwrap_or_default(),
             identity,
             source,
             object_states,
             motion: animation.motion.clone(),
-            expressions: if animation.expressions_enabled {
+            expressions: if animation.preview_effects().expressions
+                || (!animation.physics_preview.manual && animation.expressions_enabled)
+            {
                 animation.expression_schedule().to_vec()
             } else {
                 vec![]

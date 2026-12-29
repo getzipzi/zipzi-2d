@@ -122,7 +122,8 @@ impl EditorView {
         }
         if matches!(
             id,
-            CommandId::SetBoneParent
+            CommandId::ToggleSetupPreview
+                | CommandId::SetBoneParent
                 | CommandId::StartIk
                 | CommandId::ViewportKeySelection
                 | CommandId::TimelineKeySelection
@@ -176,6 +177,9 @@ impl EditorView {
             }
             return;
         }
+        if id == CommandId::ClearExpression && self.editor.is_setup_target() {
+            self.presentation.animation_anchor = None;
+        }
         if let Some(document) = self.editor.active_id() {
             let boundary = match id {
                 CommandId::New
@@ -198,7 +202,8 @@ impl EditorView {
             Ok(CommandEffect::Done) => {
                 if matches!(
                     id,
-                    CommandId::PlayPause
+                    CommandId::ToggleSetupPreview
+                        | CommandId::PlayPause
                         | CommandId::RewindAnimation
                         | CommandId::ResetAnimation
                         | CommandId::ClearExpression
@@ -431,7 +436,8 @@ impl EditorView {
                     Err(e) => self.set_edit_error(e.to_string(), cx),
                 },
                 CommandId::ShowShortcuts => keybindings::show(cx.entity().downgrade(), window, cx),
-                id @ (CommandId::PlayPause
+                id @ (CommandId::ToggleSetupPreview
+                | CommandId::PlayPause
                 | CommandId::RewindAnimation
                 | CommandId::ClearExpression
                 | CommandId::ResetAnimation

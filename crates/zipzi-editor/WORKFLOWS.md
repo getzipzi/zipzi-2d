@@ -61,7 +61,9 @@ Use **… → Layout** to switch, save or restore layouts. Layout is shared by t
 
 Creating, opening or importing a project starts in **Setup**. Switching back to a project already open preserves its editing target.
 
-In **Setup**, moving a slider, dragging a two-axis pad or changing a parameter value previews the pose. A red dot next to **Setup** marks this read-only state. Release to keep the pose and adjust more parameters. Click **Setup** or press **Esc** to restore the base pose and the previous inputs. Resetting all parameters to their defaults keeps the preview open. Previewing adds no keys or undo entries.
+In **Setup**, move a parameter slider or two-axis pad, click an expression’s eye in **Assets**, or choose **Setup ▾ → Start Preview**. Press **T** to enter or exit Setup preview. Mouse interaction, automatic blink, breathing and physics are selected by default. Clear any you want to omit before starting. During preview, changes apply immediately. These controls share a read-only preview marked by the red light next to **Setup**. Use the parameter panel for manual input while trying an expression, mouse tracking or physics. Releasing the mouse ends the pointer override. The sliders keep their values.
+
+Choose **Exit Preview**, click **Setup** or press **Esc** to stop the preview and restore the previous inputs. The next slider, pad or expression preview reuses your selected effects until you close the document. Resetting the sliders keeps the preview open. **Setup ▾ → Interaction Settings** exits preview so you can edit mouse bindings and configure the parameters used by effects. Previewing adds no keys or undo entries.
 
 Double-click a parameter to open its axis. Switch axes using the parameter tabs or click another name in **Parameters**. Adjust the other sliders there to choose which pose to edit. Choose **Add** and search for a parameter, bone component, mesh property, constraint input, slot property, motion or reusable function. A new parameter contribution starts at zero in Add mode. A new rotation starts at zero offset. Constraint curves start at the setup value. Existing constraint inputs keep their source.
 

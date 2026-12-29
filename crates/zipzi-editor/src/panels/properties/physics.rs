@@ -220,7 +220,7 @@ impl PhysicsInspectorView {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut zipzi_editor_core::Editor, DocumentId) -> anyhow::Result<()>,
     ) {
-        if !self.physics_allowed(self.physics.epoch, window, cx) {
+        if !self.physics_preview_allowed(self.physics.epoch, window, cx) {
             return;
         }
         self.physics_cancel(cx);
@@ -306,6 +306,7 @@ impl Render for PhysicsInspectorView {
             self.physics.drawing = Default::default();
         }
         let disabled = !self.physics_allowed(self.physics.epoch, window, cx);
+        let preview_disabled = !self.physics_preview_allowed(self.physics.epoch, window, cx);
         let mut body = div()
             .id("physics-properties")
             .test_support()
@@ -368,9 +369,10 @@ impl Render for PhysicsInspectorView {
         }) {
             body = body.child(name);
         }
-        let animation = owner.read(cx).editor.animation().unwrap();
-        let manual =
-            animation.physics_preview.manual && !owner.read(cx).editor.cursor_physics_active();
+        let editor = &owner.read(cx).editor;
+        let animation = editor.animation().unwrap();
+        let manual = animation.physics_preview.manual
+            && (editor.is_setup_target() || !editor.cursor_physics_active());
         let physics_enabled = animation.preview_effects().physics;
         let manual_parameters = manual.then(|| {
             let mut parameters = owner.read(cx).editor.document().unwrap().parameters();
@@ -604,7 +606,13 @@ impl Render for PhysicsInspectorView {
             cx,
         ));
         if !self.is_collapsed("physics-inputs", cx) {
-            body = body.child(self.physics_channel_actions(false, manual, disabled, cx));
+            body = body.child(self.physics_channel_actions(
+                false,
+                manual,
+                disabled,
+                preview_disabled,
+                cx,
+            ));
             body = body.child(self.physics_table(
                 false,
                 &asset,
@@ -708,7 +716,8 @@ impl Render for PhysicsInspectorView {
                 window,
                 cx,
             ));
-            let canvas = self.physics_chain(rig, trace.as_ref(), manual, disabled, cx);
+            let canvas =
+                self.physics_chain(rig, trace.as_ref(), manual, disabled, preview_disabled, cx);
             body = body.child(
                 div()
                     .id("physics-pendulum-layout")
@@ -732,7 +741,13 @@ impl Render for PhysicsInspectorView {
             cx,
         ));
         if !self.is_collapsed("physics-outputs", cx) {
-            body = body.child(self.physics_channel_actions(true, manual, disabled, cx));
+            body = body.child(self.physics_channel_actions(
+                true,
+                manual,
+                disabled,
+                preview_disabled,
+                cx,
+            ));
             body = body.child(self.physics_table(
                 true,
                 &asset,

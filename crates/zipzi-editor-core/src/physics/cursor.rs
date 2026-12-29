@@ -50,7 +50,9 @@ fn cursor_controller(point: Option<ViewportPoint>, right: bool) -> Option<Contro
 }
 
 pub(crate) struct CursorPhysicsPreview {
-    pub(crate) eye_blink_seed: u32,
+    pub(crate) automatic: zipzi_animation::AutomaticEffects,
+    pub(super) mouse: bool,
+    pub(super) setup: Option<super::setup::SetupTrial>,
     pub(crate) expressions: Vec<ExpressionTrigger>,
     bindings: CursorPreviewBindings,
     targets: Bindings<4>,
@@ -67,6 +69,19 @@ struct CursorPointer {
 }
 
 impl CursorPhysicsPreview {
+    pub(super) fn setup_trial(document: &Document, bypass: bool) -> Self {
+        let bindings = document.cursor_preview_bindings();
+        Self {
+            automatic: Default::default(),
+            mouse: false,
+            setup: Some(super::setup::SetupTrial { bypass }),
+            expressions: vec![],
+            targets: cursor_targets(&bindings, document),
+            bindings,
+            pointer: CursorPointer::default(),
+        }
+    }
+
     pub(super) fn rebase_expression(&mut self) {
         if let Some(mut current) = self.expressions.pop() {
             self.expressions.clear();
@@ -104,7 +119,7 @@ impl Document {
 impl Editor {
     pub fn cursor_physics_active(&self) -> bool {
         self.animation()
-            .is_some_and(|animation| animation.mode.cursor().is_some())
+            .is_some_and(|animation| animation.mode.cursor().is_some_and(|c| c.mouse))
     }
 
     pub fn set_physics_cursor(&mut self, document: DocumentId, enabled: bool) -> Result<()> {
@@ -139,7 +154,12 @@ impl Editor {
             animation.playing = true;
             let bindings = session.document.cursor_preview_bindings();
             trial.cursor = Some(CursorPhysicsPreview {
-                eye_blink_seed: uuid::Uuid::new_v4().as_u128() as u32,
+                automatic: zipzi_animation::AutomaticEffects {
+                    blink_seed: Some(uuid::Uuid::new_v4().as_u128() as u32),
+                    breath: true,
+                },
+                mouse: true,
+                setup: None,
                 expressions,
                 targets: cursor_targets(&bindings, &session.document),
                 bindings,
@@ -292,10 +312,13 @@ impl AnimationSession {
         self.physics_input_changed();
     }
 
-    pub(crate) fn sample_cursor_preview(&mut self) {
+    pub(crate) fn sample_cursor_preview(&mut self, document: &Document) {
         let Some(cursor) = self.mode.cursor_mut() else {
             return;
         };
+        if !cursor.mouse {
+            return;
+        }
         let Some((point, active)) = cursor.pointer.sample(self.time) else {
             return;
         };
@@ -306,6 +329,13 @@ impl AnimationSession {
         };
         let mut changed = false;
         for (id, value) in cursor.targets.live(controller) {
+            // Releasing the mouse uncovers the slider's current input. A true
+            // release (None) also lets automatic blinking resume at defaults.
+            let value = value.or_else(|| {
+                cursor.setup.as_ref()?;
+                let value = *document.session.preview_values().get(id)?;
+                (value != document.model().parameter(id)?.default_value).then_some(value)
+            });
             changed |= self.physics_preview.push_cursor_input(id, self.time, value);
         }
         if changed {

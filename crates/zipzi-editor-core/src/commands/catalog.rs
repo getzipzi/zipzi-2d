@@ -89,6 +89,14 @@ specs![
     (ModelingWorkspace, "dock.model_layout", Window, false, []),
     #[serde(rename = "workspace.animation")]
     (AnimationWorkspace, "dock.default_layout", Window, false, []),
+    #[serde(rename = "setup.toggle-preview")]
+    (
+        ToggleSetupPreview,
+        "physics.toggle_setup_preview",
+        Document,
+        false,
+        ["t"]
+    ),
     #[serde(rename = "animation.play-pause")]
     (
         PlayPause,

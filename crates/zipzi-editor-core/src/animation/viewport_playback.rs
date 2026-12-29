@@ -31,7 +31,7 @@ impl AnimationRequest {
             || self.physics.manual
             || !self.physics.baseline.is_empty()
             || self.physics.inputs.iter().next().is_some()
-            || self.eye_blink_seed.is_some()
+            || self.automatic.enabled()
             || self.function.is_some()
             || self.clip_filter.is_some()
             || self.editing_expression.is_some()

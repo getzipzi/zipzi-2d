@@ -35,8 +35,9 @@ pub use physics::{
 };
 mod pose;
 pub use motion_preview::{
-    MotionEventFired, MotionOperation, MotionOperationKind, MotionPlaybackPosition, MotionPreview,
-    MotionSnapshot, PlaybackInspector, PreviewGeometryTimings,
+    AutomaticEffects, MotionEventFired, MotionOperation, MotionOperationKind,
+    MotionPlaybackPosition, MotionPreview, MotionSnapshot, PlaybackInspector,
+    PreviewGeometryTimings,
 };
 mod clip_selection;
 pub use clip_selection::ClipFilter;

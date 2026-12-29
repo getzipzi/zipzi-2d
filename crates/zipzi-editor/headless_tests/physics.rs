@@ -4,6 +4,7 @@ use zipzi_editor_core::CommandId;
 
 #[gpui_kit::test]
 fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{
         InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta,
@@ -40,15 +41,22 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             );
         });
         window.render_frame(cx);
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-parameter-mapping", cx);
+        super::animation::toggle_setup_effect(window, "physics-parameter-mapping", cx);
         window.render_frame(cx);
         assert!(window.find("cursor-mapping-actions").visible());
         assert!(!harness.editor(cx).cursor_physics_active());
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-cursor-preview", cx);
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        assert_eq!(
+            harness.editor(cx).edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
+        assert!(window.try_find("setup-preview-light").is_none());
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        super::animation::toggle_setup_effect(window, "setup-preview-start", cx);
         window.render_frame(cx);
         let bounds = window.find("canvas-body").bounds();
         let center = bounds.center();
@@ -93,6 +101,22 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             );
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         });
+        // A release must restore manual input instead of forcing the default.
+        harness.view.update(cx, |view, _| {
+            let id = view.editor.active_id().unwrap();
+            view.editor.set_physics_input(id, input, 0.35).unwrap();
+        });
+        press(window, center, cx);
+        slide(window, end, false, cx);
+        harness.view.update(cx, |view, _| {
+            view.editor.advance_animation_clock(sample_time + 0.6);
+        });
+        release(window, end, cx);
+        harness.view.update(cx, |view, _| {
+            view.editor.advance_animation_clock(sample_time + 1.);
+            let inputs = &view.editor.animation().unwrap().physics_preview;
+            assert_eq!(inputs.manual_value(input, default), 0.35);
+        });
         press(window, center, cx);
     });
     VisualTestContext::from_window(harness.window, cx).deactivate_window();
@@ -110,9 +134,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
     cx.run_until_parked();
     harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-parameter-mapping", cx);
+        super::animation::toggle_setup_effect(window, "physics-parameter-mapping", cx);
         window.render_frame(cx);
         assert!(
             window
@@ -195,6 +217,11 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             assert_eq!(bindings[input].influence_percent, 65.25);
             assert!(bindings[input].reversed);
         });
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        super::animation::toggle_setup_effect(window, "setup-preview-start", cx);
+        window.render_frame(cx);
         let position = window.find("canvas-body").bounds().center();
         window.dispatch_event(
             MouseMoveEvent {
@@ -233,6 +260,8 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             .to_platform_input(),
             cx,
         );
+        window.render_frame(cx);
+        window.click("edit-setup", cx);
         window.render_frame(cx);
         window.click("cursor-mapping-clear", cx);
         harness.view.read_with(cx, |view, _| {
@@ -419,9 +448,13 @@ fn physics_list_and_properties_are_visible_together_and_numbers_commit_once_or_c
         assert!(window.try_find("physics-play").is_none());
         assert!(window.try_find("physics-reset-inputs").is_none());
         assert!(window.try_find("physics-stabilize").is_none());
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-manual", cx);
+        // Exercise live authoring independently of the read-only viewport trial.
+        harness.view.update(cx, |v, cx| {
+            v.editor
+                .set_physics_manual(v.editor.active_id().unwrap(), true)
+                .unwrap();
+            v.redraw(cx);
+        });
         window.render_frame(cx);
         let origin = window
             .within("physics-number-InputWeight(0)")
@@ -490,8 +523,16 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         });
         window.render_frame(cx);
         let toolbar = window.within("canvas-zoom-toolbar");
-        assert_eq!(toolbar.find("physics-manual").checked(), Some(false));
-        super::animation::toggle_preview_effect(window, "animation-preview-physics", cx);
+        assert!(toolbar.try_find("physics-manual").is_none());
+        assert_eq!(
+            harness.editor(cx).edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
+        assert!(window.try_find("setup-preview-light").is_none());
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        super::animation::toggle_setup_effect(window, "setup-preview-start", cx);
         assert!(
             harness
                 .editor(cx)
@@ -500,13 +541,15 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
                 .preview_effects()
                 .physics
         );
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-manual", cx);
-        window.render_frame(cx);
-        let mut toolbar = window.within("canvas-zoom-toolbar");
-        assert_eq!(toolbar.find("physics-manual").checked(), Some(true));
-        toolbar.click("physics-manual", cx);
+        assert!(window.find("setup-preview-light").visible());
+    });
+    cx.run_until_parked();
+    harness.in_window(cx, |window, cx| {
+        super::animation::toggle_setup_effect(window, "setup-preview-stop", cx);
+        assert_eq!(
+            harness.editor(cx).edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
         window.render_frame(cx);
@@ -565,9 +608,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
                 1
             )
         });
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-manual", cx);
+        super::animation::toggle_setup_effect(window, "setup-preview-start", cx);
         window.render_frame(cx);
         window.click("physics-reset-inputs", cx);
         window.render_frame(cx);
@@ -583,18 +624,15 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         assert!(settle.top() >= canvas.top() && settle.top() <= canvas.top() + px(6.));
         window.click("physics-stabilize", cx);
         window.render_frame(cx);
-        super::animation::toggle_preview_effect(window, "animation-preview-physics", cx);
         harness.view.read_with(cx, |view, _| {
             let animation = view.editor.animation().unwrap();
             assert!(animation.physics_preview.manual);
-            assert!(animation.physics_preview.bypass);
+            assert!(!animation.physics_preview.bypass);
             assert!(animation.physics_preview.stabilized);
             assert!(animation.playing);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
         });
-        window
-            .within("canvas-zoom-toolbar")
-            .click("physics-manual", cx);
+        window.click("edit-setup", cx);
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
             let animation = view.editor.animation().unwrap();

@@ -141,6 +141,19 @@ pub struct MotionPreview {
     live_physics: bool,
 }
 
+/// Optional automatic inputs for live preview. The blink seed makes seeks repeatable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AutomaticEffects {
+    pub blink_seed: Option<u32>,
+    pub breath: bool,
+}
+
+impl AutomaticEffects {
+    pub fn enabled(self) -> bool {
+        self.blink_seed.is_some() || self.breath
+    }
+}
+
 impl MotionPreview {
     /// Capture an independent document snapshot at time zero. Later document edits are not observed.
     pub fn new(document: &DocumentState) -> Self {
@@ -150,15 +163,29 @@ impl MotionPreview {
     /// Create an interactive preview with automatic blinking and breathing.
     /// The seed fixes the blink schedule across seeks and replay checkpoints.
     pub fn interactive(document: &DocumentState, seed: u32) -> Self {
+        Self::with_automatic_effects(
+            document,
+            AutomaticEffects {
+                blink_seed: Some(seed),
+                breath: true,
+            },
+        )
+    }
+
+    pub fn with_automatic_effects(document: &DocumentState, effects: AutomaticEffects) -> Self {
         let mut preview = Self::new(document);
-        preview.motion.enable_auto_eye_blink(
-            seed,
-            document
-                .editor_state()
-                .blink_timing
-                .unwrap_or(zipzi_core::function::AutoEyeBlinkDef::STANDARD),
-        );
-        preview.breath_targets = document.breath_preview_parameters().into();
+        if let Some(seed) = effects.blink_seed {
+            preview.motion.enable_auto_eye_blink(
+                seed,
+                document
+                    .editor_state()
+                    .blink_timing
+                    .unwrap_or(zipzi_core::function::AutoEyeBlinkDef::STANDARD),
+            );
+        }
+        if effects.breath {
+            preview.breath_targets = document.breath_preview_parameters().into();
+        }
         preview
     }
 

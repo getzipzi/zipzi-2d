@@ -76,6 +76,7 @@ impl ShortcutPreset {
         }) || matches!(
             id,
             StartIk
+                | ToggleSetupPreview
                 | TimelineKeySelection
                 | ViewportKeySelection
                 | DrawBoneChain

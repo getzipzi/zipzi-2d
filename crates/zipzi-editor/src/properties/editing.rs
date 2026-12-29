@@ -178,7 +178,7 @@ impl InspectorTarget {
         }
         Some((
             if self.is_parameter_mapping() {
-                t!("physics.parameter_mapping").into_owned()
+                t!("physics.interaction_settings").into_owned()
             } else if let InspectorSubject::MotionObject { selection, .. } = &self.subject
                 && selection.len() > 1
             {

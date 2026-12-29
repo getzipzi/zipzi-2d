@@ -9,6 +9,27 @@ use zipzi_editor_core::{
 };
 
 #[gpui_kit::test]
+fn setup_preview_shortcut_toggles_without_editing(cx: &mut TestAppContext) {
+    use zipzi_editor_core::EditTarget;
+    let h = setup(cx);
+    present_canvas(&h, cx);
+    h.in_window(cx, |w, cx| {
+        let history = h.document(cx).history_lengths();
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+        for exit in ["t", "escape"] {
+            w.press("t", cx);
+            w.render_frame(cx);
+            assert_eq!(h.editor(cx).edit_target(), EditTarget::SetupPreview);
+            assert!(w.find("setup-preview-light").visible());
+            w.press(exit, cx);
+            w.render_frame(cx);
+            assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+            assert_eq!(h.document(cx).history_lengths(), history);
+        }
+    });
+}
+
+#[gpui_kit::test]
 fn switch_shortcuts_from_settings_and_list_preview_cancel_and_apply(cx: &mut TestAppContext) {
     use ShortcutPreset::*;
     let h = setup(cx);

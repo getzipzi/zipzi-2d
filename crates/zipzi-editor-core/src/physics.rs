@@ -1,9 +1,11 @@
 //! Physics configuration edits and session-only audition controls.
 mod cursor;
 mod history;
+mod setup;
 pub(crate) use cursor::CursorPhysicsPreview;
 pub use cursor::{CursorPreviewAxis, CursorPreviewBinding, CursorPreviewBindings};
 pub use history::PhysicsInputHistory;
+pub use setup::SetupPreviewEffect;
 
 use crate::{animation::ManualPhysicsPlayback, *};
 use anyhow::{Result, ensure};
@@ -45,6 +47,7 @@ impl Editor {
         matches!(
             self.edit_target(),
             EditTarget::Setup
+                | EditTarget::SetupPreview
                 | EditTarget::Motion
                 | EditTarget::Result
                 | EditTarget::ChooseFunction
@@ -90,7 +93,10 @@ impl Editor {
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.set_manual_physics(manual);
-        if !manual && !animation.preview_effects().is_enabled() {
+        if !manual
+            && self.edit_target() != EditTarget::SetupPreview
+            && !self.animation().unwrap().preview_effects().is_enabled()
+        {
             self.apply_animation_preview_mode(AnimationPreviewMode::Editing)?;
         }
         self.refresh_viewport_bindings();
@@ -115,12 +121,17 @@ impl Editor {
         ensure!(value.is_finite(), "Invalid physics input");
         let model = self.document().unwrap();
         let p = model.parameter_draft(parameter)?;
+        let value = value.clamp(p.minimum, p.maximum);
+        if self.animation().unwrap().setup_trial_active() {
+            return ParameterBatch::exact(vec![(parameter.to_owned(), value)])
+                .unwrap()
+                .preview(self, document);
+        }
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         ensure!(
             animation.physics_preview.manual,
             "Manual physics preview is inactive"
         );
-        let value = value.clamp(p.minimum, p.maximum);
         if !animation
             .physics_preview
             .push_input(parameter, animation.time, value, p.default_value)
@@ -139,6 +150,16 @@ impl Editor {
     pub fn reset_physics_inputs(&mut self, document: DocumentId) -> Result<()> {
         self.ensure_physics_preview_target(document)?;
         self.cancel_cursor_preview_drag();
+        if self.animation().unwrap().setup_trial_active() {
+            let values = self
+                .document()
+                .unwrap()
+                .parameters()
+                .into_iter()
+                .map(|p| (p.id, p.default_value))
+                .collect();
+            self.execute_for(document, EditorCommand::SetPreviewParameters { values })?;
+        }
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         ensure!(
             animation.physics_preview.manual,
@@ -178,7 +199,7 @@ impl Editor {
             cursor.rebase_clock(time);
         }
         animation.time = 0.;
-        animation.sample_cursor_preview();
+        animation.sample_cursor_preview(&session.document);
         animation.rebuild();
         Ok(())
     }
@@ -196,6 +217,9 @@ impl AnimationSession {
         } else if let PlaybackMode::ManualPhysics(trial) =
             std::mem::replace(&mut self.mode, PlaybackMode::Timeline)
         {
+            if let Some(saved) = trial.cursor.and_then(|cursor| cursor.setup) {
+                self.physics_preview.bypass = saved.bypass;
+            }
             self.time = trial.timeline_time;
             self.edit_time = trial.timeline_edit_time;
         }

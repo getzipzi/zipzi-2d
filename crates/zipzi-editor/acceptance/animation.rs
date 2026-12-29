@@ -295,7 +295,7 @@ fn model(
                 capture_pose: false,
                 capture_meshes: false,
                 physics: Default::default(),
-                eye_blink_seed: None,
+                automatic: Default::default(),
                 ..request.clone()
             };
             request.identity.time = target;
