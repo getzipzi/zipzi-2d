@@ -21,6 +21,62 @@ pub(super) fn expected(c: Color) -> [u8; 4] {
 }
 
 #[test]
+fn shear_arcs_stay_clear_of_the_ring_and_highlight_only_the_active_axis() -> anyhow::Result<()> {
+    use zipzi_editor_core::{BoneShearHandles, BoneTransformRing, CanvasGestureKind};
+    let mut render = super::bone_renderer()?;
+    let mut overlay = OverlaySnapshot::default();
+    overlay.bone_shear_handles = Some(BoneShearHandles {
+        origin: p(56., 56.),
+        x: p(26., 56.),
+        y: p(56., 26.),
+    });
+    overlay.bone_ring = Some(BoneTransformRing {
+        origin: p(56., 56.),
+        direction: [1., 0.],
+        radius: 22.,
+    });
+    let mut cache = CanvasOverlayCache::default();
+    let palette = CanvasPalette::new(false);
+    let mut draw = |overlay: &OverlaySnapshot| {
+        let list = cache.prepare(overlay, [80.; 2], palette, CanvasOptions::default())?;
+        render(
+            OverlayViewport {
+                extent: [160; 2],
+                scale: 2.,
+                origin: [0.; 2],
+            },
+            list,
+        )
+    };
+    let idle = draw(&overlay)?;
+    for (x, y) in [(52, 112), (112, 52)] {
+        assert_eq!(pixel(&idle, 160, x, y), expected(palette.bone_handle));
+    }
+    for (x, y) in [(60, 112), (112, 60), (72, 72)] {
+        assert_eq!(pixel(&idle, 160, x, y), [0; 4]);
+    }
+    overlay.bone_ring = None;
+    overlay.feedback.bone_handle_restrictions.shear_y = Some("Constrained".into());
+    let restricted = draw(&overlay)?;
+    assert_eq!(
+        pixel(&restricted, 160, 112, 52),
+        expected(palette.restricted)
+    );
+    assert_eq!(
+        pixel(&restricted, 160, 52, 112),
+        expected(palette.bone_handle)
+    );
+    assert!((1..32).contains(&pixel(&restricted, 160, 72, 72)[3]));
+    overlay.feedback.bone_handle_hint = Some(CanvasGestureKind::BoneShearX);
+    let hot = draw(&overlay)?;
+    // The active arc grows along the tangent, preserving the grip center.
+    assert_eq!(pixel(&restricted, 160, 54, 127), [0; 4]);
+    assert_eq!(pixel(&hot, 160, 54, 127), expected(palette.bone_handle));
+    assert_eq!(pixel(&hot, 160, 112, 52), expected(palette.restricted));
+    Ok(())
+}
+
+#[test]
 fn weight_selection_rings_preserve_pies_and_cover_unselected_neighbors() -> anyhow::Result<()> {
     use zipzi_editor_core::WeightPie;
 

@@ -1,5 +1,5 @@
 //! Inverse authoring operations paired with the forward FK implementation.
-use super::{world, BoneLocal, BoneWorld, Inherit};
+use super::{world, BoneChannel, BoneLocal, BoneWorld, Inherit};
 
 fn invertible(basis: BoneWorld) -> bool {
     let [a, c] = basis.x_axis;
@@ -77,7 +77,7 @@ impl BoneWorld {
     }
 }
 
-/// Maps pointer directions to the angle space of one FK rotation channel.
+/// Maps pointer directions to the angle space of one FK rotation or shear channel.
 #[derive(Clone, Copy, Debug)]
 pub struct BoneRotationBasis {
     basis: BoneWorld,
@@ -113,15 +113,53 @@ impl BoneRotationBasis {
         } else {
             (expected.x_axis, displayed.x_axis)
         };
+        Some(Self::aligned(basis, pointer_rotation, axis, shown))
+    }
+
+    /// Shear turns one axis after rotation inheritance has been applied. In
+    /// particular, NoScale has already removed the parent's stretch here.
+    pub fn for_shear(
+        local: BoneLocal,
+        parent: Option<BoneWorld>,
+        inherit: Inherit,
+        displayed: BoneWorld,
+        channel: BoneChannel,
+    ) -> Option<Self> {
+        let basis = world(
+            BoneLocal {
+                rotation: local.rotation,
+                ..Default::default()
+            },
+            parent,
+            inherit,
+        );
+        if !invertible(basis) {
+            return None;
+        }
+        let expected = world(local, parent, inherit);
+        let (axis, shown) = match channel {
+            BoneChannel::ShearX => (expected.x_axis, displayed.x_axis),
+            BoneChannel::ShearY => (expected.y_axis, displayed.y_axis),
+            _ => return None,
+        };
+        (axis != [0.; 2] && shown != [0.; 2]).then(|| Self::aligned(basis, 0., axis, shown))
+    }
+
+    fn aligned(
+        basis: BoneWorld,
+        mut pointer_rotation: f64,
+        axis: [f64; 2],
+        shown: [f64; 2],
+    ) -> Self {
         // Remove the displayed angular offset before inverting the parent basis.
         // Drag deltas then edit the authored angle even under nonuniform parent scale.
         if axis != [0.; 2] && shown != [0.; 2] {
             pointer_rotation += axis[1].atan2(axis[0]) - shown[1].atan2(shown[0]);
         }
-        Some(Self {
+        Self {
             basis,
             pointer_rotation,
-        })
+        }
     }
 
     pub fn angle(self, [x, y]: [f64; 2]) -> Option<f64> {
@@ -136,6 +174,52 @@ impl BoneRotationBasis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shear_inverse_follows_each_displayed_axis_under_mirrored_parents() {
+        let parent = BoneWorld::skin_reference([0., 0., -2., 0.3, 0.8, 0.6]);
+        for inherit in [
+            Inherit::Normal,
+            Inherit::OnlyTranslation,
+            Inherit::NoRotationOrReflection,
+            Inherit::NoScale,
+            Inherit::NoScaleOrReflection,
+            Inherit::Direction,
+        ] {
+            let local = BoneLocal {
+                rotation: 43.,
+                shear_x: -19.,
+                shear_y: 23.,
+                scale_x: -1.2,
+                ..Default::default()
+            };
+            let fk = |pose| world(pose, Some(parent), inherit);
+            let displayed = fk(local);
+            let turn = |[x, y]: [f64; 2]| [-y, x];
+            for channel in [BoneChannel::ShearX, BoneChannel::ShearY] {
+                let mut shown = displayed;
+                let mut moved = local;
+                let (start, end) = if channel == BoneChannel::ShearX {
+                    shown.x_axis = turn(shown.x_axis);
+                    moved.shear_x += 35.;
+                    (shown.x_axis, turn(fk(moved).x_axis))
+                } else {
+                    shown.y_axis = turn(shown.y_axis);
+                    moved.shear_y += 35.;
+                    (shown.y_axis, turn(fk(moved).y_axis))
+                };
+                let basis =
+                    BoneRotationBasis::for_shear(local, Some(parent), inherit, shown, channel)
+                        .unwrap();
+                let delta =
+                    (basis.angle(end).unwrap() - basis.angle(start).unwrap()).rem_euclid(360.);
+                assert!(
+                    (delta - 35.).abs() < 1e-4,
+                    "{inherit:?} {channel:?}: {delta}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn rotation_inverse_matches_fk_across_reflections_and_inheritance() {

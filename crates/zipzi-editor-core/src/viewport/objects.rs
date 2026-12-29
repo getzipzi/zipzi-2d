@@ -139,7 +139,7 @@ impl Editor {
     ) -> Option<AnimationPick<'a>> {
         let hit = LazyCell::new(|| self.animation_select_hit(frame, point));
         if pose_handles
-            && let Some((bone, handle)) = self.viewport_bone_at(frame, point, || hit.clone())
+            && let Some((bone, handle, _)) = self.viewport_bone_at(frame, point, || hit.clone())
         {
             return Some(AnimationPick::Bone(bone, handle));
         }
@@ -196,7 +196,9 @@ impl Editor {
         let hover = self.animation_pick(&frame, p, shows_handles).map(|pick| {
             let handle = match &pick {
                 AnimationPick::Bone(bone, handle)
-                    if shows_handles && selection.last() == Some(&bone.object) =>
+                    if shows_handles
+                        && selection.last() == Some(&bone.object)
+                        && (mode != Some(BoneTransform::Shear) || handle.is_shear()) =>
                 {
                     Some((*handle, handle.cursor_angle(bone, frame.transform, p)))
                 }

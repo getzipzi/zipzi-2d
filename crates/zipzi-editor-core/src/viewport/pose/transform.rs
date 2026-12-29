@@ -143,7 +143,7 @@ impl Editor {
         doc.ensure_editable(std::slice::from_ref(&object))?;
         let mut channels = Vec::<BoneChannel>::new();
         for &handle in mode.handles() {
-            bone.handle_access(skeleton, doc)(handle)?;
+            bone.transform_access(skeleton, doc, false)(handle)?;
             self.bone_write_target(&object, handle, self.animation().unwrap().edit_time)?;
             channels.extend_from_slice(handle.channels());
         }
@@ -184,7 +184,7 @@ impl Editor {
         let (mode, bone, skeleton) = self.transform_bone(binding)?;
         let document = self.document().unwrap();
         let (handle, delta) = mode.step(direction);
-        bone.handle_access(skeleton, document)(handle)?;
+        bone.transform_access(skeleton, document, false)(handle)?;
         let object = bone.object.clone();
         let parent = if handle == BoneHandle::Joint {
             Some(super::super::bone_handles::JointParent::new(
@@ -308,15 +308,8 @@ impl Editor {
         };
         let hit = self.viewport_bone_at(frame, point, || picked.clone());
         let empty = picked.is_none() && hit.is_none();
-        let (object, precise) = if let Some((bone, handle)) = hit {
-            let selected = self.workspace_selection().last() == Some(&bone.object);
-            let precise = handle == BoneHandle::Joint
-                || (selected
-                    && if modeling {
-                        bone.modeling_gizmo_at(document, frame, point).is_some()
-                    } else {
-                        bone.transform_hit(frame.transform, point).is_some()
-                    });
+        let (object, precise) = if let Some((bone, handle, gizmo)) = hit {
+            let precise = gizmo || (handle == BoneHandle::Joint && mode != BoneTransform::Shear);
             (bone.object.clone(), precise.then_some(handle))
         } else if empty && let Some(primary) = self.primary_pose_bone(binding) {
             (primary.clone(), None)
@@ -355,16 +348,19 @@ impl Editor {
         if selection != selected {
             self.select_workspace_objects(binding.document, selection)?;
         }
-        let handle = if mode == BoneTransform::Shear {
-            BoneHandle::ShearX
+        let control = if mode == BoneTransform::Shear && precise.is_none() {
+            PoseControl::SelectOnly
         } else {
-            precise.unwrap_or(mode.handles()[0])
+            PoseControl::Bone {
+                handle: precise.unwrap_or(mode.handles()[0]),
+                drag: None,
+            }
         };
         let update = self.start_pose_drag(
             binding,
             object,
             point,
-            PoseControl::Bone { handle, drag: None },
+            control,
             PoseTarget::Pending {
                 frame: frame.clone(),
                 choose_scale_axis: precise.is_none() && mode == BoneTransform::Scale,
@@ -402,12 +398,9 @@ impl PoseDrag {
             return Ok(false);
         }
         let PoseControl::Bone { handle, drag } = &mut self.control else {
-            unreachable!()
-        };
-        if *handle == BoneHandle::ShearX {
             *click = None;
             return Ok(false);
-        }
+        };
         let skeleton = &frame.geometry.skeleton;
         let bone = skeleton
             .bones

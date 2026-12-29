@@ -104,6 +104,7 @@ Properties exposes exact handles and preserves untouched fields on mixed selecti
 ## Modeling
 
 - **Bones and Warps.** Choose **New Bone** to create a joint or **New Warp** for a lattice. Drag a bone’s pivot to move it, use the ring to rotate it and drag the axis grips to change scale. Imported Cubism rotation joints start with a bone length of zero. Set the length in Properties to give a joint a visible shaft. A joint directly under a Warp stores its position in the Warp’s UV space.
+- **Bone shear.** Drag either short arc outside the rotation ring around the pivot. On a horizontal bone pointing right, the left arc turns the X axis and the upper arc turns the Y axis. Each grip changes only its own shear angle. Hover to see the axis name and guide, or press **Z** to show only the shear grips. Hold **Shift** during the drag to snap the angle.
 - **Display and compositing.** Use **Properties → Display** for hierarchy and viewport colors. Use a Part's **Offscreen drawing** property to composite its contents as a group.
 - **Drawing order.** Select an object and press `=` or `-` to change priority by 10. Shift changes the step to 100. A slot's candidates share its priority. Release commits the preview and Escape cancels it.
 - **Selection.** Shift adds or toggles selection and Alt removes. With meshes selected, box, lasso and canvas Select All target vertices. In a writable motion or parameter tab, drag mesh vertices or bone handles to preview a pose. Release to add missing keys and commit the change in one undo step. Press **Esc** to discard both.

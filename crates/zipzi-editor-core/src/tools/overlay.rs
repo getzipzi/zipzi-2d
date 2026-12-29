@@ -80,12 +80,21 @@ pub struct BoneTransformRing {
     pub direction: [f32; 2],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoneShearHandles {
+    pub origin: ViewportPoint,
+    pub x: ViewportPoint,
+    pub y: ViewportPoint,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoneHandleRestrictions {
     pub translate: Option<String>,
     pub rotate: Option<String>,
     pub scale_x: Option<String>,
     pub scale_y: Option<String>,
+    pub shear_x: Option<String>,
+    pub shear_y: Option<String>,
     pub length: Option<String>,
 }
 
@@ -141,6 +150,8 @@ pub struct OverlayGeometry {
     pub lasso: Vec<ViewportPoint>,
     /// Local scale frame in end, upper side, lower side order.
     pub bone_scale_edges: Option<[(ViewportPoint, ViewportPoint); 3]>,
+    /// Angular grips on the evaluated local axes, in logical viewport pixels.
+    pub bone_shear_handles: Option<BoneShearHandles>,
     /// Setup length grip position and editability.
     pub bone_length_handle: Option<(ViewportPoint, bool)>,
     /// Topmost transform ring around the selected bone in logical viewport pixels.
@@ -216,6 +227,8 @@ pub enum CanvasGestureKind {
     Rotate,
     Scale,
     BoneLength,
+    BoneShearX,
+    BoneShearY,
     MeshAdd,
     MeshDelete,
     MeshConnect,

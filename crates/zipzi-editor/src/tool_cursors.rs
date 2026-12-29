@@ -22,6 +22,7 @@ pub(crate) enum ToolCursor {
     Rotate(u8),
     BoneLength(u8),
     BoneScale(u8),
+    BoneShear(u8),
     Move,
     BoxSelect(CanvasSelectionOperation),
     Lasso(CanvasSelectionOperation),
@@ -109,6 +110,9 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
             }),
             G::MeshFixEdge => Some(T::MeshFixEdge),
             G::Rotate => Some(T::Rotate(rotation_direction(overlay))),
+            G::BoneShearX | G::BoneShearY => Some(T::BoneShear(axis_direction(
+                overlay.feedback.active_handle_radians,
+            ))),
             G::BoneLength => Some(T::BoneLength(axis_direction(
                 overlay.feedback.active_handle_radians,
             ))),
@@ -287,7 +291,7 @@ fn direction_degrees(direction: usize) -> f32 {
     direction as f32 * 360. / ROTATION_DIRECTIONS as f32
 }
 
-/// Both centered arrows rotate around the same fixed logical hotspot.
+/// Centered arrows rotate around the same fixed logical hotspot.
 fn centered_artwork(
     master: &str,
     direction: usize,
@@ -315,6 +319,14 @@ fn axis_fallback(direction: usize) -> CursorStyle {
 fn scale_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
     centered_artwork(
         include_str!("../assets/cursors/scale-axis.svg"),
+        direction,
+        axis_fallback(direction),
+    )
+}
+
+fn shear_artwork(direction: usize) -> anyhow::Result<CustomCursor> {
+    centered_artwork(
+        include_str!("../assets/cursors/shear-axis.svg"),
         direction,
         axis_fallback(direction),
     )
@@ -364,6 +376,7 @@ pub(crate) struct ToolCursors {
     rotate: [CursorStyle; ROTATION_DIRECTIONS],
     bone_length: [CursorStyle; AXIS_DIRECTIONS],
     bone_scale: [CursorStyle; AXIS_DIRECTIONS],
+    bone_shear: [CursorStyle; AXIS_DIRECTIONS],
     box_select: [CursorStyle; 4],
     lasso: [CursorStyle; 4],
     brush: [CursorStyle; 3],
@@ -385,6 +398,9 @@ impl ToolCursors {
             }
             ToolCursor::BoneScale(direction) => {
                 self.bone_scale[direction as usize % AXIS_DIRECTIONS]
+            }
+            ToolCursor::BoneShear(direction) => {
+                self.bone_shear[direction as usize % AXIS_DIRECTIONS]
             }
             ToolCursor::Move => CursorStyle::Arrow,
             ToolCursor::BoxSelect(operation) => self.box_select[selection_index(operation)],
@@ -455,6 +471,7 @@ impl ToolCursors {
             }),
             bone_length: std::array::from_fn(|i| registration(length_artwork(i), axis_fallback(i))),
             bone_scale: std::array::from_fn(|i| registration(scale_artwork(i), axis_fallback(i))),
+            bone_shear: std::array::from_fn(|i| registration(shear_artwork(i), axis_fallback(i))),
             box_select: box_images.map(|svg| register(svg, CursorStyle::Crosshair)),
             lasso: lasso_images.map(|svg| register(svg, CursorStyle::Crosshair)),
             brush: brush_images.map(|svg| register(svg, CursorStyle::Crosshair)),

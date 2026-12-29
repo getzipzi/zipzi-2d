@@ -6,11 +6,13 @@ impl CanvasBone {
         document: &Document,
         frame: &CanvasFrame,
         point: ViewportPoint,
+        mode: Option<BoneTransform>,
     ) -> Option<BoneHandle> {
-        if let Some(handle) = self.transform_hit(frame.transform, point) {
+        if let Some(handle) = self.transform_hit(frame, point, mode) {
             return Some(handle);
         }
-        if !document.character_axis_active()
+        if mode != Some(BoneTransform::Shear)
+            && !document.character_axis_active()
             && document.property_scope(&self.object) == PropertyScope::Object
             && self
                 .length_handle(
@@ -33,16 +35,14 @@ impl CanvasBone {
         check_body: bool,
         mode: Option<BoneTransform>,
     ) -> Option<BoneHandle> {
-        if mode == Some(BoneTransform::Shear) {
-            return None;
-        }
-        self.modeling_gizmo_at(document, frame, point).or_else(|| {
-            if !check_body {
-                return None;
-            }
-            let (bone, handle) = modeling_bone_surface_at(document, tools, frame, point)?;
-            (bone.object == self.object).then_some(surface_mode(handle, mode))
-        })
+        self.modeling_gizmo_at(document, frame, point, mode)
+            .or_else(|| {
+                if !check_body || mode == Some(BoneTransform::Shear) {
+                    return None;
+                }
+                let (bone, handle) = modeling_bone_surface_at(document, tools, frame, point)?;
+                (bone.object == self.object).then_some(surface_mode(handle, mode))
+            })
     }
 }
 
@@ -104,12 +104,13 @@ pub(super) fn bone_surface_handle(class: u8) -> BoneHandle {
 
 impl Editor {
     /// Selected handles take priority over the ordinary object under the pointer.
+    /// The flag distinguishes a precise grip from the bone surface.
     pub(in crate::viewport) fn viewport_bone_at<'a>(
         &self,
         frame: &'a CanvasFrame,
         point: ViewportPoint,
         pick: impl FnOnce() -> Option<HitTarget>,
-    ) -> Option<(&'a CanvasBone, BoneHandle)> {
+    ) -> Option<(&'a CanvasBone, BoneHandle, bool)> {
         let session = self.active_session()?;
         let document = session.document();
         let modeling = frame.version.binding.kind == ViewportKind::Modeling;
@@ -124,26 +125,25 @@ impl Editor {
                 && frame.geometry.in_isolation_scope(o)
                 && document.object_state(o).visible()
         });
-        if self.bone_transform(frame.version.binding) != Some(BoneTransform::Shear)
-            && let Some(bone) = selected.and_then(|object| {
-                frame
-                    .geometry
-                    .skeleton
-                    .bones
-                    .iter()
-                    .find(|b| &b.object == object)
-            })
-        {
+        let mode = self.bone_transform(frame.version.binding);
+        if let Some(bone) = selected.and_then(|object| {
+            frame
+                .geometry
+                .skeleton
+                .bones
+                .iter()
+                .find(|b| &b.object == object)
+        }) {
             let handle = if modeling {
-                bone.modeling_gizmo_at(document, frame, point)
+                bone.modeling_gizmo_at(document, frame, point, mode)
             } else if self.active_tool() == ToolId::Select && self.animation()?.shows_pose_handles()
             {
-                bone.transform_hit(frame.transform, point)
+                bone.transform_hit(frame, point, mode)
             } else {
                 None
             };
             if let Some(handle) = handle {
-                return Some((bone, handle));
+                return Some((bone, handle, true));
             }
         }
         let tools = &session.modeling.tools;
@@ -156,9 +156,6 @@ impl Editor {
         if modeling && tools.pick_glue_label(document, frame, point).is_some() {
             return None;
         }
-        Some((
-            hit.0,
-            surface_mode(hit.1, self.bone_transform(frame.version.binding)),
-        ))
+        Some((hit.0, surface_mode(hit.1, mode), false))
     }
 }

@@ -582,6 +582,208 @@ fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Re
 }
 
 #[test]
+fn shear_grips_edit_one_angle_in_select_and_shear_modes() -> anyhow::Result<()> {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
+        let (mut editor, _assets) = rig()?;
+        let mut eval = AnimationEvaluator::default();
+        let binding = setup(&mut editor, workspace, &mut eval)?;
+        let history = editor.document().unwrap().history_lengths().0;
+        for focused in [false, true] {
+            if focused {
+                let cmd = editor.command_for_viewport(
+                    CommandId::BoneShear,
+                    binding,
+                    CommandSource::Shortcut,
+                );
+                editor.dispatch(cmd)?;
+            }
+            for (channel, gesture) in [
+                (BoneChannel::ShearX, CanvasGestureKind::BoneShearX),
+                (BoneChannel::ShearY, CanvasGestureKind::BoneShearY),
+            ] {
+                let overlay = present(&mut editor, binding, &mut eval)?;
+                assert_eq!(overlay.bone_ring.is_none(), focused);
+                assert_eq!(overlay.bone_scale_edges.is_none(), focused);
+                if focused {
+                    assert!(overlay.bone_length_handle.is_none());
+                }
+                let grips = overlay.bone_shear_handles.unwrap();
+                let x = channel == BoneChannel::ShearX;
+                let press = if x { grips.x } else { grips.y };
+                let root = grips.origin;
+                assert!(grips.x.x < root.x && grips.y.y < root.y);
+                let point = |degrees: f32| {
+                    let (s, c) = degrees.to_radians().sin_cos();
+                    let (u, v) = (press.x - root.x, press.y - root.y);
+                    ViewportPoint {
+                        x: root.x + c * u + s * v,
+                        y: root.y - s * u + c * v,
+                    }
+                };
+                let token = editor
+                    .begin_canvas_gesture(binding, press, false, false, false)?
+                    .capture
+                    .unwrap();
+                for degrees in [12., -45.] {
+                    let to = point(degrees);
+                    editor.update_canvas_gesture(
+                        token,
+                        CanvasInput::Move {
+                            point: to,
+                            left_down: true,
+                        },
+                    )?;
+                    let preview = present(&mut editor, binding, &mut eval)?;
+                    assert_eq!(preview.feedback.active_gesture, Some(gesture));
+                    let moved = preview.bone_shear_handles.unwrap();
+                    let grip = if x { moved.x } else { moved.y };
+                    assert!(
+                        (grip.x - to.x).hypot(grip.y - to.y) < 0.001,
+                        "{moved:?} {to:?}"
+                    );
+                    assert_eq!(
+                        if x { moved.y } else { moved.x },
+                        if x { grips.y } else { grips.x }
+                    );
+                    assert_eq!(editor.document().unwrap().history_lengths().0, history);
+                }
+                editor.update_canvas_gesture_with_modifiers(
+                    token,
+                    CanvasInput::Up { point: point(29.) },
+                    true,
+                    false,
+                )?;
+                let model = editor.document().unwrap().skeletal_document();
+                let pose = if workspace == LayoutTemplate::Animation {
+                    let clip =
+                        zipzi_animation::skeletal::SkeletalClip::bind_motion(&model, &id(5))?;
+                    let projection = editor.timeline_projection().unwrap();
+                    let row = projection
+                        .channel(&TimelineChannelId::Property(StateProperty::Bone {
+                            bone: id(3),
+                            channel,
+                        }))
+                        .unwrap();
+                    assert_eq!(projection.tracks[&row.tracks[0]].keys.len(), 1);
+                    clip.sample(0.)?.locals[0]
+                } else {
+                    model.bone(&id(3)).unwrap().setup
+                };
+                assert_eq!(pose.rotation, 0.);
+                assert_eq!((pose.scale_x, pose.scale_y), (1., 1.));
+                assert_eq!(
+                    (pose.shear_x, pose.shear_y),
+                    if x { (30., 0.) } else { (0., 30.) }
+                );
+                assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
+                editor.execute(EditorCommand::Undo)?;
+                assert_eq!(
+                    present(&mut editor, binding, &mut eval)?.bone_shear_handles,
+                    Some(grips)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shear_arc_ends_are_pickable_without_taking_over_the_rotation_ring() -> anyhow::Result<()> {
+    let (mut editor, _assets) = rig()?;
+    let mut eval = AnimationEvaluator::default();
+    let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
+    let overlay = present(&mut editor, binding, &mut eval)?;
+    let grips = overlay.bone_shear_handles.unwrap();
+    let ring = overlay.bone_ring.unwrap();
+    for (grip, gesture) in [
+        (grips.x, CanvasGestureKind::BoneShearX),
+        (grips.y, CanvasGestureKind::BoneShearY),
+    ] {
+        let (dx, dy) = (grip.x - grips.origin.x, grip.y - grips.origin.y);
+        let radius = dx.hypot(dy);
+        let (x, y) = (dx / radius, dy / radius);
+        for (r, tangent, expected) in [
+            (ring.radius + 3., 0., CanvasGestureKind::Rotate),
+            (radius - 1., -6., gesture),
+            (radius - 1., 6., gesture),
+        ] {
+            editor.hover_canvas(
+                binding,
+                Some(ViewportPoint {
+                    x: grips.origin.x + r * x - tangent * y,
+                    y: grips.origin.y + r * y + tangent * x,
+                }),
+            )?;
+            assert_eq!(
+                editor
+                    .overlay_for_viewport(binding)
+                    .feedback
+                    .bone_handle_hint,
+                Some(expected)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shear_grips_stay_distinct_when_the_local_axes_coincide() -> anyhow::Result<()> {
+    let (mut editor, _assets) = rig()?;
+    let mut eval = AnimationEvaluator::default();
+    let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
+    let initial = present(&mut editor, binding, &mut eval)?;
+    let grips = initial.bone_shear_handles.unwrap();
+    let token = editor
+        .begin_canvas_gesture(binding, grips.y, false, false, false)?
+        .capture
+        .unwrap();
+    editor.update_canvas_gesture(token, CanvasInput::Up { point: grips.x })?;
+    let parallel = present(&mut editor, binding, &mut eval)?;
+    let grips = parallel.bone_shear_handles.unwrap();
+    assert_eq!(grips.x.y, grips.y.y);
+    assert!(grips.y.x < grips.x.x);
+    for (point, gesture) in [
+        (grips.x, CanvasGestureKind::BoneShearX),
+        (grips.y, CanvasGestureKind::BoneShearY),
+        (
+            parallel.bone_length_handle.unwrap().0,
+            CanvasGestureKind::BoneLength,
+        ),
+    ] {
+        editor.hover_canvas(binding, Some(point))?;
+        assert_eq!(
+            editor
+                .overlay_for_viewport(binding)
+                .feedback
+                .bone_handle_hint,
+            Some(gesture)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn collapsed_axis_disables_only_its_shear_grip_and_preserves_keyboard_editing() -> anyhow::Result<()>
+{
+    let (mut editor, _assets) = rig_at_scale(0., 1.)?;
+    let mut eval = AnimationEvaluator::default();
+    let binding = setup(&mut editor, LayoutTemplate::Modeling, &mut eval)?;
+    let overlay = present(&mut editor, binding, &mut eval)?;
+    let restrictions = &overlay.feedback.bone_handle_restrictions;
+    assert!(restrictions.shear_x.is_some() && restrictions.shear_y.is_none());
+    editor.hover_canvas(binding, Some(overlay.bone_shear_handles.unwrap().x))?;
+    assert_eq!(editor.canvas_hover_hint(), restrictions.shear_x.clone());
+    let cmd = editor.command_for_viewport(CommandId::BoneShear, binding, CommandSource::Shortcut);
+    editor.dispatch(cmd)?;
+    present(&mut editor, binding, &mut eval)?;
+    let nudge = editor.begin_bone_nudge(binding, NudgeDirection::Right, 1.)?;
+    nudge.finish(&mut editor)?;
+    let model = editor.document().unwrap().skeletal_document();
+    assert_eq!(model.bone(&id(3)).unwrap().setup.shear_x, 1.);
+    Ok(())
+}
+
+#[test]
 fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -> anyhow::Result<()>
 {
     for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
@@ -609,6 +811,8 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
             &restrictions.rotate,
             &restrictions.scale_x,
             &restrictions.scale_y,
+            &restrictions.shear_x,
+            &restrictions.shear_y,
         ] {
             assert!(reason.as_deref().unwrap().contains("locked"));
         }
@@ -620,6 +824,8 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
             },
         ];
         points.extend(overlay.bone_scale_edges.unwrap().map(midpoint));
+        let shear = overlay.bone_shear_handles.unwrap();
+        points.extend([shear.x, shear.y]);
         if let Some((tip, editable)) = overlay.bone_length_handle {
             assert!(!editable);
             points.push(tip);
@@ -800,7 +1006,7 @@ fn physics_offsets_follow_authored_handles_in_both_workspaces() -> anyhow::Resul
 }
 
 #[test]
-fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<()> {
+fn pivot_shear_uses_geometry_while_the_ring_follows_the_display_offset() -> anyhow::Result<()> {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     let tmp = tempfile::tempdir()?;
     let old = tmp.path().join("pivot.zipzi");
@@ -808,11 +1014,17 @@ fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<
         fixtures.join("function/legacy/rotated-warp-v53.zipzi"),
         &old,
     )?;
+    let import = || Document::import_model3(&fixtures.join("external_v50/model.model3.json"));
+    let mut tilted = import()?.0;
+    let pivot = ObjectRef::new(
+        ObjectKind::Bone,
+        tilted.skeletal_document().bone_order()[0].clone(),
+    );
+    tilted.set_object_property(&pivot, property::bone::SHEAR_X.path, 24.41_f32.into())?;
+    tilted.set_object_property(&pivot, property::bone::SHEAR_Y.path, (-2.16_f32).into())?;
     for (doc, offset) in [
-        (
-            Document::import_model3(&fixtures.join("external_v50/model.model3.json"))?.0,
-            90_f64,
-        ),
+        (import()?.0, 90_f64),
+        (tilted, 90.),
         (Document::open(&old)?, 0.),
     ] {
         let model = doc.skeletal_document();
@@ -820,14 +1032,17 @@ fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<
         let mut frame = zipzi_core::DrawableFrame::default();
         zipzi_core::evaluation::evaluate_frame(&model, &Default::default(), &mut frame)
             .into_result()?;
-        let [x, y] = frame.bones.iter().find(|b| b.id == id).unwrap().x_axis;
-        let len = x.hypot(y);
+        let bone = frame.bones.iter().find(|b| b.id == id).unwrap();
         // Apply only the display offset, then invert Y for the viewport.
         let (sin, cos) = offset.to_radians().sin_cos();
-        let expected = [
-            ((x * cos - y * sin) / len) as f32,
-            (-(x * sin + y * cos) / len) as f32,
-        ];
+        let displayed = |[x, y]: [f64; 2]| {
+            let len = x.hypot(y);
+            [
+                ((x * cos - y * sin) / len) as f32,
+                (-(x * sin + y * cos) / len) as f32,
+            ]
+        };
+        let expected = displayed(bone.x_axis);
         let mut editor = crate::support::editor_from_document(doc);
         editor.set_workspace(LayoutTemplate::Modeling)?;
         editor.enter_setup(editor.active_id().unwrap())?;
@@ -841,12 +1056,15 @@ fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<
             ObjectKind::Bone,
             id,
         )))?;
-        let overlay = present(&mut editor, binding, &mut AnimationEvaluator::default())?;
+        let mut eval = AnimationEvaluator::default();
+        let overlay = present(&mut editor, binding, &mut eval)?;
         let ring = overlay.bone_ring.unwrap();
         let (a, b) = overlay.bone_scale_edges.unwrap()[0];
         let dx = (a.x + b.x) * 0.5 - ring.origin.x;
         let dy = (a.y + b.y) * 0.5 - ring.origin.y;
         let angle = overlay.bones[0].icon_angle;
+        let grips = overlay.bone_shear_handles.unwrap();
+        let radius = (grips.x.x - ring.origin.x).hypot(grips.x.y - ring.origin.y);
         for direction in [
             ring.direction,
             [angle.cos(), angle.sin()],
@@ -857,6 +1075,58 @@ fn pivot_handles_follow_imported_and_legacy_display_offsets() -> anyhow::Result<
                 "{direction:?} vs {expected:?}"
             );
         }
+        // Both edges must stay parallel to the corresponding mesh directions.
+        for (grip, [x, y]) in [(grips.x, bone.x_axis), (grips.y, bone.y_axis)] {
+            let dx = grip.x - ring.origin.x;
+            let dy = grip.y - ring.origin.y;
+            assert!((dx.hypot(dy) - radius).abs() < 0.001);
+            assert!((f64::from(dx) * y + f64::from(dy) * x).abs() < 0.001 * x.hypot(y));
+        }
+        // An upward scale frame leaves the lower end of Y free for shear.
+        let [x, y] = bone.y_axis;
+        let length = x.hypot(y);
+        let sign = if offset == 90. { -1. } else { 1. };
+        let x = (sign * x / length) as f32;
+        let y = (-sign * y / length) as f32;
+        let point = |degrees: f32| {
+            let (s, c) = degrees.to_radians().sin_cos();
+            ViewportPoint {
+                x: ring.origin.x + radius * (c * x + s * y),
+                y: ring.origin.y + radius * (c * y - s * x),
+            }
+        };
+        let target = point(0.);
+        assert!(
+            (grips.y.x - target.x).hypot(grips.y.y - target.y) < 0.001,
+            "{offset}°: {grips:?} vs {target:?}"
+        );
+        let token = editor
+            .begin_canvas_gesture(binding, target, false, false, false)?
+            .capture
+            .unwrap();
+        let to = point(15.);
+        editor.update_canvas_gesture(
+            token,
+            CanvasInput::Move {
+                point: to,
+                left_down: true,
+            },
+        )?;
+        let preview = present(&mut editor, binding, &mut eval)?;
+        assert_eq!(
+            preview.feedback.active_gesture,
+            Some(CanvasGestureKind::BoneShearY)
+        );
+        let moved = preview.bone_shear_handles.unwrap();
+        assert!(
+            (moved.y.x - to.x).hypot(moved.y.y - to.y) < 0.001,
+            "{offset}°: {moved:?} vs {to:?}"
+        );
+        editor.update_canvas_gesture(token, CanvasInput::Cancel)?;
+        assert_eq!(
+            present(&mut editor, binding, &mut eval)?.bone_shear_handles,
+            Some(grips)
+        );
     }
     Ok(())
 }

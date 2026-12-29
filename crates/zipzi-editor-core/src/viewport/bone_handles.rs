@@ -8,25 +8,33 @@ use zipzi_core::skeleton::{Bone, BoneChannel, BoneRotationBasis, BoneWorld};
 
 const ROTATION_RING: f32 = 22.;
 const RING_OUTER_RADIUS: f32 = 28.;
+const SCALE_START: f32 = RING_OUTER_RADIUS + 4.;
+const SCALE_HIT_RADIUS: f32 = 5.;
+const SHEAR_RADIUS: f32 = ROTATION_RING + 8.;
+const SHEAR_HIT_RADIUS: f32 = 7.;
 const DRAG_THRESHOLD: f32 = 2.;
 
-struct RotationDrag {
+pub(super) enum BoneGizmo {
+    Full,
+    Shear { captured_radius: Option<f32> },
+}
+
+struct AngleDrag {
     cursor_point: ViewportPoint,
-    press: ViewportPoint,
     origin: ViewportPoint,
     basis: BoneRotationBasis,
     start_pointer: f64,
-    start_value: f32,
     delta: f64,
-    moving: bool,
+    shear_y_radius: Option<f32>,
 }
 
-impl RotationDrag {
+impl AngleDrag {
     fn direction(origin: ViewportPoint, point: ViewportPoint) -> [f64; 2] {
         [f64::from(point.x - origin.x), f64::from(origin.y - point.y)]
     }
 
     fn new(
+        handle: BoneHandle,
         point: ViewportPoint,
         transform: ViewportTransform,
         bone: &CanvasBone,
@@ -34,34 +42,26 @@ impl RotationDrag {
         record: &Bone,
     ) -> Result<Self> {
         let name = &record.name;
-        let basis = bone.rotation_basis(skeleton, record).ok_or_else(|| {
-            anyhow!("{name}: cannot recover rotation from the displayed bone basis")
-        })?;
+        let basis = bone.angle_basis(skeleton, record, handle)?;
         let origin = transform.to_viewport(bone.origin);
         let start_pointer = basis
             .angle(Self::direction(origin, point))
-            .ok_or_else(|| anyhow!("{name}: drag away from the joint to rotate"))?;
+            .ok_or_else(|| anyhow!("{name}: drag away from the joint"))?;
         Ok(Self {
             cursor_point: point,
-            press: point,
             origin,
             basis,
             start_pointer,
-            start_value: bone.local.rotation,
             delta: 0.,
-            moving: false,
+            // Keep both grips on their starting sides throughout the drag.
+            shear_y_radius: handle.is_shear().then(|| {
+                let frame = ScaleFrame::new(bone, transform);
+                frame.shear_y_radius(frame.shear_directions(skeleton.worlds[&bone.object.id]))
+            }),
         })
     }
 
-    fn value(&mut self, point: ViewportPoint, snap: Option<f64>) -> Result<f32> {
-        ensure!(
-            point.x.is_finite() && point.y.is_finite(),
-            "Invalid pointer position"
-        );
-        if !self.moving && distance2(point, self.press) < DRAG_THRESHOLD.powi(2) {
-            return Ok(self.start_value);
-        }
-        self.moving = true;
+    fn value(&mut self, start: f64, point: ViewportPoint, snap: Option<f64>) -> Result<f64> {
         if distance2(point, self.origin) >= 1.
             && let Some(angle) = self.basis.angle(Self::direction(self.origin, point))
         {
@@ -70,12 +70,12 @@ impl RotationDrag {
             self.delta = delta + ((self.delta - delta) / 360.).round() * 360.;
         }
         let delta = snap.map_or(self.delta, |step| (self.delta / step).round() * step);
-        let value = (f64::from(self.start_value) + delta) as f32;
-        ensure!(value.is_finite(), "Invalid bone rotation");
+        let value = (start + delta) as f32;
+        ensure!(value.is_finite(), "Invalid bone angle");
         Ok(if self.delta.abs() < 1e-4 {
-            self.start_value
+            start
         } else {
-            value
+            f64::from(value)
         })
     }
 }
@@ -96,10 +96,7 @@ impl ScaleFrame {
         let dx = tip.x - root.x;
         let dy = tip.y - root.y;
         let length = dx.hypot(dy);
-        // A zero-length standard control has no shaft. Its cross, ring
-        // and scale handles share the displayed direction. Custom glyphs
-        // may rotate independently of their transform handles.
-        let direction = if bone.length == 0. && bone.display.icon.is_empty() {
+        let direction = if bone.handles_follow_icon() {
             bone.icon_angle
         } else {
             bone.icon_angle + bone.display.icon_rotation.to_radians()
@@ -132,16 +129,70 @@ impl ScaleFrame {
         Self {
             edges: [
                 (at(end, half_width), at(end, -half_width)),
-                (at(RING_OUTER_RADIUS + 4., half_width), at(end, half_width)),
-                (
-                    at(RING_OUTER_RADIUS + 4., -half_width),
-                    at(end, -half_width),
-                ),
+                (at(SCALE_START, half_width), at(end, half_width)),
+                (at(SCALE_START, -half_width), at(end, -half_width)),
             ],
             x_direction,
             y_direction,
             x_unit,
             y_unit,
+        }
+    }
+
+    // The shear plane follows the deformed grid. A pivot's icon rotation
+    // affects the scale frame, but must never rotate the grid's axes.
+    fn shear_directions(&self, world: BoneWorld) -> [[f32; 2]; 2] {
+        let screen = |[x, y]: [f64; 2], fallback| {
+            let length = x.hypot(y);
+            if length > 0. {
+                [(x / length) as f32, (-y / length) as f32]
+            } else {
+                fallback
+            }
+        };
+        let x = screen(world.x_axis, self.x_direction);
+        let y = screen(world.y_axis, [x[1], -x[0]]);
+        let back = x.map(|v| -v);
+        [if self.covers_scale(back) { x } else { back }, y]
+    }
+
+    fn covers_scale(&self, [x, y]: [f32; 2]) -> bool {
+        let dot = x * self.x_direction[0] + y * self.x_direction[1];
+        SHEAR_RADIUS * dot + SHEAR_HIT_RADIUS >= SCALE_START - SCALE_HIT_RADIUS
+    }
+
+    // Stagger only grips that land on the same side of nearly parallel axes.
+    fn shear_y_radius(&self, [x, y]: [[f32; 2]; 2]) -> f32 {
+        let sign = if self.covers_scale(y) { -1. } else { 1. };
+        let dot = sign * (x[0] * y[0] + x[1] * y[1]);
+        let spacing = 2. * SHEAR_HIT_RADIUS + 2.;
+        let separation2 = 2. * SHEAR_RADIUS.powi(2) * (1. - dot);
+        let extra = if separation2 < spacing.powi(2) {
+            spacing
+        } else {
+            0.
+        };
+        (SHEAR_RADIUS + extra) * sign
+    }
+
+    fn shear_handles(
+        &self,
+        origin: ViewportPoint,
+        world: BoneWorld,
+        captured_radius: Option<f32>,
+    ) -> BoneShearHandles {
+        let at = |[x, y]: [f32; 2], r: f32| ViewportPoint {
+            x: origin.x + r * x,
+            y: origin.y + r * y,
+        };
+        let [x, y] = self.shear_directions(world);
+        BoneShearHandles {
+            origin,
+            x: at(x, SHEAR_RADIUS),
+            y: at(
+                y,
+                captured_radius.unwrap_or_else(|| self.shear_y_radius([x, y])),
+            ),
         }
     }
 
@@ -154,28 +205,75 @@ impl ScaleFrame {
                 BoneHandle::ScaleY(-1),
             ])
             .map(|(&(a, b), handle)| (segment_distance2(point, a, b), handle))
-            .filter(|(distance, _)| *distance <= 5_f32.powi(2))
+            .filter(|(distance, _)| *distance <= SCALE_HIT_RADIUS.powi(2))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, handle)| handle)
     }
 }
 
 impl CanvasBone {
-    fn rotation_basis(
+    // A standard pivot has no shaft, so its ring and scale frame follow the cross.
+    // Custom glyphs rotate independently of the transform handles.
+    fn handles_follow_icon(&self) -> bool {
+        self.length == 0. && self.display.icon.is_empty()
+    }
+
+    fn ring_world(&self, skeleton: &CanvasSkeleton) -> BoneWorld {
+        let mut world = skeleton.worlds[&self.object.id];
+        if self.handles_follow_icon() && self.display.icon_rotation != 0. {
+            // Apply the same display offset as icon_angle when inverting ring motion.
+            let (sin, cos) = f64::from(self.display.icon_rotation).to_radians().sin_cos();
+            let rotate = |[x, y]: [f64; 2]| [cos * x - sin * y, sin * x + cos * y];
+            world.x_axis = rotate(world.x_axis);
+            world.y_axis = rotate(world.y_axis);
+        }
+        world
+    }
+
+    fn angle_basis(
         &self,
         skeleton: &CanvasSkeleton,
         record: &Bone,
-    ) -> Option<BoneRotationBasis> {
+        handle: BoneHandle,
+    ) -> Result<BoneRotationBasis> {
         let parent = match record.parent_bone() {
-            Some(id) => Some(*skeleton.worlds.get(id)?),
+            Some(id) => Some(
+                *skeleton
+                    .worlds
+                    .get(id)
+                    .ok_or_else(|| anyhow!("Missing parent bone {id}"))?,
+            ),
             None => None,
         };
-        BoneRotationBasis::new(
-            self.local,
-            parent,
-            record.inherit,
-            skeleton.worlds[&self.object.id],
-        )
+        if handle.is_shear() {
+            BoneRotationBasis::for_shear(
+                self.local,
+                parent,
+                record.inherit,
+                skeleton.worlds[&self.object.id],
+                handle.channels()[0],
+            )
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}: cannot recover {} from the displayed bone basis",
+                    record.name,
+                    handle.label()
+                )
+            })
+        } else {
+            BoneRotationBasis::new(
+                self.local,
+                parent,
+                record.inherit,
+                self.ring_world(skeleton),
+            )
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}: cannot recover rotation from the displayed bone basis",
+                    record.name
+                )
+            })
+        }
     }
 
     pub(super) fn scale_axis(
@@ -195,16 +293,36 @@ impl CanvasBone {
 
     pub(super) fn transform_hit(
         &self,
-        transform: ViewportTransform,
+        frame: &CanvasFrame,
         point: ViewportPoint,
+        mode: Option<BoneTransform>,
     ) -> Option<BoneHandle> {
-        let d = distance2(transform.to_viewport(self.origin), point);
+        let origin = frame.transform.to_viewport(self.origin);
+        let d = distance2(origin, point);
+        let shear_only = mode == Some(BoneTransform::Shear);
         if d <= BONE_TRANSLATE_RADIUS.powi(2) {
-            Some(BoneHandle::Joint)
+            return (!shear_only).then_some(BoneHandle::Joint);
+        }
+        // Split the gap between the rotation ring and the shear grips evenly.
+        if !shear_only && d <= ((ROTATION_RING + SHEAR_RADIUS) * 0.5).powi(2) {
+            return Some(BoneHandle::Rotation);
+        }
+        let axes = ScaleFrame::new(self, frame.transform);
+        let handles = axes.shear_handles(
+            origin,
+            frame.geometry.skeleton.worlds[&self.object.id],
+            None,
+        );
+        if distance2(handles.x, point) <= SHEAR_HIT_RADIUS.powi(2) {
+            Some(BoneHandle::ShearX)
+        } else if distance2(handles.y, point) <= SHEAR_HIT_RADIUS.powi(2) {
+            Some(BoneHandle::ShearY)
+        } else if shear_only {
+            None
         } else if d <= RING_OUTER_RADIUS.powi(2) {
             Some(BoneHandle::Rotation)
         } else {
-            ScaleFrame::new(self, transform).hit(point)
+            axes.hit(point)
         }
     }
 
@@ -212,6 +330,15 @@ impl CanvasBone {
         &'a self,
         skeleton: &'a CanvasSkeleton,
         document: &Document,
+    ) -> impl Fn(BoneHandle) -> Result<()> + 'a {
+        self.transform_access(skeleton, document, true)
+    }
+
+    pub(super) fn transform_access<'a>(
+        &'a self,
+        skeleton: &'a CanvasSkeleton,
+        document: &Document,
+        pointer: bool,
     ) -> impl Fn(BoneHandle) -> Result<()> + 'a {
         let model = document.model();
         let locked = document.object_state_index().is_locked(&self.object);
@@ -223,11 +350,11 @@ impl CanvasBone {
             handle.check_constraint(self, &record.name)?;
             let world = skeleton.worlds[&self.object.id];
             match handle {
-                BoneHandle::Rotation => ensure!(
-                    self.rotation_basis(skeleton, record).is_some(),
-                    "{}: cannot recover rotation from the displayed bone basis",
-                    record.name
-                ),
+                // Keyboard shear edits local values even when an axis has collapsed.
+                BoneHandle::ShearX | BoneHandle::ShearY if !pointer => {}
+                BoneHandle::Rotation | BoneHandle::ShearX | BoneHandle::ShearY => {
+                    self.angle_basis(skeleton, record, handle)?;
+                }
                 BoneHandle::Joint => ensure!(
                     JointParent::new(record, skeleton)
                         .and_then(|p| p.translate(
@@ -255,6 +382,7 @@ impl CanvasBone {
         transform: ViewportTransform,
         skeleton: &CanvasSkeleton,
         document: &Document,
+        gizmo: BoneGizmo,
         mut context: impl FnMut(BoneHandle) -> Result<()>,
         overlay: &mut OverlaySnapshot,
     ) {
@@ -266,16 +394,27 @@ impl CanvasBone {
                 .err()
                 .map(|e| e.to_string())
         };
-        overlay.feedback.bone_handle_restrictions = BoneHandleRestrictions {
-            translate: reason(BoneHandle::Joint),
-            rotate: reason(BoneHandle::Rotation),
-            scale_x: reason(BoneHandle::ScaleX),
-            scale_y: reason(BoneHandle::ScaleY(1)),
-            length: reason(BoneHandle::Length),
+        let origin = transform.to_viewport(self.origin);
+        let captured_radius = match gizmo {
+            BoneGizmo::Full => None,
+            BoneGizmo::Shear { captured_radius } => captured_radius,
         };
+        overlay.bone_shear_handles =
+            Some(frame.shear_handles(origin, skeleton.worlds[&self.object.id], captured_radius));
+        let restrictions = &mut overlay.feedback.bone_handle_restrictions;
+        restrictions.shear_x = reason(BoneHandle::ShearX);
+        restrictions.shear_y = reason(BoneHandle::ShearY);
+        if matches!(gizmo, BoneGizmo::Shear { .. }) {
+            return;
+        }
+        restrictions.translate = reason(BoneHandle::Joint);
+        restrictions.rotate = reason(BoneHandle::Rotation);
+        restrictions.scale_x = reason(BoneHandle::ScaleX);
+        restrictions.scale_y = reason(BoneHandle::ScaleY(1));
+        restrictions.length = reason(BoneHandle::Length);
         overlay.bone_scale_edges = Some(frame.edges);
         overlay.bone_ring = Some(BoneTransformRing {
-            origin: transform.to_viewport(self.origin),
+            origin,
             radius: ROTATION_RING,
             direction: frame.x_direction,
         });
@@ -318,6 +457,10 @@ pub(super) enum BoneHandle {
 }
 
 impl BoneHandle {
+    pub(super) fn is_shear(self) -> bool {
+        matches!(self, Self::ShearX | Self::ShearY)
+    }
+
     fn check_constraint(self, bone: &CanvasBone, name: &str) -> Result<()> {
         use zipzi_core::skeleton::TransformProperty as P;
         let effect = bone.constraint_effect;
@@ -344,7 +487,7 @@ impl BoneHandle {
         point: ViewportPoint,
     ) -> f32 {
         let root = transform.to_viewport(bone.origin);
-        if self == Self::Rotation {
+        if self == Self::Rotation || self.is_shear() {
             return (point.y - root.y).atan2(point.x - root.x) + std::f32::consts::FRAC_PI_2;
         }
         let frame = ScaleFrame::new(bone, transform);
@@ -366,7 +509,8 @@ impl BoneHandle {
             Self::Length => &restrictions.length,
             Self::ScaleX => &restrictions.scale_x,
             Self::ScaleY(_) => &restrictions.scale_y,
-            Self::ShearX | Self::ShearY => return,
+            Self::ShearX => &restrictions.shear_x,
+            Self::ShearY => &restrictions.shear_y,
         };
         out.feedback.point_unavailable = restriction.clone();
         out.feedback.bone_handle_hint = Some(if restriction.is_some() {
@@ -381,7 +525,8 @@ impl BoneHandle {
         match self {
             Self::Rotation => CanvasGestureKind::Rotate,
             Self::Joint => CanvasGestureKind::Move,
-            Self::ShearX | Self::ShearY => unreachable!("shear has no pointer gesture"),
+            Self::ShearX => CanvasGestureKind::BoneShearX,
+            Self::ShearY => CanvasGestureKind::BoneShearY,
             Self::Length => CanvasGestureKind::BoneLength,
             Self::ScaleX | Self::ScaleY(_) => CanvasGestureKind::Scale,
         }
@@ -488,7 +633,7 @@ pub(super) struct BoneDrag {
 }
 
 enum BonePointerMotion {
-    Rotate(RotationDrag),
+    Angle(AngleDrag),
     Translate {
         transform: ViewportTransform,
         parent: JointParent,
@@ -529,10 +674,11 @@ impl BoneDrag {
         let name = &record.name;
         handle.check_constraint(bone, name)?;
         let motion = match handle {
-            BoneHandle::ShearX | BoneHandle::ShearY => anyhow::bail!("Use arrow keys to shear"),
-            BoneHandle::Rotation => BonePointerMotion::Rotate(RotationDrag::new(
-                point, transform, bone, skeleton, record,
-            )?),
+            BoneHandle::Rotation | BoneHandle::ShearX | BoneHandle::ShearY => {
+                BonePointerMotion::Angle(AngleDrag::new(
+                    handle, point, transform, bone, skeleton, record,
+                )?)
+            }
             BoneHandle::Joint => {
                 let parent = JointParent::new(record, skeleton)?;
                 let seed = [bone.local.x, bone.local.y];
@@ -582,8 +728,15 @@ impl BoneDrag {
 
     pub(super) fn cursor_point(&self) -> ViewportPoint {
         match &self.motion {
-            BonePointerMotion::Rotate(drag) => drag.cursor_point,
+            BonePointerMotion::Angle(drag) => drag.cursor_point,
             _ => self.press,
+        }
+    }
+
+    pub(super) fn shear_y_radius(&self) -> Option<f32> {
+        match &self.motion {
+            BonePointerMotion::Angle(drag) => drag.shear_y_radius,
+            _ => None,
         }
     }
 
@@ -601,7 +754,7 @@ impl BoneDrag {
             return Ok([None, None]);
         }
         let values = match &mut self.motion {
-            BonePointerMotion::Rotate(rotation) => [f64::from(rotation.value(point, snap)?), 0.],
+            BonePointerMotion::Angle(angle) => [angle.value(self.baseline[0], point, snap)?, 0.],
             BonePointerMotion::Translate {
                 transform,
                 parent,
@@ -639,7 +792,7 @@ impl BoneDrag {
                 axis,
                 projection_scale,
             } => {
-                let [dx, dy] = RotationDrag::direction(self.press, point);
+                let [dx, dy] = AngleDrag::direction(self.press, point);
                 let delta = (dx * axis[0] + dy * axis[1])
                     / (*projection_scale * (axis[0] * axis[0] + axis[1] * axis[1]));
                 let length = self.baseline[0] + delta;

@@ -19,6 +19,148 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
+fn present_bone_preview(h: &super::Harness, cx: &mut TestAppContext) -> bool {
+    cx.run_until_parked();
+    h.in_window(cx, |window, cx| {
+        let presented = h.view.update(cx, |view, cx| {
+            let Some(request) = view.presentation.requests.as_ref().unwrap().take_pending() else {
+                return false;
+            };
+            view.receive_viewport_frame_in(
+                crate::preview::Frame {
+                    binding: Some(request.binding),
+                    trace_id: request.trace_id,
+                    revision: request.revision,
+                    canvas: request.canvas,
+                    animation: None,
+                    stats: Default::default(),
+                    image: Ok(crate::preview::test_image()),
+                },
+                Some(window),
+                cx,
+            );
+            true
+        });
+        window.render_frame(cx);
+        presented
+    })
+}
+
+#[gpui_kit::test]
+fn bone_shear_drag_updates_one_field_and_the_presented_axis(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{CanvasGestureKind, EditorCommand};
+
+    let (mut document, assets, object) = super::properties::bone_document();
+    document.navigate(object.clone()).unwrap();
+    let h = setup_with_document(cx, document, assets);
+    super::scene_creation_commands::expand_bone_section(&h, "skeletal.bone_transform", cx);
+    super::properties::show(&h, "property-input-shear_y", cx);
+    let panel = h.view.update(cx, |view, cx| {
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
+        view.editor
+            .execute(EditorCommand::SelectObject(object.clone()))
+            .unwrap();
+        view.editor.reset_view();
+        view.redraw(cx);
+        view.dock.as_ref().unwrap().properties.clone()
+    });
+    let angle = |view: &crate::EditorView| {
+        view.editor
+            .document()
+            .unwrap()
+            .view()
+            .model()
+            .bone(&object.id)
+            .unwrap()
+            .setup
+            .shear_y
+    };
+    super::canvas::common::present_canvas(&h, cx);
+    for cancel in [true, false] {
+        let (root, radius) = h.in_window(cx, |window, cx| {
+            let overlay = h.editor(cx).overlay();
+            let grips = overlay.bone_shear_handles.unwrap();
+            let origin = window.find("canvas-body").bounds().origin;
+            let root = origin + point(px(grips.origin.x), px(grips.origin.y));
+            press(window, origin + point(px(grips.y.x), px(grips.y.y)), cx);
+            assert_eq!(
+                h.editor(cx).overlay().feedback.active_gesture,
+                Some(CanvasGestureKind::BoneShearY)
+            );
+            assert_eq!(angle(h.view.read(cx)), 0.);
+            (root, grips.origin.y - grips.y.y)
+        });
+        let position = |degrees: f32| {
+            let (s, c) = degrees.to_radians().sin_cos();
+            root - point(px(s * radius), px(c * radius))
+        };
+        h.in_window(cx, |window, cx| slide(window, position(5.), false, cx));
+        assert!(present_bone_preview(&h, cx));
+        cx.run_until_parked();
+        let notifications = Rc::new(Cell::new(0));
+        let observed = notifications.clone();
+        let owner =
+            cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+        let observed = notifications.clone();
+        let properties =
+            cx.update(|cx| cx.observe(&panel, move |_, _| observed.set(observed.get() + 1)));
+        let (projections, choices, _) = panel.read_with(cx, |panel, _| panel.work_counts());
+        for degrees in [10., -20., 30.] {
+            let work = h.in_window(cx, |window, cx| {
+                let capture = zipzi_core::benchmark::Capture::start();
+                slide(window, position(degrees), false, cx);
+                capture.finish()
+            });
+            assert!(present_bone_preview(&h, cx));
+            cx.run_until_parked();
+            h.view.read_with(cx, |view, cx| {
+                let doc = view.editor.document().unwrap();
+                assert!(doc.has_pending_edit());
+                assert_eq!(doc.history_lengths(), (0, 0));
+                assert!((angle(view) - degrees).abs() < 0.001);
+                let field = panel.read(cx).field_input(schema::bone::SHEAR_Y.key);
+                let shown = field.read(cx).value().parse::<f32>().unwrap();
+                assert!((shown - degrees).abs() < 0.001, "{shown} vs {degrees}");
+                let grips = view.editor.overlay().bone_shear_handles.unwrap();
+                assert!(
+                    (grips.origin.x - grips.y.x - radius * degrees.to_radians().sin()).abs()
+                        < 0.001
+                );
+                assert_eq!(grips.x.y, grips.origin.y);
+            });
+            assert_eq!(work["core.evaluate"].calls, 1);
+            assert!(!work.contains_key("editor.object_index_build"));
+            assert!(!work.contains_key("editor.canvas_topology_build"));
+        }
+        assert_eq!(notifications.get(), 0);
+        let (after_projections, after_choices, _) =
+            panel.read_with(cx, |panel, _| panel.work_counts());
+        assert_eq!((after_projections, after_choices), (projections, choices));
+        drop((owner, properties));
+        h.in_window(cx, |window, cx| {
+            if cancel {
+                window.press("escape", cx);
+            }
+            release(window, position(30.), cx);
+        });
+        present_bone_preview(&h, cx);
+        h.view.update(cx, |view, _| {
+            let doc = view.editor.document().unwrap();
+            assert!(!doc.has_pending_edit());
+            assert_eq!(doc.history_lengths().0, usize::from(!cancel));
+            if !cancel {
+                assert!((angle(view) - 30.).abs() < 0.001);
+                view.editor.execute(EditorCommand::Undo).unwrap();
+            }
+            assert_eq!(angle(view), 0.);
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn signed_bone_scale_input_and_canvas_drag_share_the_existing_preview(cx: &mut TestAppContext) {
     use super::slide_number_input::{press, release, slide};
@@ -70,33 +212,7 @@ fn signed_bone_scale_input_and_canvas_drag_share_the_existing_preview(cx: &mut T
             view.dock.as_ref().unwrap().properties.clone()
         })
     });
-    let present = |cx: &mut TestAppContext| {
-        cx.run_until_parked();
-        h.in_window(cx, |window, cx| {
-            let presented = h.view.update(cx, |view, cx| {
-                let Some(request) = view.presentation.requests.as_ref().unwrap().take_pending()
-                else {
-                    return false;
-                };
-                view.receive_viewport_frame_in(
-                    crate::preview::Frame {
-                        binding: Some(request.binding),
-                        trace_id: request.trace_id,
-                        revision: request.revision,
-                        canvas: request.canvas,
-                        animation: None,
-                        stats: Default::default(),
-                        image: Ok(crate::preview::test_image()),
-                    },
-                    Some(window),
-                    cx,
-                );
-                true
-            });
-            window.render_frame(cx);
-            presented
-        })
-    };
+    let present = |cx: &mut TestAppContext| present_bone_preview(&h, cx);
     super::canvas::common::present_canvas(&h, cx);
     for cancel in [true, false] {
         let (center, tip, span) = h.in_window(cx, |window, cx| {

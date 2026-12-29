@@ -534,6 +534,78 @@ impl Builder {
                 );
             }
         }
+        if let Some(grips) = overlay.bone_shear_handles {
+            use CanvasGestureKind::{BoneShearX, BoneShearY};
+            let hint = overlay.feedback.bone_handle_hint;
+            let focused =
+                overlay.bone_ring.is_none() || matches!(hint, Some(BoneShearX | BoneShearY));
+            let origin = grips.origin;
+            if focused && options.lines {
+                let corner = ViewportPoint {
+                    x: grips.x.x + grips.y.x - origin.x,
+                    y: grips.x.y + grips.y.y - origin.y,
+                };
+                let wash = alpha(handle, 0.055);
+                let group = self.triangle_group();
+                self.triangle_in_group(pt(origin), pt(grips.x), pt(corner), wash, group);
+                self.triangle_in_group(pt(corner), pt(grips.y), pt(origin), wash, group);
+                self.dashes(
+                    &[(corner, grips.x), (corner, grips.y)],
+                    0.8,
+                    alpha(handle, 0.48),
+                );
+            }
+            for (point, gesture, restriction) in [
+                (grips.x, BoneShearX, &restrictions.shear_x),
+                (grips.y, BoneShearY, &restrictions.shear_y),
+            ] {
+                let ink = handle_color(restriction);
+                let (dx, dy) = (point.x - origin.x, point.y - origin.y);
+                let radius = dx.hypot(dy).max(1.);
+                let (x, y) = (dx / radius, dy / radius);
+                let hot = hint == Some(gesture);
+                if options.lines && overlay.bone_ring.is_none() {
+                    self.line(
+                        [origin.x + x * 4., origin.y + y * 4.],
+                        [point.x - x * 4., point.y - y * 4.],
+                        1.,
+                        alpha(ink, if hot { 0.9 } else { 0.55 }),
+                    );
+                }
+                if options.markers {
+                    self.shear_arc(pt(origin), [x, y], radius, ink, hot);
+                }
+            }
+        }
+    }
+
+    // A short concentric arc with the same rounded ends and rim as the scale grips.
+    fn shear_arc(&mut self, origin: Point, [x, y]: Point, radius: f32, ink: Color, hot: bool) {
+        let (span, width) = if hot { (7., 1.55) } else { (5.5, 1.12) };
+        let directions: [Point; 7] = std::array::from_fn(|i| {
+            let sin = (i as f32 - 3.) * span / (3. * radius);
+            let cos = (1. - sin * sin).max(0.).sqrt();
+            [x * cos - y * sin, y * cos + x * sin]
+        });
+        let at = |[u, v]: Point, r: f32| [origin[0] + r * u, origin[1] + r * v];
+        for (margin, color) in [
+            (BONE_OUTLINE_WIDTH, rgb_color(0, BONE_OUTLINE_OPACITY)),
+            (0., ink),
+        ] {
+            let half = width + margin;
+            let group = self.triangle_group();
+            for [a, b] in directions.array_windows() {
+                let outer_a = at(*a, radius + half);
+                let outer_b = at(*b, radius + half);
+                let inner_a = at(*a, radius - half);
+                let inner_b = at(*b, radius - half);
+                self.triangle_in_group(outer_a, outer_b, inner_a, color, group);
+                self.triangle_in_group(inner_a, outer_b, inner_b, color, group);
+            }
+            for end in [directions[0], directions[6]] {
+                self.marker(at(end, radius), [half; 2], half, 0., color, [0.; 4]);
+            }
+        }
     }
 
     pub(super) fn selection_feedback(

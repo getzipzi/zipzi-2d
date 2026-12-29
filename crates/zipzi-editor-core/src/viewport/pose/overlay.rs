@@ -1,3 +1,4 @@
+use super::super::bone_handles::BoneGizmo;
 use super::*;
 
 impl BoneTransform {
@@ -12,6 +13,24 @@ impl BoneTransform {
     }
 }
 
+impl BoneGizmo {
+    fn for_pose(mode: Option<BoneTransform>, drag: Option<&PoseDrag>) -> Self {
+        if let Some(PoseControl::Bone { handle, drag }) = drag.map(|d| &d.control)
+            && handle.is_shear()
+        {
+            Self::Shear {
+                captured_radius: drag.as_ref().and_then(BoneDrag::shear_y_radius),
+            }
+        } else if mode == Some(BoneTransform::Shear) {
+            Self::Shear {
+                captured_radius: None,
+            }
+        } else {
+            Self::Full
+        }
+    }
+}
+
 impl PoseDrag {
     fn bone_cursor(
         &self,
@@ -22,9 +41,6 @@ impl PoseDrag {
         let PoseControl::Bone { handle, drag } = &self.control else {
             return None;
         };
-        if matches!(handle, BoneHandle::ShearX | BoneHandle::ShearY) {
-            return None;
-        }
         out.feedback.pivot_inverse_blocked = self.inverse_blocked;
         out.feedback.active_gesture = Some(handle.gesture());
         handle.hint(
@@ -57,9 +73,8 @@ impl Editor {
         let states = document.object_state_index();
         let selection = self.workspace_selection();
         let animation = self.animation().unwrap();
-        let show_handles = self.active_tool() == ToolId::Select
-            && animation.shows_pose_handles()
-            && self.bone_transform(identity.binding) != Some(BoneTransform::Shear);
+        let show_handles = self.active_tool() == ToolId::Select && animation.shows_pose_handles();
+        let mode = self.bone_transform(identity.binding);
         let show_bones =
             self.regular_deformers_visible(identity.binding, crate::ControlLayer::Bones);
         for bone in &geometry.skeleton.bones {
@@ -76,7 +91,7 @@ impl Editor {
                 crate::property::display_color::read(&model, bone.object.kind, &bone.object.id);
             out.bones.push(shape);
             if selection.last() == Some(&bone.object)
-                && let Some(mode) = self.bone_transform(identity.binding)
+                && let Some(mode) = mode
             {
                 out.feedback.pose_label = Some(format!(
                     "{} · {} · {:.3} s",
@@ -87,21 +102,22 @@ impl Editor {
             }
             if show_handles && selection.last() == Some(&bone.object) {
                 let time = animation.edit_time;
+                let drag = self
+                    .pose_drag
+                    .as_ref()
+                    .filter(|d| d.owner.binding == identity.binding && d.object == bone.object);
                 bone.transform_overlay(
                     transform,
                     &geometry.skeleton,
                     document,
+                    BoneGizmo::for_pose(mode, drag),
                     |h| {
                         ensure!(animation.motion.is_some(), "Select a motion to pose a bone");
                         self.bone_write_target(&bone.object, h, time).map(|_| ())
                     },
                     out,
                 );
-                if let Some(drag) = self
-                    .pose_drag
-                    .as_ref()
-                    .filter(|d| d.owner.binding == identity.binding && d.object == bone.object)
-                {
+                if let Some(drag) = drag {
                     drag.bone_cursor(bone, transform, out);
                 } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
                     handle.hint(angle, out);
@@ -132,20 +148,17 @@ impl Editor {
             return;
         };
         let mode = self.bone_transform(frame.version.binding);
-        if let Some(mode @ BoneTransform::Shear) = mode {
-            out.feedback.pose_label = Some(format!(
-                "{} · {}",
-                document.object_index().name(&bone.object),
-                mode.values(bone)
-            ));
-            return;
-        }
+        let drag = self
+            .pose_drag
+            .as_ref()
+            .filter(|d| d.owner.binding == frame.version.binding && d.object == bone.object);
         let scope = document.property_scope(&bone.object);
         let view = document.parameter_timeline();
         bone.transform_overlay(
             frame.transform,
             &frame.geometry.skeleton,
             document,
+            BoneGizmo::for_pose(mode, drag),
             self.modeling_handle_access(
                 document,
                 &bone.object,
@@ -163,10 +176,12 @@ impl Editor {
                     .unwrap_or_default()
             }
             PropertyScope::Object => {
-                if let Some(position) = bone.length_handle(
-                    frame.transform,
-                    frame.geometry.skeleton.worlds[&bone.object.id],
-                ) {
+                if out.bone_ring.is_some()
+                    && let Some(position) = bone.length_handle(
+                        frame.transform,
+                        frame.geometry.skeleton.worlds[&bone.object.id],
+                    )
+                {
                     let editable = out.feedback.bone_handle_restrictions.length.is_none();
                     out.bone_length_handle = Some((position, editable));
                 }
@@ -209,10 +224,7 @@ impl Editor {
             Some(mode) => format!("{label} · {name} · {}", mode.values(bone)),
             None => format!("{label} · {name}"),
         };
-        if let Some(drag) = self
-            .pose_drag
-            .as_ref()
-            .filter(|d| d.owner.binding == frame.version.binding)
+        if let Some(drag) = drag
             && let PoseTarget::Parameter { edit, .. } = &drag.target
         {
             for summary in edit.layout_previews() {
@@ -221,10 +233,7 @@ impl Editor {
             }
         }
         out.feedback.pose_label = Some(text.clone());
-        if let Some(drag) = self
-            .pose_drag
-            .as_ref()
-            .filter(|drag| drag.owner.binding == frame.version.binding)
+        if let Some(drag) = drag
             && let Some(handle) = drag.bone_cursor(bone, frame.transform, out)
         {
             out.feedback.pose_label = Some(format!("{text} · {}", handle.label()));

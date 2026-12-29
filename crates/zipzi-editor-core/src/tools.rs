@@ -37,10 +37,11 @@ use std::sync::Arc;
 use zipzi_core::state::DocumentState;
 
 pub use overlay::{
-    BoneHandleRestrictions, BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation,
-    GluePointState, OverlayBone, OverlayDeformer, OverlayGeometry, OverlayGlue, OverlayGluePoint,
-    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlaySelectionBrush,
-    OverlaySelectionWeights, OverlaySnapshot, OverlayVertex, OverlayVertexKind,
+    BoneHandleRestrictions, BoneShearHandles, BoneTransformRing, CanvasGestureKind,
+    CanvasSelectionOperation, GluePointState, OverlayBone, OverlayDeformer, OverlayGeometry,
+    OverlayGlue, OverlayGluePoint, OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle,
+    OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot, OverlayVertex,
+    OverlayVertexKind,
 };
 
 pub(crate) const SELECTION_DRAG_DISTANCE: f32 = 3.;

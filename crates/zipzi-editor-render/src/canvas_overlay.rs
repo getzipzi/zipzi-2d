@@ -291,10 +291,13 @@ pub struct CanvasOverlayCache {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BonePaintState {
     rotating: bool,
+    shear: Option<CanvasGestureKind>,
     translate: bool,
     rotate: bool,
     scale_x: bool,
     scale_y: bool,
+    shear_x: bool,
+    shear_y: bool,
 }
 
 impl BonePaintState {
@@ -302,10 +305,18 @@ impl BonePaintState {
         let restrictions = &overlay.feedback.bone_handle_restrictions;
         Self {
             rotating: overlay.feedback.active_gesture == Some(CanvasGestureKind::Rotate),
+            shear: overlay.feedback.bone_handle_hint.filter(|g| {
+                matches!(
+                    g,
+                    CanvasGestureKind::BoneShearX | CanvasGestureKind::BoneShearY
+                )
+            }),
             translate: restrictions.translate.is_some(),
             rotate: restrictions.rotate.is_some(),
             scale_x: restrictions.scale_x.is_some(),
             scale_y: restrictions.scale_y.is_some(),
+            shear_x: restrictions.shear_x.is_some(),
+            shear_y: restrictions.shear_y.is_some(),
         }
     }
 }

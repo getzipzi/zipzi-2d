@@ -23,6 +23,8 @@ pub(super) fn handle_label(
         G::Rotate => t!("timeline.handle_rotation"),
         G::Move => t!("timeline.handle_translation"),
         G::Scale => t!("timeline.handle_scale"),
+        G::BoneShearX => t!("skeletal.shear_x"),
+        G::BoneShearY => t!("skeletal.shear_y"),
         G::BoneLength => t!("timeline.handle_length"),
         _ => return None,
     };

@@ -541,6 +541,8 @@ fn tool_cursor_bone_axes_follow_oblique_angles_with_fixed_hotspots() {
         for (gesture, expected) in [
             (G::Scale, T::BoneScale(direction)),
             (G::BoneLength, T::BoneLength(direction)),
+            (G::BoneShearX, T::BoneShear(direction)),
+            (G::BoneShearY, T::BoneShear(direction)),
         ] {
             for captured in [None, Some(gesture)] {
                 let overlay = OverlaySnapshot {
@@ -558,9 +560,12 @@ fn tool_cursor_bone_axes_follow_oblique_angles_with_fixed_hotspots() {
     }
     let base_length = length_artwork(0).unwrap();
     let base_scale = scale_artwork(0).unwrap();
+    let base_shear = shear_artwork(0).unwrap();
     for direction in 1..AXIS_DIRECTIONS {
         let scale = scale_artwork(direction).unwrap();
+        let shear = shear_artwork(direction).unwrap();
         let length = length_artwork(direction).unwrap();
+        assert_eq!(shear.hotspot(), point(12, 12));
         assert_eq!(scale.hotspot(), point(12, 12));
         assert_eq!(length.hotspot(), point(7, 7));
         for dpi in [1., 2., 4.] {
@@ -572,6 +577,10 @@ fn tool_cursor_bone_axes_follow_oblique_angles_with_fixed_hotspots() {
             assert_ne!(
                 scale.image_for_scale(dpi).0.rgba(),
                 base_scale.image_for_scale(dpi).0.rgba()
+            );
+            assert_ne!(
+                shear.image_for_scale(dpi).0.rgba(),
+                base_shear.image_for_scale(dpi).0.rgba()
             );
         }
     }

@@ -28,6 +28,7 @@ pub(crate) struct PoseDrag {
 }
 
 enum PoseControl {
+    SelectOnly,
     Bone {
         handle: BoneHandle,
         drag: Option<BoneDrag>,
@@ -330,18 +331,14 @@ impl Editor {
         let scene = &frame.geometry;
         let document = session.document();
         let states = document.object_state_index();
-        let Some((bone, handle)) = self.viewport_bone_at(frame, point, || {
+        let Some((bone, handle, gizmo)) = self.viewport_bone_at(frame, point, || {
             session.modeling.tools.canvas_hit(document, frame, point)
         }) else {
             return Ok(None);
         };
         // Modified presses outside the selected transform gizmo still pick
         // through bones, including on top of a Warp or another bone.
-        if keep_children
-            && (document.context().selection.as_ref() != Some(&bone.object)
-                || handle == BoneHandle::Length
-                || bone.modeling_gizmo_at(document, frame, point) != Some(handle))
-        {
+        if keep_children && (!gizmo || handle == BoneHandle::Length) {
             return Ok(None);
         }
         let object = bone.object.clone();
@@ -496,6 +493,7 @@ impl Editor {
                     } => {
                         self.animation_pose_edit_available()
                             && match &drag.control {
+                                PoseControl::SelectOnly => false,
                                 PoseControl::Bone { .. } | PoseControl::Nudge(_) => true,
                                 PoseControl::Mesh(mesh) => {
                                     matches!(self.active_tool(), ToolId::Select | ToolId::Lasso)
@@ -660,7 +658,7 @@ impl PoseDrag {
                         *handle, self.press, transform, bone, &skeleton, &model,
                     )?);
                 }
-                PoseControl::Nudge(_) => unreachable!("nudges require an editing frame"),
+                PoseControl::SelectOnly | PoseControl::Nudge(_) => unreachable!(),
                 PoseControl::Mesh(mesh) => mesh.resample(editor, frame, skeleton),
             }
             if press.mode == AnimationPreviewMode::Result {
@@ -676,6 +674,7 @@ impl PoseDrag {
             *deferred = None;
         }
         let (handle, values) = match &mut self.control {
+            PoseControl::SelectOnly => unreachable!(),
             PoseControl::Nudge(_) => anyhow::bail!("Release the arrow key before dragging"),
             PoseControl::Mesh(mesh) => {
                 let PoseTarget::Animation { time, .. } = &self.target else {
@@ -828,6 +827,7 @@ impl PoseDrag {
             Some(token) => token,
             None => {
                 let label = match self.control {
+                    PoseControl::SelectOnly => unreachable!(),
                     PoseControl::Mesh(_) => "Deform mesh",
                     PoseControl::Bone { .. } | PoseControl::Nudge(_) => "Pose bone",
                 };
