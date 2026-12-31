@@ -9,10 +9,10 @@ description = "Import layered PSD artwork and export Zipzi documents to PSD"
 
 [dependencies]
 ag-psd = "=0.3.0"
-zipzi-core = { version = "=0.10.0-alpha.1", path = "../zipzi-core" }
+zipzi-core = { version = "=0.11.0-alpha.1", path = "../zipzi-core" }
 png.workspace = true
 sha2.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-zipzi-render = { version = "=0.10.0-alpha.1", path = "../zipzi-render" }
-zipzi-render-metal = { version = "=0.10.0-alpha.1", path = "../zipzi-render-metal" }
+zipzi-render = { version = "=0.11.0-alpha.1", path = "../zipzi-render" }
+zipzi-render-metal = { version = "=0.11.0-alpha.1", path = "../zipzi-render-metal" }
